@@ -1631,11 +1631,19 @@ async function activateLibrary(root) {
     root.toggleAttribute('data-library-refitted', visible);
     find('[data-library-refit]').hidden = !visible;
     find('.library-toolbar-title').hidden = !visible;
-    if (!visible) return;
-    for (const tab of libraryTabs) tab.setAttribute('aria-pressed', String(tab.dataset.libraryScope === scope));
-    const count = filterBooks(true).filter(book => catalogueIncludes(book) && (!favoritesOnly || book.coupDeCoeur)).length;
-    find('[data-library-number]').textContent = String(count);
-    find('[data-library-unit]').textContent = count === 1 ? 'livre' : 'livres';
+    if (!visible) {
+      libraryToggle.hidden = true;
+      return;
+    }
+    const matching = filterBooks(true).filter(book => !favoritesOnly || book.coupDeCoeur);
+    for (const tab of libraryTabs) {
+      const tabScope = tab.dataset.libraryScope;
+      tab.setAttribute('aria-pressed', String(tabScope === scope));
+      const count = matching.filter(libraryLists[tabScope].includes).length;
+      const total = find('[data-library-tab-total]', tab);
+      const number = String(count);
+      if (total.textContent !== number) total.textContent = number;
+    }
     for (const trigger of all('.library-find-tools [data-library-open]')) {
       if (trigger.dataset.libraryOpen !== 'sort') trigger.classList.toggle('filter-active', Boolean(countFilters(applied) || favoritesOnly));
     }
