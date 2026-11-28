@@ -331,7 +331,7 @@ function mountSavedBook({editPal, folderOptions, releaseWatch, folderChoices, ro
     container.append(img);
   }
   on(edit, 'click', () => {
-    if (book.status === 'À lire' || book.status === 'En cours') {editPal();return;}
+    if (['À lire','En cours','Terminé'].includes(book.status)) {editPal();return;}
     if (mode === 'edit') {form.requestSubmit(); return;}
     setPopup(false); setDelete(false);
     mode = 'edit';

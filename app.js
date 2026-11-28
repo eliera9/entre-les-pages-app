@@ -2973,6 +2973,10 @@ async function activateLibrary(root) {
       updatedAt: Date.now(),
       addedAt: existing?.addedAt ?? Date.now(),
     };
+    if (imported.status === 'Terminé' && statusChosen && Object.hasOwn(readingFields,'readingOpinion') && existing?.readingSheet) {
+      imported.readingSheet = typeof existing.readingSheet === 'string' ? readingFields.readingOpinion
+        : {...existing.readingSheet,text:readingFields.readingOpinion};
+    }
     imported.series = imported.saga;
     if (imported.status === 'À lire' && !imported.readingPriority) imported.readingPriority = 'Bientôt';
     if (imported.status === 'Terminé' && !imported.finishedAt && !imported.finishDateUnknown) imported.finishedAt = Date.now();
@@ -3030,6 +3034,11 @@ async function activateLibrary(root) {
           if (field in draft) changes[field] = draft[field];
         }
         if(reading.readingJournal){for(const key of ["readingJournal","readingPosition","chapter","progress"])if(key in reading)changes[key]=reading[key]}
+        if (existing.status === 'Terminé' && reading.status === 'Terminé') {
+          for (const field of ['readingStart','readingEnd','rating','coupDeCoeur','readingOpinion']) changes[field]=reading[field];
+          if (existing.readingSheet) changes.readingSheet=typeof existing.readingSheet === 'string' ? reading.readingOpinion
+            : {...existing.readingSheet,text:reading.readingOpinion};
+        }
         changes.saga = draft.series ?? existing.saga;
         changes.promesse = {...existing.promesse,...reading.promesse};
         if (folderId !== undefined) {

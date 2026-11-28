@@ -448,7 +448,11 @@
 #elp-add-book .lu-note-heading{display:none}
 #bibliotheque-app #elp-add-book[data-finished] .lu-note-heading{display:flex;margin-top:20px}
 #bibliotheque-app #elp-add-book[data-finished] .ep-status-options{display:none}
-#bibliotheque-app #elp-add-book[data-finished] .ep-finished-evaluation{grid-template-columns:minmax(0,1fr) auto;align-items:center}
+#bibliotheque-app #elp-add-book[data-finished] .ep-finished-evaluation {
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  align-items: stretch;
+  gap: 0;
+}
 #bibliotheque-app #elp-add-book[data-finished] .ep-reading-fields{gap:14px}
 
 #bibliotheque-app #elp-add-book[data-finished] .ep-status-section .ep-summary-heading {
@@ -679,4 +683,146 @@
   #bibliotheque-app #elp-add-book .repere-priorite svg { width: 13px; }
   #bibliotheque-app #elp-add-book .reperes .priorite-valeur span { gap: 2px; }
   #bibliotheque-app #elp-add-book .reperes .priorite-valeur { gap: 1px; }
+}
+
+@font-face {
+  font-family: "Italianno Fiche";
+  src: url("./fonts/italianno-fiche.ttf") format("truetype");
+  font-display: swap;
+}
+#bibliotheque-app #elp-add-book[data-finished] .ep-reading-fields {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 0;
+}
+#bibliotheque-app #elp-add-book[data-finished] .ep-reading-fields > :not(.ep-date-field) {
+  grid-column: 1 / -1;
+}
+#bibliotheque-app #elp-add-book[data-finished] .ep-date-field {
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  justify-items: center;
+  text-align: center;
+  gap: 5px;
+  padding-inline: 4px;
+}
+#bibliotheque-app #elp-add-book[data-finished] .ep-date-field[data-reading-date="finish"] {
+  border-inline-start: 1px solid var(--ep-line);
+}
+#bibliotheque-app #elp-add-book[data-finished] .ep-date-field .ep-field-label,
+#bibliotheque-app #elp-add-book[data-finished] .ep-finished-evaluation .ep-field-label {
+  font: 400 clamp(14px, 2.4cqi, 18px)/1.2 "Baskervville Formulaire", Georgia, serif;
+}
+#bibliotheque-app #elp-add-book[data-finished] .ep-date-parts {
+  width: min(100%, 17rem);
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+  gap: 0;
+}
+#bibliotheque-app #elp-add-book[data-finished] .ep-date-parts .ep-picker:first-child {
+  grid-column: 1 / -1;
+}
+#bibliotheque-app #elp-add-book[data-finished] .ep-date-parts .ep-picker-trigger {
+  border: 0;
+  background: transparent;
+  min-block-size: 44px;
+  padding-inline: 4px;
+  font: 400 clamp(13px, 2.4cqi, 19px)/1.15 "Baskervville Formulaire", Georgia, serif;
+}
+#bibliotheque-app #elp-add-book[data-finished] .ep-date-parts .ep-picker:nth-child(2) [data-value] { justify-self: end; }
+#bibliotheque-app #elp-add-book[data-finished] .ep-date-parts .ep-picker:nth-child(3) [data-value] { justify-self: start; }
+#bibliotheque-app #elp-add-book[data-finished] .ep-date-parts .ep-picker:nth-child(-n+2) .ep-picker-chevron { display: none; }
+#bibliotheque-app #elp-add-book[data-finished] .ep-date-parts [data-date-part="day"] {
+  font: 400 clamp(33px, 7cqi, 49px)/1 "Instrument Serif Formulaire", Georgia, serif;
+}
+#bibliotheque-app #elp-add-book[data-finished] .ep-date-parts [data-date-part="day"]:hover,
+#bibliotheque-app #elp-add-book[data-finished] .ep-date-parts [data-picker][aria-expanded="true"] {
+  color: var(--ep-menu-accent);
+}
+#bibliotheque-app #elp-add-book[data-finished] .ep-date-parts .ep-picker-list { inset-inline: auto; }
+#bibliotheque-app #elp-add-book[data-finished] .ep-date-parts .ep-picker:last-child .ep-picker-list { inset-inline-end: 0; }
+#bibliotheque-app #elp-add-book[data-finished] .ep-rating-field {
+  padding-inline: 2px clamp(3px, 2cqi, 15px);
+  align-content: start;
+}
+#bibliotheque-app #elp-add-book[data-finished] .ep-rating-controls {
+  grid-template-columns: minmax(21px, 1fr) minmax(0, 5fr) minmax(21px, 1fr);
+  inline-size: min(100%, 280px);
+}
+#bibliotheque-app #elp-add-book[data-finished] .ep-rating-step span {
+  inline-size: min(100%, 22px);
+  block-size: 22px;
+}
+#bibliotheque-app #elp-add-book[data-finished] .ep-favorite-switch {
+  border-inline-start: 1px solid var(--ep-line);
+  align-content: start;
+  padding-inline: 5px;
+}
+#bibliotheque-app #elp-add-book[data-finished] .ep-switch-target {
+  color: var(--ep-menu-accent);
+  min-block-size: max(44px, var(--ep-field-height));
+  width: 52px;
+  justify-self: center;
+}
+#bibliotheque-app #elp-add-book[data-finished] .ep-switch-target svg {
+  width: clamp(31px, 7cqi, 44px);
+  height: auto;
+}
+#bibliotheque-app #elp-add-book[data-finished] [data-favorite]:checked + .ep-switch-target svg {
+  fill: var(--ep-pressed);
+  stroke-width: 1.65;
+}
+#bibliotheque-app #elp-add-book[data-finished] [data-favorite]:checked + .ep-switch-target svg path[stroke="none"] {
+  fill: color-mix(in srgb, var(--ep-menu-accent) 40%, var(--ep-pressed));
+}
+#bibliotheque-app #elp-add-book[data-finished] .ep-finished-opinion {
+  min-inline-size: 0;
+  margin-block-start: 12px;
+}
+#bibliotheque-app #elp-add-book[data-finished] .ep-opinion-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+#bibliotheque-app #elp-add-book[data-finished] .ep-opinion-ink {
+  inline-size: 22px;
+  block-size: 22px;
+  background: url("./art/reading-sheet/ink.webp") center / contain no-repeat;
+}
+#bibliotheque-app #elp-add-book[data-theme="dark"][data-finished] .ep-opinion-ink {
+  background-image: url("./art/reading-sheet/ink-night.webp");
+}
+#bibliotheque-app #elp-add-book[data-finished] .ep-opinion-box {
+  --opinion-line: 32px;
+  display: grid;
+  min-inline-size: 0;
+  border: 1px solid var(--ep-line);
+  border-radius: 12px;
+}
+#bibliotheque-app #elp-add-book[data-finished] .ep-opinion-box > * {
+  grid-area: 1 / 1;
+  box-sizing: border-box;
+  inline-size: 100%;
+  min-inline-size: 0;
+  min-block-size: calc(var(--opinion-line) * 3 + 24px);
+  padding: 12px clamp(13px, 3cqi, 21px);
+  margin: 0;
+  border: 0;
+  font: 400 clamp(26px, 4.8cqi, 32px)/var(--opinion-line) "Italianno Fiche", Georgia, serif;
+  letter-spacing: normal;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+#bibliotheque-app #elp-add-book[data-finished] .ep-opinion-mirror {
+  visibility: hidden;
+  pointer-events: none;
+}
+#bibliotheque-app #elp-add-book[data-finished] [data-reading-opinion] {
+  resize: none;
+  overflow: hidden;
+  border-radius: inherit;
+  color: var(--ep-title);
+  background: radial-gradient(circle at 1px calc(100% - 3px), var(--ep-line) 1px, transparent 1.15px)
+    content-box 0 0 / 5px var(--opinion-line) repeat;
+}
+#bibliotheque-app #elp-add-book[data-finished] .ep-opinion-box:focus-within {
+  outline: 1px solid var(--ep-menu-accent);
 }

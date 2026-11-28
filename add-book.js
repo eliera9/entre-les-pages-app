@@ -121,6 +121,7 @@ function mountAddBook(stage, {initialBook, engine, folderOptions, initialFolder,
       return [year,year];
     });
     let date={day:"",month:"",year:""};
+    let original;
 
     function monthLength() {
       return date.month ? new Date(Date.UTC(Number(date.year) || 2000,Number(date.month),0)).getUTCDate() : 31;
@@ -134,6 +135,7 @@ function mountAddBook(stage, {initialBook, engine, folderOptions, initialFolder,
       for (const button of buttons) {
         const part=button.dataset.datePart;
         setOptions(button,[["",datePartLabels[part],"Laisser vide"],...parts[part]],date[part],value=>{
+          original=undefined;
           date[part]=value;
           const invalidDay=Number(date.day)>monthLength();
           if (invalidDay) date.day="";
@@ -143,17 +145,25 @@ function mountAddBook(stage, {initialBook, engine, folderOptions, initialFolder,
         });
       }
     }
-    function clear() {
+    function set(value) {
+      original=value;
+      const iso=typeof value==="string" && value.match(/^(\d{4})-(\d{2})-(\d{2})(?:$|T)/);
+      const source=iso ? {year:iso[1],month:iso[2],day:iso[3]} : value;
       date={day:"",month:"",year:""};
+      if (source && !source.unknown) {
+        for (const part of Object.keys(date)) {
+          if (Number(source[part])>0) date[part]=String(Number(source[part]));
+        }
+      }
       feedback.textContent="";
       feedback.hidden=true;
       render();
     }
     function parts() {
-      return Object.values(date).some(Boolean) ? {...date} : null;
+      return original !== undefined ? original : Object.values(date).some(Boolean) ? {...date} : null;
     }
 
-    return {clear,parts};
+    return {set,parts};
   }
 
   function mountRating(following) {
@@ -183,7 +193,7 @@ function mountAddBook(stage, {initialBook, engine, folderOptions, initialFolder,
         const step=Number(control.dataset.ratingStep);
         control.setAttribute("aria-disabled",String(step<0 ? score===0 : score===5));
       }
-      status.textContent=score ? numbers.format(score)+" sur 5" : "Note non renseignée";
+      status.textContent=score ? " · "+numbers.format(score)+" sur 5" : " · sur 5";
     }
 
     for (const control of controls) {
@@ -211,7 +221,7 @@ function mountAddBook(stage, {initialBook, engine, folderOptions, initialFolder,
     });
 
     return {
-      clear:()=>setScore(0),
+      set:value=>setScore(Number(value) || 0),
       value:()=>score || null,
     };
   }
@@ -226,6 +236,10 @@ function mountAddBook(stage, {initialBook, engine, folderOptions, initialFolder,
     const finishDate=mountReadingDate(panel.querySelector('[data-reading-date="finish"]'),setOptions);
     const rating=mountRating(following);
     const favorite=following.querySelector("[data-favorite]");
+    const opinion=following.querySelector("[data-reading-opinion]");
+    const mirror=following.querySelector("[data-opinion-mirror]");
+    const resizeOpinion=()=>{mirror.textContent=opinion.value+" ";};
+    opinion.addEventListener("input",resizeOpinion);
     const units=[["page","Page"],["chapter","Chapitre"],["percent","Pourcentage"]];
     let unit="page";
     let progressByUnit={};
@@ -262,28 +276,39 @@ function mountAddBook(stage, {initialBook, engine, folderOptions, initialFolder,
       statusChosen=false;
       renderStatus();
       progress.value="";
-      startDate.clear();
-      finishDate.clear();
-      rating.clear();
-      favorite.checked=false;
+      setFinishedDetails({});
       progressByUnit={};
       selectUnit("page");
     }
 
 
+    function setFinishedDetails(book) {
+      startDate.set(book.readingStart);
+      finishDate.set(book.readingEnd);
+      rating.set(book.rating);
+      favorite.checked=book.coupDeCoeur===true;
+      const sheet=book.readingSheet;
+      opinion.value=(typeof sheet==="string" ? sheet : sheet?.text) ?? book.readingOpinion ?? "";
+      resizeOpinion();
+    }
+
     function values() {
       const completed=selectedStatus==="finished";
+      const draftOpinion=opinion.value.trim();
       if (selectedStatus==="reading" && !progress.reportValidity()) return null;
       return {
         statusChosen,
         status:{"to-read":"À lire",reading:"En cours",finished:"Terminé"}[selectedStatus],
         ...(selectedStatus!=="to-read" ? {readingStart:startDate.parts()} : {}),
         ...(selectedStatus==="reading" && progress.value!=="" ? {readingPosition:{unit,value:Number(progress.value)}} : {}),
-        ...(completed ? {readingEnd:finishDate.parts(),rating:rating.value(),coupDeCoeur:favorite.checked} : {}),
+        ...(completed ? {
+          readingEnd:finishDate.parts(),rating:rating.value(),coupDeCoeur:favorite.checked,
+          ...(initialBook || draftOpinion ? {readingOpinion:draftOpinion} : {})
+        } : {}),
       };
     }
 
-    return {clear,values};
+    return {clear,values,setFinishedDetails};
   }
 
   const meta=globalThis.BookMetadata;
@@ -1513,6 +1538,10 @@ function mountAddBook(stage, {initialBook, engine, folderOptions, initialFolder,
     completedMetadata.add(draft);
     openBook(draft,"digital",null);
     if(draft.status==='En cours')following.querySelector('[name="ep-statut-lecture"][value="reading"]').click();
+    if(draft.status==='Terminé'){
+      readingFields.setFinishedDetails(draft);
+      following.querySelector('[name="ep-statut-lecture"][value="finished"]').click();
+    }
   }else showStep("digital",false);
   refreshIcons();
   exit.focus({preventScroll:true});

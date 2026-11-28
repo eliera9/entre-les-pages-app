@@ -174,7 +174,7 @@
         title:string(book.title), author:string(book.author), date:{...dateFor(book)},
         rating:Number.isFinite(Number(book.rating)) ? Math.min(5,Math.max(0,Number(book.rating))) : 0,
         favorite:book.coupDeCoeur===true,
-        text:typeof raw==='string' ? raw : string(data.text),
+        text:typeof raw==='string' ? raw : string(data.text ?? book.readingOpinion),
         moods:Array.isArray(data.moods) ? data.moods.filter(value=>typeof value==='string') : [],
         characters:people.length ? people : [newCharacter('Mon personnage préféré'),newCharacter('Le personnage que j’ai le moins aimé')],
         passages:passages.length ? passages : [newPassage()],
