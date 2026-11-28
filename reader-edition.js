@@ -241,3 +241,41 @@ function formatRemainingReadingTime(minutes) {
   if (!hours) return remainder+' min';
   return hours+' h'+(remainder?' '+String(remainder).padStart(2,'0')+' min':'');
 }
+
+function createReadingPace() {
+  const key = 'elp-rythme-lecture-v1';
+  let words = 0, minutes = 0, samples = 0, previous;
+  try {
+    const stored = JSON.parse(localStorage.getItem(key) || '{}');
+    if (stored.words > 0 && stored.minutes > 0 && Number.isFinite(stored.words + stored.minutes)) {
+      ({words, minutes} = stored);
+      samples = Math.min(10, Number(stored.samples) || 0);
+    }
+  } catch {}
+
+  function observe(position, totalWords, forward) {
+    if (document.hidden) { previous = undefined; return; }
+    const now = performance.now();
+    const last = previous;
+    previous = {position, time:now};
+    if (!forward || !last) return;
+    const elapsed = now - last.time;
+    const read = (position - last.position) * totalWords;
+    const rate = read * 60000 / elapsed;
+    if (elapsed < 3000 || elapsed > 300000 || rate < 30 || rate > 900 || !Number.isFinite(rate)) return;
+    // Give more weight to recent pages so the estimate follows changes in pace.
+    words = words * .92 + read;
+    minutes = minutes * .92 + elapsed / 60000;
+    samples = Math.min(10, (Number(samples) || 0) + 1);
+    try { localStorage.setItem(key, JSON.stringify({words, minutes, samples})); } catch {}
+  }
+
+  return {
+    observe,
+    pause() { previous = undefined; },
+    remaining(remainingWords) {
+      if (samples < 3 || !(minutes > 0) || !(words > 0) || !Number.isFinite(remainingWords)) return null;
+      return Math.max(1, Math.ceil(remainingWords * minutes / words));
+    }
+  };
+}

@@ -956,15 +956,47 @@ html:has(#bibliotheque-app .reading-edp:not([hidden])) {scrollbar-gutter:auto; o
 #bibliotheque-app .reading-edp .livre :is(.pied,.pied-milieu,.zone-piste) {
   border:0; outline:0; box-shadow:none; background:transparent;
 }
-#bibliotheque-app .reading-edp .livre .pied .progres {height:4px;border:0;border-radius:0;overflow:visible}
-#bibliotheque-app .reading-edp .livre .rempli {position:relative;border-radius:0}
-#bibliotheque-app .reading-edp .livre .rempli::after {
-  content:"";position:absolute;right:0;top:50%;transform:translate(50%,-50%);
-  width:12px;height:12px;border-radius:50%;background:var(--trait-lu);pointer-events:none;
+#bibliotheque-app .reading-edp .livre .pied .progres {
+  height:6px;border:0;border-radius:999px;overflow:visible;
+}
+#bibliotheque-app .reading-edp .livre .rempli {border-radius:inherit}
+#bibliotheque-app .reading-edp .livre .pied .progres::after {
+  content:"";position:absolute;
+  left:clamp(7px,var(--progress,0%),calc(100% - 7px));top:50%;
+  transform:translate(-50%,-50%);
+  width:14px;height:10px;border-radius:999px;background:var(--accent);pointer-events:none;
+}
+#bibliotheque-app .reading-edp .livre .zone-piste:has(input:active) .progres::after {
+  width:19px;height:12px;
 }
 #bibliotheque-app .reading-edp .livre .pied .trait-chap,
 #bibliotheque-app .reading-edp .livre[data-explore] .zone-piste::after {display:none}
 #bibliotheque-app .reading-edp .livre .zone-piste:focus-within {outline:0}
-#bibliotheque-app .reading-edp .livre .zone-piste:has(input:focus-visible) .rempli::after {
+#bibliotheque-app .reading-edp .livre .zone-piste:has(input:focus-visible) .progres::after {
   outline:2px solid var(--accent);outline-offset:2px;
+}
+#bibliotheque-app .reading-edp .livre .chiffres {
+  grid-template-columns:repeat(3,minmax(0,1fr));
+  align-items:baseline;
+  margin-top:6px;
+  font-size:clamp(13px,2.15vw,18px);
+}
+#bibliotheque-app .reading-edp .livre .nombre {
+  grid-area:1 / 1 / 2 / -1;
+  margin-inline:3em;
+  text-align:center;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+}
+#bibliotheque-app .reading-edp .livre .pct {grid-area:1 / 3;white-space:nowrap}
+#bibliotheque-app .reading-edp .livre .commandes-lecture::after {
+  content:"";position:absolute;inset-inline:0;bottom:-2px;height:1px;background:var(--piste);
+}
+#bibliotheque-app .reading-edp .livre .commandes-lecture .pastille > span,
+#bibliotheque-app .reading-edp .livre .bascule-pages > span {
+  width:var(--nav-disc);height:var(--nav-disc);
+}
+#bibliotheque-app .reading-edp .livre :is(.commandes-lecture,.bascule-pages) :is(svg,.line-art) {
+  width:var(--nav-icon);height:var(--nav-icon);
 }

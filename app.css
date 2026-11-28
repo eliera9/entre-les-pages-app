@@ -2147,8 +2147,8 @@ body { margin: 0; }
 /* Tablette, toute l'app : barres du haut et du bas plus grandes, comme les autres apps */
 #app-lecture #bibliotheque-app:has([data-other-view]:not([hidden])) :is(.acc-goal, .acc-hello) { display: none; }
 #app-lecture #bibliotheque-app[data-format="tablet"] .toolbar .round { inline-size: 54px; block-size: 54px; flex-basis: 54px; }
-#app-lecture #bibliotheque-app[data-format="tablet"] .toolbar .round::before { inline-size: 50px; block-size: 50px; }
-#app-lecture #bibliotheque-app[data-format="tablet"] .toolbar .round :is(svg, i) { inline-size: 27px; block-size: 27px; }
+#app-lecture #bibliotheque-app[data-format="tablet"] .toolbar .round::before { inline-size: var(--nav-disc); block-size: var(--nav-disc); }
+#app-lecture #bibliotheque-app[data-format="tablet"] .toolbar .round :is(svg, i) { inline-size: var(--nav-icon); block-size: var(--nav-icon); }
 #app-lecture #bibliotheque-app[data-format="tablet"] .toolbar-group { gap: 10px; }
 #app-lecture #bibliotheque-app[data-format="tablet"] .library-destinations button { min-height: 66px; gap: 6px; font-size: 16px; }
 #app-lecture #bibliotheque-app[data-format="tablet"] .library-destinations button svg { width: 27px; height: 27px; }
@@ -2501,3 +2501,42 @@ body { margin: 0; }
 }
 #app-lecture #bibliotheque-app .library-sheet-footer button:disabled { opacity: .56; cursor: default; }
 #app-lecture #bibliotheque-app button[data-library-apply] { background: var(--button); color: var(--button-text); border-radius: 8px; padding-inline: 17px; }
+
+/* Proportions des commandes de navigation, d’après les boutons de l’Accueil. */
+#app-lecture #bibliotheque-app {
+  --nav-disc: 34px;
+  --nav-icon: 19px;
+}
+#app-lecture #bibliotheque-app[data-format="tablet"] {
+  --nav-disc: 42px;
+  --nav-icon: 23px;
+}
+#app-lecture #bibliotheque-app[data-format] .toolbar :is(.round,.library-toggle)::before {
+  inline-size: var(--nav-disc);
+  block-size: var(--nav-disc);
+}
+#app-lecture #bibliotheque-app[data-format] .toolbar :is(.round,.library-toggle) :is(svg,i),
+#app-lecture #bibliotheque-app .library-destinations .navigation-icon {
+  inline-size: var(--nav-icon);
+  block-size: var(--nav-icon);
+}
+#app-lecture #bibliotheque-app[data-format] #elp-add-book .ep-top-nav .ep-icon-button::before {
+  inline-size: var(--nav-disc);
+  block-size: var(--nav-disc);
+}
+#app-lecture #bibliotheque-app[data-format] #elp-add-book .ep-top-nav .ep-icon-button :is(svg,i) {
+  inline-size: var(--nav-icon);
+  block-size: var(--nav-icon);
+}
+#app-lecture #bibliotheque-app[data-format] #elp-add-book .ep-top-nav .ep-close span {
+  font-size: var(--nav-icon);
+}
+#app-lecture #bibliotheque-app :is(.rs-toolbar,.rs-mobile-nav) .rs-icon {
+  inline-size: 44px;
+  block-size: 44px;
+  background: radial-gradient(circle, var(--rs-button) 0 calc(var(--nav-disc) / 2 - .5px), transparent calc(var(--nav-disc) / 2));
+}
+#app-lecture #bibliotheque-app :is(.rs-toolbar,.rs-mobile-nav) .rs-icon svg {
+  inline-size: var(--nav-icon);
+  block-size: var(--nav-icon);
+}

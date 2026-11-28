@@ -1,31 +1,8 @@
-// Vitesse de lecture : pages imprimées lues par heure, mesurée en tournant les pages dans la liseuse
-let speedLast = null;
-function trackSpeed(printedPage, percent) {
-  const now = Date.now();
-  const bookPages = Number(speedBook?.promesse?.pages || speedBook?.pages) || 0;
-  const page = Number.isFinite(printedPage) && printedPage > 0 ? printedPage : bookPages && Number.isFinite(percent) ? percent / 100 * bookPages : null;
-  if (page == null) { speedLast = null; return; }
-  const previous = speedLast;
-  speedLast = {time: now, page, book: speedBook?.id};
-  if (!previous || previous.book !== speedLast.book) return;
-  const pages = page - previous.page;
-  const elapsed = now - previous.time;
-  // Une page tournée en 3 s à 5 min compte ; au-delà, c'était une pause
-  if (pages <= 0 || pages > 5 || elapsed < 3000 || elapsed > 300000) return;
-  try {
-    const stats = JSON.parse(localStorage.getItem('elp-vitesse') || '{}');
-    stats.pages = (Number(stats.pages) || 0) + pages;
-    stats.minutes = (Number(stats.minutes) || 0) + elapsed / 60000;
-    localStorage.setItem('elp-vitesse', JSON.stringify(stats));
-  } catch {}
-}
-let speedBook = null;
-
 function mountSavedBook({editPal, folderOptions, releaseWatch, folderChoices, root, host, book, storage, engine, setReaderTheme, bookTagOptions, refreshIcons, home, startInReader, startInNote, returnToLibrary, sheetHome, searchAuthor, onSave, onRemove, onError}) {
-  speedBook = book;
-  speedLast = null;
+  const readingPace = createReadingPace();
   const scope = new AbortController();
   const on = (node, type, callback) => node.addEventListener(type, callback, {signal: scope.signal});
+  on(document,'visibilitychange', () => readingPace.pause());
   host.replaceChildren(root.querySelector('[data-saved-book-template]').content.cloneNode(true));
   host.dataset.bookId = book.id;
   const q = selector => host.querySelector(selector);
@@ -438,6 +415,7 @@ function mountSavedBook({editPal, folderOptions, releaseWatch, folderChoices, ro
 
   function stopReader() {
     readerSession++;
+    readingPace.pause();
     renderSequence++;
     closeExplorer();
     showLastLeaf();
@@ -565,7 +543,7 @@ function mountSavedBook({editPal, folderOptions, releaseWatch, folderChoices, ro
     chrome.style.setProperty('--progress',position+'%');
     const fraction = pages.printedTotal ? Number(row.number || 0)/pages.printedTotal : number/Math.max(1,previewPages.length-1);
     setText('[data-reader-percent]',Math.round(fraction*100)+' %');
-    setText('[data-reader-progress]',row.number ? row.label+' · '+row.group : row.label);
+    setText('[data-reader-progress]',row.number ? row.label+' · Aperçu' : row.label);
     if (align && explorerMode === 'grid') {
       const group = card.closest('.groupe-feuilles'), heading = group.querySelector('.rubrique');
       const top = grid.getBoundingClientRect().top;
@@ -662,6 +640,7 @@ function mountSavedBook({editPal, folderOptions, releaseWatch, folderChoices, ro
 
   function openExplorer(view,selected) {
     if (!readyToRead || !previewPages.length) return;
+    readingPace.pause();
     annotations.closeForReading();
     explorerMode = view;
     explorer.hidden = false;
@@ -843,7 +822,7 @@ function mountSavedBook({editPal, folderOptions, releaseWatch, folderChoices, ro
     viewport.hidden = false;
     resizePages();
   }
-  bindPageTurns(endPage,scope.signal,() => finished,turn,() => openExplorer('carousel'));
+  bindPageTurns(endPage,scope.signal,() => finished,turn,() => openExplorer('grid'));
 
   let fullscreenPending = false;
   function requestReaderFullscreen() {
@@ -871,7 +850,7 @@ function mountSavedBook({editPal, folderOptions, releaseWatch, folderChoices, ro
   const initializingAnnotations = annotations.initialize();
   refreshIcons();
 
-  function recordPosition(record,keepAnchor = false) {
+  function recordPosition(record,keepAnchor = false,forward = false) {
     if (!keepAnchor) {
       latestAnchor = pager.anchor();
       anchorLayout = {width:viewport.clientWidth,height:viewport.clientHeight,count:pager.count};
@@ -887,8 +866,8 @@ function mountSavedBook({editPal, folderOptions, releaseWatch, folderChoices, ro
       sampledWords += words;
     }
     const wordsPerWeight = sampledWords ? sampledWords/sampledWeight : unit() === 'page' ? 250 : .14;
-    const remainingWords = unit() === 'chapter' ? (1-done)*total : (1-done)*total*wordsPerWeight;
-    const minutes = last ? 0 : Math.max(1,Math.ceil(remainingWords/220));
+    const bookWords = unit() === 'chapter' ? total : total*wordsPerWeight;
+    const remainingWords = Math.max(0, (1-done)*bookWords);
     let location = pages.label+' '+(index+1)+'/'+pages.count;
     const info = pages.sectionInfo?.[index];
     if (info?.kind === 'matter' || (info && !pages.tocChapters.length)) {
@@ -910,15 +889,21 @@ function mountSavedBook({editPal, folderOptions, releaseWatch, folderChoices, ro
     }
     const leaf = previewPages[currentPreview()];
     const numbered = pages.printedTotal && /^\d+$/.test(leaf?.number);
-    const progressLocation = numbered ? leaf.number+' / '+pages.printedTotal : unit() === 'page' ? (index+1)+' / '+pages.count : location;
-    const label = progressLocation+' · '+formatRemainingReadingTime(minutes);
+    if (info?.cover || info?.kind === 'matter' || info?.plate) readingPace.pause();
+    else readingPace.observe(done, bookWords, forward);
+    const progressLocation = info?.cover ? 'Couverture'
+      : numbered ? 'Page '+leaf.number+' sur '+pages.printedTotal
+      : unit() === 'page' ? 'Page '+(index+1)+' sur '+pages.count : location;
+    const minutes = readingPace.remaining(remainingWords);
+    const duration = last ? 'Fin du livre' : minutes === null ? 'Estimation en cours'
+      : 'Encore env. '+formatRemainingReadingTime(minutes);
+    const label = progressLocation+' · '+duration;
     const shownPercent = numbered ? Math.round(100*Number(leaf.number)/pages.printedTotal) : percent;
     setText('[data-reader-percent]',shownPercent+' %');
     if (!explorerMode) showProgressSlider();
     setText('[data-reader-progress]',label);
     chrome.style.setProperty('--progress',shownPercent+'%');
     chrome.hidden = false;
-    trackSpeed(numbered ? Number(leaf.number) : null, percent);
     if (record) {
       const readingPosition = {unit:unit(),value:index+1,...latestAnchor,percent:shownPercent,page:numbered ? Number(leaf.number) : unit()==='page' ? index+1 : null,chapter:location.startsWith('Chapitre ') ? location.slice(9).split('/')[0] : null};
       savePosition = savePosition.then(async () => {if(await save({readingPosition}) && mode==='book')render();});
@@ -939,7 +924,7 @@ function mountSavedBook({editPal, folderOptions, releaseWatch, folderChoices, ro
     const dest = pager.number + delta;
     if (dest >= 0 && dest < pager.count) {
       pager.show(dest);
-      recordPosition(true);
+      recordPosition(true,false,delta === 1);
       slide(delta);
     } else if (index+delta >= 0 && index+delta < pages.count) {
       index += delta;
@@ -947,7 +932,7 @@ function mountSavedBook({editPal, folderOptions, releaseWatch, folderChoices, ro
     } else if (delta>0) finishBook();
   }
   const canTurn = () => !explorerMode && readyToRead && annotations.allowTurn();
-  bindPageTurns(surface,scope.signal,canTurn,turn,() => openExplorer('carousel'));
+  bindPageTurns(surface,scope.signal,canTurn,turn,() => openExplorer('grid'));
   on(reader,'keydown',event => {
     if (event.defaultPrevented || !canTurn() || event.target.closest('input,select,textarea,button,a,[contenteditable=true]') || window.getSelection()?.toString()) return;
     if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
@@ -1097,7 +1082,7 @@ function mountSavedBook({editPal, folderOptions, releaseWatch, folderChoices, ro
       chrome.hidden = false;
       pager.measure(unit(),position);
       readyToRead = true;
-      recordPosition(record || !book.readingPosition);
+      recordPosition(record || !book.readingPosition,false,direction === 1);
       slide(direction);
     } catch (error) {
       if (renderSequence !== version) return;
