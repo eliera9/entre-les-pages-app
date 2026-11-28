@@ -509,7 +509,7 @@ function mountSavedBook({editPal, folderOptions, releaseWatch, folderChoices, ro
       const breaks = pages.sectionInfo?.[position]?.pageBreaks || [];
       const chapter = pages.outline?.find(item => position >= item.position);
       return (breaks.length ? breaks : [{}]).map(entry => ({
-        position, anchor:entry.id, number:entry.number || (!pages.sectionInfo ? String(position+1) : ''), label:entry.number ? 'Page '+entry.number : label,
+        position, anchor:entry.id, cutBefore:entry.cutBefore, number:entry.number || (!pages.sectionInfo ? String(position+1) : ''), label:entry.number ? 'Page '+entry.number : label,
         group:pages.sectionInfo ? label : chapter?.label || (pages.outline?.length ? 'Ouverture du livre' : ''),
       }));
     }).flat();
@@ -543,7 +543,7 @@ function mountSavedBook({editPal, folderOptions, releaseWatch, folderChoices, ro
     const position = 100 * number / Math.max(1,previewPages.length-1);
     chrome.style.setProperty('--curseur',position+'%');
     chrome.style.setProperty('--progress',position+'%');
-    const fraction = pages.printedTotal ? Number(row.number || 0)/pages.printedTotal : number/Math.max(1,previewPages.length-1);
+    const fraction = pages.printedTotal && /^\d+$/.test(row.number) ? Number(row.number)/pages.printedTotal : position/100;
     setText('[data-reader-percent]',Math.round(fraction*100)+' %');
     setText('[data-reader-progress]',row.number ? row.label+' · Aperçu' : row.label);
     if (align && explorerMode === 'grid') {
@@ -559,13 +559,13 @@ function mountSavedBook({editPal, folderOptions, releaseWatch, folderChoices, ro
   }
 
   const previewReads = new Map();
-  const mosaicLayouts = new WeakMap();
-  const mosaicResize = new ResizeObserver(entries => {
-    for (const {target} of entries) mosaicLayouts.get(target)?.();
+  const previewLayouts = new WeakMap();
+  const previewResize = new ResizeObserver(entries => {
+    for (const {target} of entries) previewLayouts.get(target)?.();
   });
-  scope.signal.addEventListener('abort',() => mosaicResize.disconnect(),{once:true});
+  scope.signal.addEventListener('abort',() => previewResize.disconnect(),{once:true});
 
-  function renderMosaicLeaf(paper, sample, fragment, info) {
+  function renderEpubPreview(paper, sample, fragment) {
     const original = fragment.querySelector('.edition-sheet');
     let sheet = sample.firstElementChild;
     if (!sheet?.matches('.edition-sheet') || sample.childElementCount !== 1) {
@@ -578,20 +578,19 @@ function mountSavedBook({editPal, folderOptions, releaseWatch, folderChoices, ro
       text.append(...link.childNodes);
       link.replaceWith(text);
     }
-    paper.classList.add('epub-mosaic-leaf');
-    sheet.style.setProperty('--mosaic-source-width', Math.max(320,viewport.clientWidth)+'px');
-    if (info.center && !sheet.style.textAlign) sheet.style.textAlign = 'center';
+    paper.classList.add('epub-preview-leaf');
+    sheet.style.setProperty('--preview-source-width', (viewport.clientWidth || 320)+'px');
     paper.append(sheet);
 
     function fit() {
       const width = Math.max(sheet.offsetWidth,sheet.scrollWidth);
       const height = Math.max(sheet.offsetHeight,sheet.scrollHeight);
       const scale = Math.min(1,paper.clientWidth/Math.max(1,width),paper.clientHeight/Math.max(1,height));
-      if (scale > 0) sheet.style.setProperty('--mosaic-scale',String(scale));
+      if (scale > 0) sheet.style.setProperty('--preview-scale',String(scale));
     }
     for (const target of [sheet,paper]) {
-      mosaicLayouts.set(target,fit);
-      mosaicResize.observe(target);
+      previewLayouts.set(target,fit);
+      previewResize.observe(target);
     }
     fit();
   }
@@ -636,16 +635,13 @@ function mountSavedBook({editPal, folderOptions, releaseWatch, folderChoices, ro
       }).catch(() => {});
       return;
     }
-    // Cache sanitized EPUB fragments separately for the mosaic and the carousel.
-    const mosaic = explorerMode === 'grid';
-    const key = (mosaic ? 'mosaic:' : 'carousel:')+row.position;
-    let pending = previewReads.get(key);
+    let pending = previewReads.get(row.position);
     if (!pending) {
-      pending = section.read(row.position,{preview:mosaic});
-      previewReads.set(key,pending);
+      pending = section.read(row.position,{preview:true});
+      previewReads.set(row.position,pending);
       if (previewReads.size > 4) previewReads.delete(previewReads.keys().next().value);
     }
-    pending.then(async fragment => {
+    pending.then(fragment => {
       if (generation !== thumbnailGeneration || !button.isConnected) return;
       const info = section.sectionInfo[row.position];
       const range = document.createRange();
@@ -653,30 +649,17 @@ function mountSavedBook({editPal, folderOptions, releaseWatch, folderChoices, ro
       const start = markerIn(fragment,row.anchor);
       const next = previewPages[number+1];
       const end = next?.position===row.position && markerIn(fragment,next.anchor);
-      if (start && row.anchor !== info.pageBreaks?.[0]?.id) range.setStartAfter(start);
+      if (start && row.anchor !== info.pageBreaks?.[0]?.id) {
+        if (row.cutBefore) range.setStartBefore(start);
+        else range.setStartAfter(start);
+      }
       if (end) range.setEndBefore(end);
       const sample = range.cloneContents();
       if (info.plate) {
         paper.classList.add('illust');
         const img = sample.querySelector('img');
         if (img) paper.append(img);
-      } else if (mosaic) {
-        renderMosaicLeaf(paper,sample,fragment,info);
-      } else {
-        if (info.center) paper.classList.add('feuille-centree');
-        for (const link of sample.querySelectorAll('a')) link.replaceWith(...Array.from(link.childNodes));
-        const blocks = sample.querySelectorAll('h1,h2,h3,h4,h5,h6,p');
-        if (info.kind === 'body' && blocks.length && !sample.querySelector('img,ul,ol,table')) {
-          for (const block of blocks) {
-            if (!block.textContent.trim()) continue;
-            if (block.matches('h1,h2,h3,h4,h5,h6')) block.classList.add('titre-folio');
-            paper.append(block);
-          }
-        } else paper.append(sample);
-      }
-      for (const img of paper.querySelectorAll('img')) {
-        try {await img.decode(); if (generation===thumbnailGeneration && !info.cover && !mosaic) await adaptEpubIllustration(img);} catch {}
-      }
+      } else renderEpubPreview(paper,sample,fragment);
     }).catch(() => {});
   }
 
@@ -685,7 +668,7 @@ function mountSavedBook({editPal, folderOptions, releaseWatch, folderChoices, ro
     readingPace.pause();
     annotations.closeForReading();
     explorerMode = view;
-    mosaicResize.disconnect();
+    previewResize.disconnect();
     explorer.hidden = false;
     reader.dataset.explorer = view;
     viewport.inert = true;
@@ -760,7 +743,7 @@ function mountSavedBook({editPal, folderOptions, releaseWatch, folderChoices, ro
   function closeExplorer() {
     if (!explorerMode) return;
     explorerMode = '';
-    mosaicResize.disconnect();
+    previewResize.disconnect();
     thumbnailGeneration++;
     thumbnailObserver?.disconnect();
     explorer.hidden = true;
@@ -988,7 +971,7 @@ function mountSavedBook({editPal, folderOptions, releaseWatch, folderChoices, ro
     cancelAnimationFrame(layoutFrame);
     if (!readyToRead || finished || explorerMode) return;
     layoutFrame = requestAnimationFrame(() => {
-      if (!readyToRead) return;
+      if (!readyToRead || finished || explorerMode) return;
       motion?.cancel();
       pager.measure(unit(),latestAnchor,anchorLayout);
       recordPosition(false,true);

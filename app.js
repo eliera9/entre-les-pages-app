@@ -108,14 +108,29 @@ function createCoverReader({zip, getPdfEngine, createCanvas, parseXml, decodeIma
     const titles = new Map();
     const chapters = [];
     const seenDestinations = new Set();
+    const declaredPages = new Map();
+    const epubType = el => el?.getAttributeNS('http://www.idpf.org/2007/ops','type') || el?.getAttribute('epub:type') || '';
     for (const item of [nav,ncx].filter(Boolean)) {
       try {
         const path = archivePath(opfPath,item.getAttribute('href'));
         const data = await readEntry(archive,path,2 * MiB);
         if (!data) continue;
         const toc = readText(data);
-        const menu = named(toc,'nav').find(el => /(?:^|\s)toc(?:\s|$)/.test(el.getAttribute('epub:type') || '') || el.getAttribute('role') === 'doc-toc');
-        const entries = menu ? named(menu,'a') : named(toc,'navPoint');
+        const navigations = named(toc,'nav');
+        const pageList = navigations.find(el => epubType(el).split(/\s+/).includes('page-list') || el.getAttribute('role') === 'doc-pagelist');
+        for (const entry of pageList ? named(pageList,'a') : named(toc,'pageTarget')) {
+          const ref = entry.getAttribute('href') || named(entry,'content')[0]?.getAttribute('src');
+          const target = archivePath(path,ref);
+          if (!target || !ref) continue;
+          const number = (entry.getAttribute('value') || (entry.localName === 'a' ? entry : named(entry,'navLabel')[0])?.textContent || '').trim();
+          let id;
+          try { id = decodeURIComponent(ref.split('#')[1] || ''); } catch { continue; }
+          if (!number) continue;
+          if (!declaredPages.has(target)) declaredPages.set(target,new Map());
+          if (!declaredPages.get(target).has(id)) declaredPages.get(target).set(id,number);
+        }
+        const menu = navigations.find(el => epubType(el).split(/\s+/).includes('toc') || el.getAttribute('role') === 'doc-toc');
+        const entries = chapters.length ? [] : menu ? named(menu,'a') : named(toc,'navPoint');
         for (const entry of entries) {
           const ref = entry.getAttribute('href') || named(entry,'content')[0]?.getAttribute('src');
           const target = archivePath(path,ref);
@@ -131,7 +146,6 @@ function createCoverReader({zip, getPdfEngine, createCanvas, parseXml, decodeIma
           if (!titles.has(target)) titles.set(target,label);
           chapters.push({position,anchor,label});
         }
-        if (chapters.length) break;
       } catch { /* A damaged optional table of contents does not prevent reading the spine. */ }
     }
     // The spine orders documents. A title page, map or appendix can be in both the spine
@@ -143,7 +157,7 @@ function createCoverReader({zip, getPdfEngine, createCanvas, parseXml, decodeIma
     const bookTitle = normal(named(opf,'metadata')[0] && named(named(opf,'metadata')[0],'title')[0]?.textContent);
     const chapterPrefix = /^(?:chapitre|chapter|cap[ií]tulo|capitolo|kapitel)\s+([0-9]+(?:[a-z])?|[ivxlcdm]+)(?=$|[\s.:–—-])/iu;
     const namedMatter = /^(?:couverture|cover|titre|page de titre|title page|titre original|copyright|mentions l[eé]gales|d[eé]dicace|dedication|sommaire|table des mati[eè]res|contents|table of contents|carte|map|cartes|l['’]aut(?:eur|rice)|about the author|biographie|prologue|[eé]pilogue|remerciements|acknowledg(?:e)?ments|appendice|appendix|avant-propos|pr[eé]face|postface|notes|glossaire|glossary)$/iu;
-    const typeTokens = el => clean(el?.getAttributeNS('http://www.idpf.org/2007/ops','type') || el?.getAttribute('epub:type')).split(' ');
+    const typeTokens = el => clean(epubType(el)).split(' ');
     const weights = [];
     for (const [position,path] of paths.entries()) {
       if (cancelled()) throw new DOMException('Lecture fermée.','AbortError');
@@ -179,10 +193,16 @@ function createCoverReader({zip, getPdfEngine, createCanvas, parseXml, decodeIma
         (types.some(type => ['frontmatter','preamble','copyright-page','dedication','titlepage'].includes(type)) ||
          /^(?:copyright|biographie|l['’]autrice|dédicace|page de titre)$/iu.test(label)) &&
         !/^(?:sommaire|table des matières|contents|table of contents)$/iu.test(label);
-      const pageBreaks = body ? Array.from(body.querySelectorAll('[id]')).filter(el =>
-        el.getAttribute('role') === 'doc-pagebreak' || typeTokens(el).includes('pagebreak')
-      ).map(el => ({id:el.id,number:clean(el.getAttribute('aria-label') || el.getAttribute('title') || el.textContent)}))
-        .filter(entry => entry.number) : [];
+      const pageLabels = declaredPages.get(path);
+      const pageBreaks = [];
+      if (pageLabels?.has('')) pageBreaks.push({id:'',number:pageLabels.get('')});
+      for (const el of body?.querySelectorAll('[id]') || []) {
+        const declared = pageLabels?.get(el.id);
+        const marker = el.getAttribute('role') === 'doc-pagebreak' || typeTokens(el).includes('pagebreak');
+        if (!declared && !marker) continue;
+        const number = declared || clean(el.getAttribute('aria-label') || el.getAttribute('title') || el.textContent);
+        if (number) pageBreaks.push({id:el.id,number,cutBefore:!marker});
+      }
       sectionInfo.push({kind,plate:isPlate,cover,center,label,chapters:candidates,pageBreaks});
       weights.push(Math.max(1,words));
     }
