@@ -783,9 +783,16 @@
 #bibliotheque-app .pal-detail-peppers .piment-body { fill:none; }
 #bibliotheque-app .pal-detail-peppers .on .piment-body { fill:currentColor; }
 .pal-detail-nav-title { display:none; }
-#bibliotheque-app:not([data-format="phone"]):has(.pal-saved-detail:not([hidden])):not([data-book-reading]) .pal-detail-nav-title {
-  display:block; position:absolute; left:50%; transform:translateX(-50%); white-space:nowrap;
-  pointer-events:none;
+#app-lecture #bibliotheque-app[data-book-open]:not([data-format="phone"]):not([data-book-reading]):has([data-saved-book]:not([hidden]) :is([data-book-preview], .pal-saved-detail):not([hidden])) .library-main > .toolbar {
+  align-items: center;
+}
+#app-lecture #bibliotheque-app[data-book-open]:not([data-format="phone"]):not([data-book-reading]):has([data-saved-book]:not([hidden]) :is([data-book-preview], .pal-saved-detail):not([hidden])) .pal-detail-nav-title {
+  display: block;
+  position: absolute;
+  left: 50%;
+  align-self: center;
+  transform: translateX(-50%);
+  pointer-events: none;
 }
 #bibliotheque-app .toolbar [data-book-home] .pal-return-icon,
 #bibliotheque-app:has(.pal-saved-detail:not([hidden])) .toolbar [data-book-home] .pal-home-icon { display:none; }
@@ -828,16 +835,3 @@
 }
 
 .pal-detail-controls label > span { display: block; }
-#app-lecture #bibliotheque-app:not([data-format="phone"]):not([data-book-reading]):has(.pal-saved-detail:not([hidden]) .ongoing-progress) .library-main > .toolbar {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-  align-items: center;
-}
-#app-lecture #bibliotheque-app:not([data-format="phone"]):not([data-book-reading]):has(.pal-saved-detail:not([hidden]) .ongoing-progress) .pal-detail-nav-title {
-  position: static;
-  white-space: nowrap;
-  transform: none;
-}
-#app-lecture #bibliotheque-app:not([data-format="phone"]):not([data-book-reading]):has(.pal-saved-detail:not([hidden]) .ongoing-progress) .toolbar-group:last-child {
-  justify-content: flex-end;
-}
