@@ -503,20 +503,29 @@ export function renderPalDetail(root,book,save,statusChange) {
   function heading(label,art){const h=node('h2');h.innerHTML=art;h.append(document.createTextNode(label));return h;}
   if(book.summary)root.append(heading('Résumé',svg('<path d="M6 26 24 7M9 21C7 10 18 4 27 4c-1 10-7 19-18 17z"/>')),node('p','pal-detail-summary',book.summary));
   if(ongoing){
-    root.append(heading('Ma progression',svg('<path d="M8 5h15v23l-7.5-5L8 28zM25 1l1 3 3 1-3 1-1 3-1-3-3-1 3-1z"/>')));
-    const pos=book.readingPosition || {}, initial=book.readingJournal || {};
-    const tracked=Number.isFinite(pos.percent);
-    const percent=tracked ? pos.percent : initial.percent ?? book.progress;
-    const page=tracked ? pos.page : initial.page ?? (pos.unit==='page'?pos.value:null);
-    const chapter=tracked ? pos.chapter : initial.chapter ?? book.chapter ?? (pos.unit==='chapter'?pos.value:null);
-    const numbers=node('div','fiche-positions');
-    for(const [label,value] of [['Page',page],['Chapitre',chapter],['Progression',percent==null?null:percent+' %']]){
-      const col=node('div');col.append(node('small','',label),node('span','',String(value??'—')));numbers.append(col);
+    const progress = node('section','ongoing-progress');
+    const title = heading('Ma progression',svg('<path d="M16 4l3 9 9 3-9 3-3 9-3-9-9-3 9-3z"/>'));
+    progress.append(title);
+    const pos = book.readingPosition || {};
+    const initial = book.readingJournal || {};
+    const tracked = Number.isFinite(pos.percent);
+    const percent = tracked ? pos.percent : initial.percent ?? book.progress;
+    const page = tracked ? pos.page : initial.page ?? (pos.unit === 'page' ? pos.value : null);
+    const chapter = tracked ? pos.chapter : initial.chapter ?? book.chapter ?? (pos.unit === 'chapter' ? pos.value : null);
+    const numbers = node('div','progress-values');
+    for (const [label,value] of [['Page',page],['Chapitre',chapter],['Pourcentage',percent == null ? null : percent + ' %']]) {
+      const column = node('div');
+      column.append(node('div','',label),node('span','progress-value',String(value ?? '—')));
+      numbers.append(column);
     }
-    const line=node('div','fiche-track'), fill=node('div','fiche-fill');
-    fill.style.width=Math.max(0,Math.min(100,Number(percent)||0))+'%';
-    if(percent!=null) fill.append(node('span','','✦'));
-    line.append(fill);root.append(numbers,line);return;
+    const ribbon = node('div','progress-ribbon');
+    const level = Math.max(0, Math.min(100, Number(percent) || 0));
+    ribbon.style.setProperty('--reading-percent', level + '%');
+    ribbon.setAttribute('aria-hidden','true');
+    ribbon.append(node('div','progress-fill'));
+    progress.append(numbers,ribbon);
+    root.append(progress);
+    return;
   }
   const promise=book.promesse || {},rows=node('div','pal-detail-rows');
   for(const slide of [...SLIDES,SPICE_SLIDE]){

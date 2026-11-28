@@ -555,7 +555,7 @@ function mountAddBook(stage, {initialBook, engine, folderOptions, initialFolder,
     promesseForm.setVisible(pile);
     if (pile && currentBook) pendingPromesse=promesseForm.prefill(currentBook,prepareMetadata(currentBook));
   }
-  const analysisModule=import("./promesse-form.js?v=promesse-litteraire-1");
+  const analysisModule=import("./promesse-form.js?v=ruban-satine-1");
   const formReady=analysisModule.then(module=>{
     if (signal.aborted) return;
     promesseForm=module.mountPromesse(promesseSection,{signal,onPages(book,pages) {
@@ -642,7 +642,7 @@ function mountAddBook(stage, {initialBook, engine, folderOptions, initialFolder,
   }
   const journalHost=document.createElement('section');
   summaryFrame.after(journalHost);
-  const journal=mountReadingJournal(journalHost,signal);
+  const journal=mountReadingJournal(journalHost);
   const confirmZone=addButton.closest('.ep-confirm-zone');
   const confirmAnchor=document.createComment('confirmation');
   confirmZone.before(confirmAnchor);
