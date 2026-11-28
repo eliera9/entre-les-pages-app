@@ -206,7 +206,7 @@ html.qz-lock, html.qz-lock body { overflow: hidden; }
   inline-size: 54px;
   block-size: 54px;
   border-radius: 50%;
-  background: light-dark(#e4ddea, #34303e);
+  background: var(--tint);
   color: light-dark(#534762, #c4bdd8);
 }
 #bibliotheque-app .reading-mood-art::before {
