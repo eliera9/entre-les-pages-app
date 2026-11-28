@@ -943,16 +943,7 @@ html:has(#bibliotheque-app .reading-edp:not([hidden])) {scrollbar-gutter:auto; o
 #bibliotheque-app .reading-edp .livre .fac-simile .titre-folio {font:400 1.45em/1.2 "Playfair Lecture",Georgia,serif;margin:1.8em 0 1em;text-transform:capitalize}
 #bibliotheque-app .reading-edp .livre .fac-simile .titre-folio span {font:inherit}
 
-/* Reading margins and persistent progress control. */
-#bibliotheque-app .reading-edp .livre .page[data-page-kind=body] {
-  padding-block: max(91px, env(safe-area-inset-top)) 13px;
-}
-@media (min-width:600px) and (min-height:500px) {
-  #bibliotheque-app .reading-edp .livre .page[data-page-kind=body] {
-    padding-block: max(142px, env(safe-area-inset-top)) 23px;
-  }
-}
-#bibliotheque-app .reading-edp .livre .page[data-page-kind=body] .leaf-heading {padding-top:0}
+/* Persistent progress control. */
 #bibliotheque-app .reading-edp .livre :is(.pied,.pied-milieu,.zone-piste) {
   border:0; outline:0; box-shadow:none; background:transparent;
 }
@@ -1041,4 +1032,29 @@ html:has(#bibliotheque-app .reading-edp:not([hidden])) {scrollbar-gutter:auto; o
 }
 #bibliotheque-app .reading-edp .livre .epub-preview-leaf .edition-sheet p {
   font:inherit;color:inherit;margin:0 0 1em;
+}
+
+/* Reading margins sit inside the available area, including when the tools are open. */
+#bibliotheque-app .reading-edp .livre {
+  --lecture-laterale:clamp(16px,5.65vw,24px);
+  --lecture-haut:18px;
+  --lecture-bas:14px;
+}
+#bibliotheque-app .reading-edp:not([data-rail-open]) .livre .reading-column:not(:has([data-page-kind=plate])) {right:0}
+#bibliotheque-app .reading-edp .livre .reading-column > .page:is([data-page-kind=body],[data-page-kind=matter],[data-page-kind=pdf]) {
+  padding:calc(var(--haut) + 46px + var(--lecture-haut)) var(--lecture-laterale) var(--lecture-bas);
+}
+#bibliotheque-app .reading-edp .livre .reading-column > .page[data-with-margin-reperes] {
+  padding-inline-start:max(var(--lecture-laterale),var(--repere-margin-width));
+}
+#bibliotheque-app .reading-edp .livre .leaf-heading {padding-top:0}
+#bibliotheque-app .reading-edp .livre .edition-heading-number {
+  position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);margin:0;
+}
+@media (min-width:600px) and (min-height:500px) {
+  #bibliotheque-app .reading-edp .livre {
+    --lecture-laterale:clamp(30px,5.25vw,56px);
+    --lecture-haut:32px;
+    --lecture-bas:20px;
+  }
 }

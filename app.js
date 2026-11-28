@@ -156,8 +156,16 @@ function createCoverReader({zip, getPdfEngine, createCanvas, parseXml, decodeIma
     const normal = value => clean(value).normalize('NFD').replace(/\p{M}/gu,'').toLowerCase();
     const bookTitle = normal(named(opf,'metadata')[0] && named(named(opf,'metadata')[0],'title')[0]?.textContent);
     const chapterPrefix = /^(?:chapitre|chapter|cap[ií]tulo|capitolo|kapitel)\s+([0-9]+(?:[a-z])?|[ivxlcdm]+)(?=$|[\s.:–—-])/iu;
+    const chapterNumber = value => {
+      const label = clean(value);
+      const prefixed = label.match(chapterPrefix);
+      const bare = label.replace(/\.$/u,'');
+      return prefixed?.[1] || (/^(?:[0-9]+[a-z]?|[IVXLCDM]+)$/u.test(bare) ? bare : '');
+    };
+    const publisherMatter = /^(?:r[eé]seaux sociaux|suivez[-‑]nous(?: sur les r[eé]seaux sociaux)?|social media|follow us(?: on social media)?|[aà] propos de l['’][eé]diteur|du m[eê]me auteur|de la m[eê]me autrice|dans la m[eê]me collection|also by(?: the author)?)[.!]?$/iu;
     const namedMatter = /^(?:couverture|cover|titre|page de titre|title page|titre original|copyright|mentions l[eé]gales|d[eé]dicace|dedication|sommaire|table des mati[eè]res|contents|table of contents|carte|map|cartes|l['’]aut(?:eur|rice)|about the author|biographie|prologue|[eé]pilogue|remerciements|acknowledg(?:e)?ments|appendice|appendix|avant-propos|pr[eé]face|postface|notes|glossaire|glossary)$/iu;
     const typeTokens = el => clean(epubType(el)).split(' ');
+    let legacyChapterCount = 0;
     const weights = [];
     for (const [position,path] of paths.entries()) {
       if (cancelled()) throw new DOMException('Lecture fermée.','AbortError');
@@ -169,7 +177,7 @@ function createCoverReader({zip, getPdfEngine, createCanvas, parseXml, decodeIma
           const doc = readText(data);
           body = named(doc,'body')[0];
           if (body) {
-            heading = clean(body.querySelector('h1,h2')?.textContent);
+            heading = clean(body.querySelector('h1,h2,h3,h4,h5,h6')?.textContent);
             title = clean(named(doc,'title')[0]?.textContent);
             const primary = body.querySelector('section,article,nav');
             types = [...typeTokens(body),...typeTokens(primary)];
@@ -180,13 +188,38 @@ function createCoverReader({zip, getPdfEngine, createCanvas, parseXml, decodeIma
       const label = clean(inToc[0]?.label || heading || (normal(title) !== bookTitle && title) || '');
       const semanticMatter = types.some(t => /^(?:cover|frontmatter|backmatter|preamble|titlepage|copyright-page|dedication|toc|appendix|acknowledgments|colophon|prologue|epilogue|preface|part)$/.test(t));
       const explicit = types.includes('chapter') || chapterPrefix.test(label);
-      const isMatter = !explicit && (semanticMatter || namedMatter.test(label));
+      // Keep the previous annotation keys even when a publisher page leaves the chapter index.
+      const wasMatter = !explicit && (semanticMatter || namedMatter.test(label));
       const entries = inToc.filter(entry => !namedMatter.test(clean(entry.label)));
       const isPlate = !!body && words === 0 && [...body.getElementsByTagName('*')].filter(el => ['img','image'].includes(el.localName)).length === 1;
-      const kind = isMatter || isPlate && !explicit && !entries.length ? 'matter' : 'body';
-      const candidates = kind === 'body' ? entries : [];
-      if (!candidates.length && kind === 'body' && (explicit || !ordered.length && (heading || label))) {
-        candidates.push({position,anchor:'',label:heading || label});
+      const legacy = wasMatter || (isPlate && !explicit && !entries.length) ? [] : entries.slice();
+      if (!legacy.length && !wasMatter && (explicit || !ordered.length && (heading || label))) {
+        legacy.push({position,anchor:'',label:heading || label});
+      }
+      const legacyKeys = new Map();
+      for (const entry of legacy) {
+        legacyChapterCount++;
+        legacyKeys.set(entry.anchor,entry === legacy[0] ? '' : '@'+legacyChapterCount);
+      }
+      const headings = [...body?.querySelectorAll('h1,h2,h3,h4,h5,h6') || []];
+      const headingById = new Map([...body?.querySelectorAll('[id]') || []].map(node => [node.id,node]));
+      const isMatter = publisherMatter.test(label) || publisherMatter.test(heading) ||
+        (!explicit && !chapterNumber(heading) && (semanticMatter || namedMatter.test(label)));
+      const kind = isMatter || (isPlate && !explicit && !entries.length) ? 'matter' : 'body';
+      const sourceEntries = entries.length ? entries : (explicit || heading || label) ? [{position,anchor:'',label:heading || label}] : [];
+      const candidates = [];
+      if (kind === 'body') {
+        for (const entry of sourceEntries) {
+          if (publisherMatter.test(clean(entry.label))) continue;
+          const anchor = entry.anchor && headingById.get(entry.anchor);
+          if (entry.anchor && !anchor) continue;
+          const opening = anchor ? (anchor.closest('h1,h2,h3,h4,h5,h6') || anchor.querySelector('h1,h2,h3,h4,h5,h6')) : headings[0];
+          const headingLabel = clean(opening?.textContent);
+          const printedNumber = chapterNumber(headingLabel) || chapterNumber(entry.label);
+          const displayLabel = printedNumber ? 'Chapitre '+printedNumber : headingLabel || clean(entry.label);
+          const noteKey = 'note-chapter-'+(position+1)+(legacyKeys.get(entry.anchor) ?? (candidates.length ? '@'+entry.anchor : ''));
+          candidates.push({...entry,printedNumber,displayLabel,noteKey});
+        }
       }
       const cover = types.includes('cover') || /^(?:couverture|cover)$/iu.test(label);
       const center = kind === 'matter' && !isPlate && !types.includes('toc') &&
@@ -208,10 +241,6 @@ function createCoverReader({zip, getPdfEngine, createCanvas, parseXml, decodeIma
     }
     const printedTotal = sectionInfo.reduce((last,info) => Math.max(last,...info.pageBreaks.map(item => Number(item.number)||0)),0);
     const tocChapters = sectionInfo.flatMap(info => info.chapters);
-    tocChapters.forEach((chapter,i) => {
-      chapter.number=i+1;
-      chapter.printedNumber=clean(chapter.label).match(chapterPrefix)?.[1] || String(i+1);
-    });
     const language = named(opf,'language')[0]?.textContent?.trim();
     const editionStyles = createEpubEditionStyles(async (path,ref,cache,parse) => {
       const file = archivePath(path,ref);
@@ -225,7 +254,7 @@ function createCoverReader({zip, getPdfEngine, createCanvas, parseXml, decodeIma
       const doc = readText(data);
       const body = named(doc, 'body')[0];
       if (!body) throw Error('Ce chapitre est illisible.');
-      const heading = [...body.getElementsByTagName('*')].find(node => /^h[12]$/i.test(node.localName));
+      const heading = [...body.getElementsByTagName('*')].find(node => /^h[1-6]$/i.test(node.localName));
       chapterTitles[index] = heading?.textContent?.trim().slice(0,180) || titles.get(paths[index]) || named(doc,'title')[0]?.textContent?.trim().slice(0,180) || '';
       const fragment = document.createDocumentFragment();
       const info = sectionInfo[index];

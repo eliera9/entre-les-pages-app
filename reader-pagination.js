@@ -74,7 +74,7 @@ function createReaderPagination(viewport, content, annotations) {
     get done(){return Number.isFinite(end) && textLength ? end/textLength : (number+1)/count;}};
 }
 
-function bindPageTurns(surface,signal,canTurn,turn,onCenter) {
+function bindPageTurns(surface,signal,canTurn,turn) {
   let pointer;
   const interactive = 'button,a,select,input,textarea,[contenteditable=true],[role=button],[data-linked-mark],[data-annotation-id]';
   const selected = () => Boolean(window.getSelection()?.toString());
@@ -98,6 +98,5 @@ function bindPageTurns(surface,signal,canTurn,turn,onCenter) {
     const bounds = surface.getBoundingClientRect();
     const part = (event.clientX-bounds.left)/bounds.width;
     if (part <= .25 || part >= .75) turn(part <= .25 ? -1 : 1);
-    else onCenter?.();
   });
 }
