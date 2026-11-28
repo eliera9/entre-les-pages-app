@@ -1000,3 +1000,45 @@ html:has(#bibliotheque-app .reading-edp:not([hidden])) {scrollbar-gutter:auto; o
 #bibliotheque-app .reading-edp .livre :is(.commandes-lecture,.bascule-pages) :is(svg,.line-art) {
   width:var(--nav-icon);height:var(--nav-icon);
 }
+
+#bibliotheque-app .reading-edp .livre[data-explore="grid"] .explorateur {
+  grid-template-rows:calc(139px + var(--haut)) minmax(0,1fr) 51px calc(62px + var(--pied));
+}
+#bibliotheque-app .reading-edp .livre[data-explore="grid"] .en-tete-pages {
+  gap:8px;padding-block-end:12px;
+}
+#bibliotheque-app .reading-edp .livre[data-explore="grid"] .en-tete-pages h2 {
+  font:400 clamp(24px,4.4vw,34px)/1.1 "Instrument Serif Formulaire",Georgia,serif;
+}
+#bibliotheque-app .reading-edp .livre[data-explore="grid"] [data-preview-subtitle] {
+  max-width:min(90%,36em);padding:.4em 1.35em;border-radius:999px;
+  text-align:center;overflow-wrap:anywhere;
+  background:var(--tint);color:var(--encre);
+}
+#bibliotheque-app .reading-edp .livre .rangees:not(:has(> :nth-child(4))) {
+  --mosaic-cols:3;--mosaic-gap:12px;
+  display:flex;justify-content:center;
+}
+#bibliotheque-app .reading-edp .livre .rangees:not(:has(> :nth-child(4))) > .apercu-page {
+  flex:0 0 calc((100% - (var(--mosaic-cols) - 1) * var(--mosaic-gap)) / var(--mosaic-cols));
+}
+@media (min-width:600px) and (min-height:500px) {
+  #bibliotheque-app .reading-edp .livre .rangees:not(:has(> :nth-child(4))) {
+    --mosaic-cols:4;--mosaic-gap:15px;
+  }
+}
+#bibliotheque-app .reading-edp .livre .fac-simile.epub-mosaic-leaf {
+  font:400 var(--reader-body-size)/1.45 "Alegreya Lecture",Georgia,serif;
+  text-align:start;hyphens:manual;
+}
+#bibliotheque-app .reading-edp .livre .epub-mosaic-leaf > .edition-sheet {
+  position:absolute;top:50%;left:50%;width:var(--mosaic-source-width);
+  transform:translate(-50%,-50%) scale(var(--mosaic-scale,0));
+  box-sizing:border-box;display:flow-root;
+}
+#bibliotheque-app .reading-edp .livre .epub-mosaic-leaf .edition-sheet img {
+  width:auto;height:auto;max-width:100%;max-height:none;margin:0;display:inline-block;
+}
+#bibliotheque-app .reading-edp .livre .epub-mosaic-leaf .edition-sheet p {
+  font:inherit;color:inherit;margin:0 0 1em;
+}

@@ -199,7 +199,7 @@ function createCoverReader({zip, getPdfEngine, createCanvas, parseXml, decodeIma
       if (!cache.has(file)) cache.set(file,readEntry(archive,file,512*1024).then(bytes => bytes ? parse(utf8.decode(bytes)) : []).catch(() => []));
       return cache.get(file);
     });
-    return {count:paths.length,chapterTitles,weights,tocChapters,sectionInfo,printedTotal,language,async read(index) {
+    return {count:paths.length,chapterTitles,weights,tocChapters,sectionInfo,printedTotal,language,async read(index,{preview=false}={}) {
       const data = await readEntry(archive, paths[index], 10 * MiB);
       if (!data) throw Error('Ce chapitre est introuvable.');
       const doc = readText(data);
@@ -209,11 +209,11 @@ function createCoverReader({zip, getPdfEngine, createCanvas, parseXml, decodeIma
       chapterTitles[index] = heading?.textContent?.trim().slice(0,180) || titles.get(paths[index]) || named(doc,'title')[0]?.textContent?.trim().slice(0,180) || '';
       const fragment = document.createDocumentFragment();
       const info = sectionInfo[index];
-      const applyEdition = await editionStyles(doc,paths[index],info);
+      const applyEdition = await editionStyles(doc,paths[index],{...info,preview});
       const frame = document.createElement('div');
       frame.className='edition-sheet';
       if (info.center) frame.dataset.editionCenter='';
-      if (info.kind === 'matter' && !info.plate) applyEdition(body,frame);
+      if ((preview || info.kind === 'matter') && !info.plate) applyEdition(body,frame);
       fragment.append(frame);
       const allowed = new Set('p div section article h1 h2 h3 h4 h5 h6 span em i strong b br hr ol ul li blockquote sup sub pre figure figcaption table tr td th tbody'.split(' '));
       async function append(source, target) {

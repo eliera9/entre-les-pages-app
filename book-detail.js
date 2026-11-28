@@ -536,7 +536,9 @@ function mountSavedBook({editPal, folderOptions, releaseWatch, folderChoices, ro
     slider.value = String(number);
     slider.setAttribute('aria-valuetext',previewPages[number].label);
     const row = previewPages[number];
-    const identity = [book.title,explorerMode === 'grid' ? book.author : row.label].filter(Boolean);
+    const detail = explorerMode === 'grid' && book.author ? 'par '+book.author
+      : explorerMode === 'carousel' ? row.label : '';
+    const identity = [book.title,detail].filter(Boolean);
     setText('[data-preview-subtitle]',identity.join(' · '));
     const position = 100 * number / Math.max(1,previewPages.length-1);
     chrome.style.setProperty('--curseur',position+'%');
@@ -557,6 +559,42 @@ function mountSavedBook({editPal, folderOptions, releaseWatch, folderChoices, ro
   }
 
   const previewReads = new Map();
+  const mosaicLayouts = new WeakMap();
+  const mosaicResize = new ResizeObserver(entries => {
+    for (const {target} of entries) mosaicLayouts.get(target)?.();
+  });
+  scope.signal.addEventListener('abort',() => mosaicResize.disconnect(),{once:true});
+
+  function renderMosaicLeaf(paper, sample, fragment, info) {
+    const original = fragment.querySelector('.edition-sheet');
+    let sheet = sample.firstElementChild;
+    if (!sheet?.matches('.edition-sheet') || sample.childElementCount !== 1) {
+      sheet = original.cloneNode(false);
+      sheet.append(sample);
+    }
+    for (const link of sheet.querySelectorAll('a')) {
+      const text = document.createElement('span');
+      text.style.cssText = link.style.cssText;
+      text.append(...link.childNodes);
+      link.replaceWith(text);
+    }
+    paper.classList.add('epub-mosaic-leaf');
+    sheet.style.setProperty('--mosaic-source-width', Math.max(320,viewport.clientWidth)+'px');
+    if (info.center && !sheet.style.textAlign) sheet.style.textAlign = 'center';
+    paper.append(sheet);
+
+    function fit() {
+      const width = Math.max(sheet.offsetWidth,sheet.scrollWidth);
+      const height = Math.max(sheet.offsetHeight,sheet.scrollHeight);
+      const scale = Math.min(1,paper.clientWidth/Math.max(1,width),paper.clientHeight/Math.max(1,height));
+      if (scale > 0) sheet.style.setProperty('--mosaic-scale',String(scale));
+    }
+    for (const target of [sheet,paper]) {
+      mosaicLayouts.set(target,fit);
+      mosaicResize.observe(target);
+    }
+    fit();
+  }
   function markerIn(fragment,id) {
     return id && fragment.querySelector('[data-epub-id="'+CSS.escape(id)+'"]');
   }
@@ -598,11 +636,13 @@ function mountSavedBook({editPal, folderOptions, releaseWatch, folderChoices, ro
       }).catch(() => {});
       return;
     }
-    // Share the sanitized chapter between visible thumbnails, bounded by section.
-    let pending = previewReads.get(row.position);
+    // Cache sanitized EPUB fragments separately for the mosaic and the carousel.
+    const mosaic = explorerMode === 'grid';
+    const key = (mosaic ? 'mosaic:' : 'carousel:')+row.position;
+    let pending = previewReads.get(key);
     if (!pending) {
-      pending = section.read(row.position);
-      previewReads.set(row.position,pending);
+      pending = section.read(row.position,{preview:mosaic});
+      previewReads.set(key,pending);
       if (previewReads.size > 4) previewReads.delete(previewReads.keys().next().value);
     }
     pending.then(async fragment => {
@@ -620,6 +660,8 @@ function mountSavedBook({editPal, folderOptions, releaseWatch, folderChoices, ro
         paper.classList.add('illust');
         const img = sample.querySelector('img');
         if (img) paper.append(img);
+      } else if (mosaic) {
+        renderMosaicLeaf(paper,sample,fragment,info);
       } else {
         if (info.center) paper.classList.add('feuille-centree');
         for (const link of sample.querySelectorAll('a')) link.replaceWith(...Array.from(link.childNodes));
@@ -633,7 +675,7 @@ function mountSavedBook({editPal, folderOptions, releaseWatch, folderChoices, ro
         } else paper.append(sample);
       }
       for (const img of paper.querySelectorAll('img')) {
-        try {await img.decode(); if (generation===thumbnailGeneration && !info.cover) await adaptEpubIllustration(img);} catch {}
+        try {await img.decode(); if (generation===thumbnailGeneration && !info.cover && !mosaic) await adaptEpubIllustration(img);} catch {}
       }
     }).catch(() => {});
   }
@@ -643,6 +685,7 @@ function mountSavedBook({editPal, folderOptions, releaseWatch, folderChoices, ro
     readingPace.pause();
     annotations.closeForReading();
     explorerMode = view;
+    mosaicResize.disconnect();
     explorer.hidden = false;
     reader.dataset.explorer = view;
     viewport.inert = true;
@@ -717,6 +760,7 @@ function mountSavedBook({editPal, folderOptions, releaseWatch, folderChoices, ro
   function closeExplorer() {
     if (!explorerMode) return;
     explorerMode = '';
+    mosaicResize.disconnect();
     thumbnailGeneration++;
     thumbnailObserver?.disconnect();
     explorer.hidden = true;
