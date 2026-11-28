@@ -17,7 +17,7 @@ html:has(#app-lecture[data-starting]):not(:has(#elp-connexion:not([hidden]))) bo
 <link rel="manifest" href="./app.webmanifest?v=accueil-direct" crossorigin="use-credentials">
 <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png?v=entre-les-pages" sizes="180x180">
 <link rel="icon" href="./icons/app-192.png?v=entre-les-pages" sizes="192x192" type="image/png">
-<link rel="stylesheet" href="./app.css?v=sorties-defilement-1">
+<link rel="stylesheet" href="./app.css?v=bibliotheque-20261128-1">
 <script defer src="./vendor/lucide.min.js"></script>
 <link rel="stylesheet" href="./compte.css?v=accueil-direct">
 <script defer src="./vendor/supabase-2.119.1.js"></script>
@@ -46,7 +46,7 @@ html:has(#app-lecture[data-starting]):not(:has(#elp-connexion:not([hidden]))) bo
 <script defer src="./reader-edition.js?v=140"></script><script defer src="./reader-pagination.js?v=4"></script><script defer src="./book-detail.js?v=ruban-satine-1"></script>
 <script defer src="./reading-status.js"></script>
 <script defer src="./veille-parutions.js?v=fiche-parcours-mobile-1"></script>
-<script defer src="./app.js?v=promesse-litteraire-1"></script>
+<script defer src="./app.js?v=bibliotheque-20261128-1"></script>
 <link rel="stylesheet" href="./mobile-surface.css?v=1">
 <script defer src="./mobile-surface.js?v=1"></script>
 </head>
@@ -128,6 +128,10 @@ html:has(#app-lecture[data-starting]):not(:has(#elp-connexion:not([hidden]))) bo
           </div>
         </div>
       </nav>
+      <nav class="sidebar-library-navigation" data-library-folder-tools aria-label="Gérer la bibliothèque">
+        <button type="button" data-library-new-folder>Créer un dossier</button>
+        <button type="button" data-library-remove>Supprimer</button>
+      </nav>
       <nav class="sidebar-account" aria-label="Compte et réglages">
         <button type="button" class="cursor-interaction" data-view-choice="settings" data-menu-page="settings">
           <span class="account-icon" aria-hidden="true"><svg class="navigation-icon" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915"/><circle cx="12" cy="12" r="3"/></svg></span><span>Réglages</span>
@@ -150,6 +154,7 @@ html:has(#app-lecture[data-starting]):not(:has(#elp-connexion:not([hidden]))) bo
         <button type="button" class="round toolbar-action cursor-interaction" aria-label="Revenir à la bibliothèque" data-catalogue-back hidden><i class="navigation-icon" data-lucide="chevron-left" aria-hidden="true"></i></button>
         <button type="button" class="round toolbar-action cursor-interaction" aria-label="Ajouter un livre" data-view-choice="add"><svg class="navigation-icon" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M5 12h14"/><path d="M12 5v14"/></svg></button>
       </div>
+      <span class="library-toolbar-title" hidden>Ma bibliothèque</span>
       <span class="pal-detail-nav-title">FICHE DU LIVRE</span>
       <div class="toolbar-group">
         <button type="button" class="round toolbar-action cursor-interaction" data-book-edit hidden aria-label="Modifier la fiche du livre" title="Modifier la fiche du livre" aria-expanded="false"><svg class="navigation-icon" width="24" height="24" viewbox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"></path><path d="m15 5 4 4"></path></svg></button>
@@ -257,13 +262,34 @@ html:has(#app-lecture[data-starting]):not(:has(#elp-connexion:not([hidden]))) bo
         </div>
         <p class="elp-book-count" data-catalogue-count aria-live="polite">0 livres</p>
       </header>
+      <div data-library-refit hidden>
+<nav class="library-scope-tabs" aria-label="Sélection de livres"><button type="button" data-library-scope="all" aria-pressed="true"><span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h4v16H4zM8 5h4v15H8zm5 0 4-1 4 15-4 1zM4 8h8M4 17h8m10-1-4 1"/></svg></span>Tous mes livres</button><button type="button" data-library-scope="pile" aria-pressed="false"><span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 20V6a2 2 0 0 1 2-2h9v16l-5.5-4zM8 4a2 2 0 0 1 2 2v3"/></svg></span>Ma pile à lire</button><button type="button" data-library-scope="finished" aria-pressed="false"><span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 5q0-2 2-2h12v15H7a2 2 0 1 0 0 4h12M5 5v15m3-9 2.5 2.5 5-5"/></svg></span>Mes livres lus</button></nav>
+      </div>
       <div data-library-discovery hidden>
         <h2 class="search-caption" data-search-caption hidden><span class="search-book-art" aria-hidden="true"></span>Ma bibliothèque <small aria-live="polite"></small></h2>
+        <div class="library-find-row">
         <div class="search" id="bibliotheque-app-search">
           <svg class="search-loupe" width="22" height="22" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="13" r="7"/><path d="m17.5 18.5 5 5"/><path d="M8.5 11.5a4 4 0 0 1 3-3"/><path d="M22 4.5l.8 1.6 1.6.8-1.6.8-.8 1.6-.8-1.6-1.6-.8 1.6-.8zM5 3.5l.5 1 1 .5-1 .5-.5 1-.5-1-1-.5 1-.5z"/></svg>
           <input type="search" aria-label="Rechercher un titre, une autrice ou une saga" placeholder="Un titre, une autrice, une saga…" data-library-search autocomplete="off" enterkeyhint="search">
           <button type="button" class="plain search-clear cursor-interaction" aria-label="Effacer la recherche" hidden data-clear-search><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
         </div>
+<div class="library-find-tools">
+<button type="button" class="library-round library-mobile-tools" data-library-open="menu" aria-label="Filtres et tri" aria-haspopup="dialog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18M8 4v4m8 2v4m-5 2v4"/></svg></button>
+<button type="button" class="library-round library-tablet-tool" data-library-open="filters" aria-label="Filtrer" aria-haspopup="dialog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18M8 4v4m8 2v4m-5 2v4"/></svg></button>
+<button type="button" class="library-round library-tablet-tool" data-library-open="sort" aria-label="Trier par" aria-haspopup="dialog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4v16m-3-3 3 3 3-3M14 6h7m-7 5h5m-5 5h3"/></svg></button>
+</div>
+        </div>
+<div class="library-count-line"><p data-library-total role="status"><span data-library-number>0</span> <span data-library-unit>livres</span></p>
+<button type="button" class="library-round library-toggle" data-library-toggle aria-controls="catalogue-collections-view catalogue-books-view" aria-label="Afficher les livres">
+<span data-library-icon="books"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 6.5C9 3.9 5.8 3.8 2.8 4.7v13c3.4-1 6.5-.5 9.2 1.5 2.7-2 5.8-2.5 9.2-1.5v-13c-3-.9-6.2-.8-9.2 1.8v12.7m-2.4-1.4v4l1.2-1 1.2 1v-2.6M1 6v14c3.2-.9 5.8-.8 8.6.5m13.4-14.5v14c-4.1-1.1-7.4-.7-11 1.4"/></svg></span><span data-library-icon="collections" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 7V3.8h12.8q1.6 0 1.6 1.5V9M2 18.8V8.6A2.6 2.6 0 0 1 4.6 6h4.6c1 0 1.7.5 2.4 1.4l.8 1h6.7a2.8 2.8 0 0 1 2.9 2.8v7.6a2.5 2.5 0 0 1-2.5 2.5h-15A2.5 2.5 0 0 1 2 18.8Z"/></svg></span></button></div><dialog class="library-popup" data-library-dialog="menu" aria-label="Organiser la bibliothèque"><button type="button" data-library-open="filters"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18M8 4v4m8 2v4m-5 2v4"/></svg> Filtrer</button><button type="button" data-library-open="sort"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4v16m-3-3 3 3 3-3M14 6h7m-7 5h5m-5 5h3"/></svg> Trier par</button></dialog>
+<dialog class="library-popup" data-library-dialog="sort" aria-labelledby="library-sort-title"><h2 id="library-sort-title">Trier par</h2>
+<button type="button" data-library-order="title" aria-pressed="false">Titre A–Z</button><button type="button" data-library-order="author" aria-pressed="false">Autrice ou auteur A–Z</button><button type="button" data-library-order="added" aria-pressed="false">Derniers ajouts</button><button type="button" data-library-order="release" aria-pressed="false">Date de sortie</button><button type="button" data-library-order="priority" aria-pressed="false">Priorité de lecture</button></dialog>
+<dialog class="library-sheet" data-library-dialog="filters" aria-labelledby="library-sheet-title">
+<div class="library-sheet-grip" aria-hidden="true"></div><h2 id="library-sheet-title">Filtres</h2><div class="library-sheet-rows">
+<details data-library-facet="genre"><summary><span class="library-medallion"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5c4-1 6 0 8 2 2-2 4-3 8-2v12c-4-1-6 0-8 2-2-2-4-3-8-2zM12 7v12M5 3h3"/></svg></span><span>Genre</span><span class="library-chevron" aria-hidden="true"></span></summary><div class="library-facet-options"></div></details><details data-library-facet="subgenre"><summary><span class="library-medallion"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h10l6 6-6 6-10-10zM7 8V5h9l6 6m-14 0h.1"/></svg></span><span>Sous-genre</span><span class="library-chevron" aria-hidden="true"></span></summary><div class="library-facet-options"></div></details><details data-library-facet="trope"><summary><span class="library-medallion"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.7 6.3L20 11l-6.3 1.7L12 19l-1.7-6.3L4 11l6.3-1.7zM19 4h4m-2-2v4"/></svg></span><span>Tropes</span><span class="library-chevron" aria-hidden="true"></span></summary><div class="library-facet-options"></div></details>
+<label class="library-heart-line"><span class="library-medallion"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20C9 17.4 3 13.8 3 8.6c0-4.5 6-5.4 9-1.7 3-3.7 9-2.8 9 1.7 0 5.2-6 8.8-9 11.4Z"/></svg></span><span>Coups de cœur</span><input type="checkbox" data-library-heart role="switch"></label>
+<details data-library-facet="status"><summary><span class="library-medallion"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 6.5C9 3.9 5.8 3.8 2.8 4.7v13c3.4-1 6.5-.5 9.2 1.5 2.7-2 5.8-2.5 9.2-1.5v-13c-3-.9-6.2-.8-9.2 1.8v12.7m-2.4-1.4v4l1.2-1 1.2 1v-2.6M1 6v14c3.2-.9 5.8-.8 8.6.5m13.4-14.5v14c-4.1-1.1-7.4-.7-11 1.4"/></svg></span><span>Statut de lecture</span><span class="library-chevron" aria-hidden="true"></span></summary><div class="library-facet-options"></div></details><details data-library-facet="priority"><summary><span class="library-medallion"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l2.5 5.8 6.2.7-4.6 4.1 1.3 6.2L12 16.5l-5.4 3.3 1.3-6.2-4.6-4.1 6.2-.7Z"/></svg></span><span>Priorité de lecture</span><span class="library-chevron" aria-hidden="true"></span></summary><div class="library-facet-options"></div></details>
+</div><div class="library-sheet-footer"><button type="button" data-library-reset><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11a8 8 0 1 1 2.2 6.8M4 5v6h6"/></svg> Effacer les filtres</button><button type="button" data-library-apply>Appliquer</button></div></dialog>
         <section class="acc-recent" data-recent aria-labelledby="acc-recent-title" hidden>
           <header class="acc-recent-head"><h2 class="acc-recent-title" id="acc-recent-title">Recherches récentes</h2><button type="button" class="acc-link cursor-interaction" data-recent-clear>Tout effacer</button></header>
           <ul class="acc-recent-list" data-recent-list></ul>
