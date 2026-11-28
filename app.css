@@ -2402,7 +2402,7 @@ body { margin: 0; }
 #app-lecture #bibliotheque-app .library-find-row {
   display: flex; align-items: center; gap: 9px; margin-block: 15px 11px;
 }
-#app-lecture #bibliotheque-app .library-find-row .search {
+#app-lecture #bibliotheque-app .library-find-row #bibliotheque-app-search {
   flex: 1; min-inline-size: 0; margin: 0; inline-size: auto;
 }
 #app-lecture #bibliotheque-app .library-find-row input { min-inline-size: 0; }
@@ -2539,4 +2539,59 @@ body { margin: 0; }
 #app-lecture #bibliotheque-app :is(.rs-toolbar,.rs-mobile-nav) .rs-icon svg {
   inline-size: var(--nav-icon);
   block-size: var(--nav-icon);
+}
+
+/* Dossiers de Ma bibliothèque : cartes compactes et pastilles de comptage. */
+#app-lecture #bibliotheque-app[data-format="tablet"] .catalogue-collection-grid { --genre-columns: 4; }
+#app-lecture #bibliotheque-app .catalogue-collection-grid .genre {
+  --card-ink: light-dark(#51334d, #d4c5ee);
+  --card-line: light-dark(#ba9ead, #736279);
+  --medallion-line: light-dark(#977587, #9e87a7);
+  grid-template-rows: auto 1fr auto;
+  gap: clamp(3px, .8cqi, 6px);
+  padding: clamp(6px, 1.2cqi, 10px) 4px;
+  border: 1px solid var(--card-line);
+  border-radius: clamp(9px, 2.6cqi, 16px);
+  color: var(--card-ink);
+  background: transparent;
+}
+#app-lecture #bibliotheque-app .catalogue-collection-grid .genre::after { content: none; }
+#app-lecture #bibliotheque-app .catalogue-collection-grid .genre:hover { border-color: var(--accent); }
+#app-lecture #bibliotheque-app .catalogue-collection-grid .genre:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+#app-lecture #bibliotheque-app .catalogue-collection-grid .genre-illustration {
+  display: grid; place-items: center; justify-self: center;
+  inline-size: clamp(36px, 12cqi, 58px);
+  aspect-ratio: 1;
+  background: none;
+}
+#app-lecture #bibliotheque-app .folder-genre-art {
+  display: grid; place-items: center;
+  inline-size: 100%; block-size: 100%;
+}
+#app-lecture #bibliotheque-app .folder-genre-art > * { grid-area: 1 / 1; }
+#app-lecture #bibliotheque-app .folder-genre-art .folder-medallion {
+  inline-size: 100%; block-size: 100%;
+}
+#app-lecture #bibliotheque-app .folder-medallion-ring { stroke: var(--medallion-line); }
+#app-lecture #bibliotheque-app .catalogue-collection-grid .folder-genre-art .art { inline-size: 61%; background-color: var(--card-ink); }
+#app-lecture #bibliotheque-app .catalogue-collection-grid .folder-genre-art > [data-lucide] {
+  inline-size: 36%; block-size: 36%; stroke-width: 1.3; transform: translateY(-23%);
+}
+#app-lecture #bibliotheque-app .catalogue-collection-grid .genre-title {
+  min-block-size: 0;
+  color: var(--card-ink);
+  font: 600 clamp(16px, 5.15cqi, 28px)/1.02 'Cormorant Garamond', Georgia, serif;
+  overflow-wrap: normal;
+}
+#app-lecture #bibliotheque-app .catalogue-collection-grid .genre.long-name .genre-title {
+  font-size: clamp(13px, 4cqi, 26px);
+  overflow-wrap: anywhere;
+}
+#app-lecture #bibliotheque-app .catalogue-collection-grid .number-pill {
+  padding: 3px 8px 4px; border-radius: 999px;
+  color: var(--card-ink);
+  background: light-dark(#ddc9d7, #4b3a50);
+  font: 600 clamp(10px, 2.9cqi, 13px)/1 'Cormorant Garamond', Georgia, serif;
+  text-transform: uppercase;
+  letter-spacing: .055em;
 }

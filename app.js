@@ -1634,7 +1634,7 @@ async function activateLibrary(root) {
 
   function libraryDisplayMode() {
     return catalogueMode === 'overview'
-      ? (folders.some(folder => folder.parent === folderParent()) ? 'collections' : 'books')
+      ? (collectionEntries().length ? 'collections' : 'books')
       : catalogueMode;
   }
 
@@ -1865,6 +1865,84 @@ async function activateLibrary(root) {
     return art;
   }
 
+  const openBook = 'M4 19q6-3 12 1 6-4 12-1v9q-6-2-12 1-6-3-12-1z M16 20v9';
+  const folderDrawings = [
+      'M8 14h18l-5 12H8q-3 0-2-3l5-9m-4 9h14m0 3 6-11 M16 15c2-3 5-4 6-7 1-4-3-5-5-1-2-5-7-3-5 1 1 2 3 3 4 7z M7 23c-4-4 2-6 8-7m3 4c6 0 5 5 10 6',
+      openBook+' M15 19v-6m0 3-4-3m4 2 4-4 M12 10c-3-2-1-6 2-4 2-2 5 0 4 2s-2 4-4 4z M15 5c-8-3-11 8-4 11-2-4-1-9 4-11',
+      'M7 6l13-2 4 19-13 3z M10 10l6-1m-5 5 5-1m-4 5 4-1 M29 16a5 5 0 1 1-10 0 5 5 0 0 1 10 0z m-2 4 4 5',
+      openBook+' M15 20c5-4-4-8 0-12l3-3 4 1 2 3-4 2m-4 5-7-5 3-6 5 3m2 5 6-1-2 4-4 1',
+      'M4 8q6-2 12 2 6-4 12-2v17q-6-1-12 2-6-3-12-2z M16 10v17 M7 11h5v5H7z M7 19h5m7-6 2-2 1 2 3 0-2 2 1 2-3-1-2 1 1-2z M20 21h5',
+      'M3 20l6-7 11 5-6 7-11-4z m0 2 11 5 5-6 M21 15h8v4q-1 5-4 5t-4-5z M29 16q4 0 4 2t-4 2 M24 12c-3-3 3-3 0-6 M26 12c-3-3 3-3 1-6'
+  ];
+
+  const folderDrawingNames = ['romance', 'romantasy', 'thriller', 'fantasy', 'manga', 'fiction contemporaine'];
+  const subgenreFolderIcons = {
+    5: 'heart', 6: 'trophy', 7: 'key-round', 8: 'hourglass', 9: 'moon-star',
+    10: 'sparkles', 11: 'orbit', 12: 'search', 13: 'ghost', 14: 'landmark',
+    15: 'coffee', 16: 'compass', 17: 'cloud-rain', 18: 'smile', 19: 'flame',
+    20: 'feather', 21: 'theater', 22: 'contact', 23: 'notebook-pen', 24: 'lightbulb',
+    25: 'fingerprint', 26: 'sprout', 27: 'globe',
+  };
+  const subgenreFolderKeywords = [
+    [/hockey|football|basket|baseball|tennis|rugby|sport|boxe|patinage/, 'trophy'],
+    [/mer|maritim|pirat|ocean|naval/, 'anchor'],
+    [/medecin|medical|hopital/, 'stethoscope'],
+    [/judiciaire|juridique|legal/, 'scale'],
+    [/espion|conspiration|secret/, 'key-round'],
+    [/musique|rockstar|sl[aâ]m|spoken word/, 'music'],
+    [/voyage|exploration|expedition|geograph/, 'compass'],
+    [/guerre|militair|combat|sword/, 'swords'],
+    [/vampire|gothique|sorcier|sorciere|fantome|occulte/, 'moon-star'],
+    [/cosmi|spatial|space|planete/, 'orbit'],
+    [/technolog|cyberpunk|robot|intelligence artificielle/, 'cpu'],
+    [/nature|forest|foret|ecolog|solarpunk/, 'leaf'],
+    [/humour|comedi|satire|parodi/, 'smile'],
+    [/poe[mst]|sonnet|haiku|lyrique|vers libres/, 'feather'],
+    [/epoque|renaissance|victorien|regence|historique|antiquite/, 'hourglass'],
+    [/manga|bande dessinee|graphic novel/, 'panels-top-left'],
+    [/image|film|cinema|visuel/, 'film'],
+    [/artist|culture|peinture/, 'palette'],
+    [/politique|societe|social/, 'landmark'],
+    [/finance|economi|argent/, 'coins'],
+    [/famili|relation|parent|amour/, 'heart'],
+  ];
+  const subgenreArtByName = new Map(Object.entries(families).flatMap(([family, names]) =>
+    names.map(name => [key(name), subgenreFolderIcons[family]])));
+  for (const genre of genres) {
+    for (const name of genre.observed) {
+      const normalized = key(name);
+      if (!subgenreArtByName.has(normalized)) {
+        subgenreArtByName.set(normalized, subgenreFolderIcons[genre.groups[0]] ?? 'bookmark');
+      }
+    }
+  }
+  for (const name of unassigned) {
+    if (!subgenreArtByName.has(key(name))) subgenreArtByName.set(key(name), 'bookmark');
+  }
+  const genreArtByName = new Map(genres.map(genre => [key(genre.name), genre]));
+
+  function folderMedallion(folder) {
+    const name = key(folder.name);
+    const index = folderDrawingNames.indexOf(name);
+    const art = el('span', 'folder-genre-art');
+    const bookBase = '<path class="folder-subgenre-pages" d="M16 34q5-2 10 1 5-3 10-1v6q-5-2-10 1-5-3-10-1z M26 35v6" stroke-width=".9"/>';
+    const drawing = index < 0 ? '' :
+      `<path transform="translate(12 11) scale(.87)" d="${folderDrawings[index]}" stroke-width="1.05"/>`;
+    const genre = genreArtByName.get(name);
+    const subgenre = subgenreArtByName.get(name) ??
+      (books.some(book => book.subgenres?.some(label => key(label) === name)) ? 'bookmark' : undefined);
+    const motif = subgenre && subgenreFolderKeywords.find(([pattern]) => pattern.test(name))?.[1];
+    art.innerHTML = `<svg class="folder-medallion" viewBox="0 0 52 52" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path class="folder-medallion-ring" d="M16 46a22 22 0 1 1 20 0" stroke-width=".85"/>${drawing}${!drawing && !genre && subgenre ? bookBase : ''}
+    </svg>`;
+    if (!drawing) {
+      if (genre) art.append(createArt(genre));
+      else if (subgenre) art.append(icon(motif ?? subgenre));
+      else art.append(createFolderArt(folder));
+    }
+    return art;
+  }
+
   function collectionTile(name, art, count, onClick) {
     const tile = button('', `genre${name.length > 18 ? ' long-name' : ''}`, onClick);
     const illustration = el('span', 'genre-illustration');
@@ -1875,9 +1953,9 @@ async function activateLibrary(root) {
     return tile;
   }
 
-  function folderGridItem(folder, count, open) {
+  function folderGridItem(folder, count, open, illustrated = false) {
     const item = el('li');
-    const card = collectionTile(folder.name, createFolderArt(folder), count, open);
+    const card = collectionTile(folder.name, illustrated ? folderMedallion(folder) : createFolderArt(folder), count, open);
     card.dataset.folderId = folder.id;
     item.append(card);
     return item;
@@ -1901,19 +1979,34 @@ async function activateLibrary(root) {
     });
   }
 
-  function drawCollections() {
+  function collectionEntries() {
     const parent = folderParent();
-    const visible = folders.filter(folder => folder.parent === parent);
+    const children = folders.filter(folder => folder.parent === parent);
+    if (!children.length) return [];
+    const byId = new Map(folders.map(folder => [folder.id, folder]));
     const counts = new Map();
     const filterFolders = inLibraryRoot() && (countFilters(applied) > 0 || favoritesOnly);
     const folderBooks = filterFolders ? filterBooks(false).filter(book => catalogueIncludes(book) && (!favoritesOnly || book.coupDeCoeur)) : books;
     for (const book of folderBooks) {
-      for (const id of book.folderIds ?? []) counts.set(id, (counts.get(id) ?? 0) + 1);
+      const visited = new Set();
+      for (const id of book.folderIds ?? []) {
+        let folder = byId.get(id);
+        while (folder && !visited.has(folder.id)) {
+          visited.add(folder.id);
+          counts.set(folder.id, (counts.get(folder.id) ?? 0) + 1);
+          folder = byId.get(folder.parent);
+        }
+      }
     }
-    const shown = filterFolders ? visible.filter(folder => counts.has(folder.id)) : visible;
-    folderEmpty.hidden = shown.length > 0;
-    folderGrid.hidden = !shown.length;
-    folderGrid.replaceChildren(...shown.map(folder => folderGridItem(folder, counts.get(folder.id) ?? 0, () => openFolder(folder))));
+    return children.filter(folder => counts.has(folder.id)).map(folder => ({folder, count: counts.get(folder.id)}));
+  }
+
+  function drawCollections() {
+    const entries = collectionEntries();
+    folderEmpty.hidden = entries.length > 0;
+    folderGrid.hidden = !entries.length;
+    folderGrid.replaceChildren(...entries.map(({folder, count}) => folderGridItem(folder, count, () => openFolder(folder), true)));
+    refreshIcons();
   }
 
   function closeFolderForm(focusBack = false) {
@@ -2155,13 +2248,6 @@ async function activateLibrary(root) {
         }
         showFolderFeedback(`${name} · ${destination}`, 'success');
         folderName.value = '';
-        if (!catalogueView.hidden && parent === folderParent() && !catalogueSearch.value.trim()) {
-          if (catalogueMode === 'books' || (showingCatalogueList() && catalogueListIsEmpty())) selectCatalogueMode('collections');
-          else {
-            clearTimeout(catalogueSections[0].timer);
-            setSectionExpanded(catalogueSections[0], true, false);
-          }
-        }
       } else {
         showFolderFeedback('Un dossier porte déjà ce nom ici.', 'invalid');
       }
