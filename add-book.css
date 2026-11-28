@@ -641,7 +641,15 @@
 #bibliotheque-app #elp-add-book .ep-promesse-body { margin-block-start:14px; }
 #bibliotheque-app #elp-add-book .ep-promesse-body.is-opening { animation:ep-promesse-open 320ms cubic-bezier(.23,1,.32,1); }
 @keyframes ep-promesse-open { from { opacity:0; transform:scale(.97); } }
-#bibliotheque-app #elp-add-book .ep-promesse-track { display:flex; gap:12px; overflow-x:auto; scroll-snap-type:x mandatory; scrollbar-width:none; overscroll-behavior-x:contain; }
+#bibliotheque-app #elp-add-book .ep-promesse-track {
+  display:flex;
+  gap:12px;
+  overflow:auto hidden;
+  scroll-snap-type:x mandatory;
+  scrollbar-width:none;
+  overscroll-behavior:contain auto;
+  touch-action:pan-x pan-y pinch-zoom;
+}
 #bibliotheque-app #elp-add-book .ep-promesse-track::-webkit-scrollbar { display:none; }
 #bibliotheque-app #elp-add-book .ep-promesse-slide {
   flex:0 0 100%; scroll-snap-align:center; scroll-snap-stop:always; min-inline-size:0;
