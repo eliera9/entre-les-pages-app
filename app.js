@@ -949,6 +949,7 @@ async function activateLibrary(root) {
     root, el, button, icon, announce, refreshIcons, key, emptyFilters,
     list: releaseWatch.discoveries, hide: releaseWatch.hideDiscovery, undo: releaseWatch.restoreDiscovery,
     sync: {start: releaseWatch.syncStart, status: releaseWatch.syncStatus, refresh: () => releaseWatch.refresh(true)},
+    bindPress: bindPressGesture,
     add: source => openSecondary('add', null, source),
     cover: catalogueCover, makeTile: catalogueBookTile, sortEntries: sortedCatalogueEntries, makeSaga: catalogueSaga,
   });
@@ -2558,17 +2559,17 @@ async function activateLibrary(root) {
       }
       if (book) openSecondary('book', book, control, {read, fromLibrary: true});
     };
-    bindCoverGesture(control, open);
+    bindPressGesture(control, open);
   }
 
-  function bindCoverGesture(control, open) {
+  function bindPressGesture(control, open, {cover = true} = {}) {
     let press;
     let suppressClick = false;
     const cancel = () => {
       clearTimeout(press?.timer);
       press = undefined;
     };
-    control.setAttribute('data-book-gesture', '');
+    if (cover) control.setAttribute('data-book-gesture', '');
     control.setAttribute('aria-keyshortcuts', 'Shift+Enter');
     control.addEventListener('pointerdown', event => {
       if (!event.isPrimary || event.button !== 0 || control.disabled) return;
@@ -3712,7 +3713,7 @@ async function activateLibrary(root) {
       const hit = el('button','acc-remote-open cursor-interaction');
       hit.type = 'button';
       hit.setAttribute('aria-label',[label, volumeLabel || sub].filter(Boolean).join(', '));
-      bindCoverGesture(hit, read => onOpen(read, hit));
+      bindPressGesture(hit, read => onOpen(read, hit));
       cover.append(hit);
     }
     if (onAdd) {

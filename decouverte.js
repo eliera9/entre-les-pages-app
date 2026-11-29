@@ -11,23 +11,63 @@ const Decouverte = (() => {
     trope: book => book.tropes ?? [], status: book => [book.status],
     priority: book => [book.readingPriority],
   };
+  const parisDate = new Intl.DateTimeFormat('en-CA', {timeZone: 'Europe/Paris', dateStyle: 'short'});
+  const parisTime = new Intl.DateTimeFormat('fr-FR', {timeZone: 'Europe/Paris', hour: 'numeric', minute: '2-digit'});
+  const frenchDate = new Intl.DateTimeFormat('fr-FR', {timeZone: 'Europe/Paris', dateStyle: 'long'});
 
   function mount({root, el, button, icon, announce, refreshIcons, key, list, hide, undo,
-                  add, cover, makeTile, sortEntries, makeSaga, emptyFilters, sync}) {
+                  add, cover, makeTile, sortEntries, makeSaga, emptyFilters, sync, bindPress}) {
     const page = root.querySelector('[data-decouverte]');
     const tabBar = page.querySelector('nav');
     const output = page.querySelector('[data-decouverte-books]');
     const undoBar = page.querySelector('[data-decouverte-undo]');
     const syncButton = root.querySelector('[data-decouverte-sync]');
     const syncText = page.querySelector('[data-decouverte-sync-status]');
+    const history = el('div', 'decouverte-sync-history');
+    const historyDate = el('time', 'decouverte-sync-date');
+    const historyNote = el('span', 'decouverte-sync-date');
+    history.id = 'decouverte-derniere-recherche';
+    history.hidden = true;
+    history.setAttribute('role', 'status');
+    history.append(el('span', '', 'Dernière recherche'), historyDate, historyNote);
+    syncButton.closest('.toolbar').append(history);
+    syncButton.setAttribute('aria-controls', history.id);
+    syncButton.setAttribute('aria-expanded', 'false');
     let visible = false;
     let showSyncResult = false;
     let syncState;
+    let statusUnavailable = false;
     let syncTimer;
     let syncTask = 0;
 
+    function renderSyncHistory() {
+      const last = new Date(syncState?.lastCheckedAt ?? NaN);
+      const hasDate = Number.isFinite(last.getTime());
+      historyDate.hidden = !hasDate;
+      historyNote.hidden = hasDate;
+      if (hasDate) {
+        const time = parisTime.formatToParts(last);
+        const hours = time.find(part => part.type === 'hour').value;
+        const minutes = time.find(part => part.type === 'minute').value;
+        const day = parisDate.format(last) === parisDate.format(new Date()) ? 'Aujourd’hui' : frenchDate.format(last);
+        historyDate.dateTime = last.toISOString();
+        historyDate.textContent = `${day} à ${hours} h${minutes === '00' ? '' : ' ' + minutes}`;
+      } else {
+        historyDate.removeAttribute('datetime');
+        historyDate.textContent = '';
+        historyNote.textContent = statusUnavailable || syncState?.authorized === false
+          ? 'Historique indisponible'
+          : syncState ? 'Aucune recherche terminée' : 'Chargement…';
+      }
+    }
+
+    function toggleSyncHistory(open) {
+      if (open) renderSyncHistory();
+      history.hidden = !open;
+      syncButton.setAttribute('aria-expanded', String(open));
+    }
+
     function syncFeedback(message, running = false) {
-      syncButton.disabled = running;
       syncButton.setAttribute('aria-busy', String(running));
       syncText.textContent = message;
       syncText.hidden = !message;
@@ -45,6 +85,8 @@ const Decouverte = (() => {
         const state = await (start ? sync.start() : sync.status());
         if (task !== syncTask || !visible) return;
         syncState = state;
+        statusUnavailable = false;
+        if (!history.hidden) renderSyncHistory();
         if (!state?.authorized) {
           syncFeedback(showSyncResult ? 'La veille est indisponible sur ce compte.' : '');
           return;
@@ -67,6 +109,8 @@ const Decouverte = (() => {
         }
       } catch {
         if (task !== syncTask || !visible) return;
+        statusUnavailable = true;
+        if (!history.hidden) renderSyncHistory();
         if (!start && syncState?.pending > 0) {
           syncFeedback('Recherche en cours · suivi temporairement indisponible.', true);
           syncTimer = setTimeout(checkSync, 12000);
@@ -76,7 +120,23 @@ const Decouverte = (() => {
       }
     }
 
-    syncButton.addEventListener('click', () => { void checkSync(true); });
+    bindPress(syncButton, short => {
+      const busy = syncButton.getAttribute('aria-busy') === 'true';
+      toggleSyncHistory(!short && history.hidden);
+      if (short && !busy) void checkSync(true);
+      if (!short && !history.hidden && !busy) void checkSync();
+    }, {cover: false});
+    document.addEventListener('pointerdown', event => {
+      if (!history.hidden && !syncButton.contains(event.target) && !history.contains(event.target)) {
+        toggleSyncHistory(false);
+      }
+    }, true);
+    syncButton.addEventListener('keydown', event => {
+      if (event.key === 'Escape' && !history.hidden) {
+        event.preventDefault();
+        toggleSyncHistory(false);
+      }
+    });
     document.addEventListener('visibilitychange', () => { if (!document.hidden) void checkSync(); });
     window.addEventListener('online', () => { void checkSync(); });
 
@@ -118,6 +178,20 @@ const Decouverte = (() => {
       const title = el('h2', '', book.title);
       title.id = 'decouverte-fiche-titre';
       identity.append(title, el('p', '', book.author));
+      const date = BookMetadata.publicationDate(book.publicationDate);
+      if (date.length === 10) {
+        const frenchRelease = new Intl.DateTimeFormat('fr-FR', {
+          timeZone: 'UTC', day: 'numeric', month: 'long',
+          year: date.slice(0, 4) !== EbookReleases.today().slice(0, 4) ? 'numeric' : undefined,
+        }).format(new Date(date + 'T00:00:00Z'));
+        const release = el('div', 'decouverte-date-ebook');
+        const label = el('span', '', 'Sortie ebook VF · ');
+        const day = el('time', '', frenchRelease);
+        day.dateTime = date;
+        label.append(day);
+        release.append(icon('calendar'), label);
+        identity.append(release);
+      }
       head.append(cover(book), identity);
       const summary = el('section', 'decouverte-resume');
       const summaryText = el('p', '', book.summary || 'Recherche du résumé officiel…');
@@ -243,6 +317,7 @@ const Decouverte = (() => {
           syncFeedback('');
           void checkSync();
         } else {
+          toggleSyncHistory(false);
           ++syncTask;
           clearTimeout(syncTimer);
         }

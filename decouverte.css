@@ -4,16 +4,55 @@
   margin-inline:calc(0px - var(--library-left)) calc(0px - var(--library-right));
 }
 #app-lecture #bibliotheque-app[data-decouverte-page] .toolbar {
+  --discovery-sync-offset:51px;
+  --discovery-sync-half:17px;
   padding-inline:var(--library-left) var(--library-right);
   align-items:center;
   margin-block-end:0;
 }
 #app-lecture #bibliotheque-app[data-decouverte-page] .toolbar [data-decouverte-sync] {
   position:absolute;
-  inset-inline-end:calc(var(--library-right) + 51px);
+  inset-inline-end:calc(var(--library-right) + var(--discovery-sync-offset));
+  touch-action:manipulation;
+  -webkit-touch-callout:none;
+  user-select:none;
 }
-#app-lecture #bibliotheque-app[data-decouverte-page][data-format="tablet"] .toolbar [data-decouverte-sync] {
-  inset-inline-end:calc(var(--library-right) + 61px);
+#app-lecture #bibliotheque-app[data-decouverte-page][data-format="tablet"] .toolbar {
+  --discovery-sync-offset:61px;
+  --discovery-sync-half:21px;
+}
+#app-lecture #bibliotheque-app .decouverte-sync-history {
+  position:absolute;
+  z-index:4;
+  inset-block-start:calc(100% + 2px);
+  inset-inline-end:calc(var(--library-right) + 10px);
+  min-inline-size:154px;
+  box-sizing:border-box;
+  padding:11px 13px;
+  border:1px solid var(--rule);
+  border-radius:10px;
+  background:var(--paper);
+  box-shadow:0 5px 14px rgb(36 24 34 / 18%);
+  color:var(--muted);
+  font:400 13px/1.22 Baskervville, Georgia, serif;
+}
+#app-lecture #bibliotheque-app .decouverte-sync-history::before {
+  content:'';
+  position:absolute;
+  inset-block-start:-5px;
+  inset-inline-end:calc(var(--discovery-sync-offset) + var(--discovery-sync-half) - 15px);
+  inline-size:8px;
+  block-size:8px;
+  transform:rotate(45deg);
+  background:var(--paper);
+  border-block-start:1px solid var(--rule);
+  border-inline-start:1px solid var(--rule);
+}
+#app-lecture #bibliotheque-app .decouverte-sync-date:not([hidden]) {
+  display:block;
+  margin-block-start:3px;
+  color:var(--title);
+  font:600 17px/1.08 "Cormorant Garamond", Georgia, serif;
 }
 #app-lecture #bibliotheque-app [data-decouverte-sync][aria-busy="true"] .navigation-icon {animation:elp-decouverte-sync 1.2s linear infinite}
 @keyframes elp-decouverte-sync {to {transform:rotate(1turn)}}
@@ -74,6 +113,22 @@
   margin:0 0 4px;font:400 clamp(23px,5vw,27px)/1.08 "Cormorant Garamond",Georgia,serif;overflow-wrap:anywhere;
 }
 #app-lecture #bibliotheque-app .decouverte-identite p {margin:0;color:var(--muted);font:400 18px/1.2 "Cormorant Garamond",Georgia,serif}
+#app-lecture #bibliotheque-app .decouverte-date-ebook {
+  display:flex;
+  align-items:flex-start;
+  gap:6px;
+  margin-block-start:7px;
+  color:var(--muted);
+  font:400 12px/1.25 Baskervville,Georgia,serif;
+}
+#app-lecture #bibliotheque-app .decouverte-date-ebook svg {
+  flex:0 0 14px;
+  inline-size:14px;
+  block-size:14px;
+  color:var(--accent);
+  stroke-width:1.45;
+}
+#app-lecture #bibliotheque-app .decouverte-date-ebook time {color:var(--title);white-space:nowrap}
 #app-lecture #bibliotheque-app .decouverte-resume {margin-block:17px 23px}
 #app-lecture #bibliotheque-app .decouverte-resume h3 {
   margin:0 0 8px;display:flex;align-items:center;gap:6px;
