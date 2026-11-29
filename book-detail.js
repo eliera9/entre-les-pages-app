@@ -1,4 +1,4 @@
-function mountSavedBook({editPal, folderOptions, releaseWatch, folderChoices, root, host, book, storage, engine, setReaderTheme, bookTagOptions, refreshIcons, home, startInReader, startInNote, returnToLibrary, openSidebar, onSave, onRemove, onError}) {
+function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folderChoices, root, host, book, storage, engine, setReaderTheme, bookTagOptions, refreshIcons, home, startInReader, startInNote, returnToLibrary, openSidebar, onSave, onRemove, onError}) {
   const readingPace = createReadingPace();
   const scope = new AbortController();
   const on = (node, type, callback) => node.addEventListener(type, callback, {signal: scope.signal});
@@ -18,6 +18,23 @@ function mountSavedBook({editPal, folderOptions, releaseWatch, folderChoices, ro
   const tags = mountBookTags(form.querySelector('[data-book-tags]'), bookTagOptions, refreshIcons);
   const summary = q('[data-summary-view]');
   const access = q('[data-reader-access]');
+  const sagaReading = q('[data-saga-reading]');
+  const volumeButtons = [q('[data-saga-previous]'), q('[data-saga-next]')];
+  const authorSection = q('[data-same-author]');
+  const authorTrack = q('[data-author-track]');
+  let authorEntries;
+  let adjacentVolumes = [];
+  volumeButtons.forEach((button, index) => on(button, 'click', () => {
+    const volume = adjacentVolumes[index];
+    if (volume) relations.openSaved(volume.book);
+  }));
+  on(authorTrack, 'click', event => {
+    const index = event.target.closest('[data-author-entry]')?.dataset.authorEntry;
+    const entry = authorEntries?.[index];
+    if (!entry) return;
+    if (entry.saved) relations.openSaved(entry.book);
+    else relations.openDiscovery(entry.book, event.target.closest('button'));
+  });
   const read = q('[data-open-reader]');
   const edit = bar('[data-book-edit]');
   const folderPicker = mountBookFolders({host, ...folderOptions, signal:scope.signal, triggerClass:edit.className});
@@ -88,7 +105,7 @@ function mountSavedBook({editPal, folderOptions, releaseWatch, folderChoices, ro
 
   const detail = document.createElement('article');
   detail.className = 'pal-saved-detail';
-  access.before(detail);
+  sagaReading.before(detail);
   const favoriteHome = favorite.parentElement;
   const sheetLink = document.createElement('button');
   sheetLink.type = 'button';
@@ -109,6 +126,90 @@ function mountSavedBook({editPal, folderOptions, releaseWatch, folderChoices, ro
     }
   }
 
+  function renderRelatedBooks(viewing) {
+    sagaReading.hidden = access.hidden;
+    authorSection.hidden = true;
+    if (!viewing) return;
+    const {books, key, cover, discover} = relations;
+    const saga = key(book.saga || book.series || '');
+    const volumeNumber = book => {
+      const match = String(book.volume ?? '').trim().match(/^(?:(?:tome|volume|t\.)\s*)?(\d+(?:[.,]\d+)?)$/i);
+      return match ? Number(match[1].replace(',', '.')) : NaN;
+    };
+    const number = volumeNumber(book);
+    const volumes = saga && Number.isFinite(number)
+      ? books.filter(other => other.id !== book.id && key(other.saga || other.series || '') === saga)
+        .map(book => ({book, number: volumeNumber(book)}))
+        .filter(volume => Number.isFinite(volume.number))
+        .sort((a, b) => a.number - b.number)
+      : [];
+    adjacentVolumes = [volumes.findLast(volume => volume.number < number), volumes.find(volume => volume.number > number)];
+    sagaReading.hidden = access.hidden && !adjacentVolumes.some(Boolean);
+    sagaReading.toggleAttribute('data-has-saga-links', adjacentVolumes.some(Boolean));
+    volumeButtons.forEach((button, index) => {
+      const volume = adjacentVolumes[index];
+      button.hidden = !volume;
+      if (!volume) return;
+      const label = 'Tome ' + String(volume.number).replace('.', ',');
+      button.querySelector('[data-saga-label]').textContent = label;
+      button.setAttribute('aria-label', label + ' · ' + volume.book.title);
+    });
+
+    const author = key(book.author || '');
+    if (!author) return;
+    const byAuthor = other => key(other.author || '') === author;
+    const titleKey = book => key(book.title || '');
+    const isbn = book => BookMetadata.editionIsbn(book.isbn || book.editionIsbn);
+    const local = books.filter(byAuthor);
+    const titles = new Set(local.map(titleKey));
+    titles.add(titleKey(book));
+    const isbns = new Set(local.map(isbn).filter(Boolean));
+    const entries = [
+      ...local.filter(other => other.id !== book.id).map(book => ({book, saved: true})),
+      ...discover().filter(other => byAuthor(other) && !titles.has(titleKey(other)) &&
+        !(isbn(other) && isbns.has(isbn(other)))).map(book => ({book, saved: false})),
+    ];
+    authorSection.hidden = !entries.length;
+    if (!entries.length || (entries.length === authorEntries?.length && entries.every((entry, index) => {
+      const previous = authorEntries[index];
+      return entry.saved === previous.saved && ['id', 'coverData', 'title', 'status'].every(field => entry.book[field] === previous.book[field]);
+    }))) {
+      authorEntries = entries;
+      return;
+    }
+    authorEntries = entries;
+    const scroll = authorTrack.scrollLeft;
+    const active = document.activeElement?.dataset.authorEntry;
+    authorTrack.replaceChildren(...entries.map(({book, saved}, index) => {
+      const card = document.createElement('li');
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'cursor-interaction';
+      button.dataset.authorEntry = index;
+      const frame = document.createElement('span');
+      frame.className = 'ep-author-cover';
+      frame.toggleAttribute('data-author-discovery', !saved);
+      frame.append(cover(book));
+      const title = document.createElement('span');
+      title.className = 'ep-author-title';
+      title.textContent = book.title;
+      const finished = saved && ['Terminé', 'Lu'].includes(book.status);
+      if (finished) {
+        const band = document.createElement('span');
+        band.className = 'acc-band';
+        band.textContent = 'Lu';
+        frame.append(band);
+      }
+      button.append(frame, title);
+      button.setAttribute('aria-label', [book.title, !saved ? 'À découvrir' :
+        finished ? 'Lu' : 'Dans ma bibliothèque'].join(' · '));
+      card.append(button);
+      return card;
+    }));
+    authorTrack.scrollLeft = scroll;
+    if (active != null) authorTrack.querySelector('[data-author-entry="' + active + '"]')?.focus({preventScroll:true});
+  }
+
   function render() {
     const editing = mode === 'edit';
     const viewing = mode === 'book';
@@ -118,6 +219,7 @@ function mountSavedBook({editPal, folderOptions, releaseWatch, folderChoices, ro
     editor.hidden = form.hidden = q('#saved-summary-editor').hidden = !editing;
     summary.hidden = !viewing || !book.summary;
     access.hidden = !viewing || (book.format === 'Papier' && !book.fileFingerprint);
+    renderRelatedBooks(viewing);
     note.hidden = !readingNote;
     reader.hidden = mode !== 'reader';
     root.toggleAttribute('data-book-reading', !reader.hidden);
@@ -1299,6 +1401,9 @@ function mountSavedBook({editPal, folderOptions, releaseWatch, folderChoices, ro
     else if (mode === 'reader') closeReader();
   });
   setDelete(false);
+  void releaseWatch.refresh().then(() => {
+    if (!scope.signal.aborted && mode === 'book') renderRelatedBooks(true);
+  });
   q('.ep-book-name').tabIndex = -1;
   if (startInReader) void openReader();
   else if (startInNote) {

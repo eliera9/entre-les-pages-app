@@ -73,7 +73,7 @@ const Decouverte = (() => {
       dialog.addEventListener('close', () => {
         request.abort();
         dialog.remove();
-        if (!page.hidden && trigger.isConnected) trigger.focus({preventScroll: true});
+        if (trigger.getClientRects().length) trigger.focus({preventScroll: true});
       }, {once: true});
       dialog.addEventListener('click', event => {
         if (event.target !== dialog) return;
@@ -171,7 +171,7 @@ const Decouverte = (() => {
     });
 
     return {
-      page, render,
+      page, render, openBook,
       enter() {
         active = 'all';
         field.value = '';

@@ -755,11 +755,12 @@
 #bibliotheque-app .pal-detail-tags { margin: 18px 0 0; border-radius: 8px; background: light-dark(#f0e3e2,#382f39); padding: 8px 12px; font-size: 16px; }
 #bibliotheque-app .pal-detail-tags i { display: block; color: var(--muted); }
 #bibliotheque-app .pal-detail-tags div + div { border-top: 1px solid var(--rule); margin-top: 6px; padding-top: 6px; }
-#bibliotheque-app .pal-saved-detail h2 {
+#bibliotheque-app :is(.pal-saved-detail, .ep-same-author) h2 {
   display: flex; align-items: center; justify-content: center; gap: 8px;
   margin: 24px 0 14px; color: var(--title); font: 26px/1.15 "Instrument Serif Formulaire", Georgia, serif;
 }
-#bibliotheque-app .pal-saved-detail h2::before, #bibliotheque-app .pal-saved-detail h2::after {
+#bibliotheque-app :is(.pal-saved-detail, .ep-same-author) h2::before,
+#bibliotheque-app :is(.pal-saved-detail, .ep-same-author) h2::after {
   content: ''; flex: 0 1 19%; max-width: 150px; height: 1px; background: var(--rule);
 }
 #bibliotheque-app .pal-saved-detail svg { flex: none; width: 22px; height: 22px; }
@@ -805,7 +806,7 @@
   #bibliotheque-app .pal-detail-series { font-size:23px; }
   #bibliotheque-app .pal-detail-rows { font-size:18px; }
   #bibliotheque-app .pal-detail-controls select { font-size:17px; }
-  #bibliotheque-app .pal-saved-detail h2 { font-size:32px; }
+  #bibliotheque-app :is(.pal-saved-detail, .ep-same-author) h2 { font-size:32px; }
   #bibliotheque-app .pal-detail-summary { font-size:19px; }
   #bibliotheque-app .pal-detail-gallery { grid-template-columns:repeat(3,minmax(0,1fr)); }
 }
@@ -1066,4 +1067,147 @@ html[data-reading-sheet-fade]::view-transition-new(root) {
   section:has(> :is(.pal-detail-reading-dates,.pal-detail-evaluation)) > h2 > svg {
   width:18px;
   height:18px;
+}
+
+/* Accès aux tomes et carrousel manuel de la fiche du livre. */
+#bibliotheque-app #elp-saved-book .ep-saga-reading {
+  margin-block-start: 24px;
+}
+#bibliotheque-app #elp-saved-book .ep-saga-reading .ep-reader-access {
+  margin: 0;
+  grid-column: 2;
+  grid-row: 1;
+}
+#bibliotheque-app #elp-saved-book .ep-saga-reading[data-has-saga-links] {
+  display: grid;
+  --saga-side: clamp(64px, 10vw, 92px);
+  grid-template-columns: var(--saga-side) minmax(0, 1fr) var(--saga-side);
+  column-gap: clamp(3px, 1.2vw, 12px);
+  align-items: center;
+}
+#bibliotheque-app #elp-saved-book .ep-saga-volume {
+  grid-column: 1;
+  grid-row: 1;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 5px;
+  min-block-size: 44px;
+  padding: 0 2px;
+  background: none;
+  border: 0;
+  color: var(--title);
+  font: 400 clamp(12px, 1.9vw, 16px)/1.15 "Baskervville Formulaire", Georgia, serif;
+  white-space: nowrap;
+}
+#bibliotheque-app #elp-saved-book .ep-saga-volume[data-saga-next] {
+  grid-column: 3;
+  justify-content: flex-end;
+}
+#bibliotheque-app #elp-saved-book .ep-saga-chevron {
+  inline-size: 5px;
+  block-size: 5px;
+  border: solid currentColor;
+  border-width: 0 0 1px 1px;
+  transform: rotate(45deg);
+}
+#bibliotheque-app #elp-saved-book [data-saga-next] .ep-saga-chevron {
+  transform: rotate(225deg);
+}
+#bibliotheque-app #elp-saved-book [data-has-saga-links] button.ep-read-book {
+  font-size: clamp(14px, 2.65vw, 20px);
+  padding-inline: 5px;
+}
+#bibliotheque-app #elp-saved-book [data-has-saga-links] .ep-read-content {
+  gap: 6px;
+}
+#bibliotheque-app #elp-saved-book [data-has-saga-links] .ep-read-content svg {
+  flex: none;
+  inline-size: clamp(19px, 3.4vw, 28px);
+  block-size: auto;
+}
+#bibliotheque-app #elp-saved-book .ep-same-author {
+  inline-size: 100%;
+  min-inline-size: 0;
+  margin-block-start: 16px;
+  padding: 13px 12px 10px;
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  background: light-dark(#f2e6e2, #2d2630);
+}
+#bibliotheque-app #elp-saved-book .ep-same-author h2 {
+  margin: 0 0 10px;
+  white-space: nowrap;
+}
+#bibliotheque-app #elp-saved-book .ep-same-author h2 svg {
+  flex: none;
+  inline-size: 22px;
+  block-size: 22px;
+}
+#bibliotheque-app #elp-saved-book [data-author-track] {
+  display: flex;
+  align-items: flex-start;
+  gap: clamp(9px, 2.7vw, 24px);
+  overflow-x: auto;
+  scroll-snap-type: x proximity;
+  scrollbar-width: thin;
+  margin: 0;
+  padding: 3px 3px 6px;
+  list-style: none;
+}
+#bibliotheque-app #elp-saved-book [data-author-track] > li {
+  flex: 0 0 clamp(63px, 9.8vw, 96px);
+  min-inline-size: 0;
+  scroll-snap-align: start;
+}
+#bibliotheque-app #elp-saved-book [data-author-entry] {
+  display: block;
+  inline-size: 100%;
+  padding: 0;
+  background: none;
+  border: 0;
+  color: var(--text);
+  text-align: center;
+  font: 400 13px/1.18 "Baskervville Formulaire", Georgia, serif;
+}
+#bibliotheque-app #elp-saved-book [data-author-entry]:focus-visible {
+  outline: 1px solid currentColor;
+  outline-offset: 2px;
+}
+#bibliotheque-app #elp-saved-book .ep-author-cover {
+  position: relative;
+  display: block;
+  aspect-ratio: 2 / 3;
+  overflow: hidden;
+  border-radius: 4px;
+}
+#bibliotheque-app #elp-saved-book .ep-author-cover .elp-cover {
+  display: grid;
+  place-items: center;
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: contain;
+}
+#bibliotheque-app #elp-saved-book [data-author-discovery]::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: light-dark(#f2e6e2, #c5adc9);
+  opacity: .4;
+}
+#bibliotheque-app #elp-saved-book .ep-author-cover .acc-band {
+  inset-block-end: 14%;
+  padding: 1px 2px;
+  background: light-dark(#784b5b, #514150);
+  color: light-dark(#fff1e9, #f1d5df);
+  border-block: 1px solid light-dark(#cb9eae, #b49ca5);
+  font: 400 clamp(14px, 2.25vw, 18px)/1.2 "Cormorant Garamond", Georgia, serif;
+  letter-spacing: normal;
+  text-transform: none;
+}
+#bibliotheque-app #elp-saved-book .ep-author-title {
+  display: block;
+  margin-block-start: 5px;
+  overflow-wrap: anywhere;
 }

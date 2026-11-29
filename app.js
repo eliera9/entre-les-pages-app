@@ -4035,6 +4035,17 @@ async function activateLibrary(root) {
       }
       disposeBook = mountSavedBook({
         editPal: () => openSecondary('add', book, source, {fromLibrary}),
+        relations: {
+          books, key, cover: catalogueCover,
+          discover: releaseWatch.discoveries, openDiscovery: discoveryPage.openBook,
+          openSaved(nextBook) {
+            const libraryReturn = libraryBookReturn;
+            const galleryReturn = catalogueReturn;
+            openSecondary('book', nextBook, source, {fromLibrary});
+            libraryBookReturn = libraryReturn;
+            catalogueReturn = galleryReturn;
+          },
+        },
         folderOptions: bookFolderOptions(),
         releaseWatch, folderChoices: () => folders.map(folder => ({id:folder.id,name:folderPath(folder)})),
         root, host: bookHost, book, storage, engine: coverReader, bookTagOptions, refreshIcons, home: fromLibrary ? returnFromSecondary : home,
