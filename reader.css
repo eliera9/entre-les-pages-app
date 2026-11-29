@@ -651,7 +651,7 @@
   font:400 15px/1.55 "Alegreya Lecture",Georgia,serif; color:#493a3b;
   height:var(--leaf-height); max-width:none; column-width:var(--leaf-width,100vw);
   column-fill:auto; column-gap:32px; text-align:justify; text-indent:0;
-  hyphens:auto; -webkit-hyphens:auto; overflow-wrap:break-word;
+  hyphens:manual; overflow-wrap:break-word;
 }
 #bibliotheque-app[data-theme="dark"] .reading-edp .reading[data-flow="chapter"] {color:#b19bb8}
 #bibliotheque-app .reading-edp .reading[data-flow="chapter"] p {font:inherit; color:inherit; text-align:justify; margin:0 0 9px; text-indent:0; widows:2; orphans:2}
@@ -759,8 +759,6 @@ html:has(#bibliotheque-app .reading-edp:not([hidden])) {scrollbar-gutter:auto; o
 #bibliotheque-app .reading-edp .edition-sheet[data-edition-center] {position:relative;top:var(--edition-inset,0px)}
 #bibliotheque-app .reading-edp .page[data-page-kind="matter"] .edition-sheet p {text-align:inherit}
 #bibliotheque-app .reading-edp .edition-sheet img {border:0;background:transparent;box-shadow:none}
-#bibliotheque-app .reading-edp .pdf-page canvas.pdf-ink {position:absolute;inset:0;pointer-events:none}
-#bibliotheque-app[data-theme="dark"] .reading-edp :is(.edition-sheet img[data-edition-ink],.pdf-ink) {filter:brightness(0) invert(78%) sepia(9%) saturate(363%) hue-rotate(238deg)}
 #bibliotheque-app .reading-edp .reader-exit {display:none}
 #bibliotheque-app .reading-edp[data-immersive] .reader-progress {
   grid-template-columns:var(--reader-rail) minmax(0,1fr) var(--reader-rail);padding-inline:0;gap:4px
@@ -843,7 +841,7 @@ html:has(#bibliotheque-app .reading-edp:not([hidden])) {scrollbar-gutter:auto; o
 #bibliotheque-app .reading-edp .livre[data-explore] .zone-piste::after{content:'';height:16px;width:16px;position:absolute;left:clamp(8px,var(--curseur),calc(100% - 8px));bottom:3px;transform:translate(-50%,50%);background:var(--accent);border-radius:50%;pointer-events:none;box-shadow:0 0 0 2px var(--papier)}
 #bibliotheque-app .reading-edp .livre[data-explore] .lecture,#bibliotheque-app .reading-edp .livre[data-explore] .tool-rail,#bibliotheque-app .reading-edp .livre[data-explore] .poignee{visibility:hidden}
 #bibliotheque-app .reading-edp .livre .pied .bascule-pages{flex:none;align-self:end}
-#bibliotheque-app .reading-edp .livre .lecture .colonnes .texte-folio p{font:inherit;text-align:justify;line-height:1.55;margin:0 0 9px;hyphens:auto}
+#bibliotheque-app .reading-edp .livre .lecture .colonnes .texte-folio p{font:inherit;text-align:justify;line-height:1.55;margin:0 0 9px;hyphens:manual}
 #bibliotheque-app .reading-edp .livre .lecture .colonnes .texte-folio .centre-folio{text-align:center}
 #bibliotheque-app .reading-edp .livre .texte-folio .titre-folio{font:400 23px/1.15 "Playfair Lecture",Georgia,serif;text-align:center;margin:0 0 14px;color:var(--encre)}
 #bibliotheque-app .reading-edp .livre .texte-folio .titre-folio::before,#bibliotheque-app .reading-edp .livre .texte-folio .titre-folio::after{content:'';display:inline-block;vertical-align:middle;width:20px;margin:0 8px;height:1px;background:var(--piste)}
@@ -923,7 +921,6 @@ html:has(#bibliotheque-app .reading-edp:not([hidden])) {scrollbar-gutter:auto; o
 #bibliotheque-app .reading-edp .livre .leaf-heading {padding-top:max(0px,calc(var(--haut-editeur,74.25px) - 40px));margin:0 0 14px}
 #bibliotheque-app .reading-edp .livre .leaf-heading .leaf-number {font:400 23px/1.15 "Playfair Lecture",Georgia,serif;color:var(--encre);gap:8px}
 #bibliotheque-app .reading-edp .livre .leaf-number::before,#bibliotheque-app .reading-edp .livre .leaf-number::after {width:20px;background:var(--piste)}
-#bibliotheque-app .reading-edp .livre .printed-leaf+.printed-leaf {break-before:column}
 #bibliotheque-app .reading-edp .livre .tool-rail {
   position:absolute;inset:calc(50% - 23px) 7px auto auto;transform:translateY(-50%);display:flex;flex-direction:column;align-items:stretch;
   width:50px;height:auto;min-height:0;max-height:calc(100% - 130px);overflow-y:auto;scrollbar-width:none;
@@ -953,9 +950,7 @@ html:has(#bibliotheque-app .reading-edp:not([hidden])) {scrollbar-gutter:auto; o
 #bibliotheque-app .reading-edp .livre .fac-simile :is(img,canvas) {max-width:100%;object-fit:contain}
 #bibliotheque-app .reading-edp .livre .fac-simile.illust .pdf-page {height:100%;width:100%;display:grid;align-content:center}
 #bibliotheque-app .reading-edp .livre .fac-simile.illust > canvas {display:block;width:100%;height:100%;object-fit:contain}
-#bibliotheque-app .reading-edp .livre .fac-simile.illust canvas.pdf-ink {height:100%;object-fit:contain}
 #bibliotheque-app .reading-edp .livre .fac-simile .edition-sheet img {width:min(42%,110px);height:auto;margin:auto}
-#bibliotheque-app[data-theme=dark] .reading-edp .livre img[data-edition-ink] {filter:brightness(0) invert(78%) sepia(9%) saturate(363%) hue-rotate(238deg)}
 @media(min-width:600px) and (min-height:500px) {
   #bibliotheque-app .reading-edp .livre {--haut-editeur:154.35px;--bord-commandes:20px;--reserve-pied:64px;--course-rail:68px;--marge-rail:26px;--reader-body-size:20px}
   #bibliotheque-app .reading-edp[data-rail-open] .livre {--marge-rail:94px}
@@ -1080,9 +1075,6 @@ html:has(#bibliotheque-app .reading-edp:not([hidden])) {scrollbar-gutter:auto; o
   padding-inline-start:max(var(--lecture-laterale),var(--repere-margin-width));
 }
 #bibliotheque-app .reading-edp .livre .leaf-heading {padding-top:0}
-#bibliotheque-app .reading-edp .livre .edition-heading-number {
-  position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);margin:0;
-}
 @media (min-width:600px) and (min-height:500px) {
   #bibliotheque-app .reading-edp .livre {
     --lecture-laterale:clamp(30px,5.25vw,56px);

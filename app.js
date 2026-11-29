@@ -20,8 +20,19 @@ function createCoverReader({zip, getPdfEngine, createCanvas, parseXml, decodeIma
   const named = (root, name) => [...root.getElementsByTagNameNS('*', name)];
 
   function readText(bytes) {
-    const body = utf8.decode(bytes).replace(/<!DOCTYPE[^>\[]*>/gi, '');
-    if (/<!\s*(?:DOCTYPE|ENTITY)/i.test(body)) throw Error('Ce document contient une déclaration XML non prise en charge.');
+    const [first,second] = bytes;
+    let encoding = 'utf-8';
+    if (first === 0xff && second === 0xfe || first === 0x3c && second === 0) encoding = 'utf-16le';
+    if (first === 0xfe && second === 0xff || first === 0 && second === 0x3c) encoding = 'utf-16be';
+    const xml = new TextDecoder(encoding,{fatal:true}).decode(bytes);
+    const start = /^(?:\s|<\?[\s\S]*?\?>|<!--[\s\S]*?-->)*/.exec(xml)[0].length;
+    const remainder = xml.slice(start);
+    let body = xml;
+    if (remainder.startsWith('<!DOCTYPE')) {
+      const declaration = /^<!DOCTYPE[^>\[]*>/.exec(remainder);
+      if (!declaration) throw Error('Ce document contient une déclaration XML non prise en charge.');
+      body = xml.slice(0,start) + xml.slice(start + declaration[0].length);
+    }
     const root = parseXml(body);
     if (named(root, 'parsererror').length) throw Error('Les métadonnées du livre sont illisibles.');
     return root;
@@ -264,13 +275,14 @@ function createCoverReader({zip, getPdfEngine, createCanvas, parseXml, decodeIma
       if (info.center) frame.dataset.editionCenter='';
       if ((preview || info.kind === 'matter') && !info.plate) applyEdition(body,frame);
       fragment.append(frame);
-      const allowed = new Set('p div section article h1 h2 h3 h4 h5 h6 span em i strong b br hr ol ul li blockquote sup sub pre figure figcaption table tr td th tbody'.split(' '));
+      const allowed = new Set('p div section article aside header footer h1 h2 h3 h4 h5 h6 span em i strong b u s small mark abbr cite dfn q time bdi bdo ruby rt rp br wbr hr ol ul li dl dt dd blockquote sup sub pre code figure figcaption table caption thead tfoot tr td th tbody'.split(' '));
       async function append(source, target) {
         for (const child of source.childNodes) {
-          if (child.nodeType === 3) { target.append(document.createTextNode(child.nodeValue)); continue; }
+          if (child.nodeType === 3 || child.nodeType === 4) { target.append(document.createTextNode(child.nodeValue)); continue; }
           if (child.nodeType !== 1) continue;
           const tag = child.localName.toLowerCase();
-          if (['script','style','noscript','iframe','object','embed','form'].includes(tag)) continue;
+          if (['script','style','iframe','embed'].includes(tag)) continue;
+          if (child.hasAttribute('hidden')) continue;
           if (tag === 'img' || tag === 'image') {
             const ref = child.getAttribute('src') || child.getAttribute('href') || child.getAttribute('xlink:href');
             const image = await readEntry(archive, archivePath(paths[index], ref), 24 * MiB);
@@ -288,6 +300,8 @@ function createCoverReader({zip, getPdfEngine, createCanvas, parseXml, decodeIma
               });
               applyEdition(child,node);
               target.append(node);
+            } else if (child.getAttribute('alt')) {
+              target.append(document.createTextNode(child.getAttribute('alt')));
             }
             continue;
           }
@@ -301,6 +315,16 @@ function createCoverReader({zip, getPdfEngine, createCanvas, parseXml, decodeIma
             try { next.dataset.epubTarget = decodeURIComponent(ref.split('#')[1] || ''); } catch { next.dataset.epubTarget = ''; }
           }
           if (next !== target) {
+            for (const attr of ['lang','dir']) {
+              const value = child.getAttribute(attr) || (attr === 'lang' && child.getAttribute('xml:lang'));
+              if (value) next.setAttribute(attr,value);
+            }
+            const numericAttributes = {ol:['start'],li:['value'],td:['colspan','rowspan'],th:['colspan','rowspan']};
+            for (const attr of numericAttributes[tag] || []) {
+              const value = child.getAttribute(attr);
+              if (/^-?\d{1,4}$/.test(value || '')) next.setAttribute(attr,value);
+            }
+            if (tag === 'ol' && child.hasAttribute('reversed')) next.setAttribute('reversed','');
             applyEdition(child,next);
             if (child === heading) next.dataset.chapterHeading = '';
             const sourceId = child.getAttribute('id') || child.getAttribute('name');
@@ -606,7 +630,7 @@ function createCoverReader({zip, getPdfEngine, createCanvas, parseXml, decodeIma
     const viewport = page.getViewport({scale: size / Math.max(bounds.width, bounds.height)});
     if (Math.min(viewport.width, viewport.height) < 1 || !Number.isFinite(viewport.width + viewport.height)) throw Error('Cette page a des dimensions invalides.');
     const canvas = createCanvas(Math.round(viewport.width), Math.round(viewport.height));
-    const context = canvas.getContext('2d', {alpha: Boolean(TextLayer), willReadFrequently: Boolean(TextLayer)});
+    const context = canvas.getContext('2d', {alpha:false});
     const task = page.render({canvas, canvasContext: context, viewport, background: '#FFFFFF'});
     trackRender(task);
     await task.promise;
@@ -615,7 +639,6 @@ function createCoverReader({zip, getPdfEngine, createCanvas, parseXml, decodeIma
     result.className = 'pdf-page';
     result.style.setProperty('--pdf-ratio',String(canvas.width / canvas.height));
     result.append(canvas);
-    try { applyPdfPaper(canvas,result); } catch { /* Keep the original raster if this device cannot allocate the theme layers. */ }
     try {
       const text = await page.getTextContent();
       if (!text.items.some(item => item.str?.trim())) return result;
@@ -3727,7 +3750,15 @@ async function activateLibrary(root) {
 
   function importedReading() {
     return books.filter(book => book.status === 'En cours')
-      .reduce((current, book) => !current || (book.updatedAt || 0) > (current.updatedAt || 0) ? book : current, null);
+      .reduce((current, book) => {
+        if (!current) return book;
+        const recent = (book.lastReadingAt || 0) - (current.lastReadingAt || 0);
+        return (recent || (book.updatedAt || 0) - (current.updatedAt || 0)) > 0 ? book : current;
+      }, null);
+  }
+
+  function resumeCurrentBook(source) {
+    openSecondary('reading', null, source, {fromLibrary:true});
   }
 
   function refreshReadingCover() {
@@ -3746,8 +3777,11 @@ async function activateLibrary(root) {
     author.textContent = book?.author || '';
     author.hidden = !author.textContent;
     const position = book?.readingPosition;
-    const atPage = position?.unit === 'page';
-    chapter.textContent = book ? atPage ? `Page ${position.value}` : `Chapitre ${(position?.unit === 'chapter' ? position.value : book.chapter) || 1}` : '';
+    const pageNumber = position?.page ?? (position?.unit === 'page' ? position.value : null);
+    const chapterNumber = position?.chapter ?? (Number.isFinite(position?.percent) ? null
+      : book?.chapter || (position?.unit === 'chapter' && position.value) || 1);
+    chapter.textContent = book ? pageNumber ? `Page ${pageNumber}` : chapterNumber ? `Chapitre ${chapterNumber}` : '' : '';
+    chapter.hidden = !chapter.textContent;
     progress.textContent = book ? `${book.progress || 0} %` : '';
     track.style.width = `${book?.progress || 0}%`;
     find('.reading-progress', reading).hidden = !book;
@@ -3757,7 +3791,7 @@ async function activateLibrary(root) {
     else picture.removeAttribute('src');
     find('[data-cover-empty]', reading).hidden = Boolean(cover);
     reading.disabled = !book;
-    reading.setAttribute('aria-label', book ? `Reprendre ${book.title}, ${chapter.textContent}, ${progress.textContent}` : label.textContent);
+    reading.setAttribute('aria-label', book ? [`Reprendre ${book.title}`,chapter.textContent,progress.textContent].filter(Boolean).join(', ') : label.textContent);
   }
 
   /* Accueil d'ouverture : ma pile, la suite des sagas, lus récemment, pastille du livre en cours. */
@@ -3847,14 +3881,17 @@ async function activateLibrary(root) {
 
   // Commencer un livre : statut « En cours », date du jour, puis la liseuse (avec fichier) ou la fiche
   async function accStartBook(book, before) {
-    const updated = {...book,...readingStatusChange(book,'En cours')};
-    try { await storage.putBook(updated); }
+    if (canOpenBookReader(book)) {
+      before?.();
+      openSecondary('book', book, search, {fromLibrary:true, read:true});
+      return true;
+    }
+    try { Object.assign(book, await storage.patchBook(book.id, readingStatusChange(book,'En cours'))); }
     catch { showStorageError(); return false; }
-    Object.assign(book, updated);
     before?.();
     renderContent();
     announce(`${book.title} · Lecture commencée.`);
-    openSecondary('book', book, search, {fromLibrary: true, read: Boolean(book.fileFingerprint)});
+    openSecondary('book', book, search, {fromLibrary:true});
     return true;
   }
 
@@ -4311,7 +4348,7 @@ async function activateLibrary(root) {
     find('[data-acc-pill-sub]', accPill).textContent = [book.author, `${progress} %`].filter(Boolean).join(' · ');
     find('[data-acc-pill-bar]', accPill).style.width = `${progress}%`;
     find('[data-acc-ring]', accPill).setAttribute('stroke-dasharray', `${(2 * Math.PI * 17 * progress / 100).toFixed(1)} 999`);
-    cover.setAttribute('aria-label', `Ouvrir la fiche de « ${book.title} »`);
+    cover.setAttribute('aria-label', `Reprendre « ${book.title} »`);
     find('[data-acc-resume]', accPill).setAttribute('aria-label', `Reprendre ${book.title}, ${progress} %`);
     accPill.classList.toggle('mini', accPillMini);
   }
@@ -4324,19 +4361,9 @@ async function activateLibrary(root) {
     accPill.classList.toggle('mini', accPillMini);
   }, {passive: true});
   const readingCover = find('[data-acc-pill-cover]', accPill);
-  readingCover.addEventListener('click', () => {
-    const book = importedReading();
-    if (book) openSecondary('book', book, readingCover, {fromLibrary:true});
-  });
+  readingCover.addEventListener('click', () => resumeCurrentBook(readingCover));
   const resumeReading = find('[data-acc-resume]', accPill);
-  resumeReading.addEventListener('click', () => {
-    if (accPill.classList.contains('mini')) {
-      accPillMini = false;
-      accPill.classList.remove('mini');
-      return;
-    }
-    openSecondary('reading', null, resumeReading);
-  });
+  resumeReading.addEventListener('click', () => resumeCurrentBook(resumeReading));
 
   // Accueil : salutation, pile à lire et objectif annuel dans la barre.
   const PRENOM = 'Elisa';
@@ -4526,13 +4553,19 @@ async function activateLibrary(root) {
         folderOptions: bookFolderOptions(),
         releaseWatch, folderChoices: () => folders.map(folder => ({id:folder.id,name:folderPath(folder)})),
         root, host: bookHost, book, storage, engine: coverReader, bookTagOptions, refreshIcons, home: fromLibrary ? returnFromSecondary : home,
-        startInReader: read || (view === 'reading' && (book.format !== 'Papier' || Boolean(book.fileFingerprint))),
+        startInReader: (read || view === 'reading') && canOpenBookReader(book),
         startInNote: openReadingSheet,
         returnToLibrary: fromLibrary ? returnFromSecondary : null,
         openSidebar: opener => setSidebarOpen(true, opener),
         setReaderTheme(theme) {setTheme(theme);savePreferences().catch(showStorageError);},
         onError: showStorageError,
-        onSave(updated) { Object.assign(book, updated); refreshBookLists(); },
+        onSave(updated) {
+          const readingChanged = book.progress !== updated.progress || book.status !== updated.status ||
+            book.lastReadingAt !== updated.lastReadingAt;
+          Object.assign(book, updated);
+          refreshBookLists();
+          if (readingChanged && other.hidden) renderContent();
+        },
         onRemove() {
           const index = books.findIndex(item => item.id === book.id);
           if (index >= 0) books.splice(index, 1);
@@ -4721,7 +4754,8 @@ async function activateLibrary(root) {
   bindBookGesture(find('.reading', libraryContent), importedReading);
   all('[data-view-choice]:not([data-book-gesture])').forEach(choice => choice.addEventListener('click',() => {
     const view = choice.dataset.viewChoice;
-    if (catalogues.has(view)) openCatalogue(view);
+    if (view === 'reading') resumeCurrentBook(choice);
+    else if (catalogues.has(view)) openCatalogue(view);
     else if (view === 'home' || view === 'decouverte') setScope(view);
     else if (libraryLists[view]) openLibraryList(view);
     else openSecondary(view, null, choice);

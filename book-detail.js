@@ -1,3 +1,9 @@
+const readerPositionSaves = new WeakMap();
+
+function canOpenBookReader(book) {
+  return book.format !== 'Papier' || Boolean(book.fileFingerprint || book.hasDocument);
+}
+
 function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folderChoices, root, host, book, storage, engine, setReaderTheme, bookTagOptions, refreshIcons, home, startInReader, startInNote, returnToLibrary, openSidebar, onSave, onRemove, onError}) {
   const readingPace = createReadingPace();
   const scope = new AbortController();
@@ -10,8 +16,7 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
   const stage = q('[data-saved-book]');
   const note = q('[data-note-preview]');
   const reader = q('[data-book-reader]');
-  const readerBack = q('[data-close-reader]');
-  const readerDetails = q('[data-reader-details]');
+  const readerExit = q('[data-reader-exit]');
   const preview = q('[data-book-preview]');
   const editor = q('[data-edit-fields]');
   const form = q('form');
@@ -218,7 +223,7 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
     preview.hidden = !viewing;
     editor.hidden = form.hidden = q('#saved-summary-editor').hidden = !editing;
     summary.hidden = !viewing || !book.summary;
-    access.hidden = !viewing || (book.format === 'Papier' && !book.fileFingerprint);
+    access.hidden = !viewing || !canOpenBookReader(book);
     renderRelatedBooks(viewing);
     note.hidden = !readingNote;
     reader.hidden = mode !== 'reader';
@@ -601,7 +606,7 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
   let anchorLayout;
   let visibleChapters = [];
   let currentChapter;
-  let savePosition = Promise.resolve();
+  let trackReading = false;
   const readCounts = new Map();
   const unit = () => pages.label === 'Page' ? 'page' : 'chapter';
   const annotations = mountReaderAnnotations({
@@ -760,29 +765,6 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
   function markerIn(fragment,id) {
     return id && fragment.querySelector('[data-epub-id="'+CSS.escape(id)+'"]');
   }
-  // Preserve the text sequence used by existing bookmarks and annotations when
-  // a publisher's page boundary falls inside a paragraph.
-  function splitPrintedLeaves(fragment,info) {
-    const breaks = info.pageBreaks || [];
-    if (info.kind !== 'body' || breaks.length < 2) return;
-    const frame = fragment.querySelector('.edition-sheet');
-    if (!frame) return;
-    const starts = breaks.slice(1).map(entry => markerIn(frame,entry.id)).filter(Boolean);
-    const leaves = [];
-    for (const boundary of starts) {
-      const section = document.createElement('div');
-      section.className = 'printed-leaf';
-      const range = document.createRange();
-      range.selectNodeContents(frame);
-      range.setEndBefore(boundary);
-      section.append(range.extractContents());
-      leaves.push(section);
-    }
-    const final = document.createElement('div');
-    final.className = 'printed-leaf';
-    final.append(...Array.from(frame.childNodes));
-    frame.replaceChildren(...leaves,final);
-  }
   function thumbnail(button,section,generation) {
     const number = Number(button.dataset.previewIndex), row = previewPages[number];
     if (!row || button.dataset.loaded) return;
@@ -918,7 +900,7 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
     previewReads.clear();
     switchView.hidden = true;
     galleryButton.setAttribute('aria-label','Toutes les pages');
-    q('[data-reader-exit]').setAttribute('aria-label','Retour à la bibliothèque');
+    labelReaderExit();
     viewport.inert = false;
     rail.inert = !reader.hasAttribute('data-rail-open');
     galleryButton.setAttribute('aria-expanded','false');
@@ -990,6 +972,7 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
   function finishBook() {
     if (finished) return;
     finished = true;
+    recordPosition(true);
     annotations.closeForReading();
     const cover = q('[data-reader-end-cover]');
     cover.hidden = !book.coverData;
@@ -1015,7 +998,8 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
   bindPageTurns(endPage,scope.signal,() => finished,turn);
 
   let fullscreenPending = false;
-  function requestReaderFullscreen() {
+  function requestReaderFullscreen(event) {
+    if (event && (!event.isTrusted || event.target.closest('[data-reader-exit],input,textarea,select,[contenteditable]'))) return;
     if (!reader.hasAttribute('data-immersive') || fullscreenPending || document.fullscreenElement ||
         !document.fullscreenEnabled || !reader.requestFullscreen || navigator.userActivation?.isActive === false) return;
     fullscreenPending = true;
@@ -1026,16 +1010,15 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
   function enterReading() {
     reader.setAttribute('data-immersive','');
     requestReaderFullscreen();
-    if (!fullscreenPending && !document.fullscreenElement) reader.addEventListener('click',requestReaderFullscreen,{once:true,capture:true});
   }
   function leaveFullscreen() {
-    reader.removeEventListener('click',requestReaderFullscreen,true);
     reader.removeAttribute('data-immersive');
     if (document.fullscreenElement === reader) document.exitFullscreen().catch(() => {});
   }
-  on(q('[data-reader-exit]'),'click',() => {
+  on(reader,'click',requestReaderFullscreen);
+  on(readerExit,'click',() => {
     if (explorerMode) {closeExplorer();focus(viewport);}
-    else (returnToLibrary || home)();
+    else closeReader();
   });
   const initializingAnnotations = annotations.initialize();
   refreshIcons();
@@ -1049,7 +1032,7 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
     const total = pages.totalWeight;
     const done = (pages.before[index] + currentWeight * pager.done) / total;
     const last = index === pages.count-1 && pager.number === pager.count-1;
-    const percent = last ? 100 : Math.min(99,Math.max(0,Math.round(done*100)));
+    const percent = finished ? 100 : Math.min(99,Math.max(0,Math.round(done*100)));
     let sampledWeight = 0, sampledWords = 0;
     for (const [i,words] of readCounts) {
       sampledWeight += pages.weights?.[i] || 1;
@@ -1091,16 +1074,30 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
     const duration = last ? 'Fin du livre' : minutes === null ? 'Estimation en cours'
       : 'Encore env. '+formatRemainingReadingTime(minutes);
     const label = progressLocation+' · '+duration;
-    const shownPercent = numbered ? Math.round(100*Number(leaf.number)/pages.printedTotal) : percent;
+    const shownPercent = percent;
     setText('[data-reader-percent]',shownPercent+' %');
     if (!explorerMode) showProgressSlider();
     setText('[data-reader-progress]',label);
     chrome.style.setProperty('--progress',shownPercent+'%');
     chrome.hidden = false;
-    if (record) {
-      const readingPosition = {unit:unit(),value:index+1,...latestAnchor,percent:shownPercent,page:numbered ? Number(leaf.number) : unit()==='page' ? index+1 : null,chapter:chapterNumber};
-      savePosition = savePosition.then(async () => {if(await save({readingPosition}) && mode==='book')render();});
-    }
+    if (!record || !trackReading) return;
+    const readingPosition = {unit:unit(),value:index+1,...latestAnchor,percent,page:numbered ? Number(leaf.number) : unit()==='page' ? index+1 : null,chapter:chapterNumber};
+    const now = new Date();
+    const completed = finished;
+    const pending = (readerPositionSaves.get(book) || Promise.resolve()).then(async () => {
+      const changes = {readingPosition, lastReadingAt:now.getTime()};
+      if (book.status !== 'Terminé') {
+        if (book.status !== 'En cours') Object.assign(changes,readingStatusChange(book,'En cours',now));
+        if (!book.readingStart && book.status !== 'En cours') {
+          changes.readingStart = {day:String(now.getDate()),month:String(now.getMonth()+1),year:String(now.getFullYear())};
+        }
+        changes.progress = percent;
+        if (chapterNumber !== null) changes.chapter = chapterNumber;
+        if (completed) Object.assign(changes,readingStatusChange({...book,status:'En cours'},'Terminé',now));
+      }
+      if (await save(changes) && mode === 'book') render();
+    });
+    readerPositionSaves.set(book,pending);
   }
   function slide(delta) {
     motion?.cancel();
@@ -1112,6 +1109,7 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
   }
   function turn(delta) {
     if (!pages || !readyToRead || explorerMode) return;
+    trackReading = true;
     motion?.cancel();
     if (finished) {if (delta < 0) showLastLeaf();return;}
     const dest = pager.number + delta;
@@ -1167,55 +1165,19 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
     } else pager.show(0);
     recordPosition(true);
   });
-  function presentHeading(fragment,chapter,anchor) {
-    const heading = anchor
-      ? anchor.closest('h1,h2,h3,h4,h5,h6') || anchor.querySelector('h1,h2,h3,h4,h5,h6')
-      : fragment.querySelector('[data-chapter-heading]');
-    const header = document.createElement('div');
-    header.className = 'leaf-heading';
-    if (heading || anchor) (heading || anchor).before(header);
-    else fragment.prepend(header);
-    const normalize = text => String(text || '').replace(/\s+/gu,' ').trim().toLocaleLowerCase();
-    const label = chapter.displayLabel;
-    const sameNumber = heading && chapter.printedNumber &&
-      normalize(heading.textContent).replace(/\.$/u,'') === normalize(chapter.printedNumber);
-    if (heading && normalize(heading.textContent) === normalize(label)) {
-      heading.classList.add(chapter.printedNumber ? 'leaf-number' : 'leaf-title');
-      header.append(heading);
-      return header;
-    }
-    const caption = document.createElement('span');
-    caption.className = chapter.printedNumber ? 'leaf-number' : 'leaf-title';
-    const text = document.createElement('i');
-    text.dataset.caption = label;
-    header.append(caption);
-    if (chapter.printedNumber) caption.append(text);
-    else caption.dataset.caption = label;
-    if (heading) {
-      heading.classList.add(sameNumber ? 'edition-heading-number' : 'leaf-title');
-      header.append(heading);
-    }
-    return header;
-  }
-
   function prepareOpenings(fragment,section,current) {
     visibleChapters = [];
     currentChapter = null;
-    if (section.sectionInfo[current].kind === 'matter' || !section.tocChapters.length) return;
-    const entries = section.tocChapters.filter(item => item.position === current);
-    for (const chapter of entries) {
-      const anchor = chapter.anchor ? fragment.querySelector('[data-epub-id="'+CSS.escape(chapter.anchor)+'"]') : null;
-      if (chapter.anchor && !anchor && visibleChapters.length) continue;
-      const opening = presentHeading(fragment,chapter,anchor);
-      if (visibleChapters.length) opening.style.breakBefore = 'column';
-      visibleChapters.push({chapter,element:opening});
+    for (const chapter of section.sectionInfo[current].chapters) {
+      const element = chapter.anchor ? markerIn(fragment,chapter.anchor) :
+        fragment.querySelector('[data-chapter-heading]') || fragment.querySelector('.edition-sheet');
+      if (element) visibleChapters.push({chapter,element});
     }
   }
   async function drawPage(record=false,position={},direction=0) {
     const version = ++renderSequence;
     readyToRead = false;
     motion?.cancel();
-    readerDetails.hidden = true;
     const section = pages;
     const current = index;
     try {
@@ -1226,12 +1188,7 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
       if (section.sectionInfo) {
         readingFonts ??= Promise.allSettled(['16px "Alegreya Lecture"','21px "Playfair Lecture"'].map(font => document.fonts?.load(font)));
         const images = Array.from(result.querySelectorAll('img'));
-        await Promise.all([readingFonts,...images.map(async image => {
-          try {
-            await image.decode();
-            if (version === renderSequence) await adaptEpubIllustration(image);
-          } catch { /* Display the embedded illustration when conversion is unavailable. */ }
-        })]);
+        await Promise.allSettled([readingFonts,...images.map(image => image.decode())]);
         if (version !== renderSequence) return;
       }
       const info = section.sectionInfo?.[current];
@@ -1243,15 +1200,7 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
       content.lang = section.language || document.documentElement.lang || 'fr';
       viewport.scrollLeft = 0;
       if (unit() === 'chapter') {
-        if (info.kind === 'body') {
-          const textNodes = document.createTreeWalker(result,NodeFilter.SHOW_TEXT);
-          while (textNodes.nextNode()) {
-            const node = textNodes.currentNode;
-            node.data = node.data.replace(/(\p{L})\u00a0(?=\p{L})/gu,'$1 ');
-          }
-        }
         prepareOpenings(result,section,current);
-        splitPrintedLeaves(result,info);
         if (info.plate) {
           const img = result.querySelector('img');
           if (img) {img.classList.add('page-plate'); if (!img.alt) img.alt = label;}
@@ -1270,7 +1219,7 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
       chrome.hidden = false;
       pager.measure(unit(),position);
       readyToRead = true;
-      recordPosition(record || !book.readingPosition,false,direction === 1);
+      recordPosition(record,false,direction === 1);
       slide(direction);
     } catch (error) {
       if (renderSequence !== version) return;
@@ -1278,7 +1227,6 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
       delete content.dataset.flow;
       chrome.hidden = false;
       content.textContent = error.message || 'Cette page est illisible.';
-      readerDetails.hidden = false;
     }
   }
   async function pdfChapters(pdf) {
@@ -1307,8 +1255,9 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
     } catch { return []; }
   }
 
-  async function openReader() {
+  async function openReader(forReading = true) {
     setPopup(false); setDelete(false); stopReader();
+    trackReading = forReading;
     const session = readerSession;
     const current = () => session === readerSession && !scope.signal.aborted;
     mode = 'reader'; render();
@@ -1320,13 +1269,12 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
     readCounts.clear();
     setText('[data-reader-content]', 'Ouverture du livre…');
     window.scrollTo({top:0, behavior:'instant'});
-    readerDetails.hidden = true;
-    readerBack.setAttribute('aria-label', openedDirectly ? 'Revenir à la bibliothèque' : 'Revenir à la fiche');
+    labelReaderExit();
     reader.tabIndex = -1;
     focus(reader);
     try {
-      if (book.format === 'Papier' && !book.fileFingerprint) throw Error('Ce livre papier n’a pas de fichier à ouvrir.');
-      await Promise.all([initializingAnnotations,savePosition]);
+      if (!canOpenBookReader(book)) throw Error('Ce livre papier n’a pas de fichier à ouvrir.');
+      await Promise.all([initializingAnnotations,readerPositionSaves.get(book)]);
       if (!current()) return;
       const file = await storage.getDocument(book.id);
       if (!current()) return;
@@ -1367,11 +1315,10 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
       const position = book.readingPosition;
       const start = position && position.unit === (format === 'PDF' ? 'page' : 'chapter') ? Number(position.value) - 1 : 0;
       index = Math.max(0, Math.min(section.count - 1, Math.floor(start) || 0));
-      await drawPage(false,position?.unit === unit() ? position : {});
+      await drawPage(forReading,position?.unit === unit() ? position : {});
     } catch (error) {
       if (!current()) return;
       setText('[data-reader-content]', error.name === 'PasswordException' ? 'Ce PDF demande un mot de passe. Ouvre une copie déverrouillée pour le lire ici.' : error.message);
-      readerDetails.hidden = false;
     }
   }
   function showBookDetails() {
@@ -1382,28 +1329,28 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
     q('[data-reader-content]').replaceChildren();
     focus(q('.ep-book-name'));
   }
+  function labelReaderExit() {
+    readerExit.setAttribute('aria-label',openedDirectly ? 'Quitter la liseuse' : 'Revenir à la fiche du livre');
+  }
   function closeReader() {
-    if (openedDirectly) returnToLibrary();
+    if (openedDirectly) (returnToLibrary || home)();
     else {
       showBookDetails();
       if (!read.closest('[hidden]')) focus(read);
     }
   }
-  on(read, 'click', openReader);
+  on(read, 'click', () => openReader());
   on(carnet,'click',async () => {
-    await openReader();
+    await openReader(false);
     if(mode==='reader' && readyToRead && !scope.signal.aborted) q('[data-fiche]').click();
   });
-  on(readerBack, 'click', closeReader);
-  on(readerDetails, 'click', showBookDetails);
   on(document, 'keydown', event => {
     if (event.defaultPrevented || event.key !== 'Escape' || root.dataset.sidebarOpen === 'true') return;
     if (mode === 'reader' && explorerMode) {event.preventDefault();closeExplorer();focus(galleryButton);return;}
-    if (mode === 'reader' && reader.hasAttribute('data-immersive')) {event.preventDefault();closeReader();return;}
+    if (mode === 'reader') {event.preventDefault();return;}
     if (!bubble.hidden) setDelete(false, true);
     else if (!popup.hidden) setPopup(false, true);
     else if (mode === 'note') returnToBook();
-    else if (mode === 'reader') closeReader();
   });
   setDelete(false);
   void releaseWatch.refresh().then(() => {

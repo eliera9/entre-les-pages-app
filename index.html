@@ -41,17 +41,17 @@ html:has(#app-lecture[data-starting]):not(:has(#elp-connexion:not([hidden]))) bo
 <link rel="stylesheet" href="./reading-sheet-tablet.css?v=plume-crayon-1">
 <script defer src="./reading-sheet-tablet.js?v=fiche-fluidite-1"></script>
 <link rel="stylesheet" href="./book-detail.css?v=fiche-saga-auteur-1">
-<link rel="stylesheet" href="./reader.css?v=liseuse-outils-1">
+<link rel="stylesheet" href="./reader.css?v=liseuse-suivi-1">
 <link rel="stylesheet" href="./annotation-recap.css?v=1">
 <script defer src="./annotation-pdf.js?v=1"></script>
 <script defer src="./annotation-recap.js?v=1"></script>
 <script defer src="./reader.js?v=liseuse-outils-1"></script>
-<script defer src="./reader-edition.js?v=mosaique-epub-1"></script><script defer src="./reader-pagination.js?v=liseuse-marges-b-1"></script><script defer src="./book-detail.js?v=annotations-recap-1"></script>
+<script defer src="./reader-edition.js?v=liseuse-suivi-1"></script><script defer src="./reader-pagination.js?v=liseuse-marges-b-1"></script><script defer src="./book-detail.js?v=liseuse-suivi-1"></script>
 <script defer src="./reading-status.js"></script>
 <script defer src="./veille-parutions.js?v=decouverte-veille-4"></script>
 <link rel="stylesheet" href="./decouverte.css?v=decouverte-date-et-veille-1">
 <script defer src="./decouverte.js?v=decouverte-date-et-veille-1"></script>
-<script defer src="./app.js?v=bibliotheque-organiser-1"></script>
+<script defer src="./app.js?v=liseuse-suivi-1"></script>
 <link rel="stylesheet" href="./mobile-surface.css?v=1">
 <script defer src="./mobile-surface.js?v=1"></script>
 </head>
@@ -624,7 +624,6 @@ html:has(#app-lecture[data-starting]):not(:has(#elp-connexion:not([hidden]))) bo
         <section class="reading-edp" data-book-reader aria-label="Liseuse" hidden>
     <div class="reader livre" aria-label="Liseuse" data-reader-surface>
       <nav class="commandes-lecture" aria-label="Commandes de lecture">
-        <button hidden data-close-reader type="button"></button>
         <button type="button" class="pastille quitter" data-reader-exit aria-label="Retour à la bibliothèque"><span><i data-lucide="chevron-left" aria-hidden="true"></i></span></button>
         <div hidden><span data-book-title></span><span data-chapter-title></span></div>
         <div class="droite-lecture">
@@ -704,7 +703,6 @@ html:has(#app-lecture[data-starting]):not(:has(#elp-connexion:not([hidden]))) bo
               </form>
             </div>
             <div class="leaf-viewport" data-reader-viewport tabindex="0" aria-label="Page de lecture"><div class="reading" data-reading data-reader-content></div></div>
-            <button class="plain-button cursor-interaction" type="button" data-reader-details hidden>Voir la fiche du livre</button>
             <div class="page-annotations" data-page-annotations hidden></div>
             <p class="page-meaning" data-page-meaning role="status" hidden></p>
             <div class="free-symbols" data-free-symbols></div>
