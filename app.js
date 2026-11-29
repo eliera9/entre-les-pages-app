@@ -3886,12 +3886,6 @@ async function activateLibrary(root) {
         startInNote: openReadingSheet,
         returnToLibrary: fromLibrary ? returnFromSecondary : null,
         openSidebar: opener => setSidebarOpen(true, opener),
-        searchAuthor(name) {
-          home();
-          search.value=name;
-          renderContent();
-          search.focus({preventScroll:true});
-        },
         setReaderTheme(theme) {setTheme(theme);savePreferences().catch(showStorageError);},
         onError: showStorageError,
         onSave(updated) { Object.assign(book, updated); refreshBookLists(); },

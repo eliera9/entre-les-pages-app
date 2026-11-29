@@ -500,7 +500,8 @@ export function renderPalDetail(root,book,save,statusChange,favorite,sheetLink) 
     input.value=value;input.onchange=()=>save(change(input.value));field.append(input);controls.append(field);
   }
   const statusField = node('div','pal-detail-status');
-  statusField.append(node('span','','Statut'));
+  const statusCaption = book.status === 'Terminé' ? 'Statut de lecture' : 'Statut';
+  statusField.append(node('span','',statusCaption));
   const disclosure = node('details');
   const selectedStatus = detailStatuses.find(item => item.value === book.status);
   const statusLabel = selectedStatus?.label || book.status;
@@ -508,7 +509,7 @@ export function renderPalDetail(root,book,save,statusChange,favorite,sheetLink) 
   if (selectedStatus) trigger.innerHTML = selectedStatus.art;
   trigger.append(node('span','',statusLabel));
   trigger.dataset.palStatusTrigger = '';
-  trigger.setAttribute('aria-label','Statut : '+statusLabel);
+  trigger.setAttribute('aria-label',statusCaption+' : '+statusLabel);
   const statusMenu = node('div','pal-detail-status-menu');
   statusMenu.setAttribute('role','group');
   statusMenu.setAttribute('aria-label','Statuts de lecture');

@@ -7,8 +7,8 @@
 #bibliotheque-app .rs-tablet {
   --rs-page:#f7eeeb; --rs-paper:#f2e7e1; --rs-ink:#503447; --rs-muted:#765266;
   --rs-line:#bb9ba8; --rs-button:#ebdcd8; --rs-bubble:#efdee4; --rs-ring:#97617c;
-  max-inline-size:1120px; margin-inline:auto;
-  padding:0 clamp(10px,2.4vw,24px) calc(32px + env(safe-area-inset-bottom));
+  inline-size:100%;
+  padding-block-end:calc(32px + env(safe-area-inset-bottom));
   box-sizing:border-box; color:var(--rs-ink); font:400 16px/1.4 "Baskervville Formulaire",Georgia,serif;
 }
 #bibliotheque-app[data-theme="dark"] .rs-tablet {
@@ -23,12 +23,15 @@
 #bibliotheque-app .rs-tablet textarea {border:0;background:transparent;box-shadow:none;min-width:0;border-radius:0}
 #bibliotheque-app .rs-tablet :is(input,textarea,[contenteditable],button):focus-visible {outline:1px dotted var(--rs-ring);outline-offset:3px}
 #bibliotheque-app .rs-tablet button:disabled {opacity:1;cursor:default}
-#bibliotheque-app .rs-toolbar {
-  display:flex;justify-content:space-between;align-items:center;gap:12px;
-  position:sticky;top:env(safe-area-inset-top);z-index:5;border-bottom:1px solid var(--rs-line);
-  padding:9px 0;background:var(--rs-page);
+#app-lecture #bibliotheque-app .rs-toolbar {
+  position:sticky;
+  inset-block-start:env(safe-area-inset-top);
+  z-index:5;
+  align-items:center;
+  background:var(--paper);
 }
-#bibliotheque-app .rs-toolbar > div {position:relative;display:flex;gap:9px;align-items:center}
+#bibliotheque-app .rs-toolbar > .toolbar-group {position:relative;align-items:center}
+#app-lecture #bibliotheque-app .rs-toolbar [data-rs="sidebar"]::before {background:var(--tint)}
 #bibliotheque-app .rs-icon {
   display:grid;place-items:center;border:0;border-radius:50%;
   inline-size:43px;block-size:43px;padding:0;background:var(--rs-button);color:var(--rs-muted);
@@ -88,7 +91,9 @@
 #bibliotheque-app .rs-tablet:not([data-rs-wizard]) .rs-opinion {padding-block-end:58px}
 #bibliotheque-app .rs-tablet .rs-passage > .rs-passage-title {
   display:block;width:100%;margin:0 auto 12px;padding:3px 5px;
-  text-align:center;overflow-wrap:anywhere;font:400 20px/1.25 "Baskervville Formulaire",Georgia,serif;
+  text-align:center;overflow-wrap:anywhere;
+  color:light-dark(#69435f,#c5afd4);
+  font:normal 400 20px/1.25 "Baskervville Formulaire",Georgia,serif;
 }
 #bibliotheque-app input.rs-passage-title:not([readonly]) {border-bottom:1px dotted var(--rs-line)}
 #bibliotheque-app .rs-card {border-radius:14px;background:var(--rs-paper);padding:12px 16px;min-width:0}
@@ -120,15 +125,19 @@
 #bibliotheque-app .rs-mood-image img {width:32px;height:32px;object-fit:contain}
 #bibliotheque-app .rs-mood[aria-pressed=true] .rs-mood-image {outline:1.5px solid var(--rs-ring);outline-offset:1px}
 #bibliotheque-app .rs-mood[aria-pressed=true] .rs-mood-image::after {content:"✓";position:absolute;right:-2px;bottom:-3px;color:var(--rs-ring);background:var(--rs-paper);border-radius:50%;font:bold 11px/1.2 sans-serif}
-#bibliotheque-app :is(.rs-character,.rs-passage,.rs-final) {touch-action:pan-y}
+#bibliotheque-app :is(.rs-character,.rs-passage,.rs-final) {touch-action:pan-y pinch-zoom}
 #bibliotheque-app .rs-character {text-align:center}
 #bibliotheque-app .rs-character .rs-role {display:block;text-transform:uppercase;letter-spacing:.045em;text-align:center;width:100%;padding:0;margin:0 auto 11px;font:400 12px/1.4 "Baskervville Formulaire",Georgia,serif;color:var(--rs-muted);overflow-wrap:anywhere}
 #bibliotheque-app .rs-arch {
-  display:block;width:135px;aspect-ratio:174/234;margin:0 auto;
+  position:relative;display:block;box-sizing:border-box;width:135px;aspect-ratio:174/234;margin:0 auto;padding:0;
   background:var(--rs-bubble);border:0;border-radius:50% 50% 0 0/41% 41% 0 0;overflow:hidden;
   box-shadow:0 0 0 1px var(--rs-ring),0 0 0 4px var(--rs-paper),0 0 0 5px var(--rs-ring);
 }
-#bibliotheque-app .rs-arch img {display:block;width:100%;height:100%;object-fit:cover}
+#bibliotheque-app .rs-arch:disabled {pointer-events:none}
+#bibliotheque-app .rs-arch img {
+  position:absolute;inset:0;display:block;width:100%;height:100%;
+  object-fit:cover;object-position:center;
+}
 #bibliotheque-app .rs-arch:has(img[hidden]):not(:disabled)::after {content:"+";font-size:25px;color:var(--rs-muted)}
 #bibliotheque-app .rs-character .rs-character-name {display:block;text-align:center;text-transform:uppercase;letter-spacing:.18em;width:100%;padding:0;margin:12px auto 6px;font-size:16px}
 #bibliotheque-app .rs-quote {
@@ -149,20 +158,22 @@
 #bibliotheque-app .rs-dots span {font-size:12px;color:var(--rs-muted)}
 #bibliotheque-app .rs-chapter {display:flex;align-items:center;justify-content:center;gap:5px;margin-bottom:7px;color:var(--rs-muted)}
 #bibliotheque-app .rs-chapter::before,
-#bibliotheque-app .rs-chapter::after {content:"";width:28px;border-top:1px solid var(--rs-line)}
+#bibliotheque-app .rs-chapter::after {content:"";flex:0 0 28px;border-top:1px solid var(--rs-line)}
+#bibliotheque-app .rs-chapter-view {min-inline-size:0;text-align:center;overflow-wrap:anywhere}
+#bibliotheque-app .rs-chapter-edit {display:flex;align-items:baseline;justify-content:center;gap:5px;min-inline-size:0}
 #bibliotheque-app .rs-chapter input {width:auto;field-sizing:content;min-width:1.75em;max-width:42%;padding:0}
-#bibliotheque-app .rs-final {isolation:isolate;position:relative;width:min(calc(100% - 48px),600px);box-sizing:border-box;margin:13px auto 0;padding:8px 10px 0;border:1px solid var(--rs-line)}
+#bibliotheque-app .rs-final {isolation:isolate;position:relative;inline-size:100%;box-sizing:border-box;margin:18px 0 0;padding:12px clamp(12px,2.5cqi,26px) 2px;border:1px solid var(--rs-line)}
 #bibliotheque-app .rs-final-content {overflow-x:clip}
-#bibliotheque-app .rs-final h2 {font-size:19px;margin:0 0 5px}
+#bibliotheque-app .rs-final h2 {font-size:19px;margin:0 0 5px;text-align:center}
 #bibliotheque-app .rs-answers {display:flex;justify-content:center;gap:clamp(14px,4.2vw,34px)}
 #bibliotheque-app .rs-answers button {display:inline-flex;align-items:center;gap:7px;min-height:32px;background:none;border:0;color:var(--rs-muted);padding:0}
 #bibliotheque-app .rs-answers button span {position:relative;box-sizing:border-box;display:block;width:15px;height:15px;border:1px solid currentColor;border-radius:50%}
 #bibliotheque-app .rs-answers button[aria-pressed=true] span {border-right-color:transparent}
 #bibliotheque-app .rs-answers button[aria-pressed=true] span::after {content:"";position:absolute;left:4px;top:-2px;width:5px;height:10px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(44deg)}
 #bibliotheque-app .rs-final .rs-dots button {align-items:start;padding-top:8px;width:44px}
-#bibliotheque-app .rs-final-sticker {position:absolute;z-index:-1;width:82px;left:-23px;bottom:-24px;transform:rotate(28deg);pointer-events:none}
-#bibliotheque-app [data-slide="follow"] .rs-final-sticker {width:54px;left:-10px;bottom:-2px;transform:rotate(18deg) scaleX(-1)}
-#bibliotheque-app [data-slide="saga"] .rs-final-sticker {width:82px;left:-18px;bottom:-15px;transform:rotate(-3deg)}
+#bibliotheque-app .rs-final-sticker {position:absolute;z-index:-1;width:clamp(40px,10cqi,76px);inset-inline-start:6px;bottom:0;transform:rotate(28deg);pointer-events:none}
+#bibliotheque-app [data-slide="follow"] .rs-final-sticker {width:clamp(34px,8cqi,54px);bottom:2px;transform:rotate(18deg) scaleX(-1)}
+#bibliotheque-app [data-slide="saga"] .rs-final-sticker {width:clamp(44px,12cqi,82px);bottom:0;transform:rotate(-3deg)}
 #bibliotheque-app .rs-status {margin-top:22px;font-size:14px}
 @media print {
   body.rs-printing > :not(.rs-print) {display:none!important}
@@ -181,21 +192,12 @@
   min-inline-size:0;
   padding-block:0;
 }
-#bibliotheque-app .rs-toolbar .rs-icon {
-  inline-size:var(--nav-disc,42px);
-  block-size:var(--nav-disc,42px);
-}
-#bibliotheque-app .rs-toolbar .rs-icon svg {
-  inline-size:var(--nav-icon,23px);
-  block-size:var(--nav-icon,23px);
-}
 #bibliotheque-app .rs-title input {width:100%}
 #bibliotheque-app .rs-download button {display:block;width:100%;text-align:start}
 #bibliotheque-app .rs-download button + button {border-top:1px solid var(--rs-line)}
-#bibliotheque-app .rs-search-author {display:block;margin:0 auto 4px;padding:5px 8px;border:0;background:none;text-decoration:underline}
 #bibliotheque-app .rs-status:empty {display:none}
-/* The review uses the same two columns on both formats. */
-#bibliotheque-app .rs-tablet[data-rs-mobile] {padding:0 12px calc(22px + env(safe-area-inset-bottom))}
+/* La consultation sur téléphone aligne les rubriques en une seule colonne. */
+#bibliotheque-app .rs-tablet[data-rs-mobile] {padding-block-end:calc(22px + env(safe-area-inset-bottom))}
 #bibliotheque-app [data-rs-mobile] .rs-heading {grid-template-columns:clamp(62px,24vw,106px) minmax(0,1fr);gap:10px;padding:0;margin:18px 0 14px}
 #bibliotheque-app [data-rs-mobile] .rs-book {padding:10px 9px}
 #bibliotheque-app [data-rs-mobile] .rs-title {margin-bottom:5px;gap:5px}
@@ -209,16 +211,19 @@
 #bibliotheque-app [data-rs-mobile] .rs-rating > div {left:0}
 #bibliotheque-app [data-rs-mobile] .rs-rating [data-rs="heart"] {width:36px;height:44px}
 #bibliotheque-app [data-rs-mobile] .rs-rating [data-rs="heart"] svg {width:34px;height:34px}
-#bibliotheque-app [data-rs-mobile] .rs-columns {gap:9px}
-#bibliotheque-app [data-rs-mobile]:not([data-rs-wizard]) .rs-card {padding:9px}
-#bibliotheque-app [data-rs-mobile]:not([data-rs-wizard]) .rs-card > h2 {font-size:16px}
+#bibliotheque-app [data-rs-mobile]:not([data-rs-wizard]) .rs-columns {
+  grid-template-columns:minmax(0,1fr);
+  gap:12px;
+}
+#bibliotheque-app [data-rs-mobile]:not([data-rs-wizard]) .rs-card {padding:clamp(10px,3vw,14px)}
+#bibliotheque-app [data-rs-mobile]:not([data-rs-wizard]) .rs-card > h2 {font-size:19px}
 #bibliotheque-app [data-rs-mobile]:not([data-rs-wizard]) .rs-card > h2 span::before,
 #bibliotheque-app [data-rs-mobile]:not([data-rs-wizard]) .rs-card > h2 span::after {inline-size:8px}
-#bibliotheque-app [data-rs-mobile]:not([data-rs-wizard]) .rs-mood-group {grid-template-columns:1fr}
+#bibliotheque-app [data-rs-mobile]:not([data-rs-wizard]) .rs-mood-group {grid-template-columns:repeat(auto-fit,minmax(min(100%,140px),1fr))}
 #bibliotheque-app [data-rs-mobile]:not([data-rs-wizard]) .rs-mood {font-size:12px}
 #bibliotheque-app [data-rs-mobile]:not([data-rs-wizard]) .rs-arch {width:min(100%,109px)}
-#bibliotheque-app [data-rs-mobile] .rs-final {width:min(100%,600px)}
-#bibliotheque-app [data-rs-mobile] .rs-final-sticker {left:0}
+#bibliotheque-app [data-rs-mobile] .rs-final {margin-block-start:9px}
+#bibliotheque-app [data-rs-mobile] .rs-final .rs-answers {gap:clamp(8px,3vw,18px)}
 
 /* Mobile writing steps share the controls and draft with the finished review. */
 #bibliotheque-app:not([data-theme="dark"]) [data-rs-wizard] {--rs-button:#e7d1d9}
@@ -347,4 +352,41 @@
   .rs-print .rs-print-portrait {display:block;width:102px;aspect-ratio:3/4;object-fit:cover;border-radius:50% 50% 0 0/37% 37% 0 0;margin:auto;outline:double 3px #bb9ba8}
   .rs-print-quote {background:#efdee4;padding:5px 9px;border-radius:12px;text-align:center}
   .rs-print-final {width:80%;box-sizing:border-box;margin:5px auto;text-align:center}
+}
+
+#bibliotheque-app .rs-chapter:has(~ .rs-passage-title:not([hidden])) {
+  margin-block-end:0;
+}
+#bibliotheque-app [data-rs-wizard] .rs-chapter:has(~ .rs-passage-title:not([hidden])) {
+  margin-block-end:5px;
+}
+
+#bibliotheque-app .rs-tablet:not([data-rs-wizard]) .rs-character {
+  padding-block:9px 4px;
+}
+#bibliotheque-app .rs-tablet:not([data-rs-wizard]) .rs-character .rs-role {
+  margin-block-end:8px;
+}
+#bibliotheque-app .rs-tablet:not([data-rs-wizard]) .rs-character .rs-character-name {
+  margin-block:8px 3px;
+}
+#bibliotheque-app .rs-tablet:not([data-rs-wizard]) .rs-character .rs-quote {
+  max-width:100%;
+  padding-block:4px;
+}
+#bibliotheque-app .rs-tablet:not([data-rs-wizard],[data-rs-mobile]) .rs-character {
+  display:flex;
+  flex-direction:column;
+  justify-content:center;
+  padding-block:9px;
+}
+#bibliotheque-app .rs-tablet:not([data-rs-wizard],[data-rs-mobile]) .rs-character .rs-quote {
+  margin-block:0;
+}
+#bibliotheque-app .rs-tablet:not([data-rs-wizard],[data-rs-mobile]) .rs-character .rs-arch {
+  flex:none;
+  width:min(100%,clamp(160px,28.5vw,230px));
+}
+#bibliotheque-app [data-rs-mobile]:not([data-rs-wizard]) .rs-character .rs-arch {
+  width:min(100%,116px);
 }

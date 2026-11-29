@@ -2542,12 +2542,12 @@ body { margin: 0; }
 #app-lecture #bibliotheque-app[data-format] #elp-add-book .ep-top-nav .ep-close span {
   font-size: var(--nav-icon);
 }
-#app-lecture #bibliotheque-app :is(.rs-toolbar,.rs-mobile-nav) .rs-icon {
+#app-lecture #bibliotheque-app .rs-mobile-nav .rs-icon {
   inline-size: 44px;
   block-size: 44px;
   background: radial-gradient(circle, var(--rs-button) 0 calc(var(--nav-disc) / 2 - .5px), transparent calc(var(--nav-disc) / 2));
 }
-#app-lecture #bibliotheque-app :is(.rs-toolbar,.rs-mobile-nav) .rs-icon svg {
+#app-lecture #bibliotheque-app .rs-mobile-nav .rs-icon svg {
   inline-size: var(--nav-icon);
   block-size: var(--nav-icon);
 }

@@ -21,7 +21,7 @@
   };
   symbols['mobile-download'] = symbols.download;
   const icon = name => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">${symbols[name]}</svg>`;
-  const button = (name,label) => `<button type="button" class="rs-icon cursor-interaction" data-rs="${name}" aria-label="${label}" title="${label}">${icon(name)}</button>`;
+  const button = (name,label,style='rs-icon') => `<button type="button" class="${style} cursor-interaction" data-rs="${name}" aria-label="${label}" title="${label}">${icon(name)}</button>`;
   const moods = [
     ['Joie et douceur',['J’ai ri','J’ai eu des papillons','J’ai refermé le livre avec le sourire']],
     ['Émotions fortes',['J’ai été émue','J’ai eu le cœur serré','J’ai été surprise','J’ai ressenti de la colère']],
@@ -45,13 +45,12 @@
     return Number.isNaN(date.getTime()) ? {} : {day:date.getDate(),month:date.getMonth()+1,year:date.getFullYear()};
   }
 
-  function mountReadingSheet({node,book,onBack,onSidebar,onSave,onSearchAuthor}) {
+  function mountReadingSheet({node,book,onBack,onSidebar,onSave}) {
     node.innerHTML = `
       <section class="rs-tablet" hidden aria-label="Ma fiche de lecture">
-        <nav class="rs-toolbar" aria-label="Navigation de la fiche de lecture">
-          <div>${button('sidebar','Ouvrir la barre latérale')}${button('book','Afficher la fiche du livre')}</div>
-          <div>${button('pencil','Modifier')}${button('save','Enregistrer')}${button('download','Télécharger')}
-          </div>
+        <nav class="toolbar rs-toolbar" aria-label="Navigation de la fiche de lecture">
+          <div class="toolbar-group">${button('sidebar','Ouvrir la barre latérale','round')}${button('book','Afficher la fiche du livre','round')}</div>
+          <div class="toolbar-group">${button('pencil','Modifier','round')}${button('save','Enregistrer','round')}${button('download','Télécharger','round')}</div>
         </nav>
         <nav class="rs-mobile-nav" aria-label="Progression de la fiche" hidden>
           <div class="rs-progress"></div>${button('close','Annuler la rédaction')}
@@ -83,7 +82,10 @@
             <div class="rs-controls"><div class="rs-dots"></div>${button('plus','Ajouter un personnage')}</div>
           </section>
           <section class="rs-card rs-passage" data-step="4" aria-label="Passages">
-            <label class="rs-chapter"><span>Chapitre</span><input data-rs="chapter" aria-label="Chapitre" placeholder="—"></label>
+            <div class="rs-chapter">
+              <span class="rs-chapter-view" data-rs="chapter-view"></span>
+              <label class="rs-chapter-edit" hidden><span>Chapitre</span><input data-rs="chapter" aria-label="Chapitre" placeholder="—"></label>
+            </div>
             <input class="rs-passage-title" data-rs="passage-title" aria-label="Titre du passage" placeholder="Titre du passage (facultatif)">
             <h2 class="rs-passage-title" data-rs="passage-title-view" hidden></h2>
             <textarea data-rs="passage" aria-label="Passage" rows="4"></textarea>
@@ -96,7 +98,6 @@
             <div class="rs-answers"></div>
           </div>
           <div class="rs-dots"></div><img alt="" class="rs-final-sticker">
-          <button type="button" class="rs-search-author" data-rs="search-author" hidden>Rechercher ses livres</button>
         </section>
         <div class="rs-mobile-footer" hidden>
           <button type="button" class="rs-primary" data-rs="next">Suivant${icon('arrow')}</button>
@@ -342,17 +343,23 @@
       if (focusDot) container.querySelector('.rs-dots [aria-pressed=true]')?.focus({preventScroll:true});
     }
     function swipe(container,key) {
-      let x,y,pointer;
+      let gesture;
       container.addEventListener('pointerdown',event=>{
-        if(event.target.closest('input,textarea,[contenteditable]:not([contenteditable=false]),button')) return;
-        x=event.clientX;y=event.clientY;pointer=event.pointerId;
+        if (!event.isPrimary || event.button!==0) return;
+        if (event.target.closest('button, input:not([readonly]), textarea:not([readonly]), [contenteditable]:not([contenteditable=false])')) return;
+        gesture={id:event.pointerId,x:event.clientX,y:event.clientY};
+        container.setPointerCapture(event.pointerId);
       });
-      container.addEventListener('pointercancel',()=>{pointer=undefined;});
+      function clear(event) {
+        if (gesture?.id===event.pointerId) gesture=undefined;
+      }
+      container.addEventListener('pointercancel',clear);
+      container.addEventListener('lostpointercapture',clear);
       container.addEventListener('pointerup',event=>{
-        if(pointer!==event.pointerId)return;
-        pointer=undefined;
-        const dx=event.clientX-x;
-        if(Math.abs(dx)>45&&Math.abs(dx)>Math.abs(event.clientY-y))changePage(key,page[key]+(dx<0?1:-1));
+        if (gesture?.id!==event.pointerId) return;
+        const dx=event.clientX-gesture.x,dy=event.clientY-gesture.y;
+        gesture=undefined;
+        if (Math.abs(dx)>45 && Math.abs(dx)>Math.abs(dy)) changePage(key,page[key]+(dx<0?1:-1));
       });
     }
     swipe(character,'character');
@@ -416,7 +423,12 @@
     };
     function renderPassage() {
       const entry=draft.passages[page.passage];
-      control('chapter').value=entry.chapter;
+      const chapterInput=control('chapter');
+      chapterInput.closest('label').hidden=!editing;
+      const chapterView=control('chapter-view');
+      chapterView.hidden=editing;
+      chapterView.textContent=entry.chapter.trim()?'Chapitre '+entry.chapter.trim():'Chapitre';
+      chapterInput.value=entry.chapter;
       control('chapter').size=Math.max(2,Math.min(13,entry.chapter.length));
       control('passage-title').value=entry.title;
       control('passage-title').hidden=!editing;
@@ -458,8 +470,6 @@
       renderAnswers(final.querySelector('.rs-answers'),key);
       pager(final.querySelector('.rs-dots'),page.final,all.length,(i,f)=>changePage('final',i,f));
 
-      const search=final.querySelector('[data-rs="search-author"]');
-      search.hidden=editing || key!=='follow' || draft.answers.follow!=='Oui' || !draft.author.trim() || !onSearchAuthor;
     }
     const progress=mobileNav.querySelector('.rs-progress');
     const steps=stepLabels.map((name,i)=>{
@@ -535,7 +545,6 @@
     control('sidebar').setAttribute('aria-expanded','false');
     control('sidebar').onclick=event=>{if(!saving)onSidebar(event.currentTarget);};
     control('next').onclick=()=>showStep(step+1);
-    control('search-author').onclick=()=>onSearchAuthor?.(draft.author.trim());
     function setDownload(open) {
       menu.hidden=!open;
       downloadButtons.forEach(button=>button.setAttribute('aria-expanded',String(open)));
@@ -652,6 +661,16 @@
       },{once:true});
       window.print();
     };
+    const library = node.closest('#bibliotheque-app');
+    const layoutObserver = new MutationObserver(() => {
+      const phone = library.dataset.format === 'phone';
+      if (sheet.hidden || mobile === phone) return;
+      mobile = phone;
+      closeDate();
+      setDownload(false);
+      renderLayout();
+      render();
+    });
     return {
       open(onMobile){
         revision++;
@@ -665,11 +684,12 @@
         sheet.hidden=false;
         writingWidth=0;
         writingResize.observe(sheet);
+        if (library) layoutObserver.observe(library,{attributes:true,attributeFilter:['data-format']});
         renderLayout();render();
         window.scrollTo({top:0,behavior:'instant'});
         (mobile && editing ? steps[0] : control('book')).focus({preventScroll:true});
       },
-      close(){ revision++;writingResize.disconnect();sheet.hidden=true;closeDate(); },
+      close(){ revision++;writingResize.disconnect();layoutObserver.disconnect();sheet.hidden=true;closeDate(); },
       get visible(){return !sheet.hidden;}
     };
   }
