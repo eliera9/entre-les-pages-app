@@ -1,0 +1,82 @@
+#app-lecture #bibliotheque-app[data-decouverte-page] .library-main {max-inline-size:none}
+#app-lecture #bibliotheque-app[data-decouverte-page] .toolbar,
+#app-lecture #bibliotheque-app [data-decouverte] .library-scope-tabs {
+  margin-inline:calc(0px - var(--library-left)) calc(0px - var(--library-right));
+}
+#app-lecture #bibliotheque-app[data-decouverte-page] .toolbar {
+  padding-inline:var(--library-left) var(--library-right);
+  align-items:center;
+  margin-block-end:0;
+}
+#app-lecture #bibliotheque-app[data-decouverte-page] .toolbar [data-view-choice="add"] {
+  position:absolute; inset-inline-end:var(--library-right);
+}
+#app-lecture #bibliotheque-app[data-decouverte-page] .toolbar :is([data-catalogue-back],[data-window-choice="organiser"],[data-create-folder]) {display:none}
+#app-lecture #bibliotheque-app [data-decouverte] .library-scope-tabs {grid-template-columns:repeat(4,minmax(0,1fr))}
+#app-lecture #bibliotheque-app [data-decouverte] .library-scope-tabs button {gap:clamp(3px,1.4vw,10px)}
+#app-lecture #bibliotheque-app [data-decouverte] .library-scope-tabs button > span:first-child {inline-size:clamp(17px,4.8vw,30px)}
+#app-lecture #bibliotheque-app [data-decouverte] .library-tab-copy > span:first-child {font-size:clamp(10.5px,3.1vw,17px)}
+#app-lecture #bibliotheque-app [data-decouverte] .search {flex:1;min-inline-size:0;margin:0}
+#app-lecture #bibliotheque-app [data-decouverte-books] {margin-block:11px 19px}
+#app-lecture #bibliotheque-app [data-decouverte-books] .elp-tile {position:relative}
+#app-lecture #bibliotheque-app .decouverte-retirer {
+  position:absolute;inset:3px 3px auto auto;display:grid;place-items:center;
+  inline-size:36px;block-size:36px;padding:0;border:0;background:none;
+  color:#f1dde5;cursor:pointer;
+}
+#app-lecture #bibliotheque-app .decouverte-retirer::before {
+  content:'';position:absolute;inset:9px;border-radius:50%;background:#372831;
+}
+#app-lecture #bibliotheque-app .decouverte-retirer svg {position:relative;inline-size:12px;block-size:12px;stroke-width:1.6}
+#app-lecture #bibliotheque-app .decouverte-retirer:focus-visible {outline:2px solid var(--accent);border-radius:50%}
+#app-lecture #bibliotheque-app .decouverte-annuler {
+  position:fixed;z-index:8;inset:auto max(12px,env(safe-area-inset-right)) calc(82px + env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left));
+  margin-inline:auto;width:min(100% - 24px, 400px);padding:9px 12px;
+  display:flex;justify-content:space-between;align-items:center;gap:9px;border-radius:12px;
+  border:1px solid var(--rule);background:var(--tint);color:var(--title);font:15px var(--heading);
+}
+#app-lecture #bibliotheque-app .decouverte-annuler button {
+  color:var(--title);border:0;background:none;font:600 14px var(--body);padding:7px;cursor:pointer;
+}
+#app-lecture #bibliotheque-app .decouverte-fiche {
+  position:fixed;inset:0;margin:auto;box-sizing:border-box;
+  inline-size:min(466px,calc(100% - 24px));max-block-size:calc(100dvh - 24px);overflow:auto;
+  background:var(--paper);color:var(--title);border:1px solid var(--rule);
+  border-radius:19px;padding:24px;
+}
+#app-lecture #bibliotheque-app .decouverte-fiche::backdrop {background:rgb(24 15 24 / 42%)}
+#app-lecture #bibliotheque-app[data-format="phone"] .decouverte-fiche {
+  inset:auto 7px max(6px,env(safe-area-inset-bottom));margin:0;
+  inline-size:calc(100% - 14px);padding-block-start:25px;
+}
+#app-lecture #bibliotheque-app .decouverte-identite {
+  display:grid;grid-template-columns:72px minmax(0,1fr);align-items:center;gap:17px;padding-inline-end:19px;
+  --elp-tint:var(--tint);--elp-accent:var(--accent);
+}
+#app-lecture #bibliotheque-app[data-format="phone"] .decouverte-identite {grid-template-columns:64px minmax(0,1fr)}
+#app-lecture #bibliotheque-app .decouverte-identite h2 {
+  margin:0 0 4px;font:400 clamp(23px,5vw,27px)/1.08 "Cormorant Garamond",Georgia,serif;overflow-wrap:anywhere;
+}
+#app-lecture #bibliotheque-app .decouverte-identite p {margin:0;color:var(--muted);font:400 18px/1.2 "Cormorant Garamond",Georgia,serif}
+#app-lecture #bibliotheque-app .decouverte-resume {margin-block:17px 23px}
+#app-lecture #bibliotheque-app .decouverte-resume h3 {
+  margin:0 0 8px;display:flex;align-items:center;gap:6px;
+  font:400 17px/1.2 var(--heading);text-align:center;
+}
+#app-lecture #bibliotheque-app .decouverte-resume h3::before,#bibliotheque-app .decouverte-resume h3::after {
+  content:'';flex:1;border-block-start:1px solid var(--rule);
+}
+#app-lecture #bibliotheque-app .decouverte-resume p {
+  margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:400 17px/1.28 "Cormorant Garamond",Georgia,serif;
+}
+#app-lecture #bibliotheque-app .decouverte-fermer {
+  position:absolute;inset:13px 13px auto auto;display:grid;place-items:center;padding:0;
+  inline-size:28px;block-size:28px;border-radius:50%;border:1px solid var(--rule);
+  color:var(--muted);background:var(--paper);cursor:pointer;
+}
+#app-lecture #bibliotheque-app .decouverte-fermer svg {width:15px;height:15px}
+#app-lecture #bibliotheque-app .decouverte-ajouter {
+  display:flex;align-items:center;justify-content:center;gap:8px;margin:auto;padding:10px 21px;
+  min-block-size:42px;border:0;border-radius:22px;background:light-dark(#784b5b,#644e69);
+  color:#f7e9ee;font:400 16px/1.1 var(--heading);cursor:pointer;
+}

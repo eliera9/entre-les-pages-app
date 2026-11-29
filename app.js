@@ -739,7 +739,10 @@ async function activateLibrary(root) {
   const books = initial.books.filter(book => !exampleBookIds.has(book.id));
   const releaseWatch=EbookReleases.mount({
     root, storage, books:()=>books, api:EbookReleases.accountApi(compteLecture),
-    changed:()=>{if(!accueil.hidden) accFill('bientot',accSoon(),releaseWatch.feed().length,null,()=> '');}
+    changed:()=>{
+      if(!accueil.hidden) accFill('bientot',accSoon(),releaseWatch.feed().length,null,()=> '');
+      discoveryPage.render();
+    }
   });
   const collator = new Intl.Collator('fr', {sensitivity: 'base', numeric: true});
   const key = value => value.normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase('fr').replaceAll('œ','oe').replace(/[’']/g, ' ').trim();
@@ -942,11 +945,17 @@ async function activateLibrary(root) {
   let catalogueReturn = null;
   let libraryBookReturn = null;
   let categoryReturnTop = 0;
+  const discoveryPage = Decouverte.mount({
+    root, el, button, icon, announce, refreshIcons, key, emptyFilters,
+    list: releaseWatch.discoveries, hide: releaseWatch.hideDiscovery, undo: releaseWatch.restoreDiscovery,
+    add: source => openSecondary('add', null, source),
+    cover: catalogueCover, makeTile: catalogueBookTile, sortEntries: sortedCatalogueEntries, makeSaga: catalogueSaga,
+  });
 
   function updateScrollTop() {
     const focused = document.activeElement === scrollTopButton;
     scrollTopButton.hidden = !other.hidden || root.dataset.sidebarOpen === 'true' ||
-      (scope !== 'home' && !catalogues.has(scope)) || window.scrollY < window.innerHeight;
+      (scope !== 'home' && scope !== 'decouverte' && !catalogues.has(scope)) || window.scrollY < window.innerHeight;
     if (focused && scrollTopButton.hidden && other.hidden && root.dataset.sidebarOpen !== 'true') {
       (catalogueView.hidden ? sidebarToggle : inCoverGallery() ? galleryBack : catalogueBack).focus({preventScroll: true});
     }
@@ -960,8 +969,16 @@ async function activateLibrary(root) {
     const coverGallery = visible && inCoverGallery();
     renderLibraryHeader(visible && (inLibraryRoot() || coverGallery));
     galleryBack.hidden = !coverGallery;
-    libraryContent.hidden = Boolean(catalogue) || !other.hidden;
-    catalogueBack.hidden = other.hidden && scope === 'home';
+    const discovering = scope === 'decouverte' && other.hidden;
+    discoveryPage.page.hidden = !discovering;
+    root.toggleAttribute('data-decouverte-page', discovering);
+    if (discovering) {
+      const title = find('.library-toolbar-title');
+      title.textContent = 'Découverte';
+      title.hidden = false;
+    }
+    libraryContent.hidden = discovering || Boolean(catalogue) || !other.hidden;
+    catalogueBack.hidden = other.hidden && (scope === 'home' || discovering);
     const parentTitle = folderTrail.at(-1)?.title;
     const backTo = !other.hidden && catalogues.has(scope) ? catalogueTitleText() : parentTitle;
     catalogueBack.setAttribute('aria-label', backTo ? `Revenir à « ${backTo} »` : 'Revenir à la bibliothèque');
@@ -1673,6 +1690,12 @@ async function activateLibrary(root) {
   const libraryToggle = find('[data-library-toggle]');
   const libraryDialogs = new Map(all('[data-library-dialog]').map(dialog => [dialog.dataset.libraryDialog, dialog]));
   const librarySheet = libraryDialogs.get('filters');
+  const libraryDialogHomes = new Map();
+  for (const dialog of libraryDialogs.values()) {
+    const home = document.createComment('library-dialog');
+    dialog.before(home);
+    libraryDialogHomes.set(dialog, home);
+  }
   const libraryHeart = find('[data-library-heart]');
   const libraryReset = find('[data-library-reset]');
   const libraryOrders = all('[data-library-order]');
@@ -1777,7 +1800,8 @@ async function activateLibrary(root) {
       const values = libraryDraft[kind];
       const choices = find('.library-facet-options', details);
       choices.replaceChildren();
-      for (const value of unique([...options[kind], ...values])) {
+      const offered = scope === 'decouverte' ? discoveryPage.filterOptions(kind) : options[kind];
+      for (const value of unique([...offered, ...values])) {
         const row = el('label', 'library-facet-choice');
         const field = el('input');
         field.type = 'checkbox';
@@ -1803,14 +1827,15 @@ async function activateLibrary(root) {
     parent?.close();
     const dialog = libraryDialogs.get(name);
     if (name === 'filters') {
-      libraryDraft = {...emptyFilters(), ...copy(applied)};
-      libraryHeart.checked = favoritesOnly;
+      libraryDraft = {...emptyFilters(), ...copy(scope === 'decouverte' ? discoveryPage.filters : applied)};
+      libraryHeart.checked = scope === 'decouverte' ? discoveryPage.favorites : favoritesOnly;
       for (const details of all('details', librarySheet)) details.open = false;
       renderLibraryFilterChoices();
     }
     if (name === 'sort') {
-      for (const order of libraryOrders) order.setAttribute('aria-pressed', String(order.dataset.libraryOrder === bookSort));
+      for (const order of libraryOrders) order.setAttribute('aria-pressed', String(order.dataset.libraryOrder === (scope === 'decouverte' ? discoveryPage.order : bookSort)));
     }
+    if (scope === 'decouverte') root.append(dialog);
     dialog.showModal();
     if (name !== 'filters') {
       const bounds = libraryInvoker.getBoundingClientRect();
@@ -1827,6 +1852,7 @@ async function activateLibrary(root) {
       if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) dialog.close();
     });
     dialog.addEventListener('close', () => {
+      if (!dialog.open && dialog.parentNode === root) libraryDialogHomes.get(dialog).after(dialog);
       if (![...libraryDialogs.values()].some(item => item.open)) libraryInvoker?.focus({preventScroll: true});
     });
   }
@@ -1837,11 +1863,20 @@ async function activateLibrary(root) {
     renderLibraryFilterChoices();
   });
   find('[data-library-apply]').addEventListener('click', () => {
-    favoritesOnly = libraryHeart.checked;
     librarySheet.close();
-    applyFilters(libraryDraft);
+    if (scope === 'decouverte') {
+      discoveryPage.setFilters(libraryDraft, libraryHeart.checked);
+    } else {
+      favoritesOnly = libraryHeart.checked;
+      applyFilters(libraryDraft);
+    }
   });
   for (const order of libraryOrders) order.addEventListener('click', () => {
+    if (scope === 'decouverte') {
+      libraryDialogs.get('sort').close();
+      discoveryPage.setOrder(order.dataset.libraryOrder);
+      return;
+    }
     bookSort = order.dataset.libraryOrder;
     for (const catalogue of catalogues.values()) catalogue.sort = bookSort;
     libraryDialogs.get('sort').close();
@@ -2557,30 +2592,33 @@ async function activateLibrary(root) {
     return link;
   }
 
-  function catalogueBookTile(book, {showSaga = true, linkId, volumeOnly = false} = {}) {
+  function catalogueBookTile(book, {showSaga = true, linkId, volumeOnly = false, action} = {}) {
     const tile = el('li', 'elp-tile');
     tile.dataset.tileKey = `book:${book.id}`;
     const saga = volumeOnly ? volumeLabel(book)
       : showSaga && book.saga ? [book.saga, volumeLabel(book)].filter(Boolean).join(' • ') : '';
     const copy = el('span', 'elp-book-copy');
     if (saga) copy.append(el('span', 'elp-book-meta', saga));
+    if (action && book.readingOrderNote) copy.append(el('span', 'elp-book-meta', book.readingOrderNote));
     copy.append(el('span', 'elp-title', book.title));
     if (book.author) copy.append(el('span', 'elp-book-author', book.author));
-    const link = catalogueBookLink(book, 'elp-book-main', [saga, book.title, book.author].filter(Boolean).join(', '));
+    const label = [saga, book.title, book.author].filter(Boolean).join(', ');
+    const link = action ? button('', 'elp-book-main', () => action(link)) : catalogueBookLink(book, 'elp-book-main', label);
+    if (action) link.setAttribute('aria-label', label);
     link.append(catalogueCover(book), copy);
     if (linkId) link.id = linkId;
     tile.append(link);
     return tile;
   }
 
-  function catalogueTilePositions() {
-    return new Map(all('.elp-mosaic > [data-tile-key]', catalogueOutput)
+  function catalogueTilePositions(output = catalogueOutput) {
+    return new Map(all('.elp-mosaic > [data-tile-key]', output)
       .map(tile => [tile.dataset.tileKey, tile.getBoundingClientRect()]));
   }
 
-  function animateCatalogue(before, sagaId) {
+  function animateCatalogue(before, sagaId, output = catalogueOutput) {
     const motion = {duration: 360, easing: 'cubic-bezier(.2,.7,.3,1)'};
-    for (const tile of all('.elp-mosaic > [data-tile-key]', catalogueOutput)) {
+    for (const tile of all('.elp-mosaic > [data-tile-key]', output)) {
       const key = tile.dataset.tileKey;
       const from = before.get(key);
       if (!from || key === sagaId) continue;
@@ -2591,18 +2629,19 @@ async function activateLibrary(root) {
     }
   }
 
-  function catalogueSaga(volumes, first, expandedSagas) {
+  function catalogueSaga(volumes, first, expandedSagas,
+      {output = catalogueOutput, render = renderCatalogue, tile: makeTile = catalogueBookTile} = {}) {
     const id = sagaKey(first);
     const expanded = expandedSagas.get(id) ?? false;
     const toggle = button('', expanded ? 'elp-saga-close' : 'elp-book-main', () => {
-      const before = !sectionMotion.matches && typeof toggle.animate === 'function' ? catalogueTilePositions() : null;
+      const before = !sectionMotion.matches && typeof toggle.animate === 'function' ? catalogueTilePositions(output) : null;
       expandedSagas.set(id, !expanded);
-      renderCatalogue();
-      const next = all('[data-saga-folder]', catalogueOutput).find(item => item.dataset.sagaFolder === id);
+      render();
+      const next = all('[data-saga-folder]', output).find(item => item.dataset.sagaFolder === id);
       if (before) {
-        animateCatalogue(before, id);
+        animateCatalogue(before, id, output);
         if (!expanded) {
-          const opened = all('[data-saga-volume]', catalogueOutput).filter(item => item.dataset.sagaVolume === id);
+          const opened = all('[data-saga-volume]', output).filter(item => item.dataset.sagaVolume === id);
           for (const [index, volume] of opened.entries()) {
             volume.animate([{transform: 'translateY(17px)', opacity: 0}, {transform: 'none', opacity: 1}],
               {duration: 320, delay: Math.min(index, 8) * 110, easing: 'cubic-bezier(.2,.7,.3,1)', fill: 'backwards'});
@@ -2619,7 +2658,7 @@ async function activateLibrary(root) {
     toggle.setAttribute('aria-expanded', String(expanded));
     if (expanded) {
       const tiles = volumes.map(book => {
-        const volume = catalogueBookTile(book, {showSaga: false, volumeOnly: true});
+        const volume = makeTile(book, {showSaga: false, volumeOnly: true});
         volume.dataset.sagaVolume = id;
         return volume;
       });
@@ -2646,8 +2685,8 @@ async function activateLibrary(root) {
     return [tile];
   }
 
-  function sortedCatalogueEntries(matching, sortBy, groupSagas = true) {
-    const firstInSaga = groupSagas ? new Map(sagaGroups(books.filter(book => book.saga))
+  function sortedCatalogueEntries(matching, sortBy, groupSagas = true, catalogueBooks = books) {
+    const firstInSaga = groupSagas ? new Map(sagaGroups(catalogueBooks.filter(book => book.saga))
       .map(([first]) => [sagaKey(first), first])) : null;
     const groups = groupSagas ? sagaGroups(matching) : matching.map(book => [book]);
     const entries = groups.map(volumes => {
@@ -2945,10 +2984,14 @@ async function activateLibrary(root) {
     const host = librarySearch ? discovery : resultsHome;
     if (results.parentElement !== host) host.append(results);
     if (!librarySearch || !search.value.trim()) dismissBookmark();
-    markBottomPage(inLibraryCatalogue() || inCoverGallery() ? 'library' : 'home');
+    markBottomPage(scope === 'decouverte' ? 'decouverte' : inLibraryCatalogue() || inCoverGallery() ? 'library' : 'home');
     refreshSidebarPage();
     syncCatalogueView();
     root.toggleAttribute('data-accueil-page', scope === 'home');
+    if (scope === 'decouverte') {
+      discoveryPage.render();
+      return;
+    }
     if (catalogues.has(scope)) {
       if (!catalogueView.hidden) {
         const title = catalogueTitleText();
@@ -3018,6 +3061,7 @@ async function activateLibrary(root) {
     const changeCatalogue = (scope !== view || folderTrail.length > 0 || catalogueMode !== 'overview' || view === 'genre') &&
       (catalogues.has(scope) || entering);
     if (changeCatalogue) resetCatalogueSections();
+    if (view === 'decouverte' && scope !== view) discoveryPage.enter();
     scope = view;
     catalogueMode = 'overview';
     folderTrail.length = 0;
@@ -3032,6 +3076,10 @@ async function activateLibrary(root) {
     other.hidden = true;
     showWindow();
     renderContent();
+    if (view === 'decouverte') {
+      window.scrollTo({top: 0, behavior: 'auto'});
+      void releaseWatch.refresh(true);
+    }
     if (changeCatalogue) {
       window.scrollTo({top: 0, behavior: 'auto'});
       if (entering) animateCatalogueSections();
@@ -4186,7 +4234,7 @@ async function activateLibrary(root) {
   all('[data-view-choice]:not([data-book-gesture])').forEach(choice => choice.addEventListener('click',() => {
     const view = choice.dataset.viewChoice;
     if (catalogues.has(view)) openCatalogue(view);
-    else if (view === 'home') setScope(view);
+    else if (view === 'home' || view === 'decouverte') setScope(view);
     else if (libraryLists[view]) openLibraryList(view);
     else openSecondary(view, null, choice);
   }));

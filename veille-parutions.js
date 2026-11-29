@@ -131,6 +131,58 @@ const EbookReleases = (() => {
       }
       return output.sort((a,b)=>a.date.localeCompare(b.date)||a.title.localeCompare(b.title,'fr'));
     }
+    const discoveryKey = item => api.key + '-decouverte-retiree-' + releaseKey(item);
+    function discoveries() {
+      const now = today();
+      const result = new Map();
+      const library = books();
+      const finished = book => book.status === 'Terminé' || book.status === 'Lu';
+      const matches = (item, book) => {
+        const itemIsbn = BookMetadata.editionIsbn(item.isbn);
+        const bookIsbn = BookMetadata.editionIsbn(book.isbn ?? book.editionIsbn);
+        return Boolean(itemIsbn && itemIsbn === bookIsbn) || releaseKey(item) === releaseKey(book);
+      };
+      for (const item of items) {
+        if (!item.title || !item.author || !/^\d{4}-\d{2}-\d{2}$/.test(item.date)) continue;
+        try { if (localStorage.getItem(discoveryKey(item))) continue; } catch {}
+        const saved = library.find(book => matches(item, book));
+        const hasDocument = saved && (saved.fileFingerprint || saved.document || saved.remoteDocument);
+        if (hasDocument) continue;
+        const authorInterest = item.interest === 'auteur' || (!item.interest && names.some(n => normalize(item.author) === normalize(n)));
+        const saga = item.saga || '';
+        const readSaga = saga && library.some(book => normalize(book.saga || book.series) === normalize(saga) && finished(book));
+        const categories = new Set();
+        if (visible(item.date, now)) {
+          try {
+            if (!localStorage.getItem(ignoredKey(releaseKey(item)))) categories.add('upcoming');
+          } catch { categories.add('upcoming'); }
+        }
+        if (saga && readSaga && item.interest === 'saga' && item.date <= now) categories.add('missing');
+        if (authorInterest && (!saved || !finished(saved)) && (item.date <= now || visible(item.date, now))) categories.add('author');
+        if (!categories.size) continue;
+        const identity = releaseKey(item);
+        const previous = result.get(identity);
+        const parsed = BookMetadata.separateTitle({title: item.title, series: saga, volume: item.volume});
+        const isSaga = Boolean(saga || previous?.saga);
+        const book = {
+          ...saved, ...item, id: identity, title: isSaga ? parsed.title : item.title,
+          saga: saga || previous?.saga || '', volume: item.position ?? parsed.volume ?? previous?.volume,
+          publicationDate: item.date, addedAt: item.detectedAt ?? previous?.addedAt ?? 0,
+          coverData: saved?.coverData || BookMetadata.coverUrl(item.image) || previous?.coverData,
+          summary: BookMetadata.editorialText(item.summary) || previous?.summary || '',
+          readingOrderNote: [
+            item.optional && 'Facultatif',
+            saga && item.position == null && !parsed.volume && 'Ordre à confirmer',
+          ].filter(Boolean).join(' · ') || previous?.readingOrderNote || '',
+          categories: new Set([...(previous?.categories ?? []), ...categories]),
+          discoverySource: item,
+        };
+        result.set(identity, book);
+      }
+      return [...result.values()];
+    }
+    function hideDiscovery(book) { localStorage.setItem(discoveryKey(book.discoverySource), '1'); }
+    function restoreDiscovery(book) { localStorage.removeItem(discoveryKey(book.discoverySource)); }
     function tick(){
       if(document.hidden)return;
       const now=today();if(now!==currentDay){currentDay=now;changed();}
@@ -140,7 +192,7 @@ const EbookReleases = (() => {
       void refresh(true);setInterval(tick,60000);document.addEventListener('visibilitychange',tick);
       window.addEventListener('online',()=>refresh(true));window.addEventListener('pageshow',tick);
     }
-    return {feed,ignore,authorSettings,start,has,follow,refresh};
+    return {feed,ignore,discoveries,hideDiscovery,restoreDiscovery,authorSettings,start,has,follow,refresh};
   }
   return {visible,today,accountApi,mount};
 })();

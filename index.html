@@ -45,8 +45,10 @@ html:has(#app-lecture[data-starting]):not(:has(#elp-connexion:not([hidden]))) bo
 <script defer src="./reader.js?v=5"></script>
 <script defer src="./reader-edition.js?v=mosaique-epub-1"></script><script defer src="./reader-pagination.js?v=liseuse-marges-b-1"></script><script defer src="./book-detail.js?v=fiche-fluidite-1"></script>
 <script defer src="./reading-status.js"></script>
-<script defer src="./veille-parutions.js?v=fiche-parcours-mobile-1"></script>
-<script defer src="./app.js?v=bibliotheque-galeries-navigation-1"></script>
+<script defer src="./veille-parutions.js?v=decouverte-1"></script>
+<link rel="stylesheet" href="./decouverte.css?v=1">
+<script defer src="./decouverte.js?v=1"></script>
+<script defer src="./app.js?v=decouverte-1"></script>
 <link rel="stylesheet" href="./mobile-surface.css?v=1">
 <script defer src="./mobile-surface.js?v=1"></script>
 </head>
@@ -801,6 +803,15 @@ html:has(#app-lecture[data-starting]):not(:has(#elp-connexion:not([hidden]))) bo
       <div data-removal-grid></div>
     </section>
 
+
+    <section class="elp-books decouverte-page" data-decouverte aria-label="Découverte" hidden>
+      <nav class="library-scope-tabs" aria-label="Onglets de Découverte"></nav>
+      <div id="decouverte-livres" data-decouverte-books></div>
+      <div class="decouverte-annuler" data-decouverte-undo hidden>
+        <span>Découverte retirée</span><button type="button">Annuler</button>
+      </div>
+    </section>
+
     <section class="other-view" data-other-view hidden>
       <div data-other-body></div>
     </section>
@@ -808,7 +819,7 @@ html:has(#app-lecture[data-starting]):not(:has(#elp-connexion:not([hidden]))) bo
       <button type="button" class="cursor-interaction" data-view-choice="home" data-bottom-page="home" aria-current="page"><svg class="navigation-icon" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M10 21v-6h4v6"/></svg><span>Accueil</span></button>
       <button type="button" class="cursor-interaction" data-view-choice="all" data-bottom-page="library"><svg class="navigation-icon" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m16 6 4 14"/><path d="M12 6v14"/><path d="M8 8v12"/><path d="M4 4v16"/></svg><span>Bibliothèque</span></button>
       <button type="button" class="cursor-interaction" data-view-choice="reading" data-bottom-page="reading"><svg class="navigation-icon" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></svg><span>Lecture</span></button>
-      <button type="button" class="cursor-interaction" data-view-choice="journal" data-bottom-page="journal"><svg class="navigation-icon" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z"/></svg><span>Journal</span></button>
+      <button type="button" class="cursor-interaction" data-view-choice="decouverte" data-bottom-page="decouverte"><svg class="navigation-icon" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2.1 4.9-4.9 2.1 2.1-4.9z"/></svg><span>Découverte</span></button>
       <button type="button" class="cursor-interaction" data-view-choice="sheets" data-bottom-page="sheets"><svg class="navigation-icon" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg><span>Fiches</span></button>
     </nav>
     <button type="button" class="round library-scroll-top cursor-interaction" aria-label="Revenir en haut" data-library-scroll-top hidden>
