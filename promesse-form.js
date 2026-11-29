@@ -503,9 +503,12 @@ export function renderPalDetail(root,book,save,statusChange,favorite,sheetLink) 
   statusField.append(node('span','','Statut'));
   const disclosure = node('details');
   const selectedStatus = detailStatuses.find(item => item.value === book.status);
-  const trigger = node('summary','',selectedStatus?.label || book.status);
+  const statusLabel = selectedStatus?.label || book.status;
+  const trigger = node('summary');
+  if (selectedStatus) trigger.innerHTML = selectedStatus.art;
+  trigger.append(node('span','',statusLabel));
   trigger.dataset.palStatusTrigger = '';
-  trigger.setAttribute('aria-label','Statut : '+trigger.textContent);
+  trigger.setAttribute('aria-label','Statut : '+statusLabel);
   const statusMenu = node('div','pal-detail-status-menu');
   statusMenu.setAttribute('role','group');
   statusMenu.setAttribute('aria-label','Statuts de lecture');

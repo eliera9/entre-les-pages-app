@@ -1,9 +1,13 @@
 (function() {
   const symbols = {
-    back: '<path d="m15 5-7 7 7 7"/>',
+    sidebar: '<path d="M4 6h16M4 12h16M4 18h16"/>',
+    book: `<g stroke-width="1.45">
+      <path d="M12 20.2c-2.8-1.7-5.5-2-9-1.4V7.5c3.2-.7 6.5-.3 9 1.5v11.2Z"/>
+      <path d="M12 20.2c2.6-1.7 5.5-2 9-1.4v-8.2M12 16.8c.9-4.7 3-7.7 7-9.7"/>
+      <path opacity=".82" d="M20.2 1.5c.2 1.6 1 2.4 2.5 2.6-1.5.2-2.3 1-2.5 2.6-.2-1.6-1-2.4-2.5-2.6 1.5-.2 2.3-1 2.5-2.6Z"/>
+    </g>`,
     close: '<path d="m6 6 12 12M18 6 6 18"/>',
     arrow: '<path d="M4 12h15m-5-5 5 5-5 5"/>',
-    home: '<path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
     save: '<path d="M15.2 3a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M17 21v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7M7 3v4a1 1 0 0 0 1 1h7"/>',
     download: '<path d="M12 3v12m-5-5 5 5 5-5M4 16v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"/>',
     pencil: '<path d="m13.5 6.5 4 4M5 19l1-5L16 4a2.8 2.8 0 0 1 4 4L10 18z"/>',
@@ -33,7 +37,7 @@
   const string = value => typeof value==='string' ? value : '';
   const copyRows = (value,keys) => Array.isArray(value) ? value.map(row => Object.fromEntries(keys.map(key => [key,string(row?.[key])]))) : [];
   const newCharacter = (role='') => ({role,name:'',quote:'',image:''});
-  const newPassage = () => ({chapter:'',text:''});
+  const newPassage = () => ({chapter:'',title:'',text:''});
   function dateFor(book) {
     if (book.readingEnd && !book.readingEnd.unknown) return book.readingEnd;
     if (!book.finishedAt || book.finishDateUnknown) return {};
@@ -41,11 +45,11 @@
     return Number.isNaN(date.getTime()) ? {} : {day:date.getDate(),month:date.getMonth()+1,year:date.getFullYear()};
   }
 
-  function mountReadingSheet({node,book,onBack,onHome,onSave,onSearchAuthor}) {
+  function mountReadingSheet({node,book,onBack,onSidebar,onSave,onSearchAuthor}) {
     node.innerHTML = `
       <section class="rs-tablet" hidden aria-label="Ma fiche de lecture">
         <nav class="rs-toolbar" aria-label="Navigation de la fiche de lecture">
-          <div>${button('back','Revenir à la fiche du livre')}${button('home','Accueil')}</div>
+          <div>${button('sidebar','Ouvrir la barre latérale')}${button('book','Afficher la fiche du livre')}</div>
           <div>${button('pencil','Modifier')}${button('save','Enregistrer')}${button('download','Télécharger')}
           </div>
         </nav>
@@ -62,35 +66,38 @@
           </div>
         </div>
         <div class="rs-columns">
-          <div class="rs-column">
-            <section class="rs-card rs-opinion" data-step="1"><h2><span>Mon avis</span></h2>
-              <textarea data-rs="opinion" aria-label="Mon avis" rows="4"></textarea>
-              <picture><img src="./art/reading-sheet/ink.webp" alt=""></picture>
-            </section>
-            <section class="rs-card rs-character" data-step="3" aria-label="Personnages">
-              <div class="rs-role-line"><input class="rs-role" data-rs="role" aria-label="Intitulé du personnage" placeholder="Personnage"></div>
-              <button type="button" class="rs-arch cursor-interaction" data-rs="portrait" aria-label="Ajouter ou remplacer un portrait"><img alt="" hidden></button>
-              <input type="file" data-rs="file" accept="image/*" hidden>
-              <input class="rs-character-name" data-rs="name" aria-label="Nom du personnage" placeholder="Nom">
-              <div class="rs-quote"><span aria-hidden="true">“</span><span tabindex="0" role="textbox" aria-label="Citation du personnage" aria-multiline="true" data-rs="quote"></span><span aria-hidden="true">”</span></div>
-              <div class="rs-controls"><div class="rs-dots"></div>${button('plus','Ajouter un personnage')}</div>
-            </section>
-          </div>
-          <div class="rs-column">
-            <section class="rs-card rs-feelings" data-step="2"><h2><span>Ce que j’ai ressenti</span></h2><div class="rs-moods"></div></section>
-            <section class="rs-card rs-passage" data-step="4" aria-label="Passages">
-              <label class="rs-chapter"><span>Chapitre</span><input data-rs="chapter" aria-label="Chapitre" placeholder="—"></label>
-              <textarea data-rs="passage" aria-label="Passage" rows="4"></textarea>
-              <div class="rs-controls"><div class="rs-dots"></div>${button('plus','Ajouter un passage')}</div>
-            </section>
-          </div>
+          <section class="rs-card rs-opinion" data-step="1"><h2><span>Mon avis</span></h2>
+            <textarea data-rs="opinion" aria-label="Mon avis" rows="4"></textarea>
+            <picture><img src="./art/reading-sheet/ink.webp" alt=""></picture>
+          </section>
+          <section class="rs-card rs-feelings" data-step="2"><h2><span>Ce que j’ai ressenti</span></h2><div class="rs-moods"></div></section>
+          <section class="rs-card rs-character" data-step="3" aria-label="Personnages">
+            <div class="rs-role-line">
+              <input class="rs-role" data-rs="role" aria-label="Intitulé du personnage" placeholder="Personnage">
+              <h2 class="rs-role" data-rs="role-view" hidden></h2>
+            </div>
+            <button type="button" class="rs-arch cursor-interaction" data-rs="portrait" aria-label="Ajouter ou remplacer un portrait"><img alt="" hidden></button>
+            <input type="file" data-rs="file" accept="image/*" hidden>
+            <input class="rs-character-name" data-rs="name" aria-label="Nom du personnage" placeholder="Nom">
+            <div class="rs-quote"><span aria-hidden="true">“</span><span tabindex="0" role="textbox" aria-label="Citation du personnage" aria-multiline="true" data-rs="quote"></span><span aria-hidden="true">”</span></div>
+            <div class="rs-controls"><div class="rs-dots"></div>${button('plus','Ajouter un personnage')}</div>
+          </section>
+          <section class="rs-card rs-passage" data-step="4" aria-label="Passages">
+            <label class="rs-chapter"><span>Chapitre</span><input data-rs="chapter" aria-label="Chapitre" placeholder="—"></label>
+            <input class="rs-passage-title" data-rs="passage-title" aria-label="Titre du passage" placeholder="Titre du passage (facultatif)">
+            <h2 class="rs-passage-title" data-rs="passage-title-view" hidden></h2>
+            <textarea data-rs="passage" aria-label="Passage" rows="4"></textarea>
+            <div class="rs-controls"><div class="rs-dots"></div>${button('plus','Ajouter un passage')}</div>
+          </section>
         </div>
-        <section class="rs-card rs-final" aria-label="Dernières questions">
-          <h2 class="rs-question" aria-live="polite"></h2><div class="rs-answers"></div>
+        <section class="rs-card rs-final" data-step="5" aria-label="Dernières questions">
+          <div class="rs-final-content">
+            <h2 class="rs-question" aria-live="polite"></h2>
+            <div class="rs-answers"></div>
+          </div>
           <div class="rs-dots"></div><img alt="" class="rs-final-sticker">
           <button type="button" class="rs-search-author" data-rs="search-author" hidden>Rechercher ses livres</button>
         </section>
-        <section class="rs-mobile-questions" data-step="5" aria-label="Dernières questions" hidden></section>
         <div class="rs-mobile-footer" hidden>
           <button type="button" class="rs-primary" data-rs="next">Suivant${icon('arrow')}</button>
           <button type="button" class="rs-primary" data-rs="finish" hidden>Enregistrer</button>
@@ -107,12 +114,13 @@
     const character=sheet.querySelector('.rs-character');
     const passage=sheet.querySelector('.rs-passage');
     const final=sheet.querySelector('.rs-final');
+    const questionContent=final.querySelectorAll('.rs-question,.rs-answers,.rs-final-sticker');
+    const reduceMotion=matchMedia('(prefers-reduced-motion: reduce)');
     const status=sheet.querySelector('.rs-status');
     const menu=sheet.querySelector('.rs-download');
     const toolbar=sheet.querySelector('.rs-toolbar');
     const mobileNav=sheet.querySelector('.rs-mobile-nav');
     const footer=sheet.querySelector('.rs-mobile-footer');
-    const mobileQuestions=sheet.querySelector('.rs-mobile-questions');
     const downloadButtons=[control('download'),control('mobile-download')];
     const stepLabels=['Le livre','Mon avis','Ce que j’ai ressenti','Personnages','Passages','Dernières questions'];
     let draft,editing,page,mobile=false,step=0,furthest=0,saving=false,revision=0,portraitTask;
@@ -170,7 +178,7 @@
       const raw=book.readingSheet;
       const data=raw && typeof raw==='object' ? raw : {};
       const people=copyRows(data.characters,['role','name','quote','image']);
-      const passages=copyRows(data.passages,['chapter','text']);
+      const passages=copyRows(data.passages,['chapter','title','text']);
       return {
         title:string(book.title), author:string(book.author), date:{...dateFor(book)},
         rating:Number.isFinite(Number(book.rating)) ? Math.min(5,Math.max(0,Number(book.rating))) : 0,
@@ -209,6 +217,7 @@
     bind('role',v=>{draft.characters[page.character].role=v;});
     bind('name',v=>{draft.characters[page.character].name=v;});
     bind('chapter',v=>{draft.passages[page.passage].chapter=v;control('chapter').size=Math.max(2,Math.min(13,v.length));});
+    bind('passage-title',v=>{draft.passages[page.passage].title=v;});
     bind('passage',v=>{draft.passages[page.passage].text=v;grow(control('passage'));});
     control('quote').addEventListener('input',event=>{
       if (editing) draft.characters[page.character].quote=event.target.innerText;
@@ -316,10 +325,20 @@
       const length=name==='character'?draft.characters.length:name==='passage'?draft.passages.length:slides().length;
       const index=Math.max(0,Math.min(length-1,value));
       if(index===page[name]) return;
+      const direction=index>page[name]?1:-1;
       page[name]=index;
       if (name==='character') renderCharacter();
       if (name==='passage') renderPassage();
-      if (name==='final') renderFinal();
+      if (name==='final') {
+        renderFinal();
+        for (const node of questionContent) {
+          node.getAnimations().forEach(animation=>animation.cancel());
+          if (!reduceMotion.matches) node.animate(
+            [{translate:(38*direction)+'px',opacity:.2},{translate:'0px',opacity:1}],
+            {duration:380,easing:'cubic-bezier(.2,.7,.3,1)'}
+          );
+        }
+      }
       if (focusDot) container.querySelector('.rs-dots [aria-pressed=true]')?.focus({preventScroll:true});
     }
     function swipe(container,key) {
@@ -343,6 +362,9 @@
     function renderCharacter() {
       const person=draft.characters[page.character];
       for (const name of ['role','name']) control(name).value=person[name];
+      control('role').hidden=!editing;
+      control('role-view').hidden=editing;
+      control('role-view').textContent=person.role || 'Personnage';
       const quote=control('quote');
       quote.textContent=person.quote;
       quote.contentEditable=editing?'plaintext-only':'false';
@@ -396,6 +418,10 @@
       const entry=draft.passages[page.passage];
       control('chapter').value=entry.chapter;
       control('chapter').size=Math.max(2,Math.min(13,entry.chapter.length));
+      control('passage-title').value=entry.title;
+      control('passage-title').hidden=!editing;
+      control('passage-title-view').hidden=editing || !entry.title.trim();
+      control('passage-title-view').textContent=entry.title.trim();
       control('passage').value=entry.text;
       grow(control('passage'));
       pager(passage.querySelector('.rs-dots'),page.passage,draft.passages.length,(i,f)=>changePage('passage',i,f));
@@ -432,23 +458,6 @@
       renderAnswers(final.querySelector('.rs-answers'),key);
       pager(final.querySelector('.rs-dots'),page.final,all.length,(i,f)=>changePage('final',i,f));
 
-      if (mobileQuestions.childElementCount!==all.length) {
-        mobileQuestions.replaceChildren(...all.map(id=>{
-          const item=document.createElement('section');
-          const title=document.createElement('h2');
-          title.id='rs-mobile-question-'+id;
-          item.setAttribute('aria-labelledby',title.id);
-          const row=document.createElement('div');
-          row.className='rs-answers';
-          item.append(title,row);
-          return item;
-        }));
-      }
-      all.forEach((id,i)=>{
-        const [title,row]=mobileQuestions.children[i].children;
-        title.textContent=questionTitle(id);
-        renderAnswers(row,id);
-      });
       const search=final.querySelector('[data-rs="search-author"]');
       search.hidden=editing || key!=='follow' || draft.answers.follow!=='Oui' || !draft.author.trim() || !onSearchAuthor;
     }
@@ -470,9 +479,7 @@
       toolbar.hidden=wizard;
       mobileNav.hidden=!wizard;
       footer.hidden=!wizard;
-      final.hidden=wizard;
-      mobileQuestions.hidden=!wizard || step!==5;
-      sheet.querySelectorAll('[data-step]:not(.rs-mobile-questions)').forEach(panel=>{
+      sheet.querySelectorAll('[data-step]').forEach(panel=>{
         panel.hidden=wizard && Number(panel.dataset.step)!==step;
       });
       steps.forEach((b,i)=>{
@@ -512,7 +519,7 @@
       if(book.coverData)cover.src=book.coverData;
       control('pencil').hidden=editing || !book.readingSheet;
       control('save').hidden=!editing;
-      for (const name of ['title','author','opinion','role','name','chapter','passage']) control(name).readOnly=!editing;
+      for (const name of ['title','author','opinion','role','name','chapter','passage-title','passage']) control(name).readOnly=!editing;
       sheet.querySelectorAll('[data-rs="plus"]').forEach(b=>b.hidden=!editing);
       renderDate();renderRating();renderMoods();renderCharacter();renderPassage();renderFinal();
       grow(control('opinion'));
@@ -524,8 +531,9 @@
       (mobile?steps[0]:control('save')).focus({preventScroll:true});
     };
     control('close').onclick=()=>{if(!saving)onBack();};
-    control('back').onclick=()=>{if(!saving)onBack();};
-    control('home').onclick=()=>{if(!saving)onHome();};
+    control('book').onclick=()=>{if(!saving)onBack();};
+    control('sidebar').setAttribute('aria-expanded','false');
+    control('sidebar').onclick=event=>{if(!saving)onSidebar(event.currentTarget);};
     control('next').onclick=()=>showStep(step+1);
     control('search-author').onclick=()=>onSearchAuthor?.(draft.author.trim());
     function setDownload(open) {
@@ -569,7 +577,7 @@
         setDownload(false);
         renderLayout();render();
         sheet.scrollIntoView({block:'start',behavior:'instant'});
-        control('home').focus({preventScroll:true});
+        control('book').focus({preventScroll:true});
         status.textContent=result.followError
           ? 'Fiche enregistrée. Le suivi de l’auteur a échoué. Tu peux réessayer depuis Modifier.'
           : 'Fiche enregistrée.';
@@ -602,19 +610,19 @@
       if(date)add(facts,'p','Terminé le '+date);
       if(draft.rating || draft.favorite) add(facts,'p',
         [draft.rating?'Ma note · '+String(draft.rating).replace('.',',')+' / 5':'',draft.favorite?'Coup de cœur':''].filter(Boolean).join(' · '));
-      const columns=add(paper,'div','','rs-print-columns');
-      const left=add(columns,'div'),right=add(columns,'div');
       function block(parent,title,text) {
         const card=add(parent,'section','','rs-print-card');
         if(title)add(card,'h2',title);
         if(text?.trim())add(card,'p',text);
         return card;
       }
-      if(draft.text.trim())block(left,'Mon avis',draft.text);
-      if(draft.moods.length)block(right,'Ce que j’ai ressenti',draft.moods.join(' · '));
+      if(draft.text.trim())block(paper,'Mon avis',draft.text);
+      const columns=add(paper,'div','','rs-print-columns');
+      const left=add(columns,'div'),right=add(columns,'div');
+      if(draft.moods.length)block(left,'Ce que j’ai ressenti',draft.moods.join(' · '));
       for(const row of draft.characters) {
         if(!row.name.trim() && !row.quote.trim() && !validPortrait(row.image))continue;
-        const card=block(left,row.role||'Personnage');
+        const card=block(right,row.role||'Personnage');
         if(validPortrait(row.image)) {
           const img=add(card,'img','','rs-print-portrait');
           img.src=row.image;img.alt=row.name;
@@ -623,8 +631,10 @@
         if(row.quote.trim())add(card,'p','« '+row.quote.trim()+' »','rs-print-quote');
       }
       for(const row of draft.passages) {
-        if(row.chapter.trim() || row.text.trim())
-          block(right,row.chapter?'Chapitre '+row.chapter:'Passage',row.text);
+        if (!row.chapter.trim() && !row.title.trim() && !row.text.trim()) continue;
+        const card=block(paper,row.chapter.trim()?'Chapitre '+row.chapter.trim():'Passage');
+        if (row.title.trim()) add(card,'h3',row.title.trim());
+        if (row.text.trim()) add(card,'p',row.text);
       }
       const answered=slides().filter(key=>draft.answers[key]);
       if(answered.length) {
@@ -643,8 +653,7 @@
       window.print();
     };
     return {
-      open(onMobile,fromBook=false){
-        control('back').hidden=!fromBook;
+      open(onMobile){
         revision++;
         mobile=onMobile;
         draft=readBook();
@@ -654,10 +663,11 @@
         setDownload(false);
         status.textContent='';
         sheet.hidden=false;
-        if(mobile){writingWidth=0;writingResize.observe(sheet);}
+        writingWidth=0;
+        writingResize.observe(sheet);
         renderLayout();render();
-        node.scrollIntoView({block:'start',behavior:'instant'});
-        (mobile && editing ? steps[0] : control(fromBook ? 'back' : 'home')).focus({preventScroll:true});
+        window.scrollTo({top:0,behavior:'instant'});
+        (mobile && editing ? steps[0] : control('book')).focus({preventScroll:true});
       },
       close(){ revision++;writingResize.disconnect();sheet.hidden=true;closeDate(); },
       get visible(){return !sheet.hidden;}

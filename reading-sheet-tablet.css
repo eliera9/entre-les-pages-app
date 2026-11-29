@@ -7,7 +7,8 @@
 #bibliotheque-app .rs-tablet {
   --rs-page:#f7eeeb; --rs-paper:#f2e7e1; --rs-ink:#503447; --rs-muted:#765266;
   --rs-line:#bb9ba8; --rs-button:#ebdcd8; --rs-bubble:#efdee4; --rs-ring:#97617c;
-  width:min(100%,1250px); margin-inline:auto; padding:0 24px 48px;
+  max-inline-size:1120px; margin-inline:auto;
+  padding:0 clamp(10px,2.4vw,24px) calc(32px + env(safe-area-inset-bottom));
   box-sizing:border-box; color:var(--rs-ink); font:400 16px/1.4 "Baskervville Formulaire",Georgia,serif;
 }
 #bibliotheque-app[data-theme="dark"] .rs-tablet {
@@ -24,7 +25,7 @@
 #bibliotheque-app .rs-tablet button:disabled {opacity:1;cursor:default}
 #bibliotheque-app .rs-toolbar {
   display:flex;justify-content:space-between;align-items:center;gap:12px;
-  position:sticky;top:0;z-index:5;border-bottom:1px solid var(--rs-line);
+  position:sticky;top:env(safe-area-inset-top);z-index:5;border-bottom:1px solid var(--rs-line);
   padding:9px 0;background:var(--rs-page);
 }
 #bibliotheque-app .rs-toolbar > div {position:relative;display:flex;gap:9px;align-items:center}
@@ -42,14 +43,14 @@
 #bibliotheque-app .rs-download button,
 #bibliotheque-app .rs-date-options button {border:0;background:none;padding:6px 12px}
 #bibliotheque-app .rs-heading {
-  margin:24px 0 18px;display:grid;grid-template-columns:160px minmax(0,1fr);
-  align-items:center;gap:18px;padding-inline-start:clamp(24px,7vw,66px);
+  margin:16px 0 18px;display:grid;grid-template-columns:clamp(110px,19vw,160px) minmax(0,1fr);
+  align-items:center;gap:18px;
 }
 #bibliotheque-app .rs-cover img {
-  display:block;width:142px;max-width:100%;height:auto;aspect-ratio:2/3;object-fit:cover;
+  display:block;width:100%;height:auto;aspect-ratio:2/3;object-fit:contain;
 }
 #bibliotheque-app .rs-book {
-  position:relative;background:var(--rs-paper);padding:16px 22px 12px 41px;border-radius:8px;
+  position:relative;background:var(--rs-paper);padding:16px clamp(14px,3vw,24px) 12px;border-radius:8px;
 }
 #bibliotheque-app .rs-title,
 #bibliotheque-app .rs-author {display:flex;align-items:baseline;gap:8px}
@@ -78,9 +79,18 @@
 #bibliotheque-app .rs-stars .rs-half {background:linear-gradient(90deg,var(--rs-ring) 52%,var(--rs-line) 52%);background-clip:text;color:transparent}
 #bibliotheque-app .rs-rating [data-rs="heart"] {background:none;width:44px;height:44px}
 #bibliotheque-app .rs-rating [data-rs="heart"] svg {width:36px;height:36px}
-#bibliotheque-app .rs-rating [data-rs="heart"][aria-pressed=true] svg {fill:var(--rs-bubble);stroke:var(--rs-ring)}
+#bibliotheque-app .rs-rating [data-rs="heart"][aria-pressed=true] svg {stroke:var(--elp-favorite-active-stroke)}
+#bibliotheque-app .rs-rating [data-rs="heart"][aria-pressed=true] svg path[stroke="none"] {
+  fill:var(--elp-favorite-active-fill);
+}
 #bibliotheque-app .rs-columns {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
-#bibliotheque-app .rs-column {display:flex;flex-direction:column;gap:14px;min-width:0}
+#bibliotheque-app .rs-columns > :is(.rs-opinion,.rs-passage) {grid-column:1 / -1}
+#bibliotheque-app .rs-tablet:not([data-rs-wizard]) .rs-opinion {padding-block-end:58px}
+#bibliotheque-app .rs-tablet .rs-passage > .rs-passage-title {
+  display:block;width:100%;margin:0 auto 12px;padding:3px 5px;
+  text-align:center;overflow-wrap:anywhere;font:400 20px/1.25 "Baskervville Formulaire",Georgia,serif;
+}
+#bibliotheque-app input.rs-passage-title:not([readonly]) {border-bottom:1px dotted var(--rs-line)}
 #bibliotheque-app .rs-card {border-radius:14px;background:var(--rs-paper);padding:12px 16px;min-width:0}
 #bibliotheque-app .rs-card > h2 {margin:0 0 11px;color:var(--rs-ink);font:400 24px/1.25 "Baskervville Formulaire",Georgia,serif;text-align:center}
 #bibliotheque-app .rs-card > h2 span {display:inline-flex;align-items:center;gap:9px}
@@ -95,7 +105,7 @@
   background:radial-gradient(circle at 1px 26px,var(--rs-line) .65px,transparent 1px) top left / 5px 28px repeat;
   border:0;background-color:transparent;
 }
-#bibliotheque-app .rs-opinion textarea {width:calc(100% - 61px);font:400 25px/28px "Italianno Fiche",Georgia,serif;min-height:125px}
+#bibliotheque-app .rs-opinion textarea {width:100%;font:400 25px/28px "Italianno Fiche",Georgia,serif;min-height:125px}
 #bibliotheque-app .rs-feelings h3 {
   display:flex;align-items:center;gap:8px;margin:8px 0 4px;color:var(--rs-muted);
   font:400 14px/1.3 "Baskervville Formulaire",Georgia,serif;font-variant:small-caps;
@@ -112,7 +122,7 @@
 #bibliotheque-app .rs-mood[aria-pressed=true] .rs-mood-image::after {content:"✓";position:absolute;right:-2px;bottom:-3px;color:var(--rs-ring);background:var(--rs-paper);border-radius:50%;font:bold 11px/1.2 sans-serif}
 #bibliotheque-app :is(.rs-character,.rs-passage,.rs-final) {touch-action:pan-y}
 #bibliotheque-app .rs-character {text-align:center}
-#bibliotheque-app .rs-character .rs-role {display:block;text-transform:uppercase;letter-spacing:.045em;text-align:center;width:100%;padding:0;margin:0 auto 11px;font-size:12px;color:var(--rs-muted)}
+#bibliotheque-app .rs-character .rs-role {display:block;text-transform:uppercase;letter-spacing:.045em;text-align:center;width:100%;padding:0;margin:0 auto 11px;font:400 12px/1.4 "Baskervville Formulaire",Georgia,serif;color:var(--rs-muted);overflow-wrap:anywhere}
 #bibliotheque-app .rs-arch {
   display:block;width:135px;aspect-ratio:174/234;margin:0 auto;
   background:var(--rs-bubble);border:0;border-radius:50% 50% 0 0/41% 41% 0 0;overflow:hidden;
@@ -142,6 +152,7 @@
 #bibliotheque-app .rs-chapter::after {content:"";width:28px;border-top:1px solid var(--rs-line)}
 #bibliotheque-app .rs-chapter input {width:auto;field-sizing:content;min-width:1.75em;max-width:42%;padding:0}
 #bibliotheque-app .rs-final {isolation:isolate;position:relative;width:min(calc(100% - 48px),600px);box-sizing:border-box;margin:13px auto 0;padding:8px 10px 0;border:1px solid var(--rs-line)}
+#bibliotheque-app .rs-final-content {overflow-x:clip}
 #bibliotheque-app .rs-final h2 {font-size:19px;margin:0 0 5px}
 #bibliotheque-app .rs-answers {display:flex;justify-content:center;gap:clamp(14px,4.2vw,34px)}
 #bibliotheque-app .rs-answers button {display:inline-flex;align-items:center;gap:7px;min-height:32px;background:none;border:0;color:var(--rs-muted);padding:0}
@@ -165,14 +176,26 @@
 #bibliotheque-app .rs-tablet .rs-quote [contenteditable=false]:empty::after {content:""}
 #bibliotheque-app .rs-tablet .rs-quote:has([contenteditable=false]:empty) {display:none}
 
-#bibliotheque-app[data-tablet-reading-sheet] [data-note-preview] {padding-block-start:0}
+#bibliotheque-app[data-tablet-reading-sheet] [data-note-preview] {
+  display:block;
+  min-inline-size:0;
+  padding-block:0;
+}
+#bibliotheque-app .rs-toolbar .rs-icon {
+  inline-size:var(--nav-disc,42px);
+  block-size:var(--nav-disc,42px);
+}
+#bibliotheque-app .rs-toolbar .rs-icon svg {
+  inline-size:var(--nav-icon,23px);
+  block-size:var(--nav-icon,23px);
+}
 #bibliotheque-app .rs-title input {width:100%}
 #bibliotheque-app .rs-download button {display:block;width:100%;text-align:start}
 #bibliotheque-app .rs-download button + button {border-top:1px solid var(--rs-line)}
 #bibliotheque-app .rs-search-author {display:block;margin:0 auto 4px;padding:5px 8px;border:0;background:none;text-decoration:underline}
 #bibliotheque-app .rs-status:empty {display:none}
 /* The review uses the same two columns on both formats. */
-#bibliotheque-app .rs-tablet[data-rs-mobile] {padding:0 12px 22px}
+#bibliotheque-app .rs-tablet[data-rs-mobile] {padding:0 12px calc(22px + env(safe-area-inset-bottom))}
 #bibliotheque-app [data-rs-mobile] .rs-heading {grid-template-columns:clamp(62px,24vw,106px) minmax(0,1fr);gap:10px;padding:0;margin:18px 0 14px}
 #bibliotheque-app [data-rs-mobile] .rs-book {padding:10px 9px}
 #bibliotheque-app [data-rs-mobile] .rs-title {margin-bottom:5px;gap:5px}
@@ -186,8 +209,7 @@
 #bibliotheque-app [data-rs-mobile] .rs-rating > div {left:0}
 #bibliotheque-app [data-rs-mobile] .rs-rating [data-rs="heart"] {width:36px;height:44px}
 #bibliotheque-app [data-rs-mobile] .rs-rating [data-rs="heart"] svg {width:34px;height:34px}
-#bibliotheque-app [data-rs-mobile] .rs-columns,
-#bibliotheque-app [data-rs-mobile] .rs-column {gap:9px}
+#bibliotheque-app [data-rs-mobile] .rs-columns {gap:9px}
 #bibliotheque-app [data-rs-mobile]:not([data-rs-wizard]) .rs-card {padding:9px}
 #bibliotheque-app [data-rs-mobile]:not([data-rs-wizard]) .rs-card > h2 {font-size:16px}
 #bibliotheque-app [data-rs-mobile]:not([data-rs-wizard]) .rs-card > h2 span::before,
@@ -236,7 +258,6 @@
   margin-block:0 auto;padding-block:4px 8px;
 }
 #bibliotheque-app [data-rs-wizard] .rs-columns:not(:has([data-step]:not([hidden]))) {display:none}
-#bibliotheque-app [data-rs-wizard] .rs-column {display:contents}
 #bibliotheque-app [data-rs-wizard] .rs-card {padding:18px 8px 14px;background:transparent;border-radius:0}
 #bibliotheque-app [data-rs-wizard] .rs-card > h2 {font-size:26px}
 #bibliotheque-app [data-rs-wizard] .rs-card > h2 span::before,
@@ -280,21 +301,14 @@
 #bibliotheque-app [data-rs-wizard] .rs-chapter input:placeholder-shown:not(:focus) {
   width:0;min-width:0;max-width:0;margin:0;
 }
-#bibliotheque-app .rs-mobile-questions {margin-block:auto;padding:25px 0;display:grid;gap:15px}
-#bibliotheque-app .rs-mobile-questions h2 {margin:0 auto 12px;max-width:320px;text-align:center;font:400 23px/1.2 "Baskervville Formulaire",Georgia,serif}
-#bibliotheque-app .rs-mobile-questions .rs-answers {gap:clamp(13px,6vw,24px)}
-#bibliotheque-app .rs-mobile-questions .rs-answers button {min-height:44px;font-size:17px}
-#bibliotheque-app .rs-mobile-questions section + section::before {
-  content:"";display:block;width:86px;height:7px;margin:0 auto 17px;
-  background:
-    linear-gradient(var(--rs-line),var(--rs-line)) left center / 36px 1px no-repeat,
-    linear-gradient(var(--rs-line),var(--rs-line)) right center / 36px 1px no-repeat,
-    radial-gradient(circle,var(--rs-ring) 2px,transparent 2.5px) center / 7px 7px no-repeat;
+#bibliotheque-app [data-rs-wizard] .rs-final {
+  margin-block:auto;
+  padding:20px 10px 5px;
+  border-radius:14px;
+  background:var(--rs-paper);
 }
-#bibliotheque-app .rs-mobile-questions .rs-answers button[aria-pressed=true] span {border-color:var(--rs-ring)}
-#bibliotheque-app .rs-mobile-questions .rs-answers button[aria-pressed=true] span::after {
-  inset:3px;width:auto;height:auto;border:0;border-radius:50%;background:var(--rs-ring);transform:none;
-}
+#bibliotheque-app [data-rs-wizard] .rs-final h2 {font-size:23px;margin:0 auto 10px;max-width:320px}
+#bibliotheque-app [data-rs-wizard] .rs-final .rs-answers button {min-height:44px}
 #bibliotheque-app .rs-mobile-footer {
   position:sticky;bottom:0;z-index:4;display:flex;gap:8px;align-items:center;
   padding:12px 3px 4px;background:var(--rs-page);

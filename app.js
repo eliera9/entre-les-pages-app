@@ -2458,16 +2458,14 @@ async function activateLibrary(root) {
   window.visualViewport?.addEventListener('resize',placeBookmark);
   window.visualViewport?.addEventListener('scroll',placeBookmark);
 
-  function bindBookGesture(control, getBook, {homeCover = false} = {}) {
+  function bindBookGesture(control, getBook) {
     const open = read => {
       const book = getBook();
       if (!read && inLibraryRoot() && control.closest('[data-library-search-results]')) {
         if (root.dataset.format === 'phone' && root.dataset.theme === 'light') return;
         return showBookmark(book);
       }
-      if (book) openSecondary('book', book, control, {
-        read, fromLibrary: true, openReadingSheet: !homeCover && !read && Boolean(book.readingSheet),
-      });
+      if (book) openSecondary('book', book, control, {read, fromLibrary: true});
     };
     bindCoverGesture(control, open);
   }
@@ -3304,7 +3302,7 @@ async function activateLibrary(root) {
     if (extra) card.append(extra);
     if (homeCover) {
       card.removeAttribute('role');
-      bindBookGesture(card, () => book, {homeCover:true});
+      bindBookGesture(card, () => book);
     } else {
       card.addEventListener('click', () => openSecondary('book', book, card, {fromLibrary:true}));
     }
@@ -3887,7 +3885,7 @@ async function activateLibrary(root) {
         startInReader: read || (view === 'reading' && (book.format !== 'Papier' || Boolean(book.fileFingerprint))),
         startInNote: openReadingSheet,
         returnToLibrary: fromLibrary ? returnFromSecondary : null,
-        sheetHome:home,
+        openSidebar: opener => setSidebarOpen(true, opener),
         searchAuthor(name) {
           home();
           search.value=name;
@@ -4049,7 +4047,10 @@ async function activateLibrary(root) {
     if (openWindow) {
       if (openWindow === 'organiser') showWindow('', true);
       else showWindow('organiser');
-    } else if (root.dataset.sidebarOpen === 'true') setSidebarOpen(false);
+    } else if (root.dataset.sidebarOpen === 'true') {
+      event.preventDefault();
+      setSidebarOpen(false);
+    }
   });
   all('[data-sort-choice]').forEach(choice => choice.addEventListener('click', () => {
     sort = choice.dataset.sortChoice;

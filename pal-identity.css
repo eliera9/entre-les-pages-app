@@ -756,6 +756,17 @@
   align-content: start;
   padding-inline: 5px;
 }
+#bibliotheque-app {
+  --elp-finished-rating: #91506a;
+  --elp-favorite-active-fill: #b7657f;
+  --elp-favorite-active-stroke: #783b52;
+}
+#bibliotheque-app[data-theme="dark"] {
+  --elp-finished-rating: #e8a4bd;
+  --elp-favorite-active-fill: #db8ca7;
+  --elp-favorite-active-stroke: #ffc0d2;
+}
+#bibliotheque-app #elp-add-book[data-finished] .ep-rating-star {color:var(--elp-finished-rating)}
 #bibliotheque-app #elp-add-book[data-finished] .ep-switch-target {
   color: var(--ep-menu-accent);
   min-block-size: max(44px, var(--ep-field-height));
@@ -767,11 +778,11 @@
   height: auto;
 }
 #bibliotheque-app #elp-add-book[data-finished] [data-favorite]:checked + .ep-switch-target svg {
-  fill: var(--ep-pressed);
+  stroke: var(--elp-favorite-active-stroke);
   stroke-width: 1.65;
 }
 #bibliotheque-app #elp-add-book[data-finished] [data-favorite]:checked + .ep-switch-target svg path[stroke="none"] {
-  fill: color-mix(in srgb, var(--ep-menu-accent) 40%, var(--ep-pressed));
+  fill: var(--elp-favorite-active-fill);
 }
 #bibliotheque-app #elp-add-book[data-finished] .ep-finished-opinion {
   min-inline-size: 0;
