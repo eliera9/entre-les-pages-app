@@ -2565,43 +2565,44 @@ async function activateLibrary(root) {
   function catalogueSaga(volumes, first, expandedSagas) {
     const id = sagaKey(first);
     const expanded = expandedSagas.get(id) ?? false;
-    const rowId = `catalogue-volumes-${encodeURIComponent(id)}`;
-    const tile = el('li', expanded ? 'elp-tile elp-saga-group' : 'elp-tile');
-    tile.dataset.tileKey = id;
-    const toggle = button(expanded ? 'Replier' : '', expanded ? 'elp-saga-fold' : 'elp-book-main', () => {
-      const before = !sectionMotion.matches && typeof tile.animate === 'function' ? catalogueTilePositions() : null;
+    const toggle = button('', expanded ? 'elp-saga-close' : 'elp-book-main', () => {
+      const before = !sectionMotion.matches && typeof toggle.animate === 'function' ? catalogueTilePositions() : null;
       expandedSagas.set(id, !expanded);
       renderCatalogue();
       const next = all('[data-saga-folder]', catalogueOutput).find(item => item.dataset.sagaFolder === id);
       if (before) {
         animateCatalogue(before, id);
         if (!expanded) {
-          const row = document.getElementById(rowId);
-          for (const [index, volume] of Array.from(row.children).entries()) {
+          const opened = all('[data-saga-volume]', catalogueOutput).filter(item => item.dataset.sagaVolume === id);
+          for (const [index, volume] of opened.entries()) {
             volume.animate([{transform: 'translateY(17px)', opacity: 0}, {transform: 'none', opacity: 1}],
               {duration: 320, delay: Math.min(index, 8) * 110, easing: 'cubic-bezier(.2,.7,.3,1)', fill: 'backwards'});
           }
         }
       }
       next?.focus({preventScroll: true});
+      if (expanded) next?.scrollIntoView({block: 'nearest'});
     });
     toggle.dataset.sagaFolder = id;
     toggle.setAttribute('aria-label', expanded
-      ? `Replier ${first.saga}`
+      ? `Fermer la saga ${first.saga}`
       : `Déplier ${first.saga}, ${volumes.length} ${volumes.length === 1 ? 'tome' : 'tomes'}`);
     toggle.setAttribute('aria-expanded', String(expanded));
     if (expanded) {
-      toggle.setAttribute('aria-controls', rowId);
-      const heading = el('div', 'elp-saga-heading');
-      heading.append(el('span', 'elp-title', first.saga), toggle);
-      const row = el('ul', 'elp-saga-volumes');
-      row.id = rowId;
-      row.setAttribute('aria-label', `Tomes de ${first.saga}`);
-      for (const book of volumes) row.append(catalogueBookTile(book, {showSaga: false, volumeOnly: true}));
-      tile.append(heading, row);
-      return tile;
+      const tiles = volumes.map(book => {
+        const volume = catalogueBookTile(book, {showSaga: false, volumeOnly: true});
+        volume.dataset.sagaVolume = id;
+        return volume;
+      });
+      toggle.setAttribute('aria-controls', tiles.map(tile => tile.firstElementChild.id).join(' '));
+      const count = `${volumes.length} ${volumes.length === 1 ? 'tome' : 'tomes'}`;
+      toggle.append(el('span', '', count), icon('minus'));
+      tiles[0].append(toggle);
+      return tiles;
     }
 
+    const tile = el('li', 'elp-tile');
+    tile.dataset.tileKey = id;
     const art = el('span', 'elp-saga-art');
     art.setAttribute('aria-hidden', 'true');
     const miniatures = el('span', 'elp-saga-miniatures');
@@ -2613,7 +2614,7 @@ async function activateLibrary(root) {
     if (first.author) copy.append(el('span', 'elp-book-author', first.author));
     toggle.append(art, copy);
     tile.append(toggle);
-    return tile;
+    return [tile];
   }
 
   function sortedCatalogueEntries(matching, sortBy, groupSagas = true) {
@@ -2704,7 +2705,7 @@ async function activateLibrary(root) {
         grid.append(catalogueBookTile(first));
         continue;
       }
-      grid.append(catalogueSaga(volumes, first, catalogue.expandedSagas));
+      grid.append(...catalogueSaga(volumes, first, catalogue.expandedSagas));
     }
     catalogueOutput.replaceChildren(grid);
     refreshIcons();
