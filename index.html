@@ -42,8 +42,11 @@ html:has(#app-lecture[data-starting]):not(:has(#elp-connexion:not([hidden]))) bo
 <script defer src="./reading-sheet-tablet.js?v=fiche-fluidite-1"></script>
 <link rel="stylesheet" href="./book-detail.css?v=fiche-saga-auteur-1">
 <link rel="stylesheet" href="./reader.css?v=liseuse-marges-b-1">
-<script defer src="./reader.js?v=5"></script>
-<script defer src="./reader-edition.js?v=mosaique-epub-1"></script><script defer src="./reader-pagination.js?v=liseuse-marges-b-1"></script><script defer src="./book-detail.js?v=fiche-saga-auteur-1"></script>
+<link rel="stylesheet" href="./annotation-recap.css?v=1">
+<script defer src="./annotation-pdf.js?v=1"></script>
+<script defer src="./annotation-recap.js?v=1"></script>
+<script defer src="./reader.js?v=annotations-recap-1"></script>
+<script defer src="./reader-edition.js?v=mosaique-epub-1"></script><script defer src="./reader-pagination.js?v=liseuse-marges-b-1"></script><script defer src="./book-detail.js?v=annotations-recap-1"></script>
 <script defer src="./reading-status.js"></script>
 <script defer src="./veille-parutions.js?v=decouverte-veille-4"></script>
 <link rel="stylesheet" href="./decouverte.css?v=decouverte-date-et-veille-1">
@@ -622,6 +625,54 @@ html:has(#app-lecture[data-starting]):not(:has(#elp-connexion:not([hidden]))) bo
           <button type="button" class="pastille" data-fiche aria-label="Fiche des annotations" aria-expanded="false" aria-controls="edp-reader-fiche"><span><span class="line-art annotation-icon" data-art="annotations" aria-hidden="true"></span></span></button>
         </div>
       </nav>
+
+      <dialog class="annotation-recap" id="edp-reader-fiche" data-annotation-recap aria-labelledby="recap-title">
+        <header class="recap-chrome">
+          <nav class="recap-bar" aria-label="Commandes des annotations">
+            <div class="recap-nav-side">
+              <button type="button" class="recap-icon" data-recap-back aria-label="Retour à la lecture"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 6-6 6 6 6"/></svg></span></button>
+              <button type="button" class="recap-icon" data-recap-pdf aria-label="Télécharger la fiche en PDF"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-4-4 4 4 4-4M4 15v5h16v-5"/></svg></span></button>
+            </div>
+            <div class="recap-nav-side">
+              <button type="button" class="recap-icon" data-recap-search-button aria-label="Rechercher dans les annotations" aria-expanded="false" aria-controls="recap-search"><span><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="6.6"/><path d="m15 15 5 5M7 9a3 3 0 0 1 2-2"/></svg></span></button>
+              <button type="button" class="recap-icon" data-recap-filter-button aria-label="Filtrer les annotations" aria-haspopup="dialog" aria-controls="recap-filter"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18M15 4v4m-6 2v4m3 2v4"/></svg></span></button>
+            </div>
+          </nav>
+          <div class="recap-search" id="recap-search" role="search" hidden>
+            <svg class="search-loupe" width="22" height="22" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="13" r="7"/><path d="m17.5 18.5 5 5M8.5 11.5a4 4 0 0 1 3-3M22 4.5l.8 1.6 1.6.8-1.6.8-.8 1.6-.8-1.6-1.6-.8 1.6-.8zM5 3.5l.5 1 1 .5-1 .5-.5 1-.5-1-1-.5 1-.5z"/></svg>
+            <input type="search" data-recap-query placeholder="Un mot, une phrase…" aria-label="Rechercher un mot ou une phrase" autocomplete="off" enterkeyhint="search">
+            <button type="button" class="recap-clear" data-recap-clear aria-label="Effacer la recherche" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+          </div>
+        </header>
+        <div class="recap-content" data-recap-content>
+          <h1 id="recap-title" class="recap-title">Annotations</h1>
+          <p class="recap-book" data-recap-book></p>
+          <div class="recap-modes" role="group" aria-label="Organiser les annotations">
+            <button type="button" aria-pressed="true" data-recap-mode="chapter">Par chapitre</button>
+            <button type="button" aria-pressed="false" data-recap-mode="analysis">Par analyse</button>
+          </div>
+          <p class="recap-status" data-recap-notice role="status" hidden></p>
+          <p class="recap-status" data-recap-results aria-live="polite" hidden></p>
+          <div data-recap-groups></div>
+        </div>
+        <dialog class="library-sheet recap-dialog" id="recap-filter" aria-labelledby="recap-filter-title">
+          <div class="library-sheet-grip" aria-hidden="true"></div><h2 id="recap-filter-title">Filtres</h2>
+          <div class="library-sheet-rows" data-recap-filter-body></div>
+          <div class="library-sheet-footer">
+            <button type="button" data-library-reset data-recap-reset><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11a8 8 0 1 1 2.2 6.8M4 5v6h6"/></svg> Effacer les filtres</button>
+            <button type="button" data-library-apply data-recap-apply>Appliquer</button>
+          </div>
+        </dialog>
+        <dialog class="library-sheet recap-dialog" data-recap-classify aria-labelledby="recap-classify-title">
+          <div class="library-sheet-grip" aria-hidden="true"></div><h2 id="recap-classify-title">Classer le passage</h2>
+          <div class="library-sheet-rows" data-recap-classify-body></div>
+          <p class="recap-status" data-recap-classify-notice role="status" hidden></p>
+          <div class="library-sheet-footer">
+            <button type="button" data-recap-cancel>Annuler</button>
+            <button type="button" data-library-apply data-recap-save>Enregistrer</button>
+          </div>
+        </dialog>
+      </dialog>
       <div class="reader-layout">
         <div class="reading-column">
           <article class="page" data-page>
@@ -691,16 +742,6 @@ html:has(#app-lecture[data-starting]):not(:has(#elp-connexion:not([hidden]))) bo
               <label class="tag-entry" data-tag-entry hidden><span data-tag-label>Nom de l’étiquette</span> <input type="text" data-tag-name placeholder="Ex. Indice"></label>
               <button type="submit" class="save-button cursor-interaction" data-save>Enregistrer</button>
             </form>
-            <section class="saved-view" id="edp-reader-fiche" aria-label="Annotations enregistrées" data-view="saved" hidden>
-              <h2 class="saved-title">Annotations enregistrées</h2>
-              <div class="saved-tabs" role="group" aria-label="Afficher dans la fiche">
-                <button type="button" data-saved-filter="all" aria-pressed="true">Toutes</button>
-                <button type="button" data-saved-filter="citation" aria-pressed="false">Citations</button>
-                <button type="button" data-saved-filter="favorite" aria-pressed="false">Favoris</button>
-              </div>
-              <p class="saved-empty" data-saved-empty>Aucune annotation dans ce livre.</p>
-              <ul class="saved-list" data-saved-list hidden></ul>
-            </section>
             <p class="sheet-feedback" data-tool-hint role="status" hidden></p>
           </section>
         </div>

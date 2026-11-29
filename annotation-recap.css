@@ -1,0 +1,160 @@
+#bibliotheque-app .reading-edp .annotation-recap {
+  --recap-gutter: clamp(17px, 4vw, 28px);
+  --recap-heading: 'Playfair Lecture', Georgia, serif;
+  --recap-serif: 'Baskervville Formulaire', Baskervville, Georgia, serif;
+  --recap-find-border: light-dark(#ebcfd6, #4a3a50);
+  --recap-find-ink: light-dark(#a88d93, #a99aa3);
+  position: fixed; inset: 0; inline-size: 100%; block-size: 100dvh;
+  max-inline-size: none; max-block-size: none; margin: 0; border: 0; padding: 0;
+  overflow: hidden; background: var(--paper); color: var(--ink);
+  color-scheme: inherit; font: 400 16px/1.4 var(--recap-serif);
+}
+#bibliotheque-app .reading-edp .annotation-recap[open] { display: grid; grid-template-rows: auto minmax(0,1fr); animation: recap-enter 200ms ease-out; }
+@keyframes recap-enter { from { transform: translateX(22px); opacity: .55; } to { transform: none; opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { #bibliotheque-app .reading-edp .annotation-recap[open] { animation: none; } }
+.annotation-recap .recap-chrome { padding-top: env(safe-area-inset-top); background: var(--paper); }
+.annotation-recap .recap-bar {
+  min-height: 53px; display: flex; align-items: center; justify-content: space-between;
+  padding: 4px max(10px,env(safe-area-inset-right)) 4px max(10px,env(safe-area-inset-left));
+  border-block-end: 1px solid var(--edge);
+}
+.annotation-recap .recap-nav-side { display: flex; align-items: center; gap: 4px; }
+#bibliotheque-app .annotation-recap .recap-icon {
+  display: grid; place-items: center; inline-size: 44px; block-size: 44px; flex: none;
+  padding: 0; border: 0; background: transparent; color: var(--accent); cursor: pointer;
+  border-radius: 50%;
+}
+.annotation-recap .recap-icon > span {
+  width: 38px; height: 38px; border-radius: 50%; border: 1px solid var(--edge);
+  background: var(--panel); display: grid; place-items: center;
+}
+.annotation-recap .recap-icon:disabled { opacity: .6; cursor: wait; }
+.annotation-recap :is(.recap-active,[data-recap-search-button][aria-expanded=true]) > span { border-color: var(--accent); background: var(--tile); }
+.annotation-recap :is(.recap-icon,.recap-clear,.library-sheet-footer) svg {
+  width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.4;
+  stroke-linecap: round; stroke-linejoin: round;
+}
+.annotation-recap .recap-search {
+  min-height: 40px; height: 40px; max-width: min(690px,calc(100% - 2 * var(--recap-gutter)));
+  padding: 0 5px 0 14px; display: flex; align-items: center; gap: 10px; margin: 8px auto;
+  border: 1px solid var(--recap-find-border); border-radius: 999px; background: var(--card,var(--panel));
+  box-shadow: 0 6px 14px -10px rgba(69,44,53,.45); color: var(--recap-find-ink);
+}
+.annotation-recap .recap-search input {
+  flex: 1; min-inline-size: 0; min-block-size: 38px; border: 0; outline: 0; appearance: none;
+  background: transparent; color: var(--title); caret-color: var(--accent); font: 400 16px/1.2 var(--recap-serif);
+}
+.annotation-recap .recap-search input::placeholder { color: var(--recap-find-ink); font-style: italic; opacity: 1; }
+.annotation-recap .recap-search input::-webkit-search-cancel-button { appearance: none; }
+.annotation-recap .recap-search .search-loupe { flex: none; }
+#bibliotheque-app .annotation-recap .recap-clear {
+  width: 28px; height: 28px; padding: 0; border: 0; border-radius: 50%; flex: 0 0 28px;
+  display: grid; place-items: center; color: var(--accent); background: var(--recap-find-border); cursor: pointer;
+}
+.annotation-recap .recap-clear svg { width: 12px; height: 12px; stroke-width: 2.6; }
+.annotation-recap .recap-content {
+  overflow: auto; overscroll-behavior: contain; width: 100%; scrollbar-color: var(--edge) transparent;
+  padding: 12px var(--recap-gutter) max(24px,env(safe-area-inset-bottom));
+}
+.annotation-recap .recap-content > * { max-width: 690px; margin-inline: auto; }
+#bibliotheque-app .annotation-recap .recap-title {
+  text-align: center; margin-block: 0; color: var(--ink); font: 400 32px/1.17 var(--recap-heading);
+}
+.annotation-recap .recap-title::after {
+  content: ''; display: block; width: 38px; height: 1px; margin: 14px auto 11px; background: var(--accent);
+}
+.annotation-recap .recap-book { text-align: center; color: var(--chapter); font-size: 16px; margin-block: 0 17px; overflow-wrap: anywhere; }
+.annotation-recap .recap-modes {
+  display: flex; min-height: 38px; padding: 2px; margin-block: 0 16px;
+  border: 1px solid var(--edge); border-radius: 999px; background: var(--panel);
+}
+#bibliotheque-app .annotation-recap .recap-modes button {
+  flex: 1; min-height: 34px; padding: 3px 6px; border: 0; border-radius: 999px; background: transparent;
+  color: var(--ink); font: 400 15px/1.2 var(--recap-serif); cursor: pointer;
+}
+#bibliotheque-app .annotation-recap .recap-modes button[aria-pressed=true] { background: var(--tile); }
+.annotation-recap .recap-group { margin: 0; min-width: 0; }
+.annotation-recap .recap-group > summary {
+  display: flex; align-items: center; justify-content: space-between; gap: 13px; position: relative;
+  min-height: 44px; padding: 5px 13px 5px 15px; list-style: none; cursor: pointer;
+  font: 400 21px/1.25 var(--recap-heading); color: var(--ink); overflow-wrap: anywhere;
+}
+.annotation-recap summary::-webkit-details-marker { display: none; }
+.annotation-recap .recap-group[open] > summary::before {
+  content: ''; position: absolute; inset-inline-start: 2px; top: 50%; translate: 0 -50%;
+  width: 1px; height: 26px; background: var(--accent);
+}
+.annotation-recap .recap-chevron {
+  margin-inline-end: 3px; width: 7px; height: 7px; flex: none;
+  border: solid var(--accent); border-width: 0 1px 1px 0; rotate: 45deg; translate: 0 -2px;
+}
+.annotation-recap [open] > summary > .recap-chevron { rotate: 225deg; translate: 0 2px; }
+.annotation-recap .recap-subgroup { margin-inline-start: 16px; }
+.annotation-recap .recap-subgroup > summary { min-height: 40px; font: 400 17px/1.25 var(--recap-serif); padding-inline-start: 10px; }
+.annotation-recap .recap-subgroup > summary::before { display: none; }
+.annotation-recap .recap-cards { display: grid; gap: 12px; padding: 3px 0 10px; }
+.annotation-recap .recap-card {
+  min-width: 0; margin: 0; padding: 11px 12px 8px; border-radius: 8px; background: var(--panel);
+  display: flow-root; overflow-wrap: anywhere;
+}
+#bibliotheque-app .annotation-recap .recap-passage {
+  display: block; position: relative; padding: 0 0 0 15px; border: 0; background: transparent;
+  width: 100%; text-align: start; font: 400 17px/1.48 var(--recap-serif); color: var(--ink); cursor: pointer;
+}
+.annotation-recap .recap-passage::before {
+  content: ''; position: absolute; left: 2px; top: .64em; background: var(--accent);
+  width: 5px; height: 5px; border-radius: 50%;
+}
+.annotation-recap .recap-quote { box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+.annotation-recap .recap-quote[data-mark=highlight] {
+  padding: 1px 2px; border-radius: 3px; background: color-mix(in srgb,var(--recap-mark,var(--accent)) 29%,var(--panel));
+}
+.annotation-recap .recap-quote[data-mark=underline] { text-decoration: underline; text-decoration-color: var(--recap-mark,var(--accent)); text-underline-offset: .22em; }
+.annotation-recap .recap-quote[data-line=double] { text-decoration-style: double; }
+.annotation-recap .recap-quote[data-line=dotted] { text-decoration-style: dotted; }
+.annotation-recap .recap-quote[data-mark=circle] { padding-inline: 3px; border: 1px solid var(--recap-mark,var(--accent)); border-radius: .7em; }
+.annotation-recap .recap-quote[data-mark=bracket] { border-inline-start: 2px solid var(--recap-mark,var(--accent)); padding-inline-start: 4px; }
+.annotation-recap :is(.recap-card-chapter,.recap-entry-detail,.recap-note) { margin-inline-start: 15px; }
+.annotation-recap .recap-card-chapter,.annotation-recap .recap-note-caption,.annotation-recap .recap-entry-detail {
+  color: var(--accent); font: 400 13px/1.3 var(--ui);
+}
+.annotation-recap .recap-card-chapter { margin-block: 0 6px; }
+.annotation-recap .recap-entry-detail { margin-block: 5px 0; }
+.annotation-recap .recap-note { margin-block: 10px 0; }
+.annotation-recap .recap-note p { margin: 3px 0 0; white-space: pre-wrap; }
+#bibliotheque-app .annotation-recap .recap-classify-action {
+  float: inline-end; min-height: 44px; margin: 0 0 -4px; padding: 4px 2px 4px 18px; border: 0;
+  background: transparent; color: var(--accent); font: 400 15px/1.2 var(--recap-serif); cursor: pointer;
+}
+.annotation-recap .recap-classify-action::before {
+  display: inline-block; content: ''; width: 9px; height: 7px; border: 1px solid currentColor;
+  border-start-start-radius: 4px; rotate: 38deg; vertical-align: 1px; margin-inline-end: 7px;
+}
+.annotation-recap .recap-status { color: var(--chapter); margin-block: 5px 12px; font: 400 14px/1.4 var(--ui); }
+#app-lecture #bibliotheque-app .annotation-recap .recap-dialog {
+  --elp-accent: var(--accent); --elp-heading: 'Cormorant Garamond', Georgia, serif;
+  z-index: auto; color-scheme: inherit; font-family: var(--recap-serif);
+}
+#app-lecture #bibliotheque-app .annotation-recap .recap-dialog h2 { margin: 8px 0 12px; }
+.annotation-recap .recap-dialog .library-medallion { font-size: 18px; }
+.annotation-recap .recap-dialog .library-facet-options { max-block-size: min(240px,38dvh); }
+#bibliotheque-app .annotation-recap .recap-new-subcategory {
+  display: block; min-height: 44px; inline-size: 100%; text-align: start; padding: 4px 8px;
+  margin-top: 4px; border-radius: 8px; border: 1px solid var(--edge); background: var(--panel);
+  color: var(--accent); cursor: pointer; font-family: var(--recap-serif);
+}
+.annotation-recap .recap-subcategory-form { display: grid; gap: 14px; padding-block: 0 15px; }
+.annotation-recap .recap-context { text-align: center; margin: 0; color: var(--accent); font: 400 14px/1.4 var(--ui); }
+.annotation-recap .recap-subcategory-form label { display: grid; gap: 6px; }
+.annotation-recap .recap-subcategory-form input {
+  width: 100%; min-height: 44px; padding: 7px 12px; border: 1px solid var(--recap-find-border);
+  border-radius: 8px; background: var(--panel); color: var(--ink); font: inherit;
+}
+.annotation-recap :focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+@media (min-width: 600px) {
+  .annotation-recap .recap-bar { padding-inline: max(18px,env(safe-area-inset-left)) max(18px,env(safe-area-inset-right)); }
+  .annotation-recap .recap-search { height: 56px; padding-inline: 20px 8px; }
+  .annotation-recap .recap-search input { font-size: 19px; }
+  .annotation-recap .recap-search .search-loupe { width: 27px; height: 27px; }
+  #bibliotheque-app .annotation-recap .recap-title { font-size: 38px; }
+}

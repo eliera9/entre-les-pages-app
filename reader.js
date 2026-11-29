@@ -1,7 +1,7 @@
 // Reopening a book must wait for its previous reader's pending writes.
 const readerAnnotationWriteQueues = new Map();
 
-function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,signal,refreshIcons,onBookmark}) {
+function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,describeRecapPosition,signal,refreshIcons,onBookmark}) {
   const config = {"colors":[["Rose poudré","#d1aab6"],["Rose boisé","#b77b8d"],["Lilas doux","#c4a7cb"],["Sauge","#a7ad94"],["Miel","#d8b578"],["Sable","#d1b49c"],["Vieux rose","#c58a9c"],["Framboise","#b65c7c"],["Lavande","#ab9acf"],["Prune","#8e6384"],["Bleu brume","#adc6d8"],["Bleu ardoise","#788fa9"],["Vert amande","#c4ceaa"],["Eucalyptus","#83aea0"],["Pêche","#efb9a4"],["Terracotta","#c78772"],["Vanille","#ebd7a4"],["Taupe","#aa968b"]],"tools":[["surligner","Surligner"],["souligner","Souligner"],["entourer-le-texte","Entourer le texte"],["symbole","Symbole"],["note-de-passage","Note de passage"],["note-de-page","Note de page"],["note-de-chapitre","Note de chapitre"],["marque-page","Marque-page"],["passage-favori","Passage favori"],["citation","Citation"],["etiquette-personnalisee","Étiquette personnalisée"]]};
   const preferences = {color:config.colors[0][1],strength:"light",shape:"rounded"};
   const one = selector => root.querySelector(selector);
@@ -11,7 +11,7 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,si
   const rail = one("[data-rail]");
   const views = all("[data-view]");
   const fiche = one("[data-fiche]");
-  const savedSection = one("[data-view=saved]");
+  const savedSection = one("[data-annotation-recap]");
   fiche.setAttribute("aria-controls",savedSection.id);
   const page = one("[data-page]");
   const ribbonOpen = one("[data-ribbon-open]");
@@ -31,7 +31,7 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,si
   let offsets = [0];
   let current = null;
   let state = {annotations:[],placement:[],bookmarked:false};
-  let savedFilter = "all";
+  let recapMetadata = {};
   let persisted = {};
   let writeQueue = readerAnnotationWriteQueues.get(book.id)?.promise || Promise.resolve();
   const toolLabels = new Map(config.tools);
@@ -174,9 +174,9 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,si
   }
 
   function syncChrome() {
-    fiche.setAttribute("aria-expanded",String(!sheet.hidden && view === "saved"));
+    fiche.setAttribute("aria-expanded",String(recap.isOpen()));
     for (const [id] of panelViews) {
-      toolButtons.get(id)?.setAttribute("aria-expanded",String(!sheet.hidden && view !== "saved" && tool === id));
+      toolButtons.get(id)?.setAttribute("aria-expanded",String(!sheet.hidden && tool === id));
     }
   }
 
@@ -655,7 +655,7 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,si
     if (slug === "note-de-chapitre") {
       const key = current.chapter.key;
       const note = {kind:"note",slug,text,id:bookmarkNoteFor(slug)?.id || newId()};
-      persisted[key] = {...persisted[key],note,label:current.chapter.label,position:current.chapter.position,offset:current.chapter.offset || 0,documentRevision:book.documentRevision || ""};
+      persisted[key] = {...persisted[key],note,label:current.chapter.label,position:current.chapter.position,chapterKey:current.chapter.key,offset:current.chapter.offset || 0,documentRevision:book.documentRevision || ""};
       enqueue({readerAnnotations:{[key]:persisted[key]}});
     } else {
       const existing = bookmarkNoteFor(slug);
@@ -744,8 +744,7 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,si
     const restoreFocus = !open && sheet.contains(document.activeElement);
     sheet.hidden = !open;
     if (!open) {
-      const target = view === "saved" ? fiche :
-        toolButtons.get(bookmarkNoteTypes.has(tool) ? "marque-page" : tool);
+      const target = toolButtons.get(bookmarkNoteTypes.has(tool) ? "marque-page" : tool);
       setView("reading");
       if (restoreFocus) target?.focus({preventScroll:true});
     } else syncChrome();
@@ -756,7 +755,7 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,si
     setEraseMode(false);
     closeRibbonNotes();
     closeLinkMenu();
-    if (!sheet.hidden && view !== "saved" && tool === slug && panelViews.has(slug)) {
+    if (!sheet.hidden && tool === slug && panelViews.has(slug)) {
       showSheet(false);
       return;
     }
@@ -1238,7 +1237,7 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,si
     closeLinkMenu();
     renderText();
     renderFooter();
-    if (!sheet.hidden && view === "saved") renderSaved();
+    if (recap.isOpen()) recap.render();
     announce(kind === "citation" ? "Citation associée." : "Passage favori associé.");
   }
 
@@ -1322,13 +1321,13 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,si
   fiche.addEventListener("click",() => {
     setEraseMode(false);
     if (!options.hidden) closeOptions();
-    if (!sheet.hidden && view === "saved") {
-      showSheet(false);
-      return;
-    }
-    setView("saved");
-    renderSaved();
-    showSheet(true);
+    if (!current) return;
+    closeRibbonNotes();
+    closeLinkMenu();
+    showSheet(false);
+    clearSelection();
+    recap.open();
+    syncChrome();
   });
   for (const back of all("[data-back]")) back.addEventListener("click",() => {
     showSheet(false);
@@ -1635,8 +1634,12 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,si
     if (!current) return;
     ensureAnnotationIds(state);
     persisted[current.key] = {
-      ...persisted[current.key],position:current.position,label:current.label,chapterLabel:current.chapter?.label,
-      annotations:state.annotations.map(item => item.range ? {...item,quote:quoteFor(item.range)} : {...item}),
+      ...persisted[current.key],position:current.position,label:current.label,chapterLabel:current.chapter?.label,chapterKey:current.chapter?.key,
+      annotations:state.annotations.map(item => {
+        item.chapterLabel ??= current.chapter?.label;
+        item.chapterKey ??= current.chapter?.key;
+        return item.range ? {...item,quote:quoteFor(item.range)} : {...item};
+      }),
       placement:state.placement.map(item => ({...item})),documentRevision:book.documentRevision || ""
     };
   }
@@ -1914,7 +1917,7 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,si
       renderText();
       renderFooter();
       renderPageAnnotations();
-      if (!sheet.hidden && view === "saved") renderSaved();
+      if (recap.isOpen()) recap.render();
     }
     renderDeletionChrome();
   }
@@ -2138,70 +2141,77 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,si
     return labels[item.kind] || (item.repereId ? "Repère personnalisé" : toolLabels.get(item.slug || item.owner)) || "Annotation";
   }
 
-  function renderSaved() {
-    const rows = [];
-    const savedPages = new Map(Object.entries(persisted));
-    for (const key of Object.keys(book.bookmarkMap || {})) {
-      if (!key.startsWith(current.key.split("-")[0] + "-") || !book.bookmarkMap[key]) continue;
-      const [unitNumber,at] = key.slice(key.indexOf("-")+1).split("@");
-      const number = Number(unitNumber);
-      if (number < 1 || number > current.count) continue;
-      const page = persisted[key] || {label:current.unitLabel + " " + number,position:number-1};
-      rows.push({icon:"marque-page",label:"Marque-page",copy:page.label,page:{...page,offset:Number(at)||0}});
-    }
-    for (const page of savedPages.values()) {
-      for (const item of [...(page.annotations || []),...(page.note ? [page.note] : []),...(page.placement || []).map(item => ({...item,kind:"symbol"}))]) {
-        if (savedFilter !== "all" && savedFilter !== item.kind) continue;
-        const icon = item.repereId ? "etiquette-personnalisee" : item.slug || item.owner || "symbole";
-        const copy = [item.glyph ? symbolNames.get(item.glyph) : "",item.text,item.quote,page.label].filter(Boolean).join(" · ");
-        rows.push({icon,label:annotationName(item),copy,page,item});
-      }
-    }
-    const visible = savedFilter === "all" ? rows : rows.filter(row => row.item?.kind === savedFilter);
-    const list = one("[data-saved-list]");
-    one("[data-saved-empty]").hidden = Boolean(visible.length);
-    list.hidden = !visible.length;
-    visible.sort((first,second) => first.page.position - second.page.position);
-    const entries = visible.map(({icon,label,copy,page,item}) => {
-      const element = document.createElement("li");
-      const action = button("","saved-jump");
-      const title = document.createElement("strong");
-      title.textContent = label;
-      action.append(title,span("",copy));
-      action.addEventListener("click", async () => {
-        showSheet(false);
-        await navigate(page.position,item?.range?.start ?? item?.offset ?? page.offset ?? 0);
-        if (signal.aborted || page.position !== current?.position) return;
-        const id = item?.highlightId || item?.id;
-        const mark = state.annotations.find(candidate => candidate.id === id);
-        if (mark?.range) {
-          const anchor = reading.querySelector('[data-linked-marks~="' + CSS.escape(String(id)) + '"]');
-          anchor?.scrollIntoView?.({block:"center"});
-          showLinkMenu(mark);
-        } else if (item && bookmarkNoteTypes.has(item.slug)) showRibbonNotes(item.slug);
-        else if (item?.kind === "tag") showTag(state.annotations.find(candidate => candidate.text === item.text && candidate.kind === "tag"));
-      });
-      element.append(art(icon),action);
-      return element;
-    });
-    list.replaceChildren();
-    const chapters = new Map();
-    visible.forEach(({page}, index) => {
-      const title = page.chapterLabel || page.label || 'Passages annotés';
-      if (!chapters.has(title)) {
-        const li = document.createElement('li'), group = document.createElement('details');
-        const summary = document.createElement('summary'), items = document.createElement('ul');
-        group.open = title === current.chapter?.label || page.position === current.position;
-        summary.textContent = title;
-        group.append(summary,items);li.append(group);list.append(li);chapters.set(title,items);
-      }
-      chapters.get(title).append(entries[index]);
-    });
+  function recapChapter() {
+    if (!current) return null;
+    return {key:current.chapter?.key || current.key,label:current.chapter?.label || current.label,
+      position:current.chapter?.position ?? current.position,offset:current.chapter?.offset || 0};
   }
-  for (const tab of all("[data-saved-filter]")) tab.addEventListener("click",() => {
-    savedFilter = tab.dataset.savedFilter;
-    for (const item of all("[data-saved-filter]")) item.setAttribute("aria-pressed",String(item === tab));
-    renderSaved();
+
+  function recapRows() {
+    if (!current) return [];
+    const entries = new Map();
+    function collect(key,position,item,saved,fallbackId) {
+      const location = describeRecapPosition(position);
+      const range = item.range;
+      const id = key + ':' + (range ? range.start + '-' + range.end : item.id || fallbackId);
+      const chapterLabel = item.chapterLabel || saved.chapterLabel || location.chapterLabel || saved.label || location.label;
+      const chapterKey = item.chapterKey || saved.chapterKey || location.chapterKey || key;
+      const offset = range?.start ?? item.offset ?? saved.offset ?? 0;
+      if (!entries.has(id)) entries.set(id,{id,position,offset,chapter:chapterLabel,chapterKey,
+        quote:'',label:annotationName(item),notes:[],details:[],types:[],item,mark:null});
+      const row = entries.get(id);
+      if (item.quote) row.quote ||= item.quote;
+      const kind = item.kind || (item.repereId ? 'tag' : item.slug);
+      if (kind && !row.types.includes(kind)) row.types.push(kind);
+      if (['highlight','underline','circle','bracket'].includes(kind)) {
+        row.mark ||= item;
+        row.item = row.mark;
+      }
+      if (kind === 'note' && item.text) row.notes.push(item.text);
+      if (kind === 'tag' && item.text) row.details.push(repereDescription(item));
+      if (kind === 'symbol' && item.glyph) row.details.push(item.glyph + ' · ' + (symbolNames.get(item.glyph) || 'Symbole'));
+      if (row.quote && ['citation','favorite'].includes(kind)) row.details.push(annotationName(item));
+    }
+    for (const [key,saved] of Object.entries(persisted)) {
+      if (!Number.isInteger(saved.position) || saved.position < 0 || saved.position >= current.count) continue;
+      const items = [...(saved.annotations || []),...(saved.note ? [saved.note] : []),
+        ...(saved.placement || []).map(item => ({...item,kind:'symbol'}))];
+      items.forEach((item,index) => collect(key,saved.position,item,saved,'legacy-' + index));
+    }
+    const unit = current.key.split('-')[0];
+    for (const [key,marked] of Object.entries(book.bookmarkMap || {})) {
+      if (!marked || !key.startsWith(unit + '-')) continue;
+      const [page,at] = key.slice(unit.length + 1).split('@');
+      const position = Number(page) - 1;
+      if (!Number.isInteger(position) || position < 0 || position >= current.count) continue;
+      collect(unit + '-' + page,position,{id:'bookmark-' + key,kind:'bookmark',offset:Number(at) || 0},{},key);
+    }
+    return [...entries.values()].sort((a,b) => a.position - b.position || a.offset - b.offset);
+  }
+
+  async function jumpFromRecap(row) {
+    await navigate(row.position,row.offset);
+    if (signal.aborted || row.position !== current?.position) return;
+    const item = row.item;
+    const id = item.highlightId || item.id;
+    const mark = state.annotations.find(candidate => candidate.id === id);
+    if (mark?.range) {
+      const anchor = reading.querySelector('[data-linked-marks~="' + CSS.escape(String(id)) + '"]');
+      anchor?.scrollIntoView?.({block:'nearest',inline:'nearest'});
+      showLinkMenu(mark);
+    } else if (bookmarkNoteTypes.has(item.slug)) showRibbonNotes(item.slug);
+    else if (item.kind === 'tag') showTag(state.annotations.find(candidate => candidate.text === item.text && candidate.kind === 'tag'));
+  }
+
+  const recap = mountAnnotationRecap({dialog:savedSection,book,rows:recapRows,chapter:recapChapter,
+    metadata:() => recapMetadata,jump:jumpFromRecap,
+    onClosed:focus => {syncChrome(); if (focus) fiche.focus({preventScroll:true});},
+    saveMetadata:async changes => {
+      const entries = Object.fromEntries(Object.entries(changes).map(([key,value]) => [key,{...value,documentRevision:book.documentRevision || ''}]));
+      if (!await enqueue({readerAnnotations:entries},{quiet:true})) return false;
+      Object.assign(recapMetadata,entries);
+      return true;
+    }
   });
 
   function footerTags() {
@@ -2381,9 +2391,14 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,si
     ranked = [...pinnedIds,...startingOrder.filter(id => !pinnedIds.has(id))
       .sort((a,b) => (useCount.get(b) || 0) - (useCount.get(a) || 0))];
     arrangeRail(0);
-    persisted = structuredClone(Object.fromEntries(Object.entries(book.readerAnnotations || {})
-      .filter(([,entry]) => entry && typeof entry === "object" && entry.documentRevision === (book.documentRevision || ""))));
-    Object.values(persisted).forEach(ensureAnnotationIds);
+    const entries = structuredClone(Object.entries(book.readerAnnotations || {})
+      .filter(([,entry]) => entry && typeof entry === "object" && entry.documentRevision === (book.documentRevision || "")));
+    recapMetadata = Object.fromEntries(entries.filter(([key]) => key.startsWith('recap:')));
+    persisted = Object.fromEntries(entries.filter(([key]) => !key.startsWith('recap:')));
+    for (const [key,entry] of Object.entries(persisted)) {
+      const items = [...(entry.annotations || []),...(entry.placement || []),...(entry.note ? [entry.note] : [])];
+      items.forEach((item,index) => {item.id ??= 'legacy-' + key + '-' + index;});
+    }
     repereCatalog = Object.values(book.readerReperes || {}).filter(Boolean);
   }
 
@@ -2399,8 +2414,7 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,si
     closeLinkMenu();
     showSheet(false);
     clearSelection();
-    savedFilter = "all";
-    for (const tab of all("[data-saved-filter]")) tab.setAttribute("aria-pressed",String(tab.dataset.savedFilter === "all"));
+    recap.close(false);
     one("[data-page-foot]").hidden = true;
     one("[data-page-annotations]").hidden = true;
     pageMeaning.hidden = true;
@@ -2470,6 +2484,7 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,si
   window.addEventListener("resize",resize,{signal});
   document.fonts?.ready.then(resize);
   signal.addEventListener("abort",() => {
+    recap.close(false);
     clearTimeout(holdTimer);
     clearTimeout(selectionTimer);
     if (decorationFrame) cancelAnimationFrame(decorationFrame);
@@ -2491,6 +2506,6 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,si
   return {initialize,loadPage,clearPage,resize,setLeaf,characterRect,
     closeForReading:() => {setEraseMode(false);setPending(null);closeOptions();closeLinkMenu();closeRibbonNotes();showSheet(false);clearSelection();},
     setChapter:chapter => { if (current) {current.chapter=chapter;renderRibbon();} },textLength:() => offsets.at(-1),
-    allowTurn:() => !pending && !eraseMode && sheet.hidden && options.hidden && linkMenu.hidden && ribbonPanel.hidden};
+    allowTurn:() => !recap.isOpen() && !pending && !eraseMode && sheet.hidden && options.hidden && linkMenu.hidden && ribbonPanel.hidden};
 
 }

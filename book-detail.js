@@ -606,6 +606,11 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
   const unit = () => pages.label === 'Page' ? 'page' : 'chapter';
   const annotations = mountReaderAnnotations({
     root:reader,app:root,book,storage,save,signal:scope.signal,refreshIcons,
+    describeRecapPosition:position => {
+      const label = pages.sectionInfo?.[position]?.label || pages.chapterTitles?.[position] || pages.label + ' ' + (position+1);
+      const chapter = unit() === 'chapter' ? {key:'note-chapter-' + (position+1),label} : pages.outline?.find(item => position >= item.position);
+      return {label,chapterKey:chapter?.key,chapterLabel:chapter?.label};
+    },
     navigate:async (position,offset=0) => {
       if (!pages || position < 0 || position >= pages.count) return;
       if (position !== index) {
