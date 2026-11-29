@@ -13,11 +13,73 @@ const Decouverte = (() => {
   };
 
   function mount({root, el, button, icon, announce, refreshIcons, key, list, hide, undo,
-                  add, cover, makeTile, sortEntries, makeSaga, emptyFilters}) {
+                  add, cover, makeTile, sortEntries, makeSaga, emptyFilters, sync}) {
     const page = root.querySelector('[data-decouverte]');
     const tabBar = page.querySelector('nav');
     const output = page.querySelector('[data-decouverte-books]');
     const undoBar = page.querySelector('[data-decouverte-undo]');
+    const syncButton = root.querySelector('[data-decouverte-sync]');
+    const syncText = page.querySelector('[data-decouverte-sync-status]');
+    let visible = false;
+    let showSyncResult = false;
+    let syncState;
+    let syncTimer;
+    let syncTask = 0;
+
+    function syncFeedback(message, running = false) {
+      syncButton.disabled = running;
+      syncButton.setAttribute('aria-busy', String(running));
+      syncText.textContent = message;
+      syncText.hidden = !message;
+    }
+
+    async function checkSync(start = false) {
+      if (!visible || document.hidden) return;
+      clearTimeout(syncTimer);
+      const task = ++syncTask;
+      if (start) {
+        showSyncResult = true;
+        syncFeedback('Lancement de la recherche complète…', true);
+      }
+      try {
+        const state = await (start ? sync.start() : sync.status());
+        if (task !== syncTask || !visible) return;
+        syncState = state;
+        if (!state?.authorized) {
+          syncFeedback(showSyncResult ? 'La veille est indisponible sur ce compte.' : '');
+          return;
+        }
+        if (state.pending > 0) {
+          showSyncResult = true;
+          const progress = Number(state.completed) + Number(state.failed);
+          syncFeedback(`Recherche complète en cours · ${progress}/${state.total} suivis traités`, true);
+          syncTimer = setTimeout(checkSync, 8000);
+        } else if (showSyncResult && !state.total) {
+          syncFeedback('Aucun auteur ou saga à synchroniser.');
+        } else if (showSyncResult && state.failed > 0) {
+          await sync.refresh();
+          if (task === syncTask) syncFeedback('Recherche partielle. Certaines pistes sont à reprendre.');
+        } else if (showSyncResult && state.requestedAt) {
+          await sync.refresh();
+          if (task === syncTask) syncFeedback('Recherche complète terminée.');
+        } else {
+          syncFeedback('');
+        }
+      } catch {
+        if (task !== syncTask || !visible) return;
+        if (!start && syncState?.pending > 0) {
+          syncFeedback('Recherche en cours · suivi temporairement indisponible.', true);
+          syncTimer = setTimeout(checkSync, 12000);
+        } else {
+          syncFeedback(showSyncResult ? 'La synchronisation est indisponible. Réessaie.' : '');
+        }
+      }
+    }
+
+    syncButton.addEventListener('click', () => { void checkSync(true); });
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) void checkSync(); });
+    window.addEventListener('online', () => { void checkSync(); });
+
     const searchRow = root.querySelector('[data-library-discovery] .library-find-row').cloneNode(true);
     searchRow.querySelector('#bibliotheque-app-search').removeAttribute('id');
     const field = searchRow.querySelector('input');
@@ -171,7 +233,20 @@ const Decouverte = (() => {
     });
 
     return {
-      page, render, openBook,
+      page, render,
+      setVisible(next) {
+        if (visible === next) return;
+        visible = next;
+        syncButton.hidden = !visible;
+        if (visible) {
+          showSyncResult = false;
+          syncFeedback('');
+          void checkSync();
+        } else {
+          ++syncTask;
+          clearTimeout(syncTimer);
+        }
+      }, openBook,
       enter() {
         active = 'all';
         field.value = '';

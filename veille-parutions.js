@@ -23,6 +23,8 @@ const EbookReleases = (() => {
     return {
       key:'elp-veille-ebook-'+compte.owner,
       feed:() => checked(compte.db.rpc('elp_ebook_releases')),
+      syncStart:() => checked(compte.db.rpc('elp_release_sync_start').abortSignal(AbortSignal.timeout(12000))),
+      syncStatus:() => checked(compte.db.rpc('elp_release_sync_status').abortSignal(AbortSignal.timeout(12000))),
       authors:async () => (await checked(compte.db.from('elp_auteurs_suivis').select('nom').order('nom'))).map(a=>a.nom),
       async follow(name, yes) {
         const table=compte.db.from('elp_auteurs_suivis');
@@ -192,7 +194,8 @@ const EbookReleases = (() => {
       void refresh(true);setInterval(tick,60000);document.addEventListener('visibilitychange',tick);
       window.addEventListener('online',()=>refresh(true));window.addEventListener('pageshow',tick);
     }
-    return {feed,ignore,discoveries,hideDiscovery,restoreDiscovery,authorSettings,start,has,follow,refresh};
+    return {feed,ignore,discoveries,hideDiscovery,restoreDiscovery,authorSettings,start,has,follow,refresh,
+      syncStart:api.syncStart,syncStatus:api.syncStatus};
   }
   return {visible,today,accountApi,mount};
 })();

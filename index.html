@@ -45,10 +45,10 @@ html:has(#app-lecture[data-starting]):not(:has(#elp-connexion:not([hidden]))) bo
 <script defer src="./reader.js?v=5"></script>
 <script defer src="./reader-edition.js?v=mosaique-epub-1"></script><script defer src="./reader-pagination.js?v=liseuse-marges-b-1"></script><script defer src="./book-detail.js?v=fiche-saga-auteur-1"></script>
 <script defer src="./reading-status.js"></script>
-<script defer src="./veille-parutions.js?v=decouverte-1"></script>
-<link rel="stylesheet" href="./decouverte.css?v=1">
-<script defer src="./decouverte.js?v=fiche-saga-auteur-1"></script>
-<script defer src="./app.js?v=fiche-saga-auteur-1"></script>
+<script defer src="./veille-parutions.js?v=decouverte-sync-1"></script>
+<link rel="stylesheet" href="./decouverte.css?v=sync-1">
+<script defer src="./decouverte.js?v=decouverte-sync-1"></script>
+<script defer src="./app.js?v=decouverte-sync-1"></script>
 <link rel="stylesheet" href="./mobile-surface.css?v=1">
 <script defer src="./mobile-surface.js?v=1"></script>
 </head>
@@ -159,6 +159,9 @@ html:has(#app-lecture[data-starting]):not(:has(#elp-connexion:not([hidden]))) bo
         <button type="button" class="round toolbar-action cursor-interaction" aria-label="Revenir à la bibliothèque" data-catalogue-back hidden><i class="navigation-icon" data-lucide="chevron-left" aria-hidden="true"></i></button>
         <button type="button" class="library-round library-toggle" data-library-toggle hidden aria-controls="catalogue-collections-view catalogue-books-view" aria-label="Afficher les livres">
 <span data-library-icon="books"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 6.5C9 3.9 5.8 3.8 2.8 4.7v13c3.4-1 6.5-.5 9.2 1.5 2.7-2 5.8-2.5 9.2-1.5v-13c-3-.9-6.2-.8-9.2 1.8v12.7m-2.4-1.4v4l1.2-1 1.2 1v-2.6M1 6v14c3.2-.9 5.8-.8 8.6.5m13.4-14.5v14c-4.1-1.1-7.4-.7-11 1.4"/></svg></span><span data-library-icon="collections" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 7V3.8h12.8q1.6 0 1.6 1.5V9M2 18.8V8.6A2.6 2.6 0 0 1 4.6 6h4.6c1 0 1.7.5 2.4 1.4l.8 1h6.7a2.8 2.8 0 0 1 2.9 2.8v7.6a2.5 2.5 0 0 1-2.5 2.5h-15A2.5 2.5 0 0 1 2 18.8Z"/></svg></span></button>
+        <button type="button" class="round toolbar-action cursor-interaction" data-decouverte-sync hidden aria-label="Synchroniser les découvertes" title="Synchroniser les découvertes" aria-busy="false">
+          <svg class="navigation-icon" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 0 0-13.7-5.7L4 8m0-5v5h5M4 13a8 8 0 0 0 13.7 5.7L20 16m0 5v-5h-5"/></svg>
+        </button>
         <button type="button" class="round toolbar-action cursor-interaction" aria-label="Ajouter un livre" data-view-choice="add"><svg class="navigation-icon" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M5 12h14"/><path d="M12 5v14"/></svg></button>
       </div>
       <span class="library-toolbar-title" hidden>Ma bibliothèque</span>
@@ -821,6 +824,7 @@ html:has(#app-lecture[data-starting]):not(:has(#elp-connexion:not([hidden]))) bo
 
 
     <section class="elp-books decouverte-page" data-decouverte aria-label="Découverte" hidden>
+      <p class="decouverte-sync-status" data-decouverte-sync-status role="status" hidden></p>
       <nav class="library-scope-tabs" aria-label="Onglets de Découverte"></nav>
       <div id="decouverte-livres" data-decouverte-books></div>
       <div class="decouverte-annuler" data-decouverte-undo hidden>

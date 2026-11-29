@@ -948,6 +948,7 @@ async function activateLibrary(root) {
   const discoveryPage = Decouverte.mount({
     root, el, button, icon, announce, refreshIcons, key, emptyFilters,
     list: releaseWatch.discoveries, hide: releaseWatch.hideDiscovery, undo: releaseWatch.restoreDiscovery,
+    sync: {start: releaseWatch.syncStart, status: releaseWatch.syncStatus, refresh: () => releaseWatch.refresh(true)},
     add: source => openSecondary('add', null, source),
     cover: catalogueCover, makeTile: catalogueBookTile, sortEntries: sortedCatalogueEntries, makeSaga: catalogueSaga,
   });
@@ -971,6 +972,7 @@ async function activateLibrary(root) {
     galleryBack.hidden = !coverGallery;
     const discovering = scope === 'decouverte' && other.hidden;
     discoveryPage.page.hidden = !discovering;
+    discoveryPage.setVisible(discovering);
     root.toggleAttribute('data-decouverte-page', discovering);
     if (discovering) {
       const title = find('.library-toolbar-title');

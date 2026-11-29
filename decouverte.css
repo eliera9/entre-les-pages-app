@@ -8,6 +8,22 @@
   align-items:center;
   margin-block-end:0;
 }
+#app-lecture #bibliotheque-app[data-decouverte-page] .toolbar [data-decouverte-sync] {
+  position:absolute;
+  inset-inline-end:calc(var(--library-right) + 51px);
+}
+#app-lecture #bibliotheque-app[data-decouverte-page][data-format="tablet"] .toolbar [data-decouverte-sync] {
+  inset-inline-end:calc(var(--library-right) + 61px);
+}
+#app-lecture #bibliotheque-app [data-decouverte-sync][aria-busy="true"] .navigation-icon {animation:elp-decouverte-sync 1.2s linear infinite}
+@keyframes elp-decouverte-sync {to {transform:rotate(1turn)}}
+@media (prefers-reduced-motion:reduce) {
+  #app-lecture #bibliotheque-app [data-decouverte-sync][aria-busy="true"] .navigation-icon {animation:none}
+}
+#app-lecture #bibliotheque-app .decouverte-sync-status {
+  margin:0;padding:7px 4px;text-align:center;color:var(--muted);
+  font:400 14px/1.2 var(--heading);
+}
 #app-lecture #bibliotheque-app[data-decouverte-page] .toolbar [data-view-choice="add"] {
   position:absolute; inset-inline-end:var(--library-right);
 }
