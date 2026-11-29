@@ -2369,6 +2369,9 @@ body { margin: 0; }
 }
 @media (max-width: 345px) {
   #app-lecture #bibliotheque-app .library-toolbar-title { font-size: 12px; }
+  #app-lecture #bibliotheque-app .toolbar:has([data-library-gallery-back]:not([hidden])) .library-toolbar-title {
+    font-size: 10.5px; letter-spacing: .01em;
+  }
 }
 #app-lecture #bibliotheque-app .library-scope-tabs {
   display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -2410,6 +2413,39 @@ body { margin: 0; }
   font-variant-numeric: tabular-nums;
 }
 #app-lecture #bibliotheque-app .library-scope-tabs svg { inline-size: 75%; block-size: auto; stroke-width: 1.2; }
+
+#bibliotheque-app .library-book-carousel { margin-block: 11px 13px; min-inline-size: 0; }
+#bibliotheque-app .library-book-carousel h2 {
+  display: flex; align-items: center; justify-content: center; gap: 8px; margin: 0 0 7px;
+}
+#bibliotheque-app .library-book-carousel h2::before,
+#bibliotheque-app .library-book-carousel h2::after {
+  content: ''; flex: 0 1 clamp(24px, 14cqi, 92px); block-size: 1px; background: var(--rule);
+}
+#app-lecture #bibliotheque-app .library-book-carousel-title {
+  display: inline-flex; align-items: center; gap: 7px; min-block-size: 38px;
+  padding: 2px; border: 0; background: transparent; color: var(--title);
+  font: 400 20px/1.2 Baskervville, Georgia, serif; cursor: pointer;
+}
+#app-lecture #bibliotheque-app .library-book-carousel-title [data-carousel-title] { font: inherit; }
+#app-lecture #bibliotheque-app .library-book-carousel-title svg {
+  flex: none; inline-size: 20px; block-size: 17px; color: var(--accent);
+}
+@media (max-width: 360px) {
+  #app-lecture #bibliotheque-app .library-book-carousel-title { font-size: 18px; }
+}
+#bibliotheque-app .library-book-carousel-track {
+  display: flex; gap: 12px; overflow-x: auto; overscroll-behavior-inline: contain;
+  scroll-snap-type: x mandatory; list-style: none; margin: 0; padding: 0 0 4px; scrollbar-width: none;
+}
+#bibliotheque-app .library-book-carousel-track li {
+  flex: 0 0 clamp(85px, 26cqi, 110px); min-inline-size: 0; scroll-snap-align: start;
+}
+#bibliotheque-app .library-book-carousel-track .elp-book-main {
+  font: 400 14px/1.15 var(--heading); color: var(--title);
+}
+#bibliotheque-app .library-book-carousel :focus-visible { outline-offset: -1px; }
+
 #app-lecture #bibliotheque-app .library-find-row {
   display: flex; align-items: center; gap: 9px; margin-block: 15px 11px;
 }

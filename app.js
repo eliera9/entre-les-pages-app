@@ -765,9 +765,17 @@ async function activateLibrary(root) {
       empty: 'Aucun livre lu pour le moment.', emptyDescription: 'Les livres que tu marques comme terminés apparaîtront ici.',
       includes: book => book.status === 'Terminé',
     },
+    priority: {title: 'En tête de ma pile', empty: 'Aucun livre à lire en priorité.', includes: isPriorityBook},
+    'read-favorites': {
+      title: 'Mes coups de cœur', empty: 'Aucun livre lu marqué comme coup de cœur.',
+      includes: book => book.status === 'Terminé' && book.coupDeCoeur === true,
+    },
     sagas: {title:'Mes sagas', empty:'Aucune saga pour le moment.', includes:book => Boolean(book.saga?.trim())},
     favorites: {title: 'Coups de cœur', includes: book => book.coupDeCoeur === true},
   };
+  function isPriorityBook(book) {
+    return book.status === 'À lire' && book.readingPriority === 'En premier';
+  }
   const criteria = [
     {label: 'Genre et sous-genre', icon: 'tags', kinds: ['genre', 'subgenre']},
     {label: 'Tropes', icon: 'bookmark', kinds: ['trope']},
@@ -912,7 +920,7 @@ async function activateLibrary(root) {
   let sort = preferences.genreSort === 'alpha' ? 'alpha' : 'custom';
   let bookSort = ['title', 'added', 'release', 'priority'].includes(preferences.bookSort) ? preferences.bookSort : 'author';
   const folderTrail = [];
-  const catalogues = new Map(['all', 'pile', 'finished', 'favorites', 'sagas', 'genre'].map(view => [view, {
+  const catalogues = new Map(['all', 'pile', 'finished', 'favorites', 'sagas', 'genre', 'priority', 'read-favorites'].map(view => [view, {
     sort: bookSort,
     expandedSagas: new Map(),
   }]));
@@ -940,7 +948,7 @@ async function activateLibrary(root) {
     scrollTopButton.hidden = !other.hidden || root.dataset.sidebarOpen === 'true' ||
       (scope !== 'home' && !catalogues.has(scope)) || window.scrollY < window.innerHeight;
     if (focused && scrollTopButton.hidden && other.hidden && root.dataset.sidebarOpen !== 'true') {
-      (catalogueView.hidden ? sidebarToggle : catalogueBack).focus({preventScroll: true});
+      (catalogueView.hidden ? sidebarToggle : inCoverGallery() ? galleryBack : catalogueBack).focus({preventScroll: true});
     }
   }
 
@@ -949,13 +957,15 @@ async function activateLibrary(root) {
     const catalogue = catalogues.get(scope);
     const visible = Boolean(catalogue) && other.hidden;
     catalogueView.hidden = !visible;
-    renderLibraryHeader(visible && inLibraryRoot());
+    const coverGallery = visible && inCoverGallery();
+    renderLibraryHeader(visible && (inLibraryRoot() || coverGallery));
+    galleryBack.hidden = !coverGallery;
     libraryContent.hidden = Boolean(catalogue) || !other.hidden;
     catalogueBack.hidden = other.hidden && scope === 'home';
     const parentTitle = folderTrail.at(-1)?.title;
     const backTo = !other.hidden && catalogues.has(scope) ? catalogueTitleText() : parentTitle;
     catalogueBack.setAttribute('aria-label', backTo ? `Revenir à « ${backTo} »` : 'Revenir à la bibliothèque');
-    destinations.hidden = visible;
+    destinations.hidden = visible && !inLibraryCatalogue() && !inCoverGallery();
     favoriteCategory.trigger.hidden = !visible || scope === 'favorites';
     root.toggleAttribute('data-catalogue-open', visible);
     const active = countFilters(applied) + Number(visible && favoritesOnly);
@@ -1468,8 +1478,12 @@ async function activateLibrary(root) {
     renderContent();
   }
 
+  function inLibraryCatalogue() {
+    return scope === 'all' || scope === 'pile' || scope === 'finished';
+  }
+
   function inLibraryRoot() {
-    return ['all', 'pile', 'finished'].includes(scope) && !currentFolder();
+    return inLibraryCatalogue() && !currentFolder();
   }
 
   function filterBooks(includeQuery, filters = applied) {
@@ -1500,6 +1514,10 @@ async function activateLibrary(root) {
 
   function folderParent() {
     return currentFolder()?.id ?? (scope === 'genre' ? `genre:${selectedGenre.name}` : `list:${scope === 'home' ? activeLibraryTab : scope}`);
+  }
+
+  function inCoverGallery() {
+    return scope === 'priority' || scope === 'read-favorites';
   }
 
   function catalogueTitleText() {
@@ -1612,13 +1630,13 @@ async function activateLibrary(root) {
     const searching = Boolean(catalogueSearch.value.trim());
     const empty = redesigned && catalogueListIsEmpty();
     const hasCollections = empty && folders.some(folder => folder.parent === folderParent());
-    const effectiveMode = inLibraryRoot() ? libraryDisplayMode() : empty && catalogueMode !== 'collections' ? 'books' : catalogueMode;
+    const effectiveMode = inCoverGallery() ? 'books' : inLibraryRoot() ? libraryDisplayMode() : empty && catalogueMode !== 'collections' ? 'books' : catalogueMode;
     const overview = effectiveMode === 'overview' && !searching;
     if (inLibraryRoot()) updateLibrarySwitcher(effectiveMode);
     catalogueView.toggleAttribute('data-catalogue-list', redesigned);
     catalogueView.toggleAttribute('data-favorites-catalogue', favorites);
-    catalogueSearchForm.hidden = inLibraryRoot() || (favorites && empty);
-    viewSwitch.hidden = scope === 'sagas' || favorites || searching || (empty && !hasCollections);
+    catalogueSearchForm.hidden = inCoverGallery() || inLibraryRoot() || (favorites && empty);
+    viewSwitch.hidden = inCoverGallery() || scope === 'sagas' || favorites || searching || (empty && !hasCollections);
     find('[data-catalogue-search-form] [data-clear-catalogue-search]').hidden = !searching;
     const destination = nextCatalogueMode[catalogueMode];
     viewSwitch.setAttribute('aria-label', destination === 'overview'
@@ -1675,11 +1693,18 @@ async function activateLibrary(root) {
   }
 
   function renderLibraryHeader(visible) {
+    const gallery = inCoverGallery();
     root.toggleAttribute('data-library-refitted', visible);
-    find('[data-library-refit]').hidden = !visible;
-    find('.library-toolbar-title').hidden = !visible;
+    find('[data-library-refit]').hidden = !visible || gallery;
+    const title = find('.library-toolbar-title');
+    title.hidden = !visible;
     if (!visible) {
       libraryToggle.hidden = true;
+      return;
+    }
+    title.textContent = gallery ? libraryLists[scope].title : libraryLists.all.title;
+    if (gallery) {
+      updateLibrarySwitcher(carouselReturn.mode);
       return;
     }
     const matching = filterBooks(true).filter(book => !favoritesOnly || book.coupDeCoeur);
@@ -1721,8 +1746,15 @@ async function activateLibrary(root) {
   });
 
   libraryToggle.addEventListener('click', () => {
-    const showingBooks = libraryDisplayMode() === 'books';
+    const gallery = inCoverGallery();
+    const showingBooks = (gallery ? carouselReturn.mode : libraryDisplayMode()) === 'books';
+    if (gallery) {
+      const {tab, favorite} = carouselReturn;
+      setScope(tab);
+      favoritesOnly = favorite;
+    }
     selectCatalogueMode(showingBooks ? 'collections' : 'books');
+    if (gallery) renderContent();
     announce(showingBooks ? 'Vue Dossiers' : 'Vue Livres');
   });
 
@@ -2659,6 +2691,10 @@ async function activateLibrary(root) {
   }
 
   function renderCatalogue() {
+    if (inCoverGallery()) {
+      renderCoverGallery();
+      return;
+    }
     const searching = Boolean(catalogueSearch.value.trim());
     const catalogue = catalogues.get(scope);
     const matching = filterBooks(true).filter(book => catalogueIncludes(book) && (!favoritesOnly || book.coupDeCoeur));
@@ -2909,7 +2945,7 @@ async function activateLibrary(root) {
     const host = librarySearch ? discovery : resultsHome;
     if (results.parentElement !== host) host.append(results);
     if (!librarySearch || !search.value.trim()) dismissBookmark();
-    markBottomPage(librarySearch ? 'library' : 'home');
+    markBottomPage(inLibraryCatalogue() || inCoverGallery() ? 'library' : 'home');
     refreshSidebarPage();
     syncCatalogueView();
     root.toggleAttribute('data-accueil-page', scope === 'home');
@@ -2931,6 +2967,7 @@ async function activateLibrary(root) {
           find('[data-save-filter]', results).hidden = !countFilters(applied);
           results.hidden = !query;
           renderRecent();
+          renderLibraryCarousel(searching ? null : libraryCarouselViews[scope]);
           if (query) renderResults();
           if (searching) return;
         }
@@ -3003,7 +3040,9 @@ async function activateLibrary(root) {
 
   function openCatalogue(view = 'all') {
     setScope(view);
-    (inLibraryRoot() ? libraryTabs.find(tab => tab.dataset.libraryScope === scope) : catalogueTitle).focus({preventScroll: true});
+    const focus = inCoverGallery() ? galleryBack : inLibraryRoot()
+      ? libraryTabs.find(tab => tab.dataset.libraryScope === scope) : catalogueTitle;
+    focus.focus({preventScroll: true});
   }
 
   const coverAssets = './vendor/';
@@ -3389,6 +3428,76 @@ async function activateLibrary(root) {
     motion.addEventListener('change', schedule);
     return schedule;
   }
+  const libraryCarousel = find('[data-library-carousel]');
+  const carouselTrack = find('[data-acc-track]', libraryCarousel);
+  const carouselOpen = find('[data-library-carousel-open]');
+  const scheduleLibraryCarousel = enableCarousel(carouselTrack);
+  const carouselTitle = find('[data-carousel-title]', carouselOpen);
+  const galleryBack = find('[data-library-gallery-back]');
+  const carouselArt = all('[data-carousel-art]', carouselOpen);
+  const libraryCarouselViews = {pile: 'priority', finished: 'read-favorites'};
+  let carouselReturn;
+
+  function carouselBooks(view) {
+    const rank = view === 'priority' ? accAddedRank : accFinishedAt;
+    return books.filter(libraryLists[view].includes).sort((a, b) => rank(b) - rank(a));
+  }
+
+  function renderLibraryCarousel(view) {
+    const items = view ? carouselBooks(view) : [];
+    libraryCarousel.hidden = !items.length;
+    if (!items.length) {
+      scheduleLibraryCarousel();
+      return;
+    }
+    const previous = libraryCarousel.dataset.view === view ? carouselTrack.scrollLeft : 0;
+    libraryCarousel.dataset.view = view;
+    const title = libraryLists[view].title;
+    carouselTitle.textContent = title;
+    carouselTrack.setAttribute('aria-label', view === 'priority' ? 'Livres à lire en priorité' : title);
+    for (const art of carouselArt) art.toggleAttribute('hidden', art.dataset.carouselArt !== view);
+    carouselTrack.replaceChildren(...items.map(book => {
+      const tile = el('li');
+      const cover = catalogueBookLink(book, 'elp-book-main', book.title);
+      cover.id = `carousel-cover-${book.id}`;
+      cover.append(catalogueCover(book), el('span', '', book.title));
+      tile.append(cover);
+      return tile;
+    }));
+    carouselTrack.scrollLeft = previous;
+    refreshIcons();
+    scheduleLibraryCarousel();
+  }
+
+  function renderCoverGallery() {
+    const items = carouselBooks(scope);
+    catalogueEmptyList.hidden = true;
+    catalogueFavoritesEmpty.hidden = true;
+    catalogueNoResults.hidden = true;
+    saveCatalogueFilter.hidden = true;
+    catalogueFilterNotice.hidden = true;
+    catalogueOutput.hidden = false;
+    if (!items.length) {
+      catalogueOutput.replaceChildren(el('p', 'catalogue-empty', libraryLists[scope].empty));
+      return;
+    }
+    const grid = el('ul', 'elp-mosaic');
+    for (const book of items) {
+      const tile = el('li', 'elp-tile');
+      const link = catalogueBookLink(book, 'elp-book-main', book.title);
+      link.append(catalogueCover(book));
+      tile.append(link);
+      grid.append(tile);
+    }
+    catalogueOutput.replaceChildren(grid);
+    refreshIcons();
+  }
+
+  carouselOpen.addEventListener('click', () => {
+    carouselReturn = {tab: scope, mode: libraryDisplayMode(), favorite: favoritesOnly, top: window.scrollY};
+    openCatalogue(libraryCarouselViews[scope]);
+  });
+
   const homeCarousels = new Map(['pile','sagas','bientot'].map(name => [
     name, enableCarousel(find(`[data-acc-row="${name}"] [data-acc-track]`, accueil))
   ]));
@@ -4094,7 +4203,8 @@ async function activateLibrary(root) {
       renderContent();
       const originalBook = catalogueReturn?.bookId
         ? document.getElementById(`${inLibraryRoot() && search.value.trim() ? 'library' : 'catalogue'}-book-${catalogueReturn.bookId}`) : null;
-      const target = originalBook ?? (catalogueReturn?.bookId ? catalogueSearch : restoreFocus) ?? catalogueBack;
+      const railBook = libraryReturn?.id?.startsWith('carousel-cover-') ? document.getElementById(libraryReturn.id) : null;
+      const target = railBook ?? originalBook ?? (catalogueReturn?.bookId ? catalogueSearch : restoreFocus) ?? catalogueBack;
       window.scrollTo({top: catalogueReturn?.top ?? 0, behavior: 'auto'});
       if (target.isConnected && !target.closest('[hidden], [inert]')) target.focus({preventScroll: true});
       else catalogueBack.focus({preventScroll: true});
@@ -4114,6 +4224,17 @@ async function activateLibrary(root) {
     if (restoreFocus?.closest('[hidden], [inert]')) restoreFocus = sidebarToggle;
     (restoreFocus ?? sidebarToggle).focus({preventScroll: true});
   }
+  galleryBack.addEventListener('click', () => {
+    const {tab, mode, favorite, top} = carouselReturn;
+    setScope(tab);
+    selectCatalogueMode(mode);
+    favoritesOnly = favorite;
+    renderContent();
+    window.scrollTo({top, behavior: 'auto'});
+    const returnControl = libraryCarousel.hidden
+      ? libraryTabs.find(button => button.dataset.libraryScope === tab) : carouselOpen;
+    returnControl.focus({preventScroll: true});
+  });
   catalogueBack.addEventListener('click', () => {
     if (!other.hidden) {
       returnFromSecondary();
