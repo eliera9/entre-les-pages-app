@@ -219,10 +219,15 @@
   }
   #bibliotheque-app .reading-edp .rail-options {
     position:absolute; z-index:3; box-sizing:border-box; inset-inline-end:44px; top:var(--pin-top,4px);
-    width:min(154px,calc(100% - 50px)); padding:0 6px 5px;
+    width:min(var(--tool-menu-width,210px),calc(100% - var(--course-rail,44px) - 6px)); padding:0 6px 5px;
     border:1px solid var(--edge); border-radius:6px 0 0 6px; background:var(--panel); color:var(--accent);
     font:400 13px/1.25 var(--ui);
   }
+  #bibliotheque-app .reading-edp .rail-options:is([data-menu-tool="surligner"],[data-menu-tool="souligner"],[data-menu-tool="symbole"],[data-menu-tool="crochet-en-marge"]) {
+    --tool-menu-width:274px;
+  }
+  #bibliotheque-app .reading-edp .rail-options[data-menu-tool="entourer-le-texte"] { --tool-menu-width:228px; }
+  #bibliotheque-app .reading-edp [data-menu-tool="corbeille"] .pin-heading { grid-template-columns:minmax(0,1fr) 32px; }
   #bibliotheque-app .reading-edp .pin-heading {
     display:grid; grid-template-columns:minmax(0,1fr) 36px 32px; align-items:center;
     box-sizing:content-box; min-height:44px; margin-inline:-6px; padding-inline-start:6px;
@@ -232,9 +237,9 @@
   #bibliotheque-app .reading-edp .pin-heading strong {
     font:400 19px/1.08 var(--instrument); color:var(--menu-title); overflow-wrap:anywhere;
   }
-  #bibliotheque-app .reading-edp :is([data-menu-tool="surligner"],[data-menu-tool="souligner"]) .pin-heading strong { white-space:nowrap; overflow-wrap:normal; }
-  #bibliotheque-app .reading-edp [data-pin-heading-icon] { flex:0 0 13px; }
-  #bibliotheque-app .reading-edp [data-pin-heading-icon] .line-art { display:block; width:13px; height:15px; }
+  #bibliotheque-app .reading-edp [data-pin-heading-icon] { flex:0 0 18px; }
+  #bibliotheque-app .reading-edp [data-pin-heading-icon] .reader-toolbar-icon { display:block; width:17px; height:17px; }
+  #bibliotheque-app .reading-edp .rail-button .reader-toolbar-icon { position:relative; }
   #bibliotheque-app .reading-edp :is(.pin-toggle,.pin-close) {
     display:grid; place-items:center; min-height:44px; padding:0; border:0; background:transparent; color:var(--accent);
   }
@@ -252,6 +257,10 @@
   #bibliotheque-app .reading-edp .pin-choice:hover { background:var(--tile); }
   #bibliotheque-app .reading-edp .pin-choice .line-art { width:17px; height:17px; }
   #bibliotheque-app .reading-edp .highlight-settings { display:grid; gap:3px; padding:6px 0 2px; }
+  #bibliotheque-app .reading-edp .highlight-palette { display:grid; gap:4px; min-width:0; }
+  #bibliotheque-app .reading-edp :is([data-menu-tool="souligner"],[data-menu-tool="crochet-en-marge"]) .highlight-palette {
+    border-block-start:1px solid var(--edge); padding-block-start:5px;
+  }
   #bibliotheque-app .reading-edp .highlight-label {
     color:var(--color-meta); font:400 12px/1.3 var(--instrument); text-align:center;
     min-height:18px; overflow-wrap:anywhere;
@@ -268,14 +277,15 @@
     display:grid; place-items:center; flex:0 0 44px; min-height:44px; padding:0;
     border:0; border-radius:6px; background:transparent;
   }
+  #bibliotheque-app .reading-edp .highlight-colors .highlight-swatch { flex-basis:min(44px,calc(100% / 6)); }
   #bibliotheque-app .reading-edp .highlight-swatch[aria-pressed="true"] { background:var(--tile); }
   #bibliotheque-app .reading-edp .active-color-dot {
     display:block; width:18px; height:18px; flex:0 0 18px; border-radius:50%; background:var(--preview-color);
   }
   #bibliotheque-app .reading-edp .highlight-colors[data-dragging],#bibliotheque-app .reading-edp .highlight-colors[data-dragging] button { cursor:grabbing; user-select:none; }
   #bibliotheque-app .reading-edp .underline-styles {
-    display:flex; flex-wrap:nowrap; align-items:center; gap:0; margin:2px -3px 0; padding:3px 0 0;
-    border:0; border-top:1px solid var(--edge); background:transparent;
+    display:flex; flex-wrap:nowrap; align-items:center; justify-content:space-evenly; gap:0; margin:0;
+    border:0; background:transparent;
   }
   #bibliotheque-app .reading-edp .ink-option {
     display:grid; place-items:center; align-content:center; gap:0; position:relative;
@@ -285,14 +295,29 @@
   }
   #bibliotheque-app .reading-edp .ink-option .marked-underline { font-size:13px; line-height:1.17; text-decoration-skip-ink:none; }
   #bibliotheque-app .reading-edp .ink-option:is(:hover,[aria-pressed="true"]) { background:var(--tile); }
-  #bibliotheque-app .reading-edp [data-menu-tool="marque-page"] .pin-heading strong { font-size:16px; }
+  #bibliotheque-app .reading-edp .bracket-preview {
+    display:flex; justify-content:center; align-items:center; gap:8px; padding:2px 4px 5px;
+    color:var(--menu-title); font:400 13px/1.37 var(--serif);
+  }
+  #bibliotheque-app .reading-edp .bracket-preview svg { flex:none; stroke:var(--preview-ink,var(--line-default)); }
+  #bibliotheque-app .reading-edp .bracket-preview p { margin:0; }
+  #bibliotheque-app .reading-edp .contour-preview {
+    display:grid; place-items:center; padding:12px 4px 8px;
+    color:var(--menu-title); font:400 13px/1.3 var(--serif); text-align:center;
+  }
+  #bibliotheque-app .reading-edp .contour-preview span { padding:0 4px; }
+  #bibliotheque-app .reading-edp .trash-help {
+    margin:0; padding:8px 5px 4px; color:var(--menu-title); font:400 14px/1.35 var(--serif);
+  }
   #bibliotheque-app .reading-edp .bookmark-notes { display:grid; }
   #bibliotheque-app .reading-edp .bookmark-note {
     display:flex; align-items:center; gap:7px; min-height:44px; padding:3px 2px; border:0;
-    color:var(--accent); background:transparent; text-align:start; font:400 13px/1.22 var(--ui);
+    color:var(--menu-title); background:transparent; text-align:start; font:400 14px/1.22 var(--serif);
   }
   #bibliotheque-app .reading-edp .bookmark-note + .bookmark-note { border-block-start:1px solid var(--edge); }
   #bibliotheque-app .reading-edp .bookmark-note .line-art { width:14px; height:14px; flex-basis:14px; }
+  #bibliotheque-app .reading-edp .bookmark-note .chevron { order:1; margin-inline-start:auto; flex:none; }
+  #bibliotheque-app .reading-edp .bookmark-note[data-saved="true"] .chevron { margin-inline-start:0; }
   #bibliotheque-app .reading-edp .bookmark-note[data-saved="true"]::after {
     content:""; width:4px; height:4px; margin-inline-start:auto; border-radius:50%; background:currentColor; flex:none;
   }
@@ -360,6 +385,14 @@
   #bibliotheque-app .reading-edp .symbol-grid { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); }
   #bibliotheque-app .reading-edp .symbol-grid .symbol-picker { grid-column:span 2; }
   #bibliotheque-app .reading-edp .symbol-grid .symbol-picker:nth-child(4) { grid-column:2 / span 2; }
+  #bibliotheque-app .reading-edp .rail-options .symbol-tabs {
+    gap:4px; padding:6px 2px 4px;
+  }
+  #bibliotheque-app .reading-edp .rail-options .symbol-tabs button { color:var(--menu-title); font:400 14px/1.25 var(--serif); }
+  #bibliotheque-app .reading-edp .rail-options .symbol-tabs button[aria-selected="true"] { background:var(--tile); }
+  #bibliotheque-app .reading-edp .rail-options .symbol-tabs button[aria-selected="true"]::after { content:none; }
+  #bibliotheque-app .reading-edp .rail-options .symbol-grid { grid-template-columns:repeat(5,minmax(0,1fr)); }
+  #bibliotheque-app .reading-edp .rail-options .symbol-grid .symbol-picker { grid-column:auto; min-width:0; }
   #bibliotheque-app .reading-edp .symbol-view .sheet-feedback {
     margin:0; padding:5px 7px 6px; border-block-start:1px solid var(--edge);
     font:400 11px/1.25 var(--ui); color:var(--chapter); text-align:center;
@@ -559,7 +592,6 @@
 #bibliotheque-app .reading-edp .rail-rest { flex:0 1 auto; }
 #bibliotheque-app .reading-edp .rail-footer { flex:0 0 auto; margin-block-start:auto; border-top:1px solid var(--edge); padding-top:4px; }
 #bibliotheque-app .reading-edp .rail-footer button { width:100%; }
-#bibliotheque-app .reading-edp [data-delete-tool] svg { position:relative; width:17px; height:17px; stroke-width:1.4; }
 #bibliotheque-app .reading-edp .annotation-drawing { position:absolute; inset:0; width:100%; height:100%; display:block; overflow:visible; pointer-events:none; }
 #bibliotheque-app .reading-edp .ink-drawing { position:absolute; left:0; top:0; width:100%; height:100%; display:block; overflow:visible; pointer-events:none; color:var(--line-color,var(--line-default)); }
 #bibliotheque-app .reading-edp .ink-option .marked-underline { position:relative; }

@@ -41,11 +41,11 @@ html:has(#app-lecture[data-starting]):not(:has(#elp-connexion:not([hidden]))) bo
 <link rel="stylesheet" href="./reading-sheet-tablet.css?v=plume-crayon-1">
 <script defer src="./reading-sheet-tablet.js?v=fiche-fluidite-1"></script>
 <link rel="stylesheet" href="./book-detail.css?v=fiche-saga-auteur-1">
-<link rel="stylesheet" href="./reader.css?v=liseuse-marges-b-1">
+<link rel="stylesheet" href="./reader.css?v=liseuse-outils-1">
 <link rel="stylesheet" href="./annotation-recap.css?v=1">
 <script defer src="./annotation-pdf.js?v=1"></script>
 <script defer src="./annotation-recap.js?v=1"></script>
-<script defer src="./reader.js?v=annotations-recap-1"></script>
+<script defer src="./reader.js?v=liseuse-outils-1"></script>
 <script defer src="./reader-edition.js?v=mosaique-epub-1"></script><script defer src="./reader-pagination.js?v=liseuse-marges-b-1"></script><script defer src="./book-detail.js?v=annotations-recap-1"></script>
 <script defer src="./reading-status.js"></script>
 <script defer src="./veille-parutions.js?v=decouverte-veille-4"></script>
@@ -783,7 +783,7 @@ html:has(#app-lecture[data-starting]):not(:has(#elp-connexion:not([hidden]))) bo
             </button>
           </form>
         </div>
-        <section class="rail-options" data-pin-options role="region" aria-label="Options du raccourci" hidden>
+        <section class="rail-options" id="edp-options-outil" data-pin-options role="region" aria-label="Options du raccourci" hidden>
           <header class="pin-heading">
             <div class="pin-identity"><span data-pin-heading-icon></span><strong data-pin-title></strong></div>
             <button type="button" class="pin-toggle cursor-interaction" aria-label="Épingler le raccourci" aria-pressed="true" data-pin-toggle>
@@ -796,9 +796,6 @@ html:has(#app-lecture[data-starting]):not(:has(#elp-connexion:not([hidden]))) bo
             </button>
           </header>
           <div class="highlight-settings" data-highlight-settings hidden>
-            <div class="highlight-label" data-color-label><span class="color-kind">Couleur</span><span class="color-divider" aria-hidden="true"> · </span><span class="color-name" data-color-name>Rose poudré</span></div>
-            <div class="highlight-colors" role="group" aria-label="Couleurs de surlignage" data-highlight-colors></div>
-            <span class="visually-hidden" data-color-status role="status"></span>
             <div class="underline-styles" data-underline-styles role="group" aria-label="Type de trait" hidden>
               <button type="button" class="ink-option highlight-swatch cursor-interaction" data-line="simple" aria-label="Soulignement simple" aria-pressed="true">
                 <span class="marked-underline underline-ink marked-simple" aria-hidden="true">Aa</span>
@@ -810,15 +807,32 @@ html:has(#app-lecture[data-starting]):not(:has(#elp-connexion:not([hidden]))) bo
                 <span class="marked-underline underline-ink marked-dotted" aria-hidden="true">Aa</span>
               </button>
             </div>
+            <div class="bracket-preview" data-bracket-preview aria-label="Aperçu du crochet en marge" role="group" hidden>
+              <svg viewBox="0 0 8 36" width="8" height="36" fill="none" aria-hidden="true" focusable="false">
+                <path d="M6 1H4Q2 1 2 3V33Q2 35 4 35H6" stroke-width="1.5" stroke-linecap="round"/>
+              </svg>
+              <p>Elle ouvrit la lettre.<br>Une ligne avait été effacée.</p>
+            </div>
+            <div class="highlight-palette">
+              <div class="highlight-label" data-color-label><span class="color-kind">Couleur</span><span class="color-divider" aria-hidden="true"> · </span><span class="color-name" data-color-name>Rose poudré</span></div>
+              <div class="highlight-colors" role="group" aria-label="Couleurs de surlignage" data-highlight-colors></div>
+              <span class="visually-hidden" data-color-status role="status"></span>
+            </div>
+          </div>
+          <div class="contour-preview" data-contour-preview aria-label="Aperçu du contour pointillé" role="group" hidden>
+            <span class="marked-circle">Un passage à retenir</span>
           </div>
           <div class="bookmark-notes" data-bookmark-notes hidden aria-label="Notes depuis Marque-page" role="group">
             <button type="button" class="bookmark-note cursor-interaction" data-bookmark-note="note-de-page">
               <span class="line-art" data-art="note-de-page" aria-hidden="true"></span><span>Note de page</span>
+              <span class="chevron right" aria-hidden="true"></span>
             </button>
             <button type="button" class="bookmark-note cursor-interaction" data-bookmark-note="note-de-chapitre">
               <span class="line-art" data-art="note-de-chapitre" aria-hidden="true"></span><span>Note de chapitre</span>
+              <span class="chevron right" aria-hidden="true"></span>
             </button>
           </div>
+          <p class="trash-help" data-trash-help hidden>Touche la corbeille, puis l’annotation à supprimer.</p>
           <div class="pin-replace" data-pin-replace hidden>
             <p>Glisse l’outil sur un raccourci ou choisis celui à remplacer.</p>
             <div class="pin-replacements" data-pin-choices></div>

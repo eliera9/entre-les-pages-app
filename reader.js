@@ -173,10 +173,34 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,de
     return node;
   }
 
+  const toolbarShapes = {
+    surligner:"M3 16 2 21l5-1L17 10a1.4 1.4 0 0 0 0-2l-3-3a1.4 1.4 0 0 0-2 0L3 14Zm0-2 4 4m3-11 5 5",
+    souligner:"M3 9q3-2.8 6.2-.3t6.6.6M3 13q3-2.3 6.5 0t6 .6M3 18h15",
+    symbole:"M5.5 19v-4h3l1.5-2-1.4-2.6a3 3 0 1 1 4.8 0L12 13l1.5 2h3v4Z",
+    "marque-page":"M6 5h9v15l-4.5-3.4L6 20Z",
+    "entourer-le-texte":"M10.8 4h.1M6.9 5h.1M4.2 7.8h.1M3.2 11.5h.1M4.2 15.3h.1M7 18.2h.1M10.8 19.2h.1M14.5 18.2h.1M17.3 15.3h.1M18.4 11.5h.1M7 12.3q1.8-2.2 3.4-.6t3.6-1.4",
+    "crochet-en-marge":"M14 5H9q-2 0-2 2v10q0 2 2 2h5",
+    corbeille:"M4.5 8h12m-10.8 0 1 12h8l1-12M8 8V5h5v3m-4 3.3v5.4m3-5.4v5.4"
+  };
+  function toolbarArt(id) {
+    const shape = toolbarShapes[id];
+    if (!shape) return art(id);
+    const icon = vector("svg",{class:"reader-toolbar-icon",viewBox:"0 0 24 24",width:20,height:20,fill:"none",
+      stroke:"currentColor","stroke-width":1.35,"stroke-linecap":"round","stroke-linejoin":"round",
+      "aria-hidden":"true",focusable:"false"});
+    icon.append(vector("path",{d:shape}));
+    icon.append(vector("path",{d:"M20 2.5l.7 1.7 1.8.7-1.8.7-.7 1.7-.7-1.7-1.8-.7 1.8-.7Z","stroke-width":.85}));
+    icon.append(vector("circle",{cx:22,cy:9,r:.65,fill:"currentColor",stroke:"none"}));
+    return icon;
+  }
+
   function syncChrome() {
     fiche.setAttribute("aria-expanded",String(recap.isOpen()));
     for (const [id] of panelViews) {
-      toolButtons.get(id)?.setAttribute("aria-expanded",String(!sheet.hidden && tool === id));
+      const control = toolButtons.get(id);
+      const inOptions = id === "symbole" && configuring === id;
+      control?.setAttribute("aria-expanded",String(inOptions || (!sheet.hidden && tool === id)));
+      if (id === "symbole") control?.setAttribute("aria-controls",inOptions ? options.id : sheet.id);
     }
   }
 
@@ -187,7 +211,7 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,de
     item.setAttribute("data-tooltip",label);
     item.setAttribute("data-tooltip-placement","left");
     item.tabIndex = index === 0 ? 0 : -1;
-    item.append(art(slug));
+    item.append(toolbarArt(slug));
     if (textTools.has(slug) || slug === "marque-page") item.setAttribute("aria-pressed","false");
     if (panelViews.has(slug)) {
       item.setAttribute("aria-controls",sheet.id);
@@ -252,6 +276,11 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,de
   const replacement = one("[data-pin-replace]");
   const pinChoices = one("[data-pin-choices]");
   const pinStatus = one("[data-pin-status]");
+  const contourPreview = one("[data-contour-preview]");
+  const trashHelp = one("[data-trash-help]");
+  const symbolView = one('[data-view="symbol"]');
+  const symbolHome = symbolView.previousElementSibling;
+  let shortSymbolTab = null;
   const bookmarkNotes = one("[data-bookmark-notes]");
   const bookmarkNoteButtons = all("[data-bookmark-note]");
   const pinned = document.createElement("div");
@@ -270,9 +299,9 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,de
   deleteTool.setAttribute("data-tooltip-placement","left");
   deleteTool.setAttribute("aria-pressed","false");
   deleteTool.tabIndex = -1;
-  const trashIcon = vector("svg",{viewBox:"0 0 24 24",width:17,height:17,fill:"none",stroke:"currentColor","stroke-width":1.4,"stroke-linecap":"round","stroke-linejoin":"round","aria-hidden":"true",focusable:"false"});
-  trashIcon.append(vector("path",{d:"M3 6h18M9 6V4h6v2M5 6l1 14h12l1-14M10 10v6M14 10v6"}));
-  deleteTool.append(trashIcon);
+  deleteTool.append(toolbarArt("corbeille"));
+  deleteTool.setAttribute("aria-controls",options.id);
+  deleteTool.setAttribute("aria-expanded","false");
   railFooter.append(deleteTool);
   rail.append(railFooter);
   const annotationDrawing = vector("svg",{class:"annotation-drawing","data-annotation-drawing":"","aria-hidden":"true",focusable:"false"});
@@ -313,12 +342,14 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,de
   let lastBracket = null;
   let underlineLine = "simple";
   const underlineStyles = one("[data-underline-styles]");
+  const bracketPreview = one("[data-bracket-preview]");
   const lineChoices = all("[data-line]");
   const underlineDefault = () => app.dataset.theme === "dark" ? "#c4a7cb" : "#b77b8d";
   const startingOrder = [...new Set([...pinnedIds,...toolButtons.keys()])];
   const useCount = new Map();
   let ranked = startingOrder.slice();
   let configuring = null;
+  let optionsTrigger = null;
   let optionsY = 4;
   let hold = null;
   let holdTimer;
@@ -362,6 +393,8 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,de
     highlightColors.setAttribute("aria-label",isUnderline ? "Couleurs du soulignement" : isBracket ? "Couleurs du crochet" : "Couleurs de surlignage");
     colorName.textContent = name;
     underlineStyles.hidden = !isUnderline;
+    bracketPreview.hidden = !isBracket;
+    if (isBracket) bracketPreview.style.setProperty("--preview-ink",color);
     if (isUnderline) {
       underlineStyles.style.setProperty("--line-color",color);
       for (const choice of lineChoices) choice.setAttribute("aria-pressed",String(choice.dataset.line === underlineLine));
@@ -399,14 +432,16 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,de
 
   function openOptions(id,trigger,focus = true) {
     if (deletionBusy) return;
-    setEraseMode(false);
+    const isTrash = id === "corbeille";
+    closeOptions();
+    if (!isTrash) setEraseMode(false);
     selectedRange = currentSelection() || selectedRange;
     closeRibbonNotes();
     closeLinkMenu();
     if (!sheet.hidden) showSheet(false);
     setPending(null);
-    if (configuring) toolButtons.get(configuring).removeAttribute("data-options-open");
     configuring = id;
+    optionsTrigger = trigger;
     options.dataset.menuTool = id;
     const bounds = layout.getBoundingClientRect();
     optionsY = trigger.getBoundingClientRect().top - bounds.top;
@@ -416,8 +451,14 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,de
     pinStatus.textContent = "";
     layout.setAttribute("data-pin-open","");
     trigger.setAttribute("data-options-open","");
-    one("[data-pin-title]").textContent = toolLabels.get(id);
-    one("[data-pin-heading-icon]").replaceChildren(art(id));
+    const title = isTrash ? "Corbeille" : toolLabels.get(id);
+    options.setAttribute("aria-label",isTrash ? "Aide sur la corbeille" : "Options · " + title);
+    one("[data-pin-title]").textContent = title;
+    one("[data-pin-heading-icon]").replaceChildren(toolbarArt(id));
+    pinToggle.hidden = isTrash;
+    trashHelp.hidden = !isTrash;
+    if (isTrash) deleteTool.setAttribute("aria-expanded","true");
+    contourPreview.hidden = id !== "entourer-le-texte";
     bookmarkNotes.hidden = id !== "marque-page";
     for (const control of bookmarkNoteButtons) control.hidden = control.dataset.bookmarkNote === "note-de-chapitre" && !current?.chapter;
     if (!bookmarkNotes.hidden) {
@@ -428,19 +469,43 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,de
         control.setAttribute("aria-label",hasNote ? name + " · Modifier" : name);
       }
     }
-    updatePin();
+    if (!isTrash) updatePin();
+    if (id === "symbole") {
+      shortSymbolTab = symbolTabs.find(tab => tab.getAttribute("aria-selected") === "true");
+      pinClose.closest("header").after(symbolView);
+      symbolView.hidden = false;
+      selectSymbolTab(symbolTabs[0]);
+      syncChrome();
+    }
     refreshHighlightSettings();
     positionOptions();
-    if (focus) pinToggle.focus({preventScroll:true});
+    if (!highlightSettings.hidden) {
+      const selected = highlightColors.querySelector('[aria-pressed="true"]')?.getBoundingClientRect();
+      const track = highlightColors.getBoundingClientRect();
+      if (selected && selected.left < track.left) highlightColors.scrollLeft += selected.left - track.left;
+      else if (selected && selected.right > track.right) highlightColors.scrollLeft += selected.right - track.right;
+    }
+    if (focus) (isTrash ? pinClose : pinToggle).focus({preventScroll:true});
   }
 
   function closeOptions(focus = false) {
     if (options.hidden) return;
-    const trigger = toolButtons.get(configuring);
+    const trigger = optionsTrigger;
     trigger?.removeAttribute("data-options-open");
     options.hidden = true;
     layout.removeAttribute("data-pin-open");
+    const previousTool = configuring;
     configuring = null;
+    optionsTrigger = null;
+    if (previousTool === "corbeille") deleteTool.setAttribute("aria-expanded","false");
+    if (previousTool === "symbole") {
+      symbolView.hidden = true;
+      meaning.hidden = true;
+      symbolHome.after(symbolView);
+      if (shortSymbolTab) selectSymbolTab(shortSymbolTab);
+      shortSymbolTab = null;
+      syncChrome();
+    }
     if (focus) trigger?.focus({preventScroll:true});
   }
 
@@ -537,8 +602,8 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,de
     hold = null;
   }
   rail.addEventListener("pointerdown",event => {
-    const trigger = event.target.closest("[data-tool]");
-    if (!trigger || event.button !== 0 || event.isPrimary === false) return;
+    const trigger = event.target.closest("[data-tool],[data-delete-tool]");
+    if (!current || !trigger || event.button !== 0 || event.isPrimary === false) return;
     cancelHold();
     suppressedClick = -Infinity;
     hold = {id:event.pointerId,x:event.clientX,y:event.clientY};
@@ -546,7 +611,7 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,de
       if (!hold || root.hidden) return;
       if (event.target !== trigger && !trigger.contains(event.target)) return;
       suppressedClick = performance.now() + 800;
-      openOptions(trigger.dataset.tool,trigger);
+      openOptions(trigger.dataset.tool || "corbeille",trigger);
     },475);
   });
   rail.addEventListener("pointermove",event => {
@@ -561,11 +626,11 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,de
     }
   },true);
   rail.addEventListener("contextmenu",event => {
-    const trigger = event.target.closest("[data-tool]");
+    const trigger = event.target.closest("[data-tool],[data-delete-tool]");
     if (!trigger) return;
     event.preventDefault();
-    if (event.pointerType === "touch" || performance.now() < suppressedClick) return;
-    openOptions(trigger.dataset.tool,trigger);
+    if (!current || event.pointerType === "touch" || performance.now() < suppressedClick) return;
+    openOptions(trigger.dataset.tool || "corbeille",trigger);
   });
 
   options.addEventListener("pointerdown",() => { selectedRange = currentSelection() || selectedRange; });
@@ -585,9 +650,8 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,de
       return;
     }
     if (event.key === "ContextMenu" || (event.key === "F10" && event.shiftKey)) {
-      if (!current.dataset.tool) return;
       event.preventDefault();
-      openOptions(current.dataset.tool,current);
+      openOptions(current.dataset.tool || "corbeille",current);
       return;
     }
     const list = [...rail.querySelectorAll("[data-tool],[data-delete-tool]")];
@@ -714,6 +778,10 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,de
   }
 
   function positionSymbolPanel() {
+    if (configuring === "symbole") {
+      positionOptions();
+      return;
+    }
     if (sheet.hidden || view !== "symbol") return;
     const bounds = layout.getBoundingClientRect();
     const anchor = toolButtons.get("symbole").getBoundingClientRect();
@@ -1355,7 +1423,7 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,de
   function showMeaning(glyph) {
     const label = symbolNames.get(glyph);
     announce(label);
-    if (!sheet.hidden && view === "symbol") {
+    if (configuring === "symbole" || (!sheet.hidden && view === "symbol")) {
       meaning.textContent = label;
       meaning.hidden = false;
       positionSymbolPanel();
@@ -1402,7 +1470,7 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,de
     renderText();
     if (!origin) {
       recordUse("symbole");
-      if (view === "symbol") {
+      if (view === "symbol" || configuring === "symbole") {
         meaning.hidden = true;
         positionSymbolPanel();
       }
@@ -2015,14 +2083,18 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,de
   }
 
   function eraseSurface(target) {
-    return target instanceof Element && !target.closest("[data-delete-choice],[data-delete-target]") &&
+    return options.hidden && target instanceof Element && !target.closest("[data-delete-choice],[data-delete-target]") &&
       (page.contains(target) || one("[data-page-foot]").contains(target));
   }
   deleteTool.addEventListener("focus",() => {
     for (const tool of toolButtons.values()) tool.tabIndex = -1;
     deleteTool.tabIndex = 0;
   });
-  deleteTool.addEventListener("click",() => { if (current) setEraseMode(!eraseMode); });
+  deleteTool.addEventListener("click",() => {
+    if (!current) return;
+    closeOptions();
+    setEraseMode(!eraseMode);
+  });
   undoButton.addEventListener("click",async event => {
     const keyboard = event.detail === 0;
     await undoDeletion();
@@ -2496,7 +2568,7 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,de
     if (event.target.closest("[data-repere-options],[data-repere-trigger]") && !repereOptions.hidden) return;
     if (!options.hidden || !linkMenu.hidden || !sheet.hidden || !ribbonPanel.hidden) {
       event.preventDefault();
-      closeOptions();
+      closeOptions(true);
       closeLinkMenu();
       closeRibbonNotes();
       showSheet(false);
