@@ -2376,23 +2376,34 @@ body { margin: 0; }
   border-block-end: 1px solid var(--rule);
 }
 #app-lecture #bibliotheque-app .library-scope-tabs button {
-  position: relative; display: flex; align-items: center; justify-content: center; gap: 5px;
-  min-block-size: 62px; min-inline-size: 0; padding: 4px 3px; background: none; border: 0;
-  cursor: pointer; white-space: nowrap; color: var(--muted); font-size: clamp(11px, 3.3vw, 16px);
+  position: relative; display: flex; align-items: center; justify-content: center;
+  gap: clamp(6px, 2.05vw, 11px);
+  min-block-size: 72px; min-inline-size: 0; padding: 6px 3px; background: none; border: 0;
+  cursor: pointer; color: var(--muted);
+}
+#app-lecture #bibliotheque-app[data-format="tablet"] .library-scope-tabs button {
+  min-block-size: 78px;
 }
 #app-lecture #bibliotheque-app .library-scope-tabs button + button::before {
   content: ''; position: absolute; inset-inline-start: 0; inset-block: 24%; border-inline-start: 1px solid var(--rule);
 }
-#app-lecture #bibliotheque-app .library-scope-tabs button[aria-pressed="true"] { color: var(--title); font-weight: 600; }
+#app-lecture #bibliotheque-app .library-scope-tabs button[aria-pressed="true"] { color: var(--title); }
 #app-lecture #bibliotheque-app .library-scope-tabs button[aria-pressed="true"]::after {
   content: ''; position: absolute; inset-inline: 8%; inset-block-end: 0;
   border-block-end: 2px solid light-dark(#784b5b, #d4c5ee);
 }
 #app-lecture #bibliotheque-app .library-scope-tabs button > span:first-child {
   display: grid; place-items: center; border: 1px solid var(--rule); border-radius: 50%;
-  inline-size: clamp(17px, 5vw, 30px); aspect-ratio: 1; flex: none;
+  inline-size: clamp(20px, 5.6vw, 34px); aspect-ratio: 1; flex: none;
 }
-#app-lecture #bibliotheque-app .library-tab-copy { display: grid; justify-items: center; gap: 2px; }
+#app-lecture #bibliotheque-app .library-tab-copy {
+  display: grid; min-inline-size: 0; justify-items: center; gap: 4px;
+}
+#app-lecture #bibliotheque-app .library-tab-copy > span:first-child {
+  font: 400 clamp(11.5px, 3.2vw, 17px)/1.12 "Baskervville Formulaire", Baskervville, Georgia, serif;
+  font-synthesis: none;
+  text-wrap: balance;
+}
 #app-lecture #bibliotheque-app .library-tab-total {
   color: light-dark(#784b5b, #d4c5ee);
   font: 500 clamp(14px, 4vw, 19px)/1 Baskervville, Georgia, serif;
@@ -2601,7 +2612,8 @@ body { margin: 0; }
 
 /* Le dessin et la typographie de la grille principale des dossiers. */
 #app-lecture #bibliotheque-app .catalogue-collection-grid[data-collection-grid] .genre-illustration {
-  inline-size: clamp(48px, 14cqi, 80px);
+  inline-size: clamp(52px, 15cqi, 86px);
+  margin-block-end: clamp(3px, .85cqi, 6px);
 }
 #app-lecture #bibliotheque-app .catalogue-collection-grid[data-collection-grid] .genre .genre-title {
   font: 400 clamp(14px, 4.25cqi, 17px)/1.17 Baskervville, Georgia, serif;

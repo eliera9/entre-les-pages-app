@@ -1662,9 +1662,7 @@ async function activateLibrary(root) {
   let libraryDraft;
 
   function libraryDisplayMode() {
-    return catalogueMode === 'overview'
-      ? (collectionEntries().length ? 'collections' : 'books')
-      : catalogueMode;
+    return catalogueMode === 'overview' ? 'books' : catalogueMode;
   }
 
   function updateLibrarySwitcher(mode) {
