@@ -1,5 +1,6 @@
 (function() {
   const symbols = {
+    back: '<path d="m15 5-7 7 7 7"/>',
     close: '<path d="m6 6 12 12M18 6 6 18"/>',
     arrow: '<path d="M4 12h15m-5-5 5 5-5 5"/>',
     home: '<path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
@@ -44,7 +45,7 @@
     node.innerHTML = `
       <section class="rs-tablet" hidden aria-label="Ma fiche de lecture">
         <nav class="rs-toolbar" aria-label="Navigation de la fiche de lecture">
-          <div>${button('home','Accueil')}</div>
+          <div>${button('back','Revenir à la fiche du livre')}${button('home','Accueil')}</div>
           <div>${button('pencil','Modifier')}${button('save','Enregistrer')}${button('download','Télécharger')}
           </div>
         </nav>
@@ -523,6 +524,7 @@
       (mobile?steps[0]:control('save')).focus({preventScroll:true});
     };
     control('close').onclick=()=>{if(!saving)onBack();};
+    control('back').onclick=()=>{if(!saving)onBack();};
     control('home').onclick=()=>{if(!saving)onHome();};
     control('next').onclick=()=>showStep(step+1);
     control('search-author').onclick=()=>onSearchAuthor?.(draft.author.trim());
@@ -641,7 +643,8 @@
       window.print();
     };
     return {
-      open(onMobile){
+      open(onMobile,fromBook=false){
+        control('back').hidden=!fromBook;
         revision++;
         mobile=onMobile;
         draft=readBook();
@@ -654,7 +657,7 @@
         if(mobile){writingWidth=0;writingResize.observe(sheet);}
         renderLayout();render();
         node.scrollIntoView({block:'start',behavior:'instant'});
-        (mobile && editing ? steps[0] : control('home')).focus({preventScroll:true});
+        (mobile && editing ? steps[0] : control(fromBook ? 'back' : 'home')).focus({preventScroll:true});
       },
       close(){ revision++;writingResize.disconnect();sheet.hidden=true;closeDate(); },
       get visible(){return !sheet.hidden;}

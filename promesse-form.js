@@ -10,7 +10,18 @@ const ICONS = {
   spice: svg('<path d="M16 28c-5 0-8-3.4-8-7.8 0-4.6 3.6-6.6 4.6-11.2 2.8 1.6 3.6 4.4 3.4 6.4 1.2-1 2-2.6 2-4.4 3.4 2.4 6 5.6 6 9.4 0 4.4-3 7.6-8 7.6z"/><path d="M16 28c-2 0-3.4-1.4-3.4-3.4 0-2.2 2-3.2 2.4-5.2 1.6 1 2.6 2.6 2.6 4 .6-.4 1-1.2 1-2 1 1 1.6 2.2 1.6 3.4 0 1.8-1.6 3.2-4.2 3.2z"/>'),
   pages: svg('<path d="M4 9c4-1.5 8-1.5 12 1 4-2.5 8-2.5 12-1v15c-4-1.5-8-1.5-12 1-4-2.5-8-2.5-12-1z"/><path d="M16 10v15"/><path d="M7 13c2-.6 4-.6 6 .3M7 17c2-.6 4-.6 6 .3M19 13.3c2-.9 4-.9 6-.3"/>'),
   piment: '<svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 9c0-2.5 1.8-4 4-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path class="piment-body" d="M10.5 11.5c3.5-2.6 9-2.1 11 1.4 2.5 4.2-.7 12-7.5 16.9-1.4 1-3.2 0-2.8-1.6.9-4.6-.7-8.1-2.8-10.9-1.4-1.9-.4-4.6 2.1-5.8z" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>',
+  status: svg('<path d="M9 5h13v21.5l-6.5-4.8L9 26.5zM13 9.5h5m-5 3h4"/><path d="M25.9 7.5v4m-2-2h4m-22.8 9.5c-2.6.6-3.6 2.2-3 4.1 2-.4 3.1-1.8 3-4.1" opacity=".7"/>'),
   check: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+};
+const detailStatuses = [
+  {value:'À lire',label:'À lire',art:ICONS.status},
+  {value:'En cours',label:'En cours',art:svg('<path d="M5 8c4-1 7 0 11 3 4-3 7-4 11-3v17c-4-1-7 0-11 2-4-2-7-3-11-2zM16 11v16M8 14c2 0 4 .6 5 1.5m-5 3c2 0 4 .5 5 1.5m6-4.5c1-1 3-1.5 5-1.5"/><path d="M26 3v3m-1.5-1.5h3M3 15v2.5" opacity=".7"/>')},
+  {value:'Terminé',label:'Lu',art:svg('<path d="M7 6h16a2 2 0 0 1 2 2v15H9a2 2 0 0 0 0 4h16M9 6a2 2 0 0 0-2 2v17m6-10 2.6 2.5 4.8-5.5"/><path d="M27.5 9v3m-1.5-1.5h3M6 3v3m-1.5-1.5h3" opacity=".7"/>')},
+];
+const finishedDetailArt = {
+  dates: svg('<rect x="4.5" y="7.5" width="20" height="18.5" rx="3"/><path d="M9.5 5v5m10-5v5m-15 3h20M9 17.5h3m3.5 0h3M9 21.5h3"/><path d="M27.8 17.5v3.6m-1.8-1.8h3.6M25.5 25.8l1.8 1.8" opacity=".65"/>'),
+  evaluation: svg('<path d="M12 4.5l2.6 5.3 5.9.8-4.2 4.1 1 5.8-5.3-2.8-5.3 2.8 1-5.8-4.2-4.1 5.9-.8zM23.5 25.8l-4.7-4.3c-3.1-2.9 1.3-7.2 4.7-4.1 3.4-3.1 7.8 1.2 4.7 4.1z"/><path d="M26 6v4m-2-2h4M6 25l1.3 1.3" opacity=".65"/>'),
+  opinion: svg('<path d="M6 26 23 9M9 21C7 11 17 5 25.5 5 25 13 19 21 9 21Zm5-5h5.3M6 26h12"/><path d="M26.5 17v4m-2-2h4m-7.2 6.5h1.7" opacity=".65"/>'),
 };
 const SLIDES = [
   {key: "humeur", title: "Son humeur", list: HUMEURS, nothing: "Rien trouvé sur son humeur."},
@@ -463,7 +474,7 @@ export function mountPromesse(section, {onPages, signal} = {}) {
   return {collect, prefill, retry, clear, values, setVisible};
 }
 
-export function renderPalDetail(root,book,save,statusChange) {
+export function renderPalDetail(root,book,save,statusChange,favorite,sheetLink) {
   const node=(tag,cls,text)=>make(tag,cls,text);
   const hero=node('div','pal-detail-hero'), meta=node('div','pal-detail-meta');
   const cover=node('img','pal-detail-cover');cover.alt=book.title;
@@ -474,8 +485,12 @@ export function renderPalDetail(root,book,save,statusChange) {
   const info=node('details','pal-detail-info'), icon=node('summary','','ⓘ');
   icon.setAttribute('aria-label','Informations sur l’édition');
   const pages=book.promesse?.pages || book.pageCount || book.pages;
-  info.append(icon,node('div','',[book.publicationDate && 'Date de sortie · '+book.publicationDate,pages && pages+' pages'].filter(Boolean).join(' · ') || 'Informations indisponibles'));
-  title.append(info);meta.append(title);
+  const edition = [book.publicationDate && 'Date de sortie · '+book.publicationDate,pages && pages+' pages'].filter(Boolean);
+  if (edition.length) {
+    info.append(icon,node('div','',edition.join(' · ')));
+    title.append(info);
+  }
+  meta.append(title);
   const series=book.spinOffOf ? 'Spin-Off de '+book.spinOffOf : [book.series || book.saga,book.volume && (/^tome/i.test(book.volume)?book.volume:'Tome '+book.volume)].filter(Boolean).join(' · ');
   for(const [cls,text] of [['pal-detail-author',book.author],['pal-detail-series',series],['pal-detail-genre',(book.genres || []).join(' · ')]])if(text)meta.append(node('div',cls,text));
   const controls=node('div','pal-detail-controls');
@@ -484,7 +499,41 @@ export function renderPalDetail(root,book,save,statusChange) {
     for(const [key,name] of choices)input.add(new Option(name,key));
     input.value=value;input.onchange=()=>save(change(input.value));field.append(input);controls.append(field);
   }
-  select('Statut',[['À lire','À lire'],['En cours','En cours'],['Terminé','Lu']],book.status,v=>statusChange(book,v));
+  const statusField = node('div','pal-detail-status');
+  statusField.append(node('span','','Statut'));
+  const disclosure = node('details');
+  const selectedStatus = detailStatuses.find(item => item.value === book.status);
+  const trigger = node('summary','',selectedStatus?.label || book.status);
+  trigger.dataset.palStatusTrigger = '';
+  trigger.setAttribute('aria-label','Statut : '+trigger.textContent);
+  const statusMenu = node('div','pal-detail-status-menu');
+  statusMenu.setAttribute('role','group');
+  statusMenu.setAttribute('aria-label','Statuts de lecture');
+  for (const item of detailStatuses) {
+    const option = node('button');
+    option.type = 'button';
+    option.innerHTML = item.art;
+    option.append(node('span','',item.label));
+    option.setAttribute('aria-pressed',String(item === selectedStatus));
+    option.onclick = () => {
+      disclosure.open = false;
+      trigger.focus();
+      if (item !== selectedStatus) void save(statusChange(book,item.value),{focusStatus:true});
+    };
+    statusMenu.append(option);
+  }
+  disclosure.append(trigger,statusMenu);
+  disclosure.addEventListener('focusout',event => {
+    if (event.relatedTarget && !disclosure.contains(event.relatedTarget)) disclosure.open = false;
+  });
+  disclosure.addEventListener('keydown',event => {
+    if (event.key !== 'Escape' || !disclosure.open) return;
+    event.preventDefault();
+    disclosure.open = false;
+    trigger.focus();
+  });
+  statusField.append(disclosure);
+  controls.append(statusField);
   const ongoing = book.status === 'En cours';
   if (ongoing) {
     const start = book.readingStart;
@@ -493,7 +542,8 @@ export function renderPalDetail(root,book,save,statusChange) {
       const field=node('label','','Début de lecture');
       field.append(node('span','',date));controls.append(field);
     }
-  } else select('Priorité',[['Plus tard','À lire plus tard'],['Bientôt','À lire bientôt'],['En premier','À lire en priorité']],book.readingPriority||'Bientôt',v=>({readingPriority:v}));
+  } else if (book.status === 'À lire') select('Priorité',[['Plus tard','À lire plus tard'],['Bientôt','À lire bientôt'],['En premier','À lire en priorité']],book.readingPriority||'Bientôt',v=>({readingPriority:v}));
+  if (sheetLink && book.status === 'Terminé') controls.append(sheetLink);
   meta.append(controls);root.replaceChildren(hero);
   const tags=node('div','pal-detail-tags');
   for(const [label,values] of [['Sous-genres',book.subgenres],['Tropes',book.tropes]])if(values?.length){
@@ -501,7 +551,7 @@ export function renderPalDetail(root,book,save,statusChange) {
   }
   if(tags.childElementCount)root.append(tags);
   function heading(label,art){const h=node('h2');h.innerHTML=art;h.append(document.createTextNode(label));return h;}
-  if(book.summary)root.append(heading('Résumé',svg('<path d="M6 26 24 7M9 21C7 10 18 4 27 4c-1 10-7 19-18 17z"/>')),node('p','pal-detail-summary',book.summary));
+  if(book.summary?.trim())root.append(heading('Résumé',svg('<path d="M6 26 24 7M9 21C7 10 18 4 27 4c-1 10-7 19-18 17z"/>')),node('p','pal-detail-summary',book.summary));
   if(ongoing){
     const progress = node('section','ongoing-progress');
     const title = heading('Ma progression',svg('<path d="M16 4l3 9 9 3-9 3-3 9-3-9-9-3 9-3z"/>'));
@@ -525,6 +575,71 @@ export function renderPalDetail(root,book,save,statusChange) {
     ribbon.append(node('div','progress-fill'));
     progress.append(numbers,ribbon);
     root.append(progress);
+    return;
+  }
+  if (book.status === 'Terminé') {
+    const dates = node('div','pal-detail-reading-dates');
+    const monthName = new Intl.DateTimeFormat('fr',{month:'long',timeZone:'UTC'});
+    let finishDate;
+    for (const [label,value] of [['Début de lecture',book.readingStart],['Fin de lecture',book.readingEnd]]) {
+      const iso = typeof value === 'string' && value.match(/^(\d{4})-(\d{2})-(\d{2})(?:$|T)/);
+      const parts = iso ? {year:iso[1],month:iso[2],day:iso[3]} : value;
+      if (!parts || parts.unknown) continue;
+      const day = Number(parts.day);
+      const month = Number(parts.month);
+      const year = Number(parts.year);
+      const monthLabel = Number.isInteger(month) && month >= 1 && month <= 12
+        ? monthName.format(new Date(Date.UTC(2000,month-1,1))) : '';
+      const detail = [monthLabel,year > 0 ? year : ''].filter(Boolean).join(' ');
+      if (!(day > 0) && !detail) continue;
+      const column = node('div','pal-detail-reading-date');
+      column.append(node('span','',label));
+      if (day > 0) column.append(node('strong','',String(day)));
+      if (detail) column.append(node('span','',detail));
+      dates.append(column);
+      if (label === 'Fin de lecture') finishDate = column;
+    }
+    if (dates.childElementCount) {
+      const section = node('section');
+      const finishOnly = dates.childElementCount === 1 && finishDate;
+      if (finishOnly) {
+        finishDate.firstElementChild.remove();
+        dates.classList.add('pal-detail-finish-date');
+      }
+      section.append(heading(finishOnly ? 'Fin de lecture' : 'Mes dates de lecture',finishedDetailArt.dates),dates);
+      root.append(section);
+    }
+    const evaluation = node('section');
+    const columns = node('div','pal-detail-evaluation');
+    const rating = Number(book.rating);
+    if (rating > 0 && rating <= 5) {
+      const score = node('div','pal-detail-score');
+      const stars = node('div','pal-detail-stars');
+      stars.setAttribute('aria-hidden','true');
+      for (let index=0;index<5;index++) {
+        const star = node('span','','☆');
+        star.style.setProperty('--star-fill',Math.max(0,Math.min(rating-index,1))*100+'%');
+        stars.append(star);
+      }
+      score.append(stars,node('span','',new Intl.NumberFormat('fr').format(rating)+' sur 5'));
+      columns.append(score);
+    }
+    if (favorite && book.coupDeCoeur === true) {
+      const heart = node('div','pal-detail-heart');
+      heart.append(favorite,node('span','','Coup de cœur'));
+      columns.append(heart);
+    }
+    if (columns.childElementCount) {
+      const label = columns.childElementCount === 2 ? 'Ma note et mon coup de cœur'
+        : columns.firstElementChild.classList.contains('pal-detail-score') ? 'Ma note' : 'Mon coup de cœur';
+      evaluation.append(heading(label,finishedDetailArt.evaluation),columns);
+      root.append(evaluation);
+    }
+    const sheet = book.readingSheet;
+    const opinion = (typeof sheet === 'string' ? sheet : sheet?.text) ?? book.readingOpinion;
+    if (typeof opinion === 'string' && opinion.trim()) {
+      root.append(heading('Mon avis',finishedDetailArt.opinion),node('p','pal-detail-summary',opinion));
+    }
     return;
   }
   const promise=book.promesse || {},rows=node('div','pal-detail-rows');

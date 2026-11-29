@@ -835,3 +835,183 @@
 }
 
 .pal-detail-controls label > span { display: block; }
+
+#bibliotheque-app :is(.pal-detail-reading-dates,.pal-detail-evaluation) {
+  display:grid;
+  grid-auto-flow:column;
+  grid-auto-columns:minmax(0,1fr);
+  margin-block:10px 22px;
+  text-align:center;
+}
+#bibliotheque-app :is(.pal-detail-reading-dates,.pal-detail-evaluation) > div {
+  display:grid;
+  align-content:center;
+  justify-items:center;
+  gap:4px;
+  padding-inline:8px;
+}
+#bibliotheque-app :is(.pal-detail-reading-dates,.pal-detail-evaluation) > div + div {
+  border-inline-start:1px solid var(--rule);
+}
+#bibliotheque-app .pal-detail-reading-date strong {
+  font:400 clamp(28px,6vw,38px)/1.1 "Baskervville Formulaire", Georgia, serif;
+}
+#bibliotheque-app .pal-detail-stars {
+  display:flex;
+  gap:2px;
+  color:var(--accent);
+  font:clamp(18px,5vw,28px)/1.2 system-ui,sans-serif;
+}
+#bibliotheque-app .pal-detail-stars span { position:relative; }
+#bibliotheque-app .pal-detail-stars span::before {
+  content:"★";
+  position:absolute;
+  inset-inline-start:0;
+  width:var(--star-fill);
+  overflow:hidden;
+}
+#bibliotheque-app #elp-saved-book .pal-detail-heart .ep-saved-favorite {
+  --heart-ring:color-mix(in srgb,var(--accent) 72%,var(--rule));
+  display:grid;
+  place-items:center;
+  inline-size:clamp(48px,8vw,62px);
+  block-size:clamp(48px,8vw,62px);
+  padding:0;
+  border:1px solid var(--heart-ring);
+  border-radius:50%;
+  box-shadow:inset 0 0 0 3px light-dark(#ecdee3,#3c3041),inset 0 0 0 4px var(--heart-ring);
+  background:light-dark(#ecdee3,#3c3041);
+  color:var(--title);
+}
+#bibliotheque-app #elp-saved-book .pal-detail-heart .ep-saved-favorite::before { display:none; }
+#bibliotheque-app #elp-saved-book .pal-detail-heart .ep-saved-favorite::after {
+  content:'✧';
+  position:absolute;
+  inset-block-start:1px;
+  inset-inline-end:4px;
+  font:13px/1.2 Georgia,serif;
+}
+#bibliotheque-app #elp-saved-book .pal-detail-heart .ep-saved-favorite svg {
+  inline-size:clamp(21px,4vw,28px);
+  block-size:auto;
+  fill:none;
+}
+#bibliotheque-app #elp-saved-book .pal-detail-heart .ep-saved-favorite:hover {
+  background:light-dark(#e2cbd6,#49374f);
+}
+
+#bibliotheque-app .pal-detail-controls:has(.pal-detail-sheet-link) {
+  reading-flow:flex-visual;
+  align-items:end;
+  max-inline-size:100%;
+}
+#bibliotheque-app:not([data-format=phone]) .pal-detail-sheet-link { order:-1; }
+#bibliotheque-app[data-format=phone] .pal-detail-controls:has(.pal-detail-sheet-link) {
+  flex-direction:column;
+  align-items:start;
+  gap:9px;
+}
+#bibliotheque-app .pal-detail-sheet-link {
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  gap:5px;
+  min-inline-size:0;
+  min-block-size:44px;
+  padding:5px clamp(6px,1.4vw,12px);
+  border:1px solid color-mix(in srgb,var(--accent) 45%,var(--rule));
+  border-radius:10px 10px 10px 4px;
+  box-shadow:inset 0 0 0 2px color-mix(in srgb,var(--title) 7%,transparent);
+  background:light-dark(#e8d3dd,#4e3a51);
+  color:var(--title);
+  text-align:start;
+  font:400 clamp(14px,2vw,19px)/1.05 "Instrument Serif Formulaire",Georgia,serif;
+}
+#bibliotheque-app .pal-detail-sheet-link svg {
+  inline-size:clamp(20px,3.8vw,27px);
+  block-size:auto;
+}
+#bibliotheque-app .pal-detail-sheet-link:hover {
+  background:light-dark(#dfc5d3,#604963);
+}
+#bibliotheque-app .pal-detail-sheet-link:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+
+#bibliotheque-app .pal-detail-sheet-link > span > span { white-space:nowrap; }
+#bibliotheque-app[data-format=phone] .pal-detail-sheet-link {
+  inline-size:max-content;
+  gap:4px;
+  padding-inline:5px;
+  font-size:14px;
+  white-space:nowrap;
+  overflow-wrap:normal;
+}
+#bibliotheque-app[data-format=phone] .pal-detail-sheet-link svg { inline-size:17px; }
+
+#bibliotheque-app .pal-detail-status { font:12px/1.3 "Source Sans 3 Formulaire",sans-serif; }
+#bibliotheque-app .pal-detail-status details { position:relative; }
+#bibliotheque-app .pal-detail-status summary {
+  display:flex;
+  align-items:center;
+  gap:8px;
+  margin-top:3px;
+  padding:5px 7px;
+  border-radius:7px;
+  color:var(--text);
+  background:light-dark(#eadcde,#40313f);
+  font:14px/1.2 "Baskervville Formulaire",Georgia,serif;
+  cursor:pointer;
+  list-style:none;
+}
+#bibliotheque-app .pal-detail-status summary::-webkit-details-marker { display:none; }
+#bibliotheque-app .pal-detail-status summary::after {
+  content:'';
+  width:5px;
+  height:5px;
+  border:solid currentColor;
+  border-width:0 1px 1px 0;
+  transform:translateY(-1px) rotate(45deg);
+}
+#bibliotheque-app .pal-detail-status-menu {
+  position:absolute;
+  z-index:4;
+  inset:calc(100% + 5px) auto auto 0;
+  min-inline-size:120px;
+  padding:4px;
+  border:1px solid var(--rule);
+  border-radius:9px;
+  background:var(--card);
+  box-shadow:0 6px 16px #180e192c;
+}
+#bibliotheque-app .pal-detail-status-menu button {
+  display:flex;
+  align-items:center;
+  gap:7px;
+  width:100%;
+  min-height:36px;
+  padding:5px 8px;
+  border:0;
+  border-radius:5px;
+  background:transparent;
+  color:var(--text);
+  text-align:start;
+  white-space:nowrap;
+  font:14px/1.2 "Baskervville Formulaire",Georgia,serif;
+  cursor:pointer;
+}
+#bibliotheque-app .pal-detail-status-menu svg { color:var(--accent); }
+#bibliotheque-app .pal-detail-status-menu button:is(:hover,[aria-pressed="true"]) {
+  background:light-dark(#eadcde,#40313f);
+}
+#bibliotheque-app .pal-detail-finish-date .pal-detail-reading-date {
+  gap:3px;
+  color:var(--title);
+}
+#bibliotheque-app .pal-detail-finish-date strong {
+  font:400 clamp(36px,7vw,46px)/1.05 "Instrument Serif Formulaire",Georgia,serif;
+}
+
+@media (max-width:360px) {
+  #bibliotheque-app[data-format=phone] .pal-detail-hero:has(.pal-detail-sheet-link):not(:has(.pal-detail-cover[hidden])) {
+    grid-template-columns:clamp(94px,31vw,112px) minmax(0,1fr);
+  }
+}

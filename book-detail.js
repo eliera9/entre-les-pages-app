@@ -89,7 +89,13 @@ function mountSavedBook({editPal, folderOptions, releaseWatch, folderChoices, ro
   const detail = document.createElement('article');
   detail.className = 'pal-saved-detail';
   access.before(detail);
-  const detailModule = import('./promesse-form.js?v=ruban-satine-1');
+  const favoriteHome = favorite.parentElement;
+  const sheetLink = document.createElement('button');
+  sheetLink.type = 'button';
+  sheetLink.className = 'pal-detail-sheet-link cursor-interaction';
+  sheetLink.setAttribute('aria-controls','book-reading-sheet');
+  sheetLink.innerHTML = '<svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 5h11a2 2 0 0 1 2 2v18H11a3 3 0 0 1-3-3V8a3 3 0 0 1 3-3Zm-3 16h16M13 5v16m3-10h4m-4 4h3"/><path d="M26.5 5v5m-2.5-2.5h5M5 22c-2.6 0-3.5 1.3-3.5 3.2 1.9.2 3.6-.6 4.3-2.4m19.5 3.3c.5-2 2.2-3 4-2.8-.4 2.1-2 3.6-4 3.7" opacity=".72"/></svg><span><span>Ma fiche</span> <span>de lecture</span></span>';
+  const detailModule = import('./promesse-form.js?v=fiche-lu-1');
   function renderStatus() {
     const key = Object.keys(statuses).find(id => statuses[id][0] === book.status);
     const label = statuses[key]?.[1] || book.status || statuses.pile[1];
@@ -119,10 +125,13 @@ function mountSavedBook({editPal, folderOptions, releaseWatch, folderChoices, ro
     folderPicker.trigger.hidden = !editing;
     edit.setAttribute('aria-expanded', String(editing));
     homeButton.hidden = false;
-    create.hidden = !viewing || book.status !== 'Terminé' || hasSheet;
+    const finishedBook = book.status === 'Terminé';
+    create.hidden = true;
+    sheetLink.title = hasSheet ? 'Ouvrir ma fiche de lecture' : 'Écrire ma fiche de lecture';
+    sheetLink.setAttribute('aria-label',sheetLink.title);
     const parent = readingNote ? note : q('[data-cover-column]');
     if (switcher.parentElement !== parent) parent.prepend(switcher);
-    switcher.hidden = !hasSheet || !(viewing || readingNote);
+    switcher.hidden = !hasSheet || !(readingNote || (viewing && !finishedBook));
     switcher.setAttribute('aria-label', readingNote ? 'Afficher la fiche du livre' : 'Afficher ma fiche de lecture');
     switcher.setAttribute('aria-controls', readingNote ? 'elp-saved-book' : 'book-reading-sheet');
     q('[data-note-next]').hidden = readingNote;
@@ -165,13 +174,22 @@ function mountSavedBook({editPal, folderOptions, releaseWatch, folderChoices, ro
     const ongoing = book.status === 'En cours';
     carnet.hidden = !viewing || !ongoing || access.hidden;
     setText('[data-reader-label]', ongoing ? 'Reprendre ma lecture' : 'Lire le livre');
-    const pal = viewing && (ongoing || book.status === 'À lire');
+    const pal = viewing && (ongoing || finishedBook || book.status === 'À lire');
+    if (!finishedBook && favorite.parentElement !== favoriteHome) favoriteHome.append(favorite);
     detail.hidden = !pal;
     if (pal) {
       preview.hidden = summary.hidden = true;
       detailModule.then(module => {
         if (scope.signal.aborted || detail.hidden) return;
-        module.renderPalDetail(detail,book,async changes => {if(await save(changes))render();},readingStatusChange);
+        module.renderPalDetail(detail,book,async (changes,{focusStatus=false}={}) => {
+          if (!await save(changes)) return;
+          render();
+          if (focusStatus) {
+            await detailModule;
+            const statusTrigger = detail.querySelector('[data-pal-status-trigger]');
+            if (mode === 'book' && statusTrigger) focus(statusTrigger);
+          }
+        },readingStatusChange,finishedBook ? favorite : null,finishedBook ? sheetLink : null);
       });
     }
     favorite.setAttribute('aria-pressed', String(book.coupDeCoeur === true));
@@ -214,6 +232,10 @@ function mountSavedBook({editPal, folderOptions, releaseWatch, folderChoices, ro
     try {
       if (await save({coupDeCoeur: book.coupDeCoeur !== true})) {
         favorite.setAttribute('aria-pressed', String(book.coupDeCoeur === true));
+        if (book.status === 'Terminé') {
+          render();
+          if (!book.coupDeCoeur) focus(sheetLink);
+        }
       }
     } finally {
       favorite.removeAttribute('aria-disabled');
@@ -232,6 +254,8 @@ function mountSavedBook({editPal, folderOptions, releaseWatch, folderChoices, ro
   });
   on(document, 'pointerdown', event => {
     if (!q('[data-status-disclosure]').contains(event.target)) setPopup(false);
+    const statusMenu = detail.querySelector('.pal-detail-status details[open]');
+    if (statusMenu && !statusMenu.contains(event.target)) statusMenu.open = false;
     if (!q('[data-delete-dialog]').contains(event.target) && !trash.contains(event.target)) setDelete(false);
   });
   function fit() {
@@ -358,7 +382,7 @@ function mountSavedBook({editPal, folderOptions, releaseWatch, folderChoices, ro
   const tabletMedia = matchMedia('(min-width: 700px)');
   function openReadingSheet() {
     readingSheet ||= window.mountReadingSheet({
-      node:q('[data-tablet-sheet]'),book,onBack:backFromNote,onHome:sheetHome || home,
+      node:q('[data-tablet-sheet]'),book,onBack:returnToBook,onHome:sheetHome || home,
       onSearchAuthor:searchAuthor,
       onSave:async patch=>{
         if (!await save(patch)) return false;
@@ -376,7 +400,7 @@ function mountSavedBook({editPal, folderOptions, releaseWatch, folderChoices, ro
     });
     root.setAttribute('data-tablet-reading-sheet','');
     const mobile=root.dataset.format ? root.dataset.format==='phone' : !tabletMedia.matches;
-    readingSheet.open(mobile);
+    readingSheet.open(mobile,book.status === 'Terminé');
   }
   function showNote() {
     setPopup(false); setDelete(false);
@@ -389,13 +413,50 @@ function mountSavedBook({editPal, folderOptions, releaseWatch, folderChoices, ro
   function backFromNote() {
     readingSheet?.close();
     root.removeAttribute('data-tablet-reading-sheet');
-    mode = 'book'; render(); focus(hasSheet ? switcher : create);
+    mode = 'book'; render();
+    if (book.status === 'Terminé') {
+      void detailModule.then(() => {if (mode === 'book' && sheetLink.isConnected) focus(sheetLink);});
+    } else focus(switcher);
   }
+  let changingSheet = false;
+  async function changeSheet(update, next) {
+    if (changingSheet) return;
+    const previous = mode === 'note' ? note : stage;
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches || !previous.animate) {update(); return;}
+    const direction = mode === 'note' ? 1 : -1;
+    const pageAngle = angle => 'perspective(1300px) rotateY('+angle+'deg)';
+    changingSheet = true;
+    const exit = previous.animate([
+      {transform:pageAngle(0),opacity:1},{transform:pageAngle(88*direction),opacity:.55}
+    ],{duration:175,easing:'ease-in',fill:'forwards'});
+    try {
+      await exit.finished;
+      if (scope.signal.aborted) return;
+      update();
+      await detailModule;
+      if (scope.signal.aborted || next.hidden) return;
+      exit.cancel();
+      const enter = next.animate([
+        {transform:pageAngle(-88*direction),opacity:.55},{transform:pageAngle(0),opacity:1}
+      ],{duration:210,easing:'ease-out'});
+      await enter.finished;
+    } catch (error) {
+      if (error.name !== 'AbortError') throw error;
+    } finally {
+      exit.cancel();
+      changingSheet = false;
+    }
+  }
+  function returnToBook() {
+    if (book.status === 'Terminé') changeSheet(backFromNote, stage);
+    else backFromNote();
+  }
+  on(sheetLink, 'click', () => changeSheet(showNote, note));
   on(create, 'click', showNote);
   on(switcher, 'click', async () => {
     if (switcher.hasAttribute('data-turning')) return;
     const opening = mode === 'book';
-    const change = opening ? showNote : backFromNote;
+    const change = opening ? showNote : returnToBook;
     const face = switcher.firstElementChild;
     const reduced = matchMedia('(prefers-reduced-motion: reduce)');
     if (reduced.matches || !face.animate) {change(); return;}
@@ -1240,7 +1301,7 @@ function mountSavedBook({editPal, folderOptions, releaseWatch, folderChoices, ro
     if (mode === 'reader' && reader.hasAttribute('data-immersive')) {event.preventDefault();closeReader();return;}
     if (!bubble.hidden) setDelete(false, true);
     else if (!popup.hidden) setPopup(false, true);
-    else if (mode === 'note') backFromNote();
+    else if (mode === 'note') returnToBook();
     else if (mode === 'reader') closeReader();
   });
   setDelete(false);
