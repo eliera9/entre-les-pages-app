@@ -658,6 +658,30 @@
 #bibliotheque-app .reading-edp .reading[data-flow="chapter"] :is(img,svg) {max-height:var(--leaf-height); max-width:100%; object-fit:contain; break-inside:avoid}
 #bibliotheque-app .reading-edp .reading[data-flow="chapter"] figure {margin:0; break-inside:avoid}
 #bibliotheque-app .reading-edp .reading[data-flow="chapter"] :is(table,pre) {max-width:100%; white-space:pre-wrap; overflow-wrap:anywhere}
+
+#bibliotheque-app .reading-edp .reading[data-flow="chapter"] [data-reader-chapter="title"] {
+  display:grid;grid-template-columns:clamp(17px,5vw,39px) minmax(0,max-content) clamp(17px,5vw,39px);
+  align-items:center;justify-content:center;gap:clamp(7px,2vw,15px);
+  margin:0 0 8px;text-align:center;text-indent:0;
+  color:var(--encre);font:400 clamp(25px,4vw,32px)/1.12 "Playfair Lecture",Georgia,serif;
+  break-after:avoid;break-inside:avoid;
+}
+#bibliotheque-app .reading-edp .reading[data-flow="chapter"] [data-reader-chapter="title"]::before,
+#bibliotheque-app .reading-edp .reading[data-flow="chapter"] [data-reader-chapter="title"]::after {
+  content:"";height:1px;background:color-mix(in srgb,var(--trait-lu) 72%,var(--piste));
+}
+#bibliotheque-app .reading-edp .reader-chapter-label {text-align:center}
+#bibliotheque-app .reading-edp .reading[data-flow="chapter"] [data-reader-chapter="subtitle"] {
+  text-align:center;text-indent:0;margin:0 0 20px;color:var(--encre);
+  font:400 clamp(17px,2.8vw,20px)/1.15 "Alegreya Lecture",Georgia,serif;break-after:avoid;
+}
+#bibliotheque-app[data-theme="dark"] .reading-edp img[data-reader-publisher-mark="ink"] {
+  filter:brightness(0) invert(74%) sepia(15%) saturate(399%) hue-rotate(233deg);
+}
+#bibliotheque-app .reading-edp .reader-pdf-chapter-rule {
+  position:absolute;display:block;height:1px;background:currentColor;pointer-events:none;
+}
+
 #bibliotheque-app .reading-edp .leaf-heading {padding-top:4px; margin:0 0 8px; text-align:center; break-inside:avoid; break-after:avoid}
 #bibliotheque-app .reading-edp .leaf-number {display:flex; justify-content:center; align-items:center; gap:8px; font:400 13px/1.25 "Alegreya Lecture",Georgia,serif; color:var(--chapter)}
 #bibliotheque-app .reading-edp .leaf-number::before,#bibliotheque-app .reading-edp .leaf-number::after {content:""; width:24px; height:1px; background:color-mix(in srgb,var(--chapter) 45%,var(--edge))}

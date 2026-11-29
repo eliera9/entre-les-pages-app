@@ -165,7 +165,8 @@ function createCoverReader({zip, getPdfEngine, createCanvas, parseXml, decodeIma
     const ordered = chapters.sort((a,b) => a.position-b.position);
     const clean = value => String(value || '').replace(/\s+/gu,' ').trim();
     const normal = value => clean(value).normalize('NFD').replace(/\p{M}/gu,'').toLowerCase();
-    const bookTitle = normal(named(opf,'metadata')[0] && named(named(opf,'metadata')[0],'title')[0]?.textContent);
+    const editionTitle = named(opf,'metadata')[0] && named(named(opf,'metadata')[0],'title')[0]?.textContent;
+    const bookTitle = normal(editionTitle);
     const chapterPrefix = /^(?:chapitre|chapter|cap[ií]tulo|capitolo|kapitel)\s+([0-9]+(?:[a-z])?|[ivxlcdm]+)(?=$|[\s.:–—-])/iu;
     const chapterNumber = value => {
       const label = clean(value);
@@ -247,7 +248,11 @@ function createCoverReader({zip, getPdfEngine, createCanvas, parseXml, decodeIma
         const number = declared || clean(el.getAttribute('aria-label') || el.getAttribute('title') || el.textContent);
         if (number) pageBreaks.push({id:el.id,number,cutBefore:!marker});
       }
-      sectionInfo.push({kind,plate:isPlate,cover,center,label,chapters:candidates,pageBreaks});
+      const titlePage = !cover && !isPlate && (types.includes('titlepage') ||
+        /^(?:page de titre|page de garde|title page)$/u.test(editionLabel(label)) ||
+        position < 6 && !explicit && words <= 85 && editionLabel(editionTitle) &&
+        headings.some(node => editionLabel(node.textContent) === editionLabel(editionTitle)));
+      sectionInfo.push({kind,plate:isPlate,cover,center,titlePage,label,chapters:candidates,pageBreaks});
       weights.push(Math.max(1,words));
     }
     const printedTotal = sectionInfo.reduce((last,info) => Math.max(last,...info.pageBreaks.map(item => Number(item.number)||0)),0);
@@ -269,6 +274,8 @@ function createCoverReader({zip, getPdfEngine, createCanvas, parseXml, decodeIma
       chapterTitles[index] = heading?.textContent?.trim().slice(0,180) || titles.get(paths[index]) || named(doc,'title')[0]?.textContent?.trim().slice(0,180) || '';
       const fragment = document.createDocumentFragment();
       const info = sectionInfo[index];
+      const headings = !preview && !info.titlePage && !info.plate && !info.cover
+        ? epubChapterHeadings(body,info.chapters) : new Map();
       const applyEdition = await editionStyles(doc,paths[index],{...info,preview});
       const frame = document.createElement('div');
       frame.className='edition-sheet';
@@ -327,11 +334,17 @@ function createCoverReader({zip, getPdfEngine, createCanvas, parseXml, decodeIma
             if (tag === 'ol' && child.hasAttribute('reversed')) next.setAttribute('reversed','');
             applyEdition(child,next);
             if (child === heading) next.dataset.chapterHeading = '';
+            if (headings.has(child)) next.dataset.readerChapter = headings.get(child);
             const sourceId = child.getAttribute('id') || child.getAttribute('name');
             if (sourceId) next.dataset.epubId = sourceId;
             target.append(next);
           }
-          await append(child, next);
+          if (next !== target && next.dataset.readerChapter === 'title') {
+            const label = document.createElement('span');
+            label.className = 'reader-chapter-label';
+            next.append(label);
+            await append(child,label);
+          } else await append(child,next);
         }
       }
       await append(body, frame);
@@ -624,17 +637,18 @@ function createCoverReader({zip, getPdfEngine, createCanvas, parseXml, decodeIma
     }
   }
 
-  async function renderPage(pdf, number, size, trackRender = () => {}, TextLayer = null) {
+  async function renderPage(pdf, number, size, trackRender = () => {}, reader = null) {
     const page = await pdf.getPage(number);
     const bounds = page.getViewport({scale: 1});
     const viewport = page.getViewport({scale: size / Math.max(bounds.width, bounds.height)});
     if (Math.min(viewport.width, viewport.height) < 1 || !Number.isFinite(viewport.width + viewport.height)) throw Error('Cette page a des dimensions invalides.');
     const canvas = createCanvas(Math.round(viewport.width), Math.round(viewport.height));
     const context = canvas.getContext('2d', {alpha:false});
-    const task = page.render({canvas, canvasContext: context, viewport, background: '#FFFFFF'});
+    const possibleTitlePage = reader && (number <= 8 || /^(?:page de titre|page de garde|title page)$/u.test(editionLabel(reader.outlineLabel)));
+    const task = page.render({canvas, canvasContext:context, viewport, background:'#FFFFFF',recordImages:Boolean(reader)});
     trackRender(task);
     await task.promise;
-    if (!TextLayer) return canvas;
+    if (!reader) return canvas;
     const result = document.createElement('div');
     result.className = 'pdf-page';
     result.style.setProperty('--pdf-ratio',String(canvas.width / canvas.height));
@@ -649,7 +663,15 @@ function createCoverReader({zip, getPdfEngine, createCanvas, parseXml, decodeIma
       layer.style.setProperty('--scale-round-x', '1px');
       layer.style.setProperty('--scale-round-y', '1px');
       result.append(layer);
-      await new TextLayer({textContentSource:text,container:layer,viewport}).render();
+      await new reader.TextLayer({textContentSource:text,container:layer,viewport}).render();
+      try {
+        const images = page.imageCoordinates || [];
+        if (images.length && fullPdfIllustration(images)) return result;
+        if (possibleTitlePage && pdfTitlePage(text.items,reader)) {
+          const marks = adaptPdfPublisherMarks(context,images);
+          if (marks) result.dataset.readerPublisherMarks = String(marks);
+        } else decoratePdfChapter(result,context,viewport,text.items,reader.outlineLabel);
+      } catch { /* Decorative changes must not affect the document or its selection layer. */ }
     } catch {
       result.querySelector('.textLayer')?.remove();
     }

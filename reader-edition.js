@@ -88,6 +88,219 @@ function createEpubEditionStyles(readCss) {
   };
 }
 
+function editionLabel(text = '') {
+  return text.normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+}
+
+function editionChapterLabel(text) {
+  return /^(?:chapitre|chapter|capitulo|capitolo|kapitel) (?:\p{L}+|\d+[a-z]?)(?: |$)/u.test(editionLabel(text));
+}
+
+function editionChapterOrdinal(text) {
+  const number = editionLabel(text);
+  return /^(?:\d+[a-z]?|un|une|deux|trois|quatre|cinq|six|sept|huit|neuf|dix(?: (?:sept|huit|neuf))?|onze|douze|treize|quatorze|quinze|seize|vingt|one|two|three|four|five|six|seven|eight|nine|ten)$/u.test(number)
+    || /^[IVXLCDM]{1,8}\.?$/u.test(text.trim());
+}
+
+function epubChapterHeadings(body, chapters) {
+  const headings = new Map();
+  const ids = new Map([...body.querySelectorAll('[id]')].map(node => [node.id,node]));
+  const heading = 'h1,h2,h3,h4,h5,h6,[role="heading"]';
+  const label = element => editionLabel(element?.textContent);
+  const shortTitle = element => element && element.textContent.trim().length <= 150 && label(element);
+  const chapterNumber = node => editionChapterLabel(node.textContent) || editionChapterOrdinal(node.textContent);
+  const opening = body.querySelector(heading) || [...body.querySelectorAll('p')].slice(0,3).find(el =>
+    chapterNumber(el) || chapters.some(chapter => label(el) && label(el) === editionLabel(chapter.label)));
+
+  for (const chapter of chapters) {
+    const anchor = ids.get(chapter.anchor);
+    const direct = anchor?.closest(heading) || anchor?.querySelector(heading);
+    const adjacent = anchor?.nextElementSibling;
+    const candidate = direct || (!chapter.anchor ? opening : [anchor,adjacent].find(node =>
+      node && (node.matches(heading) || node.matches('p') && (label(node) === editionLabel(chapter.label) || chapterNumber(node)))));
+    if (shortTitle(candidate)) headings.set(candidate,'title');
+  }
+  for (const node of [...headings.keys()]) {
+    const following = node.nextElementSibling;
+    if (shortTitle(following) && !headings.has(following) && !chapterNumber(following) &&
+        (following.matches(heading+', [role="doc-subtitle"]') || following.getAttribute('epub:type') === 'subtitle' ||
+         /(?:^|[\s_-])(?:sous-?titre|subtitle)(?:$|[\s_-])/iu.test(following.className))) {
+      headings.set(following,'subtitle');
+    }
+  }
+  return headings;
+}
+
+// Read only the uniform white matte around a small, standalone mark.
+function clearPublisherMatte(image) {
+  const {data,width,height} = image;
+  const paper = i => data[i+3] >= 248 && Math.min(data[i],data[i+1],data[i+2]) >= 240 &&
+    Math.max(data[i],data[i+1],data[i+2]) - Math.min(data[i],data[i+1],data[i+2]) <= 9;
+  let border = 0, borderWhite = 0, white = 0, neutral = 0;
+  for (let y=0;y<height;y++) for (let x=0;x<width;x++) {
+    const i = 4*(y*width+x);
+    if (data[i+3] < 248) return null;
+    if (x === 0 || x === width-1 || y === 0 || y === height-1) {
+      border += 1;
+      if (paper(i)) borderWhite += 1;
+    }
+    if (paper(i)) white += 1;
+    else if (Math.max(data[i],data[i+1],data[i+2])-Math.min(data[i],data[i+1],data[i+2]) <= 12) neutral += 1;
+  }
+  const total = width*height;
+  if (borderWhite < border*.85 || white < total*.52 || total-white < Math.max(12,total*.008) || white <= border) return null;
+  const monochrome = neutral === total-white;
+  if (monochrome) {
+    // Recover antialiased ink and the paper inside letterforms.
+    for (let i=0;i<data.length;i+=4) {
+      const lightness = (data[i]+data[i+1]+data[i+2])/3;
+      const alpha = 255-lightness;
+      data[i] = data[i+1] = data[i+2] = 0;
+      data[i+3] = lightness >= 240 ? 0 : alpha;
+    }
+  } else {
+    const queue = new Uint32Array(total);
+    let first = 0, last = 0;
+    function add(offset) {
+      if (!paper(offset*4)) return;
+      data[offset*4+3] = 0;
+      queue[last++] = offset;
+    }
+    for (let x=0;x<width;x++) {add(x);add(total-width+x);}
+    for (let y=1;y<height-1;y++) {add(y*width);add(y*width+width-1);}
+    while (first < last) {
+      const offset = queue[first++];
+      if (offset % width) add(offset-1);
+      if ((offset+1) % width) add(offset+1);
+      if (offset >= width) add(offset-width);
+      if (offset < total-width) add(offset+width);
+    }
+    if (last < total*.46) return null;
+  }
+  return {monochrome};
+}
+
+async function adaptEpubPublisherMarks(fragment, pageWidth) {
+  const decoded = [];
+  for (const image of fragment.querySelectorAll('img')) {
+    const width = image.naturalWidth, height = image.naturalHeight;
+    if (width < 12 || height < 8 || width > Math.min(360,pageWidth*.5) || height > 130) continue;
+    try {
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      const context = canvas.getContext('2d',{willReadFrequently:true});
+      context.drawImage(image,0,0);
+      const pixels = context.getImageData(0,0,width,height);
+      const mark = clearPublisherMatte(pixels);
+      if (!mark) continue;
+      context.putImageData(pixels,0,0);
+      image.src = canvas.toDataURL('image/png');
+      image.dataset.readerPublisherMark = mark.monochrome ? 'ink' : 'colour';
+      decoded.push(image.decode());
+    } catch { /* Keep the embedded image when canvas processing is unavailable. */ }
+  }
+  await Promise.allSettled(decoded);
+}
+
+function pdfTitlePage(items, {titles,authors}) {
+  const pageText = ' '+editionLabel(items.map(item => item.str || '').join(' '))+' ';
+  const words = pageText.trim().split(/\s+/u);
+  const matches = values => values.some(value => value && pageText.includes(' '+editionLabel(value)+' '));
+  return words.length <= 85 && matches(titles) && matches(authors);
+}
+
+function uniformPdfPaper(context, left, top, width, height) {
+  const {width:pageWidth,height:pageHeight} = context.canvas;
+  if (left < 2 || top < 2 || left+width+2 >= pageWidth || top+height+2 >= pageHeight) return null;
+  const edges = [
+    context.getImageData(left-2,top-2,width+4,1),context.getImageData(left-2,top+height+1,width+4,1),
+    context.getImageData(left-2,top,1,height),context.getImageData(left+width+1,top,1,height)
+  ];
+  const reference = edges[0].data.slice(0,3);
+  return edges.every(({data}) => data.every((value,index) => index%4===3 ||
+    Math.abs(value-reference[index%4]) <= 12)) ? reference : null;
+}
+
+function fullPdfIllustration(coordinates) {
+  for (let i=0;i+5<coordinates.length;i+=6) {
+    const points = coordinates.slice(i,i+6);
+    const xs = [points[0],points[2],points[4]], ys = [points[1],points[3],points[5]];
+    if (Math.max(...xs)-Math.min(...xs) >= .64 && Math.max(...ys)-Math.min(...ys) >= .38) return true;
+  }
+  return false;
+}
+
+function adaptPdfPublisherMarks(context, coordinates) {
+  const {width:pageWidth,height:pageHeight} = context.canvas;
+  const patches = [];
+  for (let i=0;i+5<coordinates.length;i+=6) {
+    // PDF.js records the top-left, bottom-left and top-right corners in page units.
+    const [x,y,x2,y2,x3,y3] = coordinates.slice(i,i+6);
+    if (Math.abs(x-x2) > .002 || Math.abs(y-y3) > .002) continue;
+    const left = Math.round(x*pageWidth), top = Math.round(y*pageHeight);
+    const width = Math.round(x3*pageWidth)-left, height = Math.round(y2*pageHeight)-top;
+    if (width < 12 || height < 8 || width > pageWidth*.42 || height > pageHeight*.14) continue;
+    const paper = uniformPdfPaper(context,left,top,width,height);
+    if (!paper || Math.min(...paper) >= 240) continue;
+    const pixels = context.getImageData(left,top,width,height);
+    const mark = clearPublisherMatte(pixels);
+    if (!mark) continue;
+    const ink = mark.monochrome && Math.max(...paper) < 100 ? [197,174,203] : null;
+    for (let p=0;p<pixels.data.length;p+=4) {
+      const alpha = pixels.data[p+3]/255;
+      for (let channel=0;channel<3;channel++) {
+        pixels.data[p+channel] = alpha*(ink?.[channel] ?? pixels.data[p+channel]) + (1-alpha)*paper[channel];
+      }
+      pixels.data[p+3]=255;
+    }
+    patches.push({pixels,left,top});
+  }
+  for (const patch of patches) context.putImageData(patch.pixels,patch.left,patch.top);
+  return patches.length;
+}
+
+function decoratePdfChapter(result, context, viewport, items, outlineLabel) {
+  if (viewport.rotation) return;
+  const lines = [];
+  for (const item of items) {
+    if (!item.str?.trim() || !item.transform || Math.abs(item.transform[1]) > .1) continue;
+    const [x,y] = viewport.convertToViewportPoint(item.transform[4],item.transform[5]);
+    const size = item.height*viewport.scale;
+    const right = x+item.width*viewport.scale;
+    if (y <= 0 || y > viewport.height*.48 || size <= 0) continue;
+    const row = lines.find(line => Math.abs(line.y-y) <= Math.max(1,size*.12));
+    if (row) {
+      row.left=Math.min(row.left,x); row.right=Math.max(row.right,right);
+      row.text.push(item.str);
+    } else lines.push({left:x,right,y,size,text:[item.str]});
+  }
+  for (const row of lines.sort((a,b) => a.y-b.y).slice(0,5)) {
+    const label = row.text.join(' ');
+    if (!editionChapterLabel(label) && (!outlineLabel || editionLabel(label)!==editionLabel(outlineLabel))) continue;
+    const middle = (row.left+row.right)/2;
+    const {width,height} = context.canvas;
+    if (Math.abs(middle-width/2)>width*.025) continue;
+    const length = width*.05, gap = width*.025;
+    const y = Math.round(row.y-row.size*.35);
+    const starts = [Math.round(row.left-gap-length),Math.round(row.right+gap)];
+    if (starts[0]<width*.04 || starts[1]+length>width*.96) continue;
+    const paper = starts.map(x => uniformPdfPaper(context,x,y,Math.ceil(length),1));
+    if (paper.some(value => !value)) continue;
+    for (const [index,x] of starts.entries()) {
+      const rule = document.createElement('i');
+      rule.setAttribute('aria-hidden','true');
+      rule.className='reader-pdf-chapter-rule';
+      rule.style.left = 100*x/width+'%';
+      rule.style.top = 100*y/height+'%';
+      rule.style.width = 100*length/width+'%';
+      rule.style.color = Math.max(...paper[index]) < 115 ? '#b79abd' : '#8e5368';
+      result.append(rule);
+    }
+    break;
+  }
+}
+
 function formatRemainingReadingTime(minutes) {
   const hours=Math.floor(minutes/60), remainder=minutes%60;
   if (!hours) return remainder+' min';

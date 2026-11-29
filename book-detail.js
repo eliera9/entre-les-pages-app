@@ -1190,6 +1190,10 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
         const images = Array.from(result.querySelectorAll('img'));
         await Promise.allSettled([readingFonts,...images.map(image => image.decode())]);
         if (version !== renderSequence) return;
+        if (section.sectionInfo[current]?.titlePage) {
+          await adaptEpubPublisherMarks(result,viewport.clientWidth);
+          if (version !== renderSequence) return;
+        }
       }
       const info = section.sectionInfo?.[current];
       const label = info ? (info.label || section.chapterTitles[current] || 'Page du livre') : section.label+' '+(current+1);
@@ -1290,7 +1294,10 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
         const outline = await pdfChapters(pdf.document);
         section = {count:pdf.document.numPages, label:'Page', outline,
           preview:n => engine.renderPage(pdf.document,n+1,240,task => {if (!current()) task.cancel();}),
-          read:n => engine.renderPage(pdf.document, n + 1, 1600, task => {if (current()) pageTask = task; else task.cancel();},pdf.TextLayer)};
+          read:n => engine.renderPage(pdf.document,n+1,1600,task => {if (current()) pageTask=task; else task.cancel();},{
+            TextLayer:pdf.TextLayer, titles:[pdf.title,book.title], authors:[pdf.author,book.author],
+            outlineLabel:outline.find(chapter => chapter.position === n)?.label
+          })};
 
       } else throw Error('Ce format de livre est illisible.');
       if (!current()) return;
