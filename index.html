@@ -23,30 +23,30 @@ html:has(#app-lecture[data-starting]):not(:has(#elp-connexion:not([hidden]))) bo
 <script defer src="./vendor/supabase-2.119.1.js"></script>
 <script defer src="./compte.js?v=accueil-pret"></script>
 <script defer src="./bibliotheque-supabase.js"></script>
-<script defer src="./storage.js?v=7"></script>
-<script defer src="./library-sync.js?v=3"></script>
+<script defer src="./storage.js?v=fiche-fluidite-1"></script>
+<script defer src="./library-sync.js?v=fiche-fluidite-1"></script>
 <link rel="stylesheet" href="./catalogue.css?v=bibliotheque-sagas-galerie-1">
 <link rel="stylesheet" href="./add-book.css?v=pal-defilement-1">
 <link rel="stylesheet" href="./questionnaire.css?v=medaillons-b-1">
 <script defer src="./book-metadata.js?v=edition-officielle-1"></script>
 <script defer src="./book-scan.js?v=pal-priorite-edition"></script>
 <script defer src="./book-tags.js?v=3"></script>
-<link rel="stylesheet" href="./pal-identity.css?v=fiche-lecture-rose-boise-1">
+<link rel="stylesheet" href="./pal-identity.css?v=fiche-fluidite-1">
 <script defer src="./pal-identity.js?v=promesse-litteraire-1"></script>
 <link rel="stylesheet" href="./reading-journal.css?v=ruban-satine-1">
 <script defer src="./reading-journal.js?v=ruban-satine-1"></script>
 <link rel="stylesheet" href="./book-folders.css?v=2">
 <script defer src="./book-folders.js?v=2"></script>
-<script defer src="./add-book.js?v=fin-de-lecture-1"></script>
-<link rel="stylesheet" href="./reading-sheet-tablet.css?v=fiches-ajustements-1">
-<script defer src="./reading-sheet-tablet.js?v=fiches-ajustements-1"></script>
-<link rel="stylesheet" href="./book-detail.css?v=fiches-ajustements-1">
+<script defer src="./add-book.js?v=fiche-fluidite-1"></script>
+<link rel="stylesheet" href="./reading-sheet-tablet.css?v=fiche-fluidite-1">
+<script defer src="./reading-sheet-tablet.js?v=fiche-fluidite-1"></script>
+<link rel="stylesheet" href="./book-detail.css?v=fiche-fluidite-1">
 <link rel="stylesheet" href="./reader.css?v=liseuse-marges-b-1">
 <script defer src="./reader.js?v=5"></script>
-<script defer src="./reader-edition.js?v=mosaique-epub-1"></script><script defer src="./reader-pagination.js?v=liseuse-marges-b-1"></script><script defer src="./book-detail.js?v=fiches-ajustements-1"></script>
+<script defer src="./reader-edition.js?v=mosaique-epub-1"></script><script defer src="./reader-pagination.js?v=liseuse-marges-b-1"></script><script defer src="./book-detail.js?v=fiche-fluidite-1"></script>
 <script defer src="./reading-status.js"></script>
 <script defer src="./veille-parutions.js?v=fiche-parcours-mobile-1"></script>
-<script defer src="./app.js?v=fiches-ajustements-1"></script>
+<script defer src="./app.js?v=fiche-fluidite-1"></script>
 <link rel="stylesheet" href="./mobile-surface.css?v=1">
 <script defer src="./mobile-surface.js?v=1"></script>
 </head>
@@ -986,7 +986,7 @@ html:has(#app-lecture[data-starting]):not(:has(#elp-connexion:not([hidden]))) bo
       </form>
       <section class="ep-pal-summary" hidden>
         <h3><button class="ep-summary-heading" id="ep-pal-summary-toggle" type="button" aria-controls="ep-pal-summary-panel" aria-expanded="true"><svg aria-hidden="true" viewBox="0 0 32 26" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M3 23 18 8m-12 12 1-7L17 3a5 5 0 0 1 7 7l-9 9-9 1Zm6-6h7m6-12 1 2.6L29 6l-2.7 1L25 10l-1-3-2.5-1L24 5Z"/></svg>Résumé</button></h3>
-        <div id="ep-pal-summary-panel"><div class="ep-pal-summary-clip"><div id="ep-pal-summary-copy" role="textbox" aria-label="Modifier le résumé" aria-multiline="true" contenteditable="plaintext-only" data-placeholder="Écrire le résumé…"></div></div></div>
+        <div id="ep-pal-summary-panel"><div class="ep-pal-summary-clip"><textarea id="ep-pal-summary-copy" rows="1" aria-label="Modifier le résumé" placeholder="Écrire le résumé…"></textarea></div></div>
       </section>
       <h3 class="ep-summary-heading" id="ep-summary-heading">Résumé</h3>
       <p class="ep-message" data-book-lookup role="status" hidden></p>

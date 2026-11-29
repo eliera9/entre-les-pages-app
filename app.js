@@ -2462,7 +2462,6 @@ async function activateLibrary(root) {
     const open = read => {
       const book = getBook();
       if (!read && inLibraryRoot() && control.closest('[data-library-search-results]')) {
-        if (root.dataset.format === 'phone' && root.dataset.theme === 'light') return;
         return showBookmark(book);
       }
       if (book) openSecondary('book', book, control, {read, fromLibrary: true});

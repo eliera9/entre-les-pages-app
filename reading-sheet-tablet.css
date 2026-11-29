@@ -144,9 +144,19 @@
   background:var(--rs-bubble);border-radius:17px;padding:6px 10px;
   width:fit-content;max-width:calc(100% - 20px);margin:auto;overflow-wrap:anywhere;font-size:15px;
 }
-#bibliotheque-app .rs-quote [data-rs="quote"] {white-space:pre-wrap}
-#bibliotheque-app .rs-quote [data-rs="quote"]:empty::after {content:"Ajouter une citation";color:var(--rs-muted)}
-#bibliotheque-app .rs-quote:has([data-rs="quote"]:empty) > span:not([data-rs]) {display:none}
+#bibliotheque-app .rs-quote [data-rs="quote-view"] {white-space:pre-wrap}
+#bibliotheque-app .rs-quote-editor {display:flex;align-items:flex-start}
+#bibliotheque-app .rs-tablet .rs-quote-editor textarea[data-rs="quote"] {
+  flex:0 1 auto;inline-size:min(24ch,100%);min-height:0;
+  margin:0;padding:0;background:none;line-height:inherit;font-size:inherit;
+}
+@supports (field-sizing:content) {
+  #bibliotheque-app .rs-tablet .rs-quote-editor textarea[data-rs="quote"] {
+    field-sizing:content;inline-size:auto;max-inline-size:100%;
+  }
+}
+#bibliotheque-app .rs-quote-editor textarea::placeholder {color:var(--rs-muted);opacity:1}
+#bibliotheque-app .rs-quote-editor:has(textarea:placeholder-shown) > span {display:none}
 #bibliotheque-app .rs-controls {position:relative;display:grid;min-height:38px;align-items:center}
 #bibliotheque-app .rs-controls .rs-icon {position:absolute;right:0;background:transparent;border:1px solid var(--rs-line);width:25px;height:25px}
 #bibliotheque-app .rs-controls .rs-icon svg {width:17px;height:17px}
@@ -184,8 +194,6 @@
 }
 
 #bibliotheque-app[data-theme="dark"] .rs-opinion picture img {content:url("./art/reading-sheet/ink-night.webp")}
-#bibliotheque-app .rs-tablet .rs-quote [contenteditable=false]:empty::after {content:""}
-#bibliotheque-app .rs-tablet .rs-quote:has([contenteditable=false]:empty) {display:none}
 
 #bibliotheque-app[data-tablet-reading-sheet] [data-note-preview] {
   display:block;
@@ -389,4 +397,27 @@
 }
 #bibliotheque-app [data-rs-mobile]:not([data-rs-wizard]) .rs-character .rs-arch {
   width:min(100%,116px);
+}
+
+#bibliotheque-app :is(.rs-character,.rs-passage) {position:relative}
+#bibliotheque-app .rs-tablet .rs-remove {
+  position:absolute;
+  inset-block-start:4px;
+  inset-inline-end:4px;
+  inline-size:44px;
+  block-size:44px;
+  padding:8px;
+  background:transparent;
+  color:var(--rs-muted);
+}
+#bibliotheque-app .rs-remove svg {
+  inline-size:28px;
+  block-size:28px;
+  padding:5px;
+  border-radius:50%;
+  background:var(--rs-button);
+  box-sizing:border-box;
+}
+#bibliotheque-app .rs-tablet .rs-remove:not([hidden]) + :is(.rs-role-line,.rs-chapter) {
+  padding-inline:36px;
 }

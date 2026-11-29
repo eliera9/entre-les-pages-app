@@ -142,7 +142,8 @@ function createLibraryStorage(databaseName = 'app-lecture', sync = false) {
         const books = tx.objectStore('books').getAll();
         const preferences = tx.objectStore('preferences').get('library');
         const folders = tx.objectStore('preferences').get('folders');
-        return () => ({books: books.result, preferences: preferences.result || {}, folders: folders.result || []});
+        const revision = tx.objectStore('preferences').get(revisionKey);
+        return () => ({books: books.result, preferences: preferences.result || {}, folders: folders.result || [], revision: revision.result});
       });
     },
     putBook(book, file, folderId, migrating = false) {
@@ -167,6 +168,12 @@ function createLibraryStorage(databaseName = 'app-lecture', sync = false) {
           } else if (file) tx.objectStore('documents').put(file, book.id);
         };
         return () => updated;
+      });
+    },
+    getBook(id) {
+      return transaction(['books'], 'readonly', tx => {
+        const book = tx.objectStore('books').get(id);
+        return () => book.result;
       });
     },
     getDocument(id) {

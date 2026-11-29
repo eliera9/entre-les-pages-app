@@ -643,13 +643,30 @@ function mountAddBook(stage, {initialBook, engine, folderOptions, initialFolder,
   const summaryCopy=get('#ep-pal-summary-copy');
   const summaryPanel=get('#ep-pal-summary-panel');
   let summaryBook=null;
+  const autoSizeSummary=CSS.supports('field-sizing','content');
+  function resizeSummary() {
+    if (autoSizeSummary || !summaryCopy.getClientRects().length) return;
+    summaryCopy.style.height='auto';
+    summaryCopy.style.height=summaryCopy.scrollHeight+'px';
+  }
+  if (!autoSizeSummary) {
+    let width;
+    const watcher=new ResizeObserver(([entry])=>{
+      if (width===entry.contentRect.width) return;
+      width=entry.contentRect.width;
+      resizeSummary();
+    });
+    watcher.observe(summaryCopy);
+    signal.addEventListener('abort',()=>watcher.disconnect(),{once:true});
+  }
   summaryToggle.addEventListener('click',()=>{
     summaryPanel.inert=!summaryPanel.inert;
     summaryToggle.setAttribute('aria-expanded',String(!summaryPanel.inert));
   });
   summaryCopy.addEventListener('input',()=>{
     if (!currentBook) return;
-    currentBook.summary=summaryCopy.innerText.trim();
+    currentBook.summary=summaryCopy.value.trim();
+    resizeSummary();
     summaryCopy.toggleAttribute('data-empty', !currentBook.summary);
     currentBook.summarySource='manual';
     editedSummaries.add(currentBook);
@@ -662,7 +679,8 @@ function mountAddBook(stage, {initialBook, engine, folderOptions, initialFolder,
       summaryToggle.setAttribute('aria-expanded','true');
     } else if (document.activeElement===summaryCopy && editedSummaries.has(book)) return;
     const value=book.summary || '';
-    if (summaryCopy.innerText!==value) summaryCopy.textContent=value;
+    if (summaryCopy.value!==value) summaryCopy.value=value;
+    resizeSummary();
     summaryCopy.toggleAttribute('data-empty', !value.trim());
   }
   const journalHost=document.createElement('section');

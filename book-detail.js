@@ -418,34 +418,44 @@ function mountSavedBook({editPal, folderOptions, releaseWatch, folderChoices, ro
       void detailModule.then(() => {if (mode === 'book' && sheetLink.isConnected) focus(sheetLink);});
     } else focus(switcher);
   }
-  let changingSheet = false;
-  async function changeSheet(update, next) {
-    if (changingSheet) return;
-    const previous = mode === 'note' ? note : stage;
-    if (matchMedia('(prefers-reduced-motion: reduce)').matches || !previous.animate) {update(); return;}
-    const direction = mode === 'note' ? 1 : -1;
-    const pageAngle = angle => 'perspective(1300px) rotateY('+angle+'deg)';
-    changingSheet = true;
-    const exit = previous.animate([
-      {transform:pageAngle(0),opacity:1},{transform:pageAngle(88*direction),opacity:.55}
-    ],{duration:175,easing:'ease-in',fill:'forwards'});
-    try {
-      await exit.finished;
-      if (scope.signal.aborted) return;
+  const sheetReducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+  const documentRoot = document.documentElement;
+  let sheetTransition;
+  let sheetFade;
+  let sheetUpdatePending = false;
+  function stopSheetTransition() {
+    sheetTransition?.skipTransition();
+    sheetTransition = undefined;
+    documentRoot.removeAttribute('data-reading-sheet-fade');
+    sheetFade?.cancel();
+  }
+  function changeSheet(update, next) {
+    if (sheetUpdatePending || scope.signal.aborted) return;
+    stopSheetTransition();
+    if (sheetReducedMotion.matches || document.visibilityState === 'hidden') {
       update();
-      await detailModule;
-      if (scope.signal.aborted || next.hidden) return;
-      exit.cancel();
-      const enter = next.animate([
-        {transform:pageAngle(-88*direction),opacity:.55},{transform:pageAngle(0),opacity:1}
-      ],{duration:210,easing:'ease-out'});
-      await enter.finished;
-    } catch (error) {
-      if (error.name !== 'AbortError') throw error;
-    } finally {
-      exit.cancel();
-      changingSheet = false;
+      return;
     }
+    if (!document.startViewTransition) {
+      update();
+      sheetFade = next.animate?.([{opacity:.45},{opacity:1}],{duration:160,easing:'ease-out'});
+      return;
+    }
+    sheetUpdatePending = true;
+    documentRoot.setAttribute('data-reading-sheet-fade','');
+    const transition = document.startViewTransition(() => {
+      sheetUpdatePending = false;
+      if (!scope.signal.aborted) update();
+    });
+    sheetTransition = transition;
+    transition.ready.catch(() => {});
+    const clear = () => {
+      if (sheetTransition === transition) {
+        sheetTransition = undefined;
+        documentRoot.removeAttribute('data-reading-sheet-fade');
+      }
+    };
+    transition.finished.then(clear,clear);
   }
   function returnToBook() {
     if (book.status === 'Terminé') changeSheet(backFromNote, stage);
@@ -453,25 +463,9 @@ function mountSavedBook({editPal, folderOptions, releaseWatch, folderChoices, ro
   }
   on(sheetLink, 'click', () => changeSheet(showNote, note));
   on(create, 'click', showNote);
-  on(switcher, 'click', async () => {
-    if (switcher.hasAttribute('data-turning')) return;
-    const opening = mode === 'book';
-    const change = opening ? showNote : returnToBook;
-    const face = switcher.firstElementChild;
-    const reduced = matchMedia('(prefers-reduced-motion: reduce)');
-    if (reduced.matches || !face.animate) {change(); return;}
-    const direction = opening ? 1 : -1;
-    const start = getComputedStyle(face).transform;
-    switcher.setAttribute('data-turning', '');
-    const out = face.animate([{transform:start},{transform:'perspective(1400px) rotateY(' + 90 * direction + 'deg)'}], {duration:230,easing:'ease-in',fill:'forwards'});
-    try {
-      await out.finished;
-      if (scope.signal.aborted || switcher.hidden || root.dataset.sidebarOpen === 'true') return;
-      change();
-      out.cancel();
-      if (!reduced.matches) await face.animate([{transform:'perspective(1400px) rotateY(' + -90 * direction + 'deg)'},{transform:'perspective(1400px) rotateY(0deg)'}], {duration:230,easing:'ease-out'}).finished;
-    } catch (error) { if (error.name !== 'AbortError') throw error; }
-    finally {out.cancel(); switcher.removeAttribute('data-turning');}
+  on(switcher, 'click', () => {
+    if (mode === 'book') changeSheet(showNote, note);
+    else if (mode === 'note') returnToBook();
   });
 
   function stopReader() {
@@ -1316,7 +1310,7 @@ function mountSavedBook({editPal, folderOptions, releaseWatch, folderChoices, ro
     focus(q('.ep-book-name'));
   }
   return () => {
-    carnet.remove(); scope.abort(); stopReader();
+    carnet.remove(); scope.abort(); stopSheetTransition(); stopReader();
     root.removeAttribute('data-tablet-reading-sheet');
     readingSheet?.close();
     for (const button of [edit, trash, homeButton, create]) button.hidden = true;

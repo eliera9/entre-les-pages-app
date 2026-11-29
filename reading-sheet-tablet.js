@@ -20,6 +20,8 @@
     plus: '<path d="M12 5v14M5 12h14"/>'
   };
   symbols['mobile-download'] = symbols.download;
+  symbols['remove-character'] = symbols.close;
+  symbols['remove-passage'] = symbols.close;
   const icon = name => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">${symbols[name]}</svg>`;
   const button = (name,label,style='rs-icon') => `<button type="button" class="${style} cursor-interaction" data-rs="${name}" aria-label="${label}" title="${label}">${icon(name)}</button>`;
   const moods = [
@@ -38,6 +40,7 @@
   const copyRows = (value,keys) => Array.isArray(value) ? value.map(row => Object.fromEntries(keys.map(key => [key,string(row?.[key])]))) : [];
   const newCharacter = (role='') => ({role,name:'',quote:'',image:''});
   const newPassage = () => ({chapter:'',title:'',text:''});
+  const hasEntryContent = row => Object.values(row).some(value=>value.trim());
   function dateFor(book) {
     if (book.readingEnd && !book.readingEnd.unknown) return book.readingEnd;
     if (!book.finishedAt || book.finishDateUnknown) return {};
@@ -71,6 +74,7 @@
           </section>
           <section class="rs-card rs-feelings" data-step="2"><h2><span>Ce que j’ai ressenti</span></h2><div class="rs-moods"></div></section>
           <section class="rs-card rs-character" data-step="3" aria-label="Personnages">
+            ${button('remove-character','Supprimer ce personnage','rs-icon rs-remove')}
             <div class="rs-role-line">
               <input class="rs-role" data-rs="role" aria-label="Intitulé du personnage" placeholder="Personnage">
               <h2 class="rs-role" data-rs="role-view" hidden></h2>
@@ -78,10 +82,14 @@
             <button type="button" class="rs-arch cursor-interaction" data-rs="portrait" aria-label="Ajouter ou remplacer un portrait"><img alt="" hidden></button>
             <input type="file" data-rs="file" accept="image/*" hidden>
             <input class="rs-character-name" data-rs="name" aria-label="Nom du personnage" placeholder="Nom">
-            <div class="rs-quote"><span aria-hidden="true">“</span><span tabindex="0" role="textbox" aria-label="Citation du personnage" aria-multiline="true" data-rs="quote"></span><span aria-hidden="true">”</span></div>
+            <div class="rs-quote">
+              <span data-rs="quote-view" hidden></span>
+              <div class="rs-quote-editor"><span aria-hidden="true">“</span><textarea rows="1" aria-label="Citation du personnage" placeholder="Ajouter une citation" data-rs="quote"></textarea><span aria-hidden="true">”</span></div>
+            </div>
             <div class="rs-controls"><div class="rs-dots"></div>${button('plus','Ajouter un personnage')}</div>
           </section>
           <section class="rs-card rs-passage" data-step="4" aria-label="Passages">
+            ${button('remove-passage','Supprimer ce passage','rs-icon rs-remove')}
             <div class="rs-chapter">
               <span class="rs-chapter-view" data-rs="chapter-view"></span>
               <label class="rs-chapter-edit" hidden><span>Chapitre</span><input data-rs="chapter" aria-label="Chapitre" placeholder="—"></label>
@@ -113,6 +121,8 @@
     const sheet=node.firstElementChild;
     const control = name => sheet.querySelector('[data-rs="'+name+'"]');
     const character=sheet.querySelector('.rs-character');
+    const quote=control('quote');
+    const quoteEditor=quote.closest('.rs-quote-editor');
     const passage=sheet.querySelector('.rs-passage');
     const final=sheet.querySelector('.rs-final');
     const questionContent=final.querySelectorAll('.rs-question,.rs-answers,.rs-final-sticker');
@@ -186,7 +196,7 @@
         favorite:book.coupDeCoeur===true,
         text:typeof raw==='string' ? raw : string(data.text ?? book.readingOpinion),
         moods:Array.isArray(data.moods) ? data.moods.filter(value=>typeof value==='string') : [],
-        characters:people.length ? people : [newCharacter('Mon personnage préféré'),newCharacter('Le personnage que j’ai le moins aimé')],
+        characters:people.length ? people : Array.isArray(data.characters) ? [newCharacter()] : [newCharacter('Mon personnage préféré'),newCharacter('Le personnage que j’ai le moins aimé')],
         passages:passages.length ? passages : [newPassage()],
         answers:{recommend:string(data.answers?.recommend),follow:string(data.answers?.follow),saga:string(data.answers?.saga)}
       };
@@ -199,6 +209,12 @@
       const height=lineHeight ? Math.ceil(node.scrollHeight/lineHeight)*lineHeight : Math.max(node.scrollHeight,112);
       node.style.height=height+'px';
     }
+    const nativeWritingSize=CSS.supports('field-sizing','content');
+    function growQuote() {
+      if (nativeWritingSize || !quote.getClientRects().length) return;
+      quote.style.height='auto';
+      quote.style.height=quote.scrollHeight+'px';
+    }
     let writingWidth=0;
     const writingResize=new ResizeObserver(([entry])=>{
       const width=entry.contentRect.width;
@@ -206,6 +222,7 @@
       writingWidth=width;
       grow(control('opinion'));
       grow(control('passage'));
+      growQuote();
     });
     const bind = (name,write) => control(name).addEventListener('input',event=>{
       if (!editing) return;
@@ -220,9 +237,7 @@
     bind('chapter',v=>{draft.passages[page.passage].chapter=v;control('chapter').size=Math.max(2,Math.min(13,v.length));});
     bind('passage-title',v=>{draft.passages[page.passage].title=v;});
     bind('passage',v=>{draft.passages[page.passage].text=v;grow(control('passage'));});
-    control('quote').addEventListener('input',event=>{
-      if (editing) draft.characters[page.character].quote=event.target.innerText;
-    });
+    bind('quote',v=>{draft.characters[page.character].quote=v;growQuote();});
     function renderDate() {
       for (const [key,part] of Object.entries(dateParts)) {
         const value=Number(draft.date[key]);
@@ -372,11 +387,13 @@
       control('role').hidden=!editing;
       control('role-view').hidden=editing;
       control('role-view').textContent=person.role || 'Personnage';
-      const quote=control('quote');
-      quote.textContent=person.quote;
-      quote.contentEditable=editing?'plaintext-only':'false';
-      if(editing)quote.setAttribute('aria-readonly','false');
-      else quote.setAttribute('aria-readonly','true');
+      const quoteView=control('quote-view');
+      quote.value=person.quote;
+      quoteEditor.hidden=!editing;
+      quoteView.hidden=editing;
+      quoteView.textContent=person.quote ? '“'+person.quote+'”' : '';
+      quoteEditor.parentElement.hidden=!editing && !person.quote;
+      growQuote();
       const portrait=control('portrait');
       const image=portrait.querySelector('img');
       if(validPortrait(person.image)){image.src=person.image;image.hidden=false;}
@@ -384,6 +401,23 @@
       portrait.disabled=!editing;
       pager(character.querySelector('.rs-dots'),page.character,draft.characters.length,(i,f)=>changePage('character',i,f));
     }
+    function bindRemoval(key,rowsKey,panel,createEmpty,renderEntry,announcement) {
+      const remove=control('remove-'+key);
+      remove.onclick=()=>{
+        if(!editing || saving) return;
+        const rows=draft[rowsKey];
+        if(rows.length===1 && !hasEntryContent(rows[0])) return;
+        rows.splice(page[key],1);
+        const empty=rows.length===0;
+        if(empty) rows.push(createEmpty());
+        page[key]=Math.min(page[key],rows.length-1);
+        renderEntry();
+        if(empty) panel.querySelector('[data-rs=plus]').focus({preventScroll:true});
+        status.textContent=announcement;
+      };
+    }
+    bindRemoval('character','characters',character,newCharacter,renderCharacter,'Personnage retiré du brouillon.');
+    bindRemoval('passage','passages',passage,newPassage,renderPassage,'Passage retiré du brouillon.');
     const file=control('file');
     let fileTarget;
     control('portrait').onclick=()=>{fileTarget=draft.characters[page.character];file.click();};
@@ -492,6 +526,10 @@
       sheet.querySelectorAll('[data-step]').forEach(panel=>{
         panel.hidden=wizard && Number(panel.dataset.step)!==step;
       });
+      if (!editing) {
+        character.hidden=!draft.characters.some(hasEntryContent);
+        passage.hidden=!draft.passages.some(hasEntryContent);
+      }
       steps.forEach((b,i)=>{
         b.disabled=i>furthest;
         b.toggleAttribute('data-filled',i<=step);
@@ -530,7 +568,7 @@
       control('pencil').hidden=editing || !book.readingSheet;
       control('save').hidden=!editing;
       for (const name of ['title','author','opinion','role','name','chapter','passage-title','passage']) control(name).readOnly=!editing;
-      sheet.querySelectorAll('[data-rs="plus"]').forEach(b=>b.hidden=!editing);
+      sheet.querySelectorAll('[data-rs="plus"],.rs-remove').forEach(b=>b.hidden=!editing);
       renderDate();renderRating();renderMoods();renderCharacter();renderPassage();renderFinal();
       grow(control('opinion'));
     }
@@ -566,7 +604,8 @@
         const patch={
           title,author:draft.author.trim(),rating:draft.rating,coupDeCoeur:draft.favorite,
           readingSheet:{...(previous && typeof previous==='object'?previous:{}),text:draft.text,moods:[...draft.moods],
-            characters:draft.characters.map(row=>({...row})),passages:draft.passages.map(row=>({...row})),answers:{...draft.answers}}
+            characters:draft.characters.filter(hasEntryContent).map(row=>({...row})),
+            passages:draft.passages.filter(hasEntryContent).map(row=>({...row})),answers:{...draft.answers}}
         };
         if(Object.keys(draft.date).length) {
           const {year,month,day}=draft.date;
