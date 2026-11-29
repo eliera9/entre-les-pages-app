@@ -23,6 +23,7 @@ const EbookReleases = (() => {
     return {
       key:'elp-veille-ebook-'+compte.owner,
       feed:() => checked(compte.db.rpc('elp_ebook_releases')),
+      discoveryArchive:(candidates,changes) => checked(compte.db.rpc('elp_discovery_archive',{candidates,changes})),
       syncStart:() => checked(compte.db.rpc('elp_release_sync_start').abortSignal(AbortSignal.timeout(12000))),
       syncStatus:() => checked(compte.db.rpc('elp_release_sync_status').abortSignal(AbortSignal.timeout(12000))),
       authors:async () => (await checked(compte.db.from('elp_auteurs_suivis').select('nom').order('nom'))).map(a=>a.nom),
@@ -36,18 +37,30 @@ const EbookReleases = (() => {
   }
   function mount({root,storage,books,api,changed}) {
     let names=[], items=[], loadedAt=0, pending, settings, currentDay=today(), lastOffer='';
-    function cache(){try{localStorage.setItem(api.key,JSON.stringify({names,items}));}catch{}}
+    const archive=new Map(), dismissals=new Map();
+    const savedInArchive=new Set();
+    let archiveRequest, archiveRevision=0;
+    function cache(){
+      try {
+        localStorage.setItem(api.key,JSON.stringify({names,items,archive:[...archive],dismissals:[...dismissals]}));
+      }catch{}
+    }
     try {
       const cached=JSON.parse(localStorage.getItem(api.key));
       if (Array.isArray(cached?.items) && Array.isArray(cached.names)) ({items,names}=cached);
+      for(const [key,value] of cached?.archive||[]) archive.set(key,value);
+      for(const [key,value] of cached?.dismissals||[]) dismissals.set(key,value);
     } catch {}
     const has=name=>names.some(n=>normalize(n)===normalize(name));
     function refresh(force=false) {
       if (pending) return pending;
       if (!force && Date.now()-loadedAt<15*60000) return Promise.resolve();
       loadedAt=Date.now();
-      pending=Promise.all([api.authors(),api.feed()]).then(([nextNames,nextItems])=>{
+      pending=Promise.all([api.authors(),api.feed()]).then(async ([nextNames,nextItems])=>{
+        // Conserve aussi les propositions calculées à partir du cache avant de le rafraîchir.
+        discoveries();
         names=nextNames; items=Array.isArray(nextItems)?nextItems:[]; cache(); drawList(); changed();
+        await syncArchive();
       }).catch(()=>{loadedAt=Date.now()-14*60000;}).finally(()=>{pending=null;});
       return pending;
     }
@@ -144,24 +157,8 @@ const EbookReleases = (() => {
         const bookIsbn = BookMetadata.editionIsbn(book.isbn ?? book.editionIsbn);
         return Boolean(itemIsbn && itemIsbn === bookIsbn) || releaseKey(item) === releaseKey(book);
       };
-      for (const item of items) {
-        if (!item.title || !item.author || !/^\d{4}-\d{2}-\d{2}$/.test(item.date)) continue;
-        try { if (localStorage.getItem(discoveryKey(item))) continue; } catch {}
-        const saved = library.find(book => matches(item, book));
-        const hasDocument = saved && (saved.fileFingerprint || saved.document || saved.remoteDocument);
-        if (hasDocument) continue;
-        const authorInterest = item.interest === 'auteur' || (!item.interest && names.some(n => normalize(item.author) === normalize(n)));
+      function append(item, saved, categories) {
         const saga = item.saga || '';
-        const readSaga = saga && library.some(book => normalize(book.saga || book.series) === normalize(saga) && finished(book));
-        const categories = new Set();
-        if (visible(item.date, now)) {
-          try {
-            if (!localStorage.getItem(ignoredKey(releaseKey(item)))) categories.add('upcoming');
-          } catch { categories.add('upcoming'); }
-        }
-        if (saga && readSaga && item.interest === 'saga' && item.date <= now) categories.add('missing');
-        if (authorInterest && (!saved || !finished(saved)) && (item.date <= now || visible(item.date, now))) categories.add('author');
-        if (!categories.size) continue;
         const identity = releaseKey(item);
         const previous = result.get(identity);
         const parsed = BookMetadata.separateTitle({title: item.title, series: saga, volume: item.volume});
@@ -181,10 +178,101 @@ const EbookReleases = (() => {
         };
         result.set(identity, book);
       }
+      let revised=false;
+      for (const item of items) {
+        if (!item.title || !item.author || !/^\d{4}-\d{2}-\d{2}$/.test(item.date)) continue;
+        const identity=releaseKey(item);
+        const saved=library.find(book=>matches(item,book));
+        const hasDocument=saved&&(saved.fileFingerprint||saved.document||saved.remoteDocument);
+        const isUpcoming=visible(item.date,now);
+        const saga=item.saga||'';
+        const readSaga=saga&&library.some(book=>normalize(book.saga||book.series)===normalize(saga)&&finished(book));
+        const authorInterest=item.interest==='auteur'||(!item.interest&&names.some(name=>normalize(item.author)===normalize(name)));
+        const categories=new Set();
+        if (!hasDocument && isUpcoming) {
+          try {
+            if(!localStorage.getItem(ignoredKey(identity)))categories.add('upcoming');
+          }catch{categories.add('upcoming');}
+        }
+        if (!hasDocument&&readSaga&&item.interest==='saga'&&item.date<=now)categories.add('missing');
+        if (!hasDocument&&authorInterest&&(!saved||!finished(saved))&&(item.date<=now||isUpcoming))categories.add('author');
+        const retained=archive.get(identity);
+        if(categories.size||retained){
+          const old=retained?.item;
+          const sameEdition=!item.isbn||!old?.isbn||item.isbn===old.isbn;
+          const updated={
+            ...old,...item,saga:item.saga||old?.saga,
+            image:BookMetadata.coverUrl(item.image)||(sameEdition?old?.image:'')||'',
+            summary:item.summary||old?.summary,
+            summarySource:item.summarySource||old?.summarySource,
+          };
+          if(!retained||JSON.stringify(old)!==JSON.stringify(updated)){
+            archive.set(identity,{item:updated,removed:retained?.removed||false});
+            revised=true;
+          }
+          if(!removed(identity,updated))append(updated,saved,categories);
+        }
+      }
+      for(const [identity,{item}] of archive){
+        if(!result.has(identity)&&!removed(identity,item))append(item,library.find(book=>matches(item,book)),new Set());
+      }
+      if(revised)cache();
       return [...result.values()];
     }
-    function hideDiscovery(book) { localStorage.setItem(discoveryKey(book.discoverySource), '1'); }
-    function restoreDiscovery(book) { localStorage.removeItem(discoveryKey(book.discoverySource)); }
+    function removed(identity,item){
+      if(dismissals.has(identity))return dismissals.get(identity);
+      if(archive.get(identity)?.removed)return true;
+      try {return Boolean(localStorage.getItem(discoveryKey(item)));}catch{return false;}
+    }
+    function syncArchive(){
+      if(!api.discoveryArchive||archiveRequest)return archiveRequest;
+      discoveries();
+      const revision=archiveRevision;
+      for(const [key,{item,removed:serverRemoved}] of archive){
+        if(serverRemoved||dismissals.has(key))continue;
+        try{
+          if(localStorage.getItem(discoveryKey(item)))dismissals.set(key,true);
+        }catch{}
+      }
+      const changes=new Map([...dismissals].slice(0,100));
+      const candidates=[...archive.keys()].sort((a,b)=>Number(savedInArchive.has(a))-Number(savedInArchive.has(b))).slice(0,400);
+      archiveRequest=api.discoveryArchive(candidates,Object.fromEntries(changes)).then(rows=>{
+        let revised=false;
+        const activeKeys=new Set(items.map(releaseKey));
+        for(const row of rows||[]){
+          if(!row.key||!row.item)continue;
+          savedInArchive.add(row.key);
+          const current=archive.get(row.key);
+          const item=current&&activeKeys.has(row.key)?current.item:row.item;
+          if(!current||current.removed!==row.removed||JSON.stringify(current.item)!==JSON.stringify(item)){
+            archive.set(row.key,{item,removed:row.removed});
+            revised=true;
+          }
+          if(changes.get(row.key)===row.removed&&dismissals.get(row.key)===row.removed){
+            dismissals.delete(row.key);
+            try{localStorage.removeItem(discoveryKey(row.item));}catch{}
+            revised=true;
+          }
+        }
+        if(revised){cache();changed();}
+      }).catch(()=>{}).finally(()=>{
+        archiveRequest=null;
+        if(revision!==archiveRevision)void syncArchive();
+      });
+      return archiveRequest;
+    }
+    function setDiscoveryRemoved(book,hidden){
+      const item=book.discoverySource;
+      const identity=releaseKey(item);
+      if(hidden)localStorage.setItem(discoveryKey(item),'1');
+      else localStorage.removeItem(discoveryKey(item));
+      dismissals.set(identity,hidden);
+      archiveRevision++;
+      cache();
+      void syncArchive();
+    }
+    function hideDiscovery(book){setDiscoveryRemoved(book,true);}
+    function restoreDiscovery(book){setDiscoveryRemoved(book,false);}
     function tick(){
       if(document.hidden)return;
       const now=today();if(now!==currentDay){currentDay=now;changed();}
