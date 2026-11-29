@@ -2414,7 +2414,10 @@ body { margin: 0; }
 }
 #app-lecture #bibliotheque-app .library-scope-tabs svg { inline-size: 75%; block-size: auto; stroke-width: 1.2; }
 
-#bibliotheque-app .library-book-carousel { margin-block: 11px 13px; min-inline-size: 0; }
+#bibliotheque-app .library-book-carousel {
+  margin-block: 11px 13px; padding-block-end: 12px; min-inline-size: 0;
+  border-block-end: 1px solid var(--rule);
+}
 #bibliotheque-app .library-book-carousel h2 {
   display: flex; align-items: center; justify-content: center; gap: 8px; margin: 0 0 7px;
 }
@@ -2436,10 +2439,15 @@ body { margin: 0; }
 }
 #bibliotheque-app .library-book-carousel-track {
   display: flex; gap: 12px; overflow-x: auto; overscroll-behavior-inline: contain;
-  scroll-snap-type: x mandatory; list-style: none; margin: 0; padding: 0 0 4px; scrollbar-width: none;
+  touch-action: pan-y pinch-zoom; scroll-snap-type: x proximity; user-select: none;
+  list-style: none; margin: 0; padding: 0 0 4px; scrollbar-width: none;
 }
+#bibliotheque-app .library-book-carousel-track[data-dragging] { scroll-snap-type: none; }
 #bibliotheque-app .library-book-carousel-track li {
-  flex: 0 0 clamp(85px, 26cqi, 110px); min-inline-size: 0; scroll-snap-align: start;
+  flex: 0 0 clamp(106px, 33cqi, 128px); min-inline-size: 0; scroll-snap-align: start;
+}
+#bibliotheque-app[data-format="tablet"] .library-book-carousel-track li {
+  flex-basis: clamp(132px, 20cqi, 158px);
 }
 #bibliotheque-app .library-book-carousel-track .elp-book-main {
   font: 400 14px/1.15 var(--heading); color: var(--title);

@@ -1531,8 +1531,20 @@ async function activateLibrary(root) {
 
   function currentFolder() { return folderTrail.at(-1)?.folder; }
 
+  const libraryFolderRoot = 'list:all';
+  const libraryFolderRoots = new Set([libraryFolderRoot, 'list:pile', 'list:finished', 'list:priority', 'list:read-favorites']);
+
   function folderParent() {
-    return currentFolder()?.id ?? (scope === 'genre' ? `genre:${selectedGenre.name}` : `list:${scope === 'home' ? activeLibraryTab : scope}`);
+    const folder = currentFolder();
+    if (folder) return folder.id;
+    if (scope === 'genre') return `genre:${selectedGenre.name}`;
+    const parent = `list:${scope === 'home' ? activeLibraryTab : scope}`;
+    return libraryFolderRoots.has(parent) ? libraryFolderRoot : parent;
+  }
+
+  function childFolders(parent) {
+    return folders.filter(folder => parent === libraryFolderRoot
+      ? libraryFolderRoots.has(folder.parent) : folder.parent === parent);
   }
 
   function inCoverGallery() {
@@ -1545,7 +1557,10 @@ async function activateLibrary(root) {
 
   function catalogueIncludes(book) {
     const folder = currentFolder();
-    if (folder) return book.folderIds?.includes(folder.id) ?? false;
+    if (folder) {
+      return Boolean(book.folderIds?.includes(folder.id)) &&
+        (!inLibraryCatalogue() || libraryLists[scope].includes(book));
+    }
     if (scope === 'genre') {
       return libraryLists[activeLibraryTab].includes(book) && book.genres.includes(selectedGenre.name);
     }
@@ -2064,14 +2079,16 @@ async function activateLibrary(root) {
   }
 
   function collectionEntries() {
-    const parent = folderParent();
-    const children = folders.filter(folder => folder.parent === parent);
+    const children = childFolders(folderParent());
     if (!children.length) return [];
     const byId = new Map(folders.map(folder => [folder.id, folder]));
     const counts = new Map();
-    const filterFolders = inLibraryRoot() && (countFilters(applied) > 0 || favoritesOnly);
-    const folderBooks = filterFolders ? filterBooks(false).filter(book => catalogueIncludes(book) && (!favoritesOnly || book.coupDeCoeur)) : books;
+    const libraryList = inLibraryCatalogue() ? libraryLists[scope] : null;
+    const filterFolders = libraryList && (countFilters(applied) > 0 || favoritesOnly);
+    const folderBooks = filterFolders ? filterBooks(false) : books;
     for (const book of folderBooks) {
+      if (libraryList && !libraryList.includes(book)) continue;
+      if (filterFolders && favoritesOnly && !book.coupDeCoeur) continue;
       const visited = new Set();
       for (const id of book.folderIds ?? []) {
         let folder = byId.get(id);
@@ -2136,13 +2153,14 @@ async function activateLibrary(root) {
   }
 
   function showFolderLocation(id) {
+    if (libraryFolderRoots.has(id)) id = libraryFolderRoot;
     const folder = folders.find(item => item.id === id);
     folderBrowsing = bookFolderForm && !folder ? bookFolderForm.home : id;
     find('[data-folder-location-path]').textContent = bookFolderForm && !folder ? 'Mes collections' : folderLocationLabel(id);
     find('[data-folder-location-back]').hidden = !folder;
     const cards = bookFolderForm
       ? bookFolderCards(folder?.id ?? null, child => showFolderLocation(child.id))
-      : folders.filter(item => item.parent === id).map(item => folderGridItem(item, 0, () => showFolderLocation(item.id)));
+      : childFolders(id).map(item => folderGridItem(item, 0, () => showFolderLocation(item.id)));
     find('[data-folder-location-cards]').replaceChildren(...cards);
     find('[data-folder-location-empty]').hidden = cards.length > 0;
     showFolderScreen('location', find('[data-folder-choose-location]'));
@@ -2245,9 +2263,14 @@ async function activateLibrary(root) {
   });
 
   async function createLibraryFolder(name, parent) {
+    const nameKey = key(name);
+    if (libraryFolderRoots.has(parent)) {
+      parent = libraryFolderRoot;
+      if (childFolders(parent).some(folder => (folder.nameKey ?? key(folder.name)) === nameKey)) return null;
+    }
     if (parent.startsWith('folder:') && !folders.some(folder => folder.id === parent)) throw Error('Dossier parent introuvable.');
     const id = `folder:${crypto.randomUUID()}`;
-    const result = await storage.createFolder({name, nameKey: key(name), parent, id});
+    const result = await storage.createFolder({name, nameKey, parent, id});
     folders = result.folders;
     if (!catalogueView.hidden) drawCollections();
     return result.created ? folders.find(folder => folder.id === id) : null;
@@ -3482,6 +3505,30 @@ async function activateLibrary(root) {
   const carouselTrack = find('[data-acc-track]', libraryCarousel);
   const carouselOpen = find('[data-library-carousel-open]');
   const scheduleLibraryCarousel = enableCarousel(carouselTrack);
+  let carouselDrag;
+
+  carouselTrack.addEventListener('pointerdown', event => {
+    if (!event.isPrimary || event.button !== 0 || carouselTrack.scrollWidth <= carouselTrack.clientWidth) return;
+    carouselDrag = {id: event.pointerId, x: event.clientX, y: event.clientY, left: carouselTrack.scrollLeft};
+  });
+  carouselTrack.addEventListener('pointermove', event => {
+    if (carouselDrag?.id !== event.pointerId) return;
+    const delta = event.clientX - carouselDrag.x;
+    if (!carouselTrack.hasPointerCapture(event.pointerId)) {
+      if (Math.abs(delta) <= 10 || Math.abs(delta) <= Math.abs(event.clientY - carouselDrag.y)) return;
+      carouselTrack.setPointerCapture(event.pointerId);
+      carouselTrack.dataset.dragging = '';
+    }
+    carouselTrack.scrollLeft = carouselDrag.left - delta;
+  });
+  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+    window.addEventListener(type, event => {
+      if (carouselDrag?.id !== event.pointerId || (type === 'lostpointercapture' && event.target !== carouselTrack)) return;
+      carouselDrag = undefined;
+      delete carouselTrack.dataset.dragging;
+    });
+  }
+  carouselTrack.addEventListener('dragstart', event => event.preventDefault());
   const carouselTitle = find('[data-carousel-title]', carouselOpen);
   const galleryBack = find('[data-library-gallery-back]');
   const carouselArt = all('[data-carousel-art]', carouselOpen);
