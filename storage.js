@@ -272,6 +272,58 @@ function createLibraryStorage(databaseName = 'app-lecture', sync = false) {
         return () => result;
       });
     },
+    renameFolder(id, name, nameKey) {
+      const requestId = sync ? crypto.randomUUID() : null;
+      return transaction(['preferences'], 'readwrite', tx => {
+        const preferences = tx.objectStore('preferences');
+        const lookup = preferences.get('folders');
+        let result;
+        lookup.onsuccess = () => {
+          const folders = lookup.result ?? [];
+          const index = folders.findIndex(folder => folder.id === id);
+          const folder = folders[index];
+          if (!folder) { result = {outcome: 'missing', folders}; return; }
+          if (folders.some(item => item.id !== id && item.parent === folder.parent && item.nameKey === nameKey)) {
+            result = {outcome: 'duplicate', folders};
+            return;
+          }
+          folders[index] = {...folder, name, nameKey};
+          preferences.put(folders, 'folders');
+          if (sync) record(tx, {requestId, type: 'folder-rename', id, value: {name, nameKey}});
+          result = {folders};
+        };
+        return () => result;
+      });
+    },
+    moveBook(id, from, to) {
+      const requestId = sync ? crypto.randomUUID() : null;
+      return transaction(['books', 'preferences'], 'readwrite', tx => {
+        const books = tx.objectStore('books');
+        const book = books.get(id);
+        const folders = tx.objectStore('preferences').get('folders');
+        let result;
+        function move() {
+          if (book.readyState !== 'done' || folders.readyState !== 'done') return;
+          if (!book.result || (to && !(folders.result ?? []).some(folder => folder.id === to))) {
+            result = {outcome: 'missing'};
+            return;
+          }
+          const ids = new Set(book.result.folderIds ?? []);
+          if (from && !ids.has(from) && (!to || !ids.has(to))) {
+            result = {outcome: 'moved'};
+            return;
+          }
+          if (from) ids.delete(from);
+          if (to) ids.add(to);
+          const updated = {...book.result, folderIds: [...ids]};
+          books.put(updated);
+          if (sync) record(tx, {requestId, type: 'book-move', id, value: {from, to}});
+          result = {book: updated};
+        }
+        book.onsuccess = folders.onsuccess = move;
+        return () => result;
+      });
+    },
     putPreferences(preferences) {
       return transaction(['preferences'], 'readwrite', tx => {
         tx.objectStore('preferences').put(preferences, 'library');

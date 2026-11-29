@@ -17,14 +17,14 @@ html:has(#app-lecture[data-starting]):not(:has(#elp-connexion:not([hidden]))) bo
 <link rel="manifest" href="./app.webmanifest?v=accueil-direct" crossorigin="use-credentials">
 <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png?v=entre-les-pages" sizes="180x180">
 <link rel="icon" href="./icons/app-192.png?v=entre-les-pages" sizes="192x192" type="image/png">
-<link rel="stylesheet" href="./app.css?v=bibliotheque-dossiers-en-place-1">
+<link rel="stylesheet" href="./app.css?v=bibliotheque-organiser-1">
 <script defer src="./vendor/lucide.min.js"></script>
 <link rel="stylesheet" href="./compte.css?v=accueil-direct">
 <script defer src="./vendor/supabase-2.119.1.js"></script>
 <script defer src="./compte.js?v=accueil-pret"></script>
 <script defer src="./bibliotheque-supabase.js"></script>
-<script defer src="./storage.js?v=fiche-fluidite-1"></script>
-<script defer src="./library-sync.js?v=fiche-fluidite-1"></script>
+<script defer src="./storage.js?v=bibliotheque-organiser-1"></script>
+<script defer src="./library-sync.js?v=bibliotheque-organiser-1"></script>
 <link rel="stylesheet" href="./catalogue.css?v=bibliotheque-filet-dossiers-1">
 <link rel="stylesheet" href="./add-book.css?v=pal-defilement-1">
 <link rel="stylesheet" href="./questionnaire.css?v=medaillons-b-1">
@@ -51,7 +51,7 @@ html:has(#app-lecture[data-starting]):not(:has(#elp-connexion:not([hidden]))) bo
 <script defer src="./veille-parutions.js?v=decouverte-veille-4"></script>
 <link rel="stylesheet" href="./decouverte.css?v=decouverte-date-et-veille-1">
 <script defer src="./decouverte.js?v=decouverte-date-et-veille-1"></script>
-<script defer src="./app.js?v=bibliotheque-dossiers-livres-1"></script>
+<script defer src="./app.js?v=bibliotheque-organiser-1"></script>
 <link rel="stylesheet" href="./mobile-surface.css?v=1">
 <script defer src="./mobile-surface.js?v=1"></script>
 </head>
@@ -168,6 +168,7 @@ html:has(#app-lecture[data-starting]):not(:has(#elp-connexion:not([hidden]))) bo
         <button type="button" class="round toolbar-action cursor-interaction" aria-label="Ajouter un livre" data-view-choice="add"><svg class="navigation-icon" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M5 12h14"/><path d="M12 5v14"/></svg></button>
       </div>
       <span class="library-toolbar-title" hidden>Ma bibliothèque</span>
+      <button type="button" class="library-organise-button cursor-interaction" data-library-organise aria-pressed="false" hidden>Modifier</button>
       <span class="pal-detail-nav-title">FICHE DU LIVRE</span>
       <div class="toolbar-group">
         <button type="button" class="round toolbar-action cursor-interaction" data-book-edit hidden aria-label="Modifier la fiche du livre" title="Modifier la fiche du livre" aria-expanded="false"><svg class="navigation-icon" width="24" height="24" viewbox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"></path><path d="m15 5 4 4"></path></svg></button>
@@ -309,6 +310,11 @@ html:has(#app-lecture[data-starting]):not(:has(#elp-connexion:not([hidden]))) bo
 </div>
         </div>
 <nav class="library-folder-path" data-library-folder-path aria-label="Chemin du dossier" hidden></nav>
+<div class="library-move-bar" data-library-move-bar hidden>
+  <button type="button" data-library-drop-here>Déposer dans ce dossier</button>
+  <button type="button" data-library-move-cancel>Annuler</button>
+  <p role="status" data-library-move-message></p>
+</div>
 <dialog class="library-popup" data-library-dialog="menu" aria-label="Organiser la bibliothèque"><button type="button" data-library-open="filters"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18M8 4v4m8 2v4m-5 2v4"/></svg> Filtrer</button><button type="button" data-library-open="sort"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4v16m-3-3 3 3 3-3M14 6h7m-7 5h5m-5 5h3"/></svg> Trier par</button></dialog>
 <dialog class="library-popup" data-library-dialog="sort" aria-labelledby="library-sort-title"><h2 id="library-sort-title">Trier par</h2>
 <button type="button" data-library-order="title" aria-pressed="false">Titre A–Z</button><button type="button" data-library-order="author" aria-pressed="false">Autrice ou auteur A–Z</button><button type="button" data-library-order="added" aria-pressed="false">Derniers ajouts</button><button type="button" data-library-order="release" aria-pressed="false">Date de sortie</button><button type="button" data-library-order="priority" aria-pressed="false">Priorité de lecture</button></dialog>

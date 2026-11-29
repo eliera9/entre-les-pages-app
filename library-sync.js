@@ -132,6 +132,7 @@ function createReadingStorage(excludedBooks) {
     }
     const saved = await submit(operation, file);
     await device.acknowledge(operation.requestId, saved.revision);
+    return saved.outcome;
   }
 
   function synchronize() {
@@ -154,9 +155,12 @@ function createReadingStorage(excludedBooks) {
         notify('synced');
         return;
       }
+      let arrangementConflict = false;
       for (const operation of pending) {
         if (suspended) return;
-        if ((await device.pending()).some(item => item.requestId === operation.requestId)) await send(operation);
+        if ((await device.pending()).some(item => item.requestId === operation.requestId) && await send(operation)) {
+          arrangementConflict = true;
+        }
       }
       if (pending.length) { remote = await snapshot(); void backend.tidy().catch(() => {}); }
       if (remote.account !== account) throw Object.assign(new Error('La session a changé.'), {status: 401});
@@ -165,6 +169,7 @@ function createReadingStorage(excludedBooks) {
       const changed = lastSnapshot !== remote.revision;
       lastSnapshot = remote.revision;
       notify('synced', changed ? await device.load() : undefined);
+      if (arrangementConflict) notify('arrangement-conflict');
     })().catch(error => {
       if (error.status === 401) remember(null);
       notify(networkUnavailable(error) ? 'offline' : 'pending');
@@ -176,6 +181,14 @@ function createReadingStorage(excludedBooks) {
   async function writeOnline(method, args) {
     const call = (type, id, value, file) => submit({type, id, value, requestId: crypto.randomUUID(), hasFile: Boolean(file)}, file);
     const [item, data, folderId] = args;
+    if (method === 'renameFolder' || method === 'moveBook') {
+      const rename = method === 'renameFolder';
+      const result = await call(rename ? 'folder-rename' : 'book-move', item,
+        rename ? {name: data, nameKey: folderId} : {from: data, to: folderId});
+      remoteOnly = await snapshot();
+      const updated = rename ? {folders: remoteOnly.folders} : {book: remoteOnly.books.find(book => book.id === item)};
+      return {...updated, outcome: result.outcome};
+    }
     if (method === 'createFolder') {
       if (remoteOnly.folders.some(folder => folder.parent === item.parent && folder.nameKey === item.nameKey)) {
         return {created: false, folders: remoteOnly.folders};
@@ -269,6 +282,8 @@ function createReadingStorage(excludedBooks) {
     removeBook: (...args) => write('removeBook', args),
     removeSelection: (selection, requestId) => write('removeSelection', [selection, requestId]),
     createFolder: (...args) => write('createFolder', args),
+    renameFolder: (...args) => write('renameFolder', args),
+    moveBook: (...args) => write('moveBook', args),
     putPreferences: preferences => remoteOnly ? Promise.resolve() : device.putPreferences(preferences),
     getReaderProfile: () => device?.loadMetadata('reader-profile') || Promise.resolve(null),
     putReaderProfile: value => device?.putMetadata('reader-profile',value) || Promise.resolve(),
