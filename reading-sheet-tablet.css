@@ -88,7 +88,6 @@
 }
 #bibliotheque-app .rs-columns {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
 #bibliotheque-app .rs-columns > :is(.rs-opinion,.rs-passage) {grid-column:1 / -1}
-#bibliotheque-app .rs-tablet:not([data-rs-wizard]) .rs-opinion {padding-block-end:58px}
 #bibliotheque-app .rs-tablet .rs-passage > .rs-passage-title {
   display:block;width:100%;margin:0 auto 12px;padding:3px 5px;
   text-align:center;overflow-wrap:anywhere;
@@ -102,8 +101,8 @@
 #bibliotheque-app .rs-card > h2 span::before,
 #bibliotheque-app .rs-card > h2 span::after {content:"";inline-size:24px;border-top:1px solid var(--rs-line)}
 #bibliotheque-app .rs-opinion {position:relative;min-height:180px}
-#bibliotheque-app .rs-opinion picture {position:absolute;right:12px;bottom:8px;width:54px;pointer-events:none}
-#bibliotheque-app .rs-opinion picture img {width:100%;height:auto}
+#bibliotheque-app .rs-opinion picture {position:absolute;right:12px;bottom:8px;width:var(--rs-ink-width);pointer-events:none}
+#bibliotheque-app .rs-opinion picture img {display:block;width:100%;height:auto}
 #bibliotheque-app .rs-card textarea {
   display:block;box-sizing:border-box;width:100%;padding:0;resize:none;overflow:hidden;
   color:var(--rs-ink);line-height:28px;
@@ -283,10 +282,13 @@
 }
 #bibliotheque-app [data-rs-wizard] .rs-opinion textarea {
   width:100%;padding-inline-end:60px;font-size:26px;
-  clip-path:polygon(0 0,100% 0,100% calc(100% - 3 * var(--rs-writing-line)),calc(100% - 58px) calc(100% - 3 * var(--rs-writing-line)),calc(100% - 58px) 100%,0 100%);
 }
-#bibliotheque-app [data-rs-wizard] .rs-opinion picture {width:50px;bottom:8px}
-#bibliotheque-app [data-rs-wizard] .rs-opinion picture img {display:block}
+/* La dernière ligne reste à 7 px minimum du haut de la plume. */
+#bibliotheque-app .rs-tablet .rs-card.rs-opinion {
+  --rs-ink-width:54px;
+  padding-block-end:calc(8px + 7px + var(--rs-ink-width) * 160 / 113);
+}
+#bibliotheque-app .rs-tablet[data-rs-wizard] .rs-opinion {--rs-ink-width:50px}
 #bibliotheque-app [data-rs-wizard] .rs-mood-group {gap:5px 6px}
 #bibliotheque-app [data-rs-wizard] .rs-mood {min-height:38px;font-size:15px}
 #bibliotheque-app [data-rs-wizard] .rs-columns:has(.rs-character:not([hidden])) {

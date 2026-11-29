@@ -1041,6 +1041,12 @@
 
 /* Le filet suit la largeur de la page et les boutons gardent leur retrait. */
 #app-lecture #bibliotheque-app[data-book-open]:has(.pal-detail-sheet-link) .library-main > .toolbar,
+#app-lecture #bibliotheque-app[data-tablet-reading-sheet] .rs-toolbar {
+  margin-inline: calc(-1 * var(--library-left)) calc(-1 * var(--library-right));
+  padding-inline: var(--library-left) var(--library-right);
+  border-block-end-color: var(--rule);
+}
+
 html[data-reading-sheet-fade]::view-transition {
   pointer-events:none;
 }
@@ -1048,12 +1054,6 @@ html[data-reading-sheet-fade]::view-transition-old(root),
 html[data-reading-sheet-fade]::view-transition-new(root) {
   animation-duration:160ms;
   animation-timing-function:ease-out;
-}
-
-#app-lecture #bibliotheque-app[data-tablet-reading-sheet] .rs-toolbar {
-  margin-inline: calc(-1 * var(--library-left)) calc(-1 * var(--library-right));
-  padding-inline: var(--library-left) var(--library-right);
-  border-block-end-color: var(--rule);
 }
 
 #bibliotheque-app[data-format="phone"] .pal-saved-detail
