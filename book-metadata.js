@@ -103,6 +103,8 @@
       } else if (["books.google.com","books.googleusercontent.com"].includes(u.hostname) && u.pathname === "/books/content"
           && /^[A-Za-z0-9_-]{4,64}$/.test(u.searchParams.get("id") || "")) {
         u.searchParams.delete("edge");
+      } else if (u.hostname === "catalogue.immateriel.fr") {
+        if (!/^\/resources\/[a-f0-9]{2}\/[a-f0-9]{2}\/[a-f0-9]{60}\.(?:jpe?g|png|webp)$/i.test(u.pathname)) return "";
       } else if (!["assets.hardcover.app","images.hardcover.app"].includes(u.hostname)) return "";
       return u.href;
     } catch { return ""; }
