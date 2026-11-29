@@ -51,7 +51,7 @@ html:has(#app-lecture[data-starting]):not(:has(#elp-connexion:not([hidden]))) bo
 <script defer src="./veille-parutions.js?v=decouverte-veille-4"></script>
 <link rel="stylesheet" href="./decouverte.css?v=decouverte-date-et-veille-1">
 <script defer src="./decouverte.js?v=decouverte-date-et-veille-1"></script>
-<script defer src="./app.js?v=bibliotheque-dossiers-en-place-1"></script>
+<script defer src="./app.js?v=bibliotheque-dossiers-livres-1"></script>
 <link rel="stylesheet" href="./mobile-surface.css?v=1">
 <script defer src="./mobile-surface.js?v=1"></script>
 </head>
@@ -343,7 +343,7 @@ html:has(#app-lecture[data-starting]):not(:has(#elp-connexion:not([hidden]))) bo
       </section>
       <section class="catalogue-books-section" id="catalogue-books-view" data-catalogue-panel="books" aria-labelledby="elp-preview-books-title">
         <h2 class="section-heading catalogue-zone-heading" id="elp-preview-books-title">
-          <button type="button" class="catalogue-section-toggle cursor-interaction" data-catalogue-section-toggle aria-expanded="true" aria-controls="elp-books-section-content"><span class="catalogue-filet" aria-hidden="true"></span><span>Mes livres</span><span class="catalogue-filet" aria-hidden="true"></span></button>
+          <button type="button" class="catalogue-section-toggle cursor-interaction" data-catalogue-section-toggle aria-expanded="true" aria-controls="elp-books-section-content"><span class="catalogue-filet" aria-hidden="true"></span><span data-catalogue-book-heading>Mes livres</span><span class="catalogue-filet" aria-hidden="true"></span></button>
         </h2>
         <div id="elp-books-section-content" class="catalogue-fold-panel">
           <div class="catalogue-fold-clip">

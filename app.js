@@ -1553,6 +1553,24 @@ async function activateLibrary(root) {
     return scope === 'priority' || scope === 'read-favorites';
   }
 
+  function libraryFolderIds() {
+    const childrenByParent = new Map();
+    for (const folder of folders) {
+      if (!childrenByParent.has(folder.parent)) childrenByParent.set(folder.parent, []);
+      childrenByParent.get(folder.parent).push(folder.id);
+    }
+    const visible = new Set();
+    const pending = [...libraryFolderRoots];
+    while (pending.length) {
+      for (const id of childrenByParent.get(pending.pop()) ?? []) {
+        if (visible.has(id)) continue;
+        visible.add(id);
+        pending.push(id);
+      }
+    }
+    return visible;
+  }
+
   function catalogueTitleText() {
     return currentFolder()?.name ?? (scope === 'genre' ? selectedGenre.name : libraryLists[scope]?.title ?? 'Ma bibliothèque');
   }
@@ -1599,6 +1617,9 @@ async function activateLibrary(root) {
   };
   let catalogueMode = 'overview';
   const folderEmpty = find('[data-collection-empty]');
+  const collectionsPanel = folderGrid.closest('[data-catalogue-panel]');
+  const booksPanel = catalogueOutput.closest('[data-catalogue-panel]');
+  const booksHeading = find('[data-catalogue-book-heading]');
   let folderRequest = 0;
   const folderArtwork = ['sagas', 'reread', 'favorites', 'short', 'new'];
   const sectionMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -1668,6 +1689,7 @@ async function activateLibrary(root) {
     const hasCollections = empty && folders.some(folder => folder.parent === folderParent());
     const effectiveMode = inCoverGallery() ? 'books' : inLibraryCatalogue() ? libraryDisplayMode() : empty && catalogueMode !== 'collections' ? 'books' : catalogueMode;
     const overview = effectiveMode === 'overview' && !searching;
+    const foldersWithBooks = inLibraryCatalogue() && effectiveMode === 'collections';
     if (inLibraryCatalogue()) updateLibrarySwitcher(effectiveMode);
     catalogueView.toggleAttribute('data-catalogue-list', redesigned);
     catalogueView.toggleAttribute('data-favorites-catalogue', favorites);
@@ -1683,8 +1705,9 @@ async function activateLibrary(root) {
     }
     for (const entry of catalogueSections) {
       const isBooks = entry.section.dataset.cataloguePanel === 'books';
-      entry.section.hidden = scope === 'sagas' || favorites || searching ? !isBooks : !overview && entry.section.dataset.cataloguePanel !== effectiveMode;
-      entry.heading.hidden = scope === 'sagas' || favorites ? empty || !isBooks : !(overview || (searching && isBooks && !empty));
+      entry.section.hidden = scope === 'sagas' || favorites || searching ? !isBooks : !overview && !foldersWithBooks && entry.section.dataset.cataloguePanel !== effectiveMode;
+      entry.heading.hidden = foldersWithBooks ? !isBooks && !currentFolder()
+        : scope === 'sagas' || favorites ? empty || !isBooks : !(overview || (searching && isBooks && !empty));
       entry.control.disabled = searching;
       if (!overview && !entry.section.hidden && entry.panel.inert) {
         setSectionExpanded(entry, true, false);
@@ -1701,7 +1724,8 @@ async function activateLibrary(root) {
 
   function selectCatalogueMode(mode) {
     catalogueMode = mode;
-    updateCatalogueMode();
+    if (inLibraryCatalogue()) renderContent();
+    else updateCatalogueMode();
     expandVisibleCatalogueSections();
   }
 
@@ -1796,7 +1820,6 @@ async function activateLibrary(root) {
       favoritesOnly = favorite;
     }
     selectCatalogueMode(showingBooks ? 'collections' : 'books');
-    if (gallery) renderContent();
     announce(showingBooks ? 'Vue Dossiers' : 'Vue Livres');
   });
 
@@ -2804,12 +2827,23 @@ async function activateLibrary(root) {
     }
     const searching = Boolean(catalogueSearch.value.trim());
     const catalogue = catalogues.get(scope);
-    const matching = filterBooks(true).filter(book => catalogueIncludes(book) && (!favoritesOnly || book.coupDeCoeur));
+    const foldersWithBooks = inLibraryCatalogue() && libraryDisplayMode() === 'collections';
+    const atLibraryRoot = foldersWithBooks && !currentFolder();
+    const placements = atLibraryRoot ? libraryFolderIds() : null;
+    const matching = filterBooks(true).filter(book => catalogueIncludes(book) &&
+      (!favoritesOnly || book.coupDeCoeur) && (!placements || !book.folderIds?.some(id => placements.has(id))));
     const redesigned = showingCatalogueList();
     const favorites = scope === 'favorites' && redesigned;
     const emptyList = redesigned && catalogueListIsEmpty();
     const hasFilters = countFilters(applied) > 0 || favoritesOnly;
-    const noResults = !emptyList && !matching.length && (searching || (hasFilters && books.some(catalogueIncludes)));
+    const hasVisibleFolders = foldersWithBooks && !folderGrid.hidden;
+    if (foldersWithBooks) {
+      collectionsPanel.hidden = !hasVisibleFolders;
+      booksPanel.hidden = hasVisibleFolders && !matching.length;
+    }
+    booksHeading.textContent = atLibraryRoot ? 'Livres sans dossier' : 'Mes livres';
+    const noResults = !emptyList && !matching.length && !hasVisibleFolders &&
+      (searching || (hasFilters && books.some(catalogueIncludes)));
     if (emptyList && !favorites) find('[data-catalogue-empty-description]').textContent = libraryLists[scope].emptyDescription;
     renderSearchEmpty(catalogueNoResults, noResults, searching, hasFilters);
     if (noResults) {
