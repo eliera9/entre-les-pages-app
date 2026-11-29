@@ -2461,6 +2461,26 @@ body { margin: 0; }
   flex: 1; min-inline-size: 0; margin: 0; inline-size: auto;
 }
 #app-lecture #bibliotheque-app .library-find-row input { min-inline-size: 0; }
+
+#app-lecture #bibliotheque-app .library-folder-path {
+  margin: 5px 0 14px; padding: 4px 3px; border-block-end: 1px solid var(--rule);
+  color: var(--ink); font: 400 clamp(14px, 2.25vw, 17px)/1.35 Baskervville, Georgia, serif;
+}
+#app-lecture #bibliotheque-app .library-path-list {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; list-style: none;
+  padding: 0; margin: 0;
+}
+#app-lecture #bibliotheque-app .library-path-list li {
+  display: flex; align-items: center; gap: 9px; max-inline-size: 100%; min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+#app-lecture #bibliotheque-app .library-path-link {
+  border: 0; padding: 0; min-block-size: 34px; background: transparent; color: inherit;
+  font: inherit; text-align: start; text-decoration: underline; text-underline-offset: 3px; cursor: pointer;
+}
+#app-lecture #bibliotheque-app .library-path-current { font-weight: 600; }
+#app-lecture #bibliotheque-app .library-path-divider { color: var(--muted); font-size: 1.2em; flex: none; }
+
 #app-lecture #bibliotheque-app .library-find-tools { display: flex; gap: 7px; }
 #app-lecture #bibliotheque-app .library-round {
   display: inline-grid; place-items: center; inline-size: 44px; block-size: 44px;
