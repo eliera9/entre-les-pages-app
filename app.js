@@ -1894,81 +1894,69 @@ async function activateLibrary(root) {
     return art;
   }
 
-  const openBook = 'M4 19q6-3 12 1 6-4 12-1v9q-6-2-12 1-6-3-12-1z M16 20v9';
-  const folderDrawings = [
-      'M8 14h18l-5 12H8q-3 0-2-3l5-9m-4 9h14m0 3 6-11 M16 15c2-3 5-4 6-7 1-4-3-5-5-1-2-5-7-3-5 1 1 2 3 3 4 7z M7 23c-4-4 2-6 8-7m3 4c6 0 5 5 10 6',
-      openBook+' M15 19v-6m0 3-4-3m4 2 4-4 M12 10c-3-2-1-6 2-4 2-2 5 0 4 2s-2 4-4 4z M15 5c-8-3-11 8-4 11-2-4-1-9 4-11',
-      'M7 6l13-2 4 19-13 3z M10 10l6-1m-5 5 5-1m-4 5 4-1 M29 16a5 5 0 1 1-10 0 5 5 0 0 1 10 0z m-2 4 4 5',
-      openBook+' M15 20c5-4-4-8 0-12l3-3 4 1 2 3-4 2m-4 5-7-5 3-6 5 3m2 5 6-1-2 4-4 1',
-      'M4 8q6-2 12 2 6-4 12-2v17q-6-1-12 2-6-3-12-2z M16 10v17 M7 11h5v5H7z M7 19h5m7-6 2-2 1 2 3 0-2 2 1 2-3-1-2 1 1-2z M20 21h5',
-      'M3 20l6-7 11 5-6 7-11-4z m0 2 11 5 5-6 M21 15h8v4q-1 5-4 5t-4-5z M29 16q4 0 4 2t-4 2 M24 12c-3-3 3-3 0-6 M26 12c-3-3 3-3 1-6'
-  ];
-
-  const folderDrawingNames = ['romance', 'romantasy', 'thriller', 'fantasy', 'manga', 'fiction contemporaine'];
-  const subgenreFolderIcons = {
-    5: 'heart', 6: 'trophy', 7: 'key-round', 8: 'hourglass', 9: 'moon-star',
-    10: 'sparkles', 11: 'orbit', 12: 'search', 13: 'ghost', 14: 'landmark',
-    15: 'coffee', 16: 'compass', 17: 'cloud-rain', 18: 'smile', 19: 'flame',
-    20: 'feather', 21: 'theater', 22: 'contact', 23: 'notebook-pen', 24: 'lightbulb',
-    25: 'fingerprint', 26: 'sprout', 27: 'globe',
+  // Position des illustrations dans l’atlas, de gauche à droite.
+  const folderInkIndex = new Map([
+    ['romantasy', 0], ['romance paranormale', 1], ['dark romance', 2], ['romance psychologique', 3],
+    ['dark academia', 4], ['romance sportive', 5], ['romance contemporaine', 6], ['romance universitaire', 7],
+    ['thriller', 8], ['romantic suspense', 9], ['romance', 10], ['fantasy', 11],
+    ['manga', 12], ['fiction contemporaine', 13], ['science-fiction', 14], ['horreur', 15],
+    ['fiction historique', 16], ['aventure', 17], ['poesie', 18], ['theatre', 19],
+    ['documentaire / non-fiction', 20], ['essai', 21], ['developpement personnel', 22], ['memoires / temoignage', 23],
+  ]);
+  const folderInkByFamily = {
+    5: 6, 6: 5, 7: 9, 8: 16, 9: 1, 10: 11, 11: 14, 12: 8, 13: 15,
+    14: 16, 15: 13, 16: 17, 17: 3, 18: 19, 19: 10, 20: 18, 21: 19,
+    22: 23, 23: 23, 24: 21, 25: 8, 26: 22, 27: 20,
   };
-  const subgenreFolderKeywords = [
-    [/hockey|football|basket|baseball|tennis|rugby|sport|boxe|patinage/, 'trophy'],
-    [/mer|maritim|pirat|ocean|naval/, 'anchor'],
-    [/medecin|medical|hopital/, 'stethoscope'],
-    [/judiciaire|juridique|legal/, 'scale'],
-    [/espion|conspiration|secret/, 'key-round'],
-    [/musique|rockstar|sl[aâ]m|spoken word/, 'music'],
-    [/voyage|exploration|expedition|geograph/, 'compass'],
-    [/guerre|militair|combat|sword/, 'swords'],
-    [/vampire|gothique|sorcier|sorciere|fantome|occulte/, 'moon-star'],
-    [/cosmi|spatial|space|planete/, 'orbit'],
-    [/technolog|cyberpunk|robot|intelligence artificielle/, 'cpu'],
-    [/nature|forest|foret|ecolog|solarpunk/, 'leaf'],
-    [/humour|comedi|satire|parodi/, 'smile'],
-    [/poe[mst]|sonnet|haiku|lyrique|vers libres/, 'feather'],
-    [/epoque|renaissance|victorien|regence|historique|antiquite/, 'hourglass'],
-    [/manga|bande dessinee|graphic novel/, 'panels-top-left'],
-    [/image|film|cinema|visuel/, 'film'],
-    [/artist|culture|peinture/, 'palette'],
-    [/politique|societe|social/, 'landmark'],
-    [/finance|economi|argent/, 'coins'],
-    [/famili|relation|parent|amour/, 'heart'],
-  ];
-  const subgenreArtByName = new Map(Object.entries(families).flatMap(([family, names]) =>
-    names.map(name => [key(name), subgenreFolderIcons[family]])));
-  for (const genre of genres) {
-    for (const name of genre.observed) {
-      const normalized = key(name);
-      if (!subgenreArtByName.has(normalized)) {
-        subgenreArtByName.set(normalized, subgenreFolderIcons[genre.groups[0]] ?? 'bookmark');
-      }
+  const folderInkByLabel = new Map();
+  for (const [family, names] of Object.entries(families)) {
+    for (const name of names) {
+      const label = key(name);
+      if (!folderInkByLabel.has(label)) folderInkByLabel.set(label, folderInkByFamily[family]);
     }
   }
-  for (const name of unassigned) {
-    if (!subgenreArtByName.has(key(name))) subgenreArtByName.set(key(name), 'bookmark');
+  for (const genre of genres) {
+    const drawing = folderInkByFamily[genre.groups[0]];
+    if (drawing === undefined) continue;
+    for (const name of [genre.name, ...genre.observed]) {
+      const label = key(name);
+      if (!folderInkByLabel.has(label)) folderInkByLabel.set(label, drawing);
+    }
   }
-  const genreArtByName = new Map(genres.map(genre => [key(genre.name), genre]));
+  const folderInkThemes = [
+    [/romance.*(?:academ|campus|universit|college)|campus novel/, 7],
+    [/dark academia|academie sombre|gothique/, 4],
+    [/romance.*psycholog/, 3],
+    [/hockey|football|tennis|basket|sport|rugby|boxe|patinage|baseball/, 5],
+    [/policier|thriller|mystere|enquete|true crime|serial killer/, 8],
+    [/espion|mafia|yakuza|bratva|cartel|crime organise|suspense/, 9],
+    [/vampire|loup-garou|fantome|paranormal|sorciere/, 1],
+    [/epouvante|fantastique|horreur|occult|hantise/, 15],
+    [/manga|bande dessinee|graphic novel|manhwa/, 12],
+    [/dystop|science[- ]fiction|cyberpunk|cosmi|spatial|space opera|robot|uchronie/, 14],
+    [/fantasy|dragon|ensorcel/, 11],
+    [/historique|antiquite|medieval|regence|renaissance|victorien|mondiale/, 16],
+    [/voyage|exploration|expedition|aventure|maritime|survie/, 17],
+    [/poesie|sonnet|slam|haiku|lyrique/, 18],
+    [/theatre|humour|comedie|satire|parodie/, 19],
+    [/science|technolog|philosophie|essai/, 21],
+    [/documentaire|non-fiction|nature|ecologie/, 20],
+    [/developpement personnel|confiance en soi|mindfulness/, 22],
+    [/biographie|memoire|temoignage|journal/, 23],
+    [/romance/, 10],
+  ];
 
   function folderMedallion(folder) {
     const name = key(folder.name);
-    const index = folderDrawingNames.indexOf(name);
+    const theme = folderInkThemes.find(([pattern]) => pattern.test(name))?.[1];
+    const index = folderInkIndex.get(name) ?? theme ?? folderInkByLabel.get(name) ?? 23;
     const art = el('span', 'folder-genre-art');
-    const bookBase = '<path class="folder-subgenre-pages" d="M16 34q5-2 10 1 5-3 10-1v6q-5-2-10 1-5-3-10-1z M26 35v6" stroke-width=".9"/>';
-    const drawing = index < 0 ? '' :
-      `<path transform="translate(12 11) scale(.87)" d="${folderDrawings[index]}" stroke-width="1.05"/>`;
-    const genre = genreArtByName.get(name);
-    const subgenre = subgenreArtByName.get(name) ??
-      (books.some(book => book.subgenres?.some(label => key(label) === name)) ? 'bookmark' : undefined);
-    const motif = subgenre && subgenreFolderKeywords.find(([pattern]) => pattern.test(name))?.[1];
-    art.innerHTML = `<svg class="folder-medallion" viewBox="0 0 52 52" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-      <path class="folder-medallion-ring" d="M16 46a22 22 0 1 1 20 0" stroke-width=".85"/>${drawing}${!drawing && !genre && subgenre ? bookBase : ''}
-    </svg>`;
-    if (!drawing) {
-      if (genre) art.append(createArt(genre));
-      else if (subgenre) art.append(icon(motif ?? subgenre));
-      else art.append(createFolderArt(folder));
-    }
+    art.innerHTML = '<svg class="folder-medallion" viewBox="0 0 52 52" fill="none" stroke="currentColor" stroke-linecap="round" aria-hidden="true"><path class="folder-medallion-ring" d="M16 46a22 22 0 1 1 20 0" stroke-width=".75"/></svg>';
+    const drawing = el('span', 'folder-literary-ink');
+    drawing.style.setProperty('--ink-x', `${(index % 6) * 20}%`);
+    drawing.style.setProperty('--ink-y', `${Math.floor(index / 6) * 100 / 3}%`);
+    drawing.setAttribute('aria-hidden', 'true');
+    art.append(drawing);
     return art;
   }
 
