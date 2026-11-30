@@ -117,7 +117,7 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
   sheetLink.className = 'pal-detail-sheet-link cursor-interaction';
   sheetLink.setAttribute('aria-controls','book-reading-sheet');
   sheetLink.innerHTML = '<svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 5h11a2 2 0 0 1 2 2v18H11a3 3 0 0 1-3-3V8a3 3 0 0 1 3-3Zm-3 16h16M13 5v16m3-10h4m-4 4h3"/><path d="M26.5 5v5m-2.5-2.5h5M5 22c-2.6 0-3.5 1.3-3.5 3.2 1.9.2 3.6-.6 4.3-2.4m19.5 3.3c.5-2 2.2-3 4-2.8-.4 2.1-2 3.6-4 3.7" opacity=".72"/></svg><span><span>Ma fiche</span> <span>de lecture</span></span>';
-  const detailModule = import('./promesse-form.js?v=fiches-ajustements-1');
+  const detailModule = import('./promesse-form.js?v=module-unique-1');
   function renderStatus() {
     const key = Object.keys(statuses).find(id => statuses[id][0] === book.status);
     const label = statuses[key]?.[1] || book.status || statuses.pile[1];
@@ -711,7 +711,11 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
     const position = 100 * number / Math.max(1,previewPages.length-1);
     chrome.style.setProperty('--curseur',position+'%');
     chrome.style.setProperty('--progress',position+'%');
-    const fraction = pages.printedTotal && /^\d+$/.test(row.number) ? Number(row.number)/pages.printedTotal : position/100;
+    // Sans numéros imprimés, le pourcentage suit le même calcul que la lecture (poids des sections), pas le rang de la vignette.
+    const weighted = pages.totalWeight && pages.before?.[row.position] != null;
+    const fraction = pages.printedTotal && /^\d+$/.test(row.number) ? Number(row.number)/pages.printedTotal
+      : weighted ? Math.min(1,(pages.before[row.position] + (row.position === index ? (pages.weights?.[index] || 1) * (pager.done || 0) : 0))/pages.totalWeight)
+      : position/100;
     setText('[data-reader-percent]',Math.round(fraction*100)+' %');
     setText('[data-reader-progress]',row.number ? row.label+' · Aperçu' : row.label);
     if (align && explorerMode === 'grid') {

@@ -1,6 +1,6 @@
 // Le dé de la pile et le questionnaire « Ta prochaine lecture ».
 // Validé slide par slide le 24 novembre (cahier des charges, zone 3).
-import {findPromesse, makeReadingArt} from "./promesse-form.js?v=promesse-litteraire-1";
+import {findPromesse, makeReadingArt} from "./promesse-form.js?v=module-unique-1";
 import {HUMEURS, EMOTIONS, DECORS, NOIRCEUR as DEGRES, SPICE as PIMENTS, normalizeHumeurs} from "./promesse.js?v=promesse-litteraire-1";
 
 const ART = name => `./art/questionnaire/${name}.webp`;

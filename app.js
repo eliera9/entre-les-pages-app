@@ -3923,7 +3923,7 @@ async function activateLibrary(root) {
   accDice?.addEventListener('click', async () => {
     try {
       if (!questionnaire) {
-        const module = await import('./questionnaire.js?v=quiz-carnet-1');
+        const module = await import('./questionnaire.js?v=liseuse-ensemble-1');
         questionnaire = module.mountQuestionnaire({
           host: root,
           books: () => books,
@@ -4165,9 +4165,15 @@ async function activateLibrary(root) {
     try {
       const {data, error} = await compteLecture.db.functions.invoke('catalogue', {body: {action: 'parutions', params: query}});
       if (!error && data?.series) {
+        // Une saga en échec garde ses tomes déjà connus, et la recherche est relancée dans 30 minutes au lieu de 12 heures.
+        const failed = Array.isArray(data.errors) && data.errors.length > 0;
+        if (failed && parutions?.series) {
+          for (const {name} of query.sagas) if (!(name in data.series) && parutions.series[name]) data.series[name] = parutions.series[name];
+        }
         parutions = data;
         parutionsRequestKey = key;
-        try { localStorage.setItem(PARU_KEY, JSON.stringify({at: Date.now(), key, data})); } catch {}
+        const at = failed ? Date.now() - 12 * 3600000 + 30 * 60000 : Date.now();
+        try { localStorage.setItem(PARU_KEY, JSON.stringify({at, key, data})); } catch {}
         if (!accueil.hidden) renderContent();
       }
     } catch {} finally { parutionsLoading = false; }

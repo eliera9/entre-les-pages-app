@@ -580,7 +580,7 @@ function mountAddBook(stage, {initialBook, engine, folderOptions, initialFolder,
     promesseForm.setVisible(pile);
     if (pile && currentBook) pendingPromesse=promesseForm.prefill(currentBook,prepareMetadata(currentBook));
   }
-  const analysisModule=import("./promesse-form.js?v=ruban-satine-1");
+  const analysisModule=import("./promesse-form.js?v=module-unique-1");
   const formReady=analysisModule.then(module=>{
     if (signal.aborted) return;
     promesseForm=module.mountPromesse(promesseSection,{signal,onPages(book,pages) {
