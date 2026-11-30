@@ -622,7 +622,7 @@
 #bibliotheque-app .reading-edp .delete-undo svg { flex:none; width:15px; height:15px; stroke-width:1.4; }
 #bibliotheque-app .reading-edp .delete-undo:hover { background:var(--undo-hover); }
 #bibliotheque-app .reading-edp .delete-undo:active { background:var(--undo-pressed); }
-#bibliotheque-app .reading-edp[data-has-undo="true"] .delete-status {
+#bibliotheque-app .reading-edp:is([data-has-undo="true"],[data-delete-mode="true"]) .delete-status {
   align-self:center; width:max-content; max-width:calc(100% - 24px); min-height:50px;
   margin:0 0 8px; padding:2px 7px 2px 13px; gap:9px; border:1px solid var(--undo-edge);
   border-radius:28px; background:var(--undo-surface); color:var(--undo-message); box-shadow:0 3px 10px var(--undo-shadow);
