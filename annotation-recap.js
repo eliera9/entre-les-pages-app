@@ -8,7 +8,7 @@ const annotationRecapTypes = new Map([
   ['symbol','Symboles'], ['bookmark','Marque-pages'],
 ]);
 
-function mountAnnotationRecap({dialog,book,rows,chapter,metadata,saveMetadata,jump,remove,onClosed}) {
+function mountAnnotationRecap({dialog,book,rows,chapter,metadata,saveMetadata,jump,remove,reperes,onClosed}) {
   const find = selector => dialog.querySelector(selector);
   const back = find('[data-recap-back]');
   const download = find('[data-recap-pdf]');
@@ -118,6 +118,106 @@ function mountAnnotationRecap({dialog,book,rows,chapter,metadata,saveMetadata,ju
     if (ok) showUndo('Annotation restaurée.',null);
     else showNotice(notice,'Restauration non enregistrée. Vérifie ta connexion.');
   });
+
+  // Onglet « Repères » : les repères du livre, rangés par type, à créer, renommer ou supprimer au calme.
+  const openTypes = new Set();
+  function repereView() {
+    if (!reperes) return [el('p','recap-status','Les repères ne sont pas disponibles.')];
+    const terms = normalize(query.value.trim());
+    const all = reperes.list().filter(item => !terms || normalize(item.name).includes(terms));
+    const nodes = [];
+    for (const {type,label,symbol} of reperes.types) {
+      const items = all.filter(item => item.type === type);
+      if (terms && !items.length) continue;
+      const section = el('details','recap-group recap-repere-type');
+      section.open = openTypes.has(type) || Boolean(items.length) || Boolean(terms);
+      section.addEventListener('toggle',() => { if (section.open) openTypes.add(type); else openTypes.delete(type); });
+      const summary = el('summary','');
+      summary.append(el('span','',label + (items.length ? ' · ' + items.length : '')),el('span','recap-chevron'));
+      section.append(summary);
+      const list = el('div','recap-repere-list');
+      for (const item of items) list.append(repereRow(item));
+      const add = button('Ajouter','recap-repere-add');
+      add.setAttribute('aria-label','Ajouter : ' + label.toLocaleLowerCase('fr'));
+      add.addEventListener('click',() => {
+        const form = inlineName('', 'Nom', async name => {
+          const created = await reperes.add(type,name);
+          if (!created) { showNotice(notice,'Ajout non enregistré. Vérifie ta connexion.'); return false; }
+          openTypes.add(type);
+          render();
+          showUndo('« ' + created.name + ' » ajouté.',null);
+          return true;
+        },() => form.replaceWith(add));
+        add.replaceWith(form);
+        form.querySelector('input').focus({preventScroll:true});
+      });
+      list.append(add);
+      section.append(list);
+      nodes.push(section);
+    }
+    if (!nodes.length) nodes.push(el('p','recap-status','Aucun repère ne correspond.'));
+    return nodes;
+  }
+  function inlineName(value,placeholder,onSave,onCancel) {
+    const form = el('form','recap-repere-form');
+    const field = el('input');
+    field.type = 'text';
+    field.value = value;
+    field.placeholder = placeholder;
+    field.setAttribute('aria-label',placeholder);
+    const ok = button('OK','recap-repere-ok');
+    ok.type = 'submit';
+    const cancel = button('Annuler','recap-repere-cancel');
+    cancel.addEventListener('click',onCancel);
+    field.addEventListener('keydown',event => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); onCancel(); } });
+    form.addEventListener('submit',async event => {
+      event.preventDefault();
+      if (!field.value.trim()) { field.focus(); return; }
+      ok.disabled = true;
+      if (!await onSave(field.value)) ok.disabled = false;
+    });
+    form.append(field,ok,cancel);
+    return form;
+  }
+  function repereRow(item) {
+    const row = el('div','recap-repere-row');
+    const name = el('span','recap-repere-name');
+    name.append(reperes.emblem(item.symbol),el('span','',item.name));
+    const uses = el('span','recap-repere-uses',item.uses ? item.uses + ' passage' + (item.uses > 1 ? 's' : '') : 'pas encore posé');
+    const actions = el('span','recap-repere-actions');
+    const rename = button('Renommer','recap-repere-link');
+    const removeButton = button('Supprimer','recap-repere-link');
+    actions.append(rename,removeButton);
+    row.append(name,uses,actions);
+    rename.addEventListener('click',() => {
+      const form = inlineName(item.name,'Nouveau nom',async value => {
+        const ok = await reperes.rename(item.id,value);
+        if (!ok) { showNotice(notice,'Changement non enregistré. Vérifie ta connexion.'); return false; }
+        render();
+        return true;
+      },() => form.replaceWith(row));
+      row.replaceWith(form);
+      const field = form.querySelector('input');
+      field.focus({preventScroll:true});
+      field.select();
+    });
+    removeButton.addEventListener('click',() => {
+      const ask = el('div','recap-remove-ask');
+      ask.append(el('p','',item.uses ? 'Supprimer « ' + item.name + ' » ? Il est posé sur ' + item.uses + ' passage' + (item.uses > 1 ? 's' : '') + ' ; leurs surlignages restent.' : 'Supprimer « ' + item.name + ' » ?'));
+      const yes = button('Supprimer','recap-ask-all'), no = button('Garder','recap-ask-keep');
+      no.addEventListener('click',() => ask.replaceWith(row));
+      yes.addEventListener('click',async () => {
+        yes.disabled = no.disabled = true;
+        if (!await reperes.remove(item.id)) { yes.disabled = no.disabled = false; showNotice(notice,'Suppression non enregistrée. Vérifie ta connexion.'); return; }
+        render();
+        showUndo('« ' + item.name + ' » supprimé.',null);
+      });
+      ask.append(yes,no);
+      row.replaceWith(ask);
+      no.focus({preventScroll:true});
+    });
+    return row;
+  }
 
   function card(row) {
     const node = el('article','recap-card');
@@ -255,6 +355,7 @@ function mountAnnotationRecap({dialog,book,rows,chapter,metadata,saveMetadata,ju
     clearSearch.hidden = !query.value;
     filterTrigger.classList.toggle('recap-active',activeFilters());
     for (const toggle of modes) toggle.setAttribute('aria-pressed',String(toggle.dataset.recapMode === mode));
+    if (mode === 'reperes') { results.hidden = true; groups.replaceChildren(...repereView()); return; }
     const grouped = mode === 'chapter' ? chapterGroups(visible,!filtered && Boolean(all.length)) : analysisGroups(visible);
     groups.replaceChildren(...(visible.length || (mode === 'analysis' && !filtered)
       ? grouped.filter(group => !filtered || group.rows.length || group.children?.some(child => child.rows.length))

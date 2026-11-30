@@ -2655,7 +2655,85 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,de
     }};
   }
 
-  const recap = mountAnnotationRecap({dialog:savedSection,book,rows:recapRows,chapter:recapChapter,
+  // Onglet « Repères » de la page Annotations (variante 4 choisie par Eli) : créer, renommer, supprimer les repères du livre.
+  function reloadCurrentPage() {
+    if (!current) return;
+    const entry = persisted[current.key] || {};
+    state.annotations = structuredClone(entry.annotations || []);
+    closeLinkMenu();
+    renderText();
+    renderFooter();
+    renderPageAnnotations();
+  }
+  function repereUses(id) {
+    snapshotPage();
+    return Object.values(persisted).reduce((total,entry) =>
+      total + (entry?.annotations || []).filter(item => item.kind === "tag" && item.repereId === id).length,0);
+  }
+  const repereManager = {
+    types:[...repereLabels].filter(([type]) => type !== "autre").map(([type,label]) => ({type,label,symbol:repereSymbols[type]})),
+    emblem:symbol => { const node = repereEmblem(symbol); queueMicrotask(paintRepereEmblems); return node; },
+    list:() => repereCatalog.map(repere => ({...repere,label:repere.custom || repereLabels.get(repere.type) || "Repère",uses:repereUses(repere.id)})),
+    async add(type,name) {
+      const clean = name.trim().replace(/\s+/g," ");
+      if (!clean) return null;
+      const existing = reperesForType(type,"").find(item => repereKey(item.name) === repereKey(clean));
+      if (existing) return existing;
+      const repere = {id:newId(),type,custom:"",name:clean,symbol:repereSymbols[type]};
+      repereCatalog.push(repere);
+      if (await enqueue({readerReperes:{[repere.id]:repere}},{quiet:true})) return repere;
+      repereCatalog.splice(repereCatalog.indexOf(repere),1);
+      return null;
+    },
+    async rename(id,name) {
+      const repere = findRepere(id), clean = name.trim().replace(/\s+/g," ");
+      if (!repere || !clean) return false;
+      snapshotPage();
+      const before = {name:repere.name,entries:{}};
+      const payload = {readerReperes:{},readerAnnotations:{}};
+      repere.name = clean;
+      payload.readerReperes[id] = repere;
+      for (const [key,entry] of Object.entries(persisted)) {
+        if (!entry?.annotations?.some(item => item.kind === "tag" && item.repereId === id)) continue;
+        before.entries[key] = structuredClone(entry);
+        entry.annotations = entry.annotations.map(item => item.kind === "tag" && item.repereId === id ? {...item,text:clean} : item);
+        payload.readerAnnotations[key] = entry;
+      }
+      reloadCurrentPage();
+      const saved = await enqueue(payload,{quiet:true});
+      if (!saved && !signal.aborted) {
+        repere.name = before.name;
+        Object.assign(persisted,before.entries);
+        reloadCurrentPage();
+      }
+      return saved;
+    },
+    async remove(id) {
+      const repere = findRepere(id);
+      if (!repere) return false;
+      snapshotPage();
+      const before = {};
+      const payload = {readerReperes:{[id]:null},readerAnnotations:{}};
+      for (const [key,entry] of Object.entries(persisted)) {
+        if (!entry?.annotations?.some(item => item.kind === "tag" && item.repereId === id)) continue;
+        before[key] = structuredClone(entry);
+        entry.annotations = entry.annotations.filter(item => !(item.kind === "tag" && item.repereId === id));
+        payload.readerAnnotations[key] = entry;
+      }
+      const index = repereCatalog.indexOf(repere);
+      repereCatalog.splice(index,1);
+      reloadCurrentPage();
+      const saved = await enqueue(payload,{quiet:true});
+      if (!saved && !signal.aborted) {
+        repereCatalog.splice(index,0,repere);
+        Object.assign(persisted,before);
+        reloadCurrentPage();
+      }
+      return saved;
+    }
+  };
+
+  const recap = mountAnnotationRecap({dialog:savedSection,book,rows:recapRows,chapter:recapChapter,reperes:repereManager,
     metadata:() => recapMetadata,jump:jumpFromRecap,remove:removeRecapRow,
     onClosed:focus => {syncChrome(); if (focus) fiche.focus({preventScroll:true});},
     saveMetadata:async changes => {
