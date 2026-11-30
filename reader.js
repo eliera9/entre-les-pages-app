@@ -36,10 +36,12 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,de
   let writeQueue = readerAnnotationWriteQueues.get(book.id)?.promise || Promise.resolve();
   const toolLabels = new Map(config.tools);
   toolLabels.set("crochet-en-marge","Crochet");
+  toolLabels.set("repere-tampon","Repère");
   const bookmarkNoteTypes = new Set(["note-de-page","note-de-chapitre"]);
   const contextualTools = new Set(["note-de-passage","passage-favori","citation",...bookmarkNoteTypes]);
   const railTools = config.tools.filter(([slug]) => !contextualTools.has(slug) && slug !== "etiquette-personnalisee");
   railTools.push(["crochet-en-marge","Crochet"]);
+  railTools.push(["repere-tampon","Repère"]);
   const toolButtons = new Map();
   const symbols = [
     ["♡","J’ai adoré ce passage"],["☺","Ça m’a fait rire"],["!","Ça m’a surprise"],
@@ -183,6 +185,7 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,de
     "marque-page":"M6 5h9v15l-4.5-3.4L6 20Z",
     "entourer-le-texte":"M10.8 4h.1M6.9 5h.1M4.2 7.8h.1M3.2 11.5h.1M4.2 15.3h.1M7 18.2h.1M10.8 19.2h.1M14.5 18.2h.1M17.3 15.3h.1M18.4 11.5h.1M7 12.3q1.8-2.2 3.4-.6t3.6-1.4",
     "crochet-en-marge":"M14 5H9q-2 0-2 2v10q0 2 2 2h5",
+    "repere-tampon":"M3.5 11.2V4.6a1.1 1.1 0 0 1 1.1-1.1h6.6l8.6 8.6a1.1 1.1 0 0 1 0 1.6l-6.5 6.5a1.1 1.1 0 0 1-1.6 0ZM7.8 7.8h.1",
     corbeille:"M4.5 8h12m-10.8 0 1 12h8l1-12M8 8V5h5v3m-4 3.3v5.4m3-5.4v5.4"
   };
   function toolbarArt(id) {
@@ -849,6 +852,13 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,de
     }
     if (!sheet.hidden) showSheet(false);
     if (view !== "reading") setView("reading");
+    if (slug !== "repere-tampon" && !stampPanel.hidden) closeStamp();
+    if (slug === "repere-tampon") {
+      setPending(null);
+      if (!stampPanel.hidden) { closeStamp(); announce("Tampon rangé."); }
+      else openStamp();
+      return;
+    }
     if (slug === "marque-page") {
       setPending(null);
       const key = bookmarkKey();
@@ -1384,8 +1394,148 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,de
     else showLinkMenu(highlight);
   });
 
+  // Tampon à repère (variante C choisie par Eli) : un repère choisi une fois, posé sur chaque passage sélectionné.
+  let stampRepere = null;
+  const passageMarkKinds = new Set(["highlight","underline","circle","bracket"]);
+  const stampPanel = document.createElement("div");
+  stampPanel.className = "stamp-panel";
+  stampPanel.dataset.stampPanel = "";
+  stampPanel.setAttribute("role","dialog");
+  stampPanel.setAttribute("aria-label","Tampon à repère");
+  stampPanel.hidden = true;
+  layout.append(stampPanel);
+
+  function placeStamp(active) {
+    const frame = layout.getBoundingClientRect();
+    stampPanel.toggleAttribute("data-active",active);
+    if (active) { stampPanel.style.top = ""; return; }
+    const nav = root.closest("[data-reader-surface]")?.querySelector(".commandes-lecture") || document.querySelector(".commandes-lecture");
+    const bottom = nav?.getBoundingClientRect().bottom ?? frame.top;
+    stampPanel.style.top = Math.max(8,bottom - frame.top + 6) + "px";
+  }
+
+  function stampPassage(operation,range) {
+    const repere = findRepere(operation.stamp);
+    if (!repere) return;
+    let mark = state.annotations.find(item => passageMarkKinds.has(item.kind) && item.range?.start === range.start && item.range?.end === range.end);
+    if (!mark) {
+      mark = {kind:"highlight",owner:"surligner",color:lastHighlight,range,id:newId()};
+      state.annotations.push(mark);
+    }
+    const already = state.annotations.some(item => item.kind === "tag" && item.repereId === repere.id &&
+      (item.highlightId === mark.id || (item.range?.start === range.start && item.range?.end === range.end)));
+    if (!already) {
+      state.annotations.push({id:newId(),kind:"tag",slug:"etiquette-personnalisee",text:repere.name,range,highlightId:mark.id,repereId:repere.id});
+      recordUse("repere-tampon");
+    }
+    persistPage({readerReperes:{[repere.id]:repere}});
+    clearSelection();
+    renderText();
+    renderFooter();
+    renderPageAnnotations();
+    if (recap.isOpen()) recap.render();
+    announce(already ? "« " + repere.name + " » est déjà sur ce passage." : "« " + repere.name + " » posé. Sélectionne un autre passage ou touche Terminer.");
+  }
+
+  function closeStamp() {
+    stampRepere = null;
+    stampPanel.hidden = true;
+    stampPanel.replaceChildren();
+    toolButtons.get("repere-tampon")?.setAttribute("aria-pressed","false");
+    if (pending?.stamp) setPending(null);
+  }
+
+  function armStamp(repere) {
+    stampRepere = repere;
+    const bar = document.createElement("div");
+    bar.className = "stamp-active";
+    const chip = button("","stamp-chip stamp-chip-on");
+    chip.append(repereEmblem(repere.symbol),span("",repere.name));
+    chip.setAttribute("aria-label","Changer de repère · " + repere.name);
+    chip.addEventListener("click",() => openStamp(true));
+    const hint = span("stamp-hint","Sélectionne les passages");
+    const done = button("Terminer","stamp-done");
+    done.addEventListener("click",() => { closeStamp(); announce("Tampon rangé."); });
+    bar.append(chip,hint,done);
+    stampPanel.replaceChildren(bar);
+    stampPanel.hidden = false;
+    placeStamp(true);
+    paintRepereEmblems();
+    setPending({kind:"highlight",owner:"repere-tampon",color:lastHighlight,stamp:repere.id});
+    assist.hidden = true;
+    toolButtons.get("repere-tampon")?.setAttribute("aria-pressed","true");
+    announce("Tampon « " + repere.name + " » actif. Sélectionne les passages à marquer.");
+  }
+
+  function openStamp(changing = false) {
+    if (!changing) closeStamp();
+    const box = document.createElement("div");
+    box.className = "stamp-choose";
+    const title = span("stamp-title","Quel repère poser ?");
+    const search = document.createElement("input");
+    search.type = "text";
+    search.className = "stamp-search";
+    search.placeholder = "Chercher ou ajouter…";
+    search.setAttribute("aria-label","Chercher ou ajouter un repère");
+    const list = document.createElement("div");
+    list.className = "stamp-list";
+    const close = button("","stamp-close");
+    close.setAttribute("aria-label","Fermer le tampon");
+    close.append(span("chevron right"));
+    close.addEventListener("click",() => { if (stampRepere) armStamp(stampRepere); else closeStamp(); });
+    function draw() {
+      const query = search.value.trim();
+      const found = repereCatalog.filter(item => !query || repereKey(item.name).includes(repereKey(query)));
+      list.replaceChildren(...found.map(item => {
+        const chip = button("","stamp-chip");
+        chip.append(repereEmblem(item.symbol),span("",item.name));
+        chip.setAttribute("aria-label",(item.custom || repereLabels.get(item.type) || "Repère") + " · " + item.name);
+        chip.addEventListener("click",() => armStamp(item));
+        return chip;
+      }));
+      if (query && !repereCatalog.some(item => repereKey(item.name) === repereKey(query))) {
+        const create = document.createElement("div");
+        create.className = "stamp-create";
+        create.append(span("stamp-create-label","Créer « " + query + " » comme :"));
+        for (const [type,label] of repereLabels) {
+          if (type === "autre") continue;
+          const choice = button("","stamp-chip");
+          choice.append(repereEmblem(repereSymbols[type]),span("",label));
+          choice.addEventListener("click",() => {
+            let repere = reperesForType(type,"").find(item => repereKey(item.name) === repereKey(query));
+            if (!repere) {
+              repere = {id:newId(),type,custom:"",name:query,symbol:repereSymbols[type]};
+              repereCatalog.push(repere);
+              persistPage({readerReperes:{[repere.id]:repere}});
+            }
+            armStamp(repere);
+          });
+          create.append(choice);
+        }
+        list.append(create);
+      } else if (!found.length) list.append(span("repere-empty","Tape un nom pour créer ton premier repère."));
+      paintRepereEmblems();
+    }
+    search.addEventListener("input",draw);
+    search.addEventListener("keydown",event => {
+      if (event.key === "Enter") { event.preventDefault(); list.querySelector(".stamp-chip")?.click(); }
+      if (event.key === "Escape") { event.preventDefault(); close.click(); }
+    });
+    const head = document.createElement("div");
+    head.className = "stamp-head";
+    head.append(title,close);
+    box.append(head,search,list);
+    stampPanel.replaceChildren(box);
+    stampPanel.hidden = false;
+    placeStamp(false);
+    toolButtons.get("repere-tampon")?.setAttribute("aria-pressed","true");
+    draw();
+    search.focus({preventScroll:true});
+  }
+
   function applyTextMark(operation,range) {
     if (deletionBusy || eraseMode) return;
+    if (operation.stamp) { stampPassage(operation,range); return; }
     let mark = annotationAt(operation.kind,range);
     const changed = !mark || mark.color !== operation.color || mark.line !== operation.line;
     if (mark) {
