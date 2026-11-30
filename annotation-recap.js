@@ -88,6 +88,37 @@ function mountAnnotationRecap({dialog,book,rows,chapter,metadata,saveMetadata,ju
     });
   }
 
+  // Bulle « supprimé · Annuler » de 3 s, comme dans la liseuse.
+  const undoToast = el('div','recap-undo');
+  undoToast.hidden = true;
+  const undoText = el('span','');
+  undoText.setAttribute('role','status');
+  const undoAction = button('Annuler','recap-undo-action');
+  const undoTimer = el('span','recap-undo-timer');
+  undoToast.append(undoText,undoAction,undoTimer);
+  dialog.append(undoToast);
+  let undoHandler = null, undoClock = 0;
+  function hideUndo() { clearTimeout(undoClock); undoToast.hidden = true; undoToast.removeAttribute('data-counting'); undoHandler = null; }
+  function showUndo(message,handler) {
+    hideUndo();
+    undoText.textContent = message;
+    undoHandler = handler;
+    undoAction.hidden = !handler;
+    undoToast.hidden = false;
+    void undoTimer.offsetWidth;
+    undoToast.setAttribute('data-counting','');
+    undoClock = setTimeout(hideUndo,3000);
+  }
+  undoAction.addEventListener('click',async () => {
+    const handler = undoHandler;
+    hideUndo();
+    if (!handler) return;
+    const ok = await handler();
+    render();
+    if (ok) showUndo('Annotation restaurée.',null);
+    else showNotice(notice,'Restauration non enregistrée. Vérifie ta connexion.');
+  });
+
   function card(row) {
     const node = el('article','recap-card');
     if (mode === 'analysis') node.append(el('p','recap-card-chapter',row.chapter));
@@ -108,43 +139,92 @@ function mountAnnotationRecap({dialog,book,rows,chapter,metadata,saveMetadata,ju
       block.append(el('span','recap-note-caption','Ma note'),el('p','',note));
       node.append(block);
     }
-    const actions = el('div','recap-card-actions');
     const classifyButton = button('Classer','recap-classify-action');
     classifyButton.setAttribute('aria-haspopup','dialog');
     classifyButton.addEventListener('click',() => openClassification(row));
-    if (remove) {
-      // Supprimer : une confirmation dans la carte, puis le passage et tout ce qui y est lié disparaissent.
-      const removeButton = button('Supprimer','recap-remove-action');
-      removeButton.setAttribute('aria-label','Supprimer · ' + (row.quote || row.label));
-      removeButton.addEventListener('click',() => {
-        const confirm = el('div','recap-remove-confirm');
-        confirm.setAttribute('role','group');
-        const linked = row.types.length > 1 ? ' et tout ce qui y est associé' : '';
-        confirm.append(el('p','',(row.quote ? 'Supprimer ce passage' : 'Supprimer ' + row.label.toLocaleLowerCase('fr')) + linked + ' ?'));
-        const yes = button('Supprimer','recap-remove-yes'), no = button('Garder','recap-remove-no');
-        no.addEventListener('click',() => {confirm.replaceWith(actions); removeButton.focus({preventScroll:true});});
-        yes.addEventListener('click',async () => {
-          yes.disabled = no.disabled = true;
-          const done = await remove(row);
-          if (!done) {
-            confirm.replaceChildren(el('p','','Suppression non enregistrée. Vérifie ta connexion et réessaie.'),no);
-            no.disabled = false;
-            no.textContent = 'Fermer';
-            return;
-          }
-          render();
-          showNotice(notice,'Annotation supprimée.');
-          setTimeout(() => { if (notice.textContent === 'Annotation supprimée.') showNotice(notice); },4000);
-        });
-        confirm.append(yes,no);
-        actions.replaceWith(confirm);
-        no.focus({preventScroll:true});
-      });
-      actions.append(removeButton);
+    node.append(classifyButton);
+    if (!remove) return node;
+    // Variante B choisie par Eli : glisser la carte vers la gauche pour la supprimer.
+    const swipe = el('div','recap-swipe');
+    const behind = el('div','recap-swipe-behind');
+    behind.setAttribute('aria-hidden','true');
+    behind.append(el('span','recap-swipe-icon'),el('span','','Supprimer'));
+    const track = el('div','recap-swipe-track');
+    track.append(behind,node);
+    swipe.append(track);
+    node.tabIndex = -1;
+    node.setAttribute('aria-keyshortcuts','Delete');
+    let start = null, dx = 0, swiped = false;
+    node.addEventListener('pointerdown',event => {
+      if (event.button !== 0 || swipe.dataset.asking != null) return;
+      start = {x:event.clientX,y:event.clientY,id:event.pointerId,locked:null};
+      dx = 0; swiped = false;
+    });
+    node.addEventListener('pointermove',event => {
+      if (!start || event.pointerId !== start.id) return;
+      const mx = event.clientX - start.x, my = event.clientY - start.y;
+      if (start.locked === null && Math.hypot(mx,my) > 8) {
+        start.locked = Math.abs(mx) > Math.abs(my) * 1.3 && mx < 0 ? 'x' : 'y';
+        if (start.locked === 'x') { node.setPointerCapture(event.pointerId); swipe.dataset.dragging = ''; }
+      }
+      if (start.locked !== 'x') return;
+      dx = Math.min(0,mx);
+      node.style.transform = `translateX(${dx}px)`;
+      swipe.toggleAttribute('data-armed',-dx > Math.min(110,node.offsetWidth * .35));
+    });
+    const settle = () => {
+      if (!start) return;
+      const commit = start.locked === 'x' && -dx > Math.min(110,node.offsetWidth * .35);
+      swiped = start.locked === 'x';
+      start = null;
+      delete swipe.dataset.dragging;
+      swipe.removeAttribute('data-armed');
+      if (commit) { node.style.transform = 'translateX(-100%)'; askOrRemove(); }
+      else node.style.transform = '';
+    };
+    node.addEventListener('pointerup',settle);
+    node.addEventListener('pointercancel',() => { if (start) { dx = 0; settle(); } });
+    node.addEventListener('click',event => { if (swiped) { event.stopPropagation(); event.preventDefault(); swiped = false; } },true);
+    node.addEventListener('keydown',event => {
+      if ((event.key === 'Delete' || event.key === 'Backspace') && swipe.dataset.asking == null) { event.preventDefault(); askOrRemove(); }
+    });
+    const markNames = {highlight:'le surlignage',underline:'le soulignement',circle:'le contour',bracket:'le crochet'};
+    function askOrRemove() {
+      const others = row.types.filter(type => type !== row.mark?.kind);
+      if (!row.mark || !others.length) { void commitRemoval(false); return; }
+      // Le passage porte d'autres annotations : on demande à chaque fois (choix d'Eli).
+      node.style.transform = '';
+      swipe.dataset.asking = '';
+      const ask = el('div','recap-remove-ask');
+      ask.setAttribute('role','group');
+      ask.setAttribute('aria-label','Que supprimer ?');
+      const names = others.map(type => annotationRecapTypes.get(type)?.replace(/s$/,'').toLocaleLowerCase('fr') || type);
+      ask.append(el('p','','Ce passage a aussi : ' + [...new Set(names)].join(', ') + '.'));
+      const onlyButton = button('Seulement ' + (markNames[row.mark.kind] || 'le trait'),'recap-ask-only');
+      const allButton = button('Tout le passage','recap-ask-all');
+      const keep = button('Garder','recap-ask-keep');
+      const close = () => { ask.remove(); delete swipe.dataset.asking; node.focus({preventScroll:true}); };
+      keep.addEventListener('click',close);
+      onlyButton.addEventListener('click',() => { close(); void commitRemoval(true); });
+      allButton.addEventListener('click',() => { close(); void commitRemoval(false); });
+      ask.append(onlyButton,allButton,keep);
+      swipe.append(ask);
+      onlyButton.focus({preventScroll:true});
     }
-    actions.append(classifyButton);
-    node.append(actions);
-    return node;
+    async function commitRemoval(only) {
+      node.style.transform = 'translateX(-100%)';
+      const result = await remove(row,{only});
+      if (!result?.saved) {
+        node.style.transform = '';
+        showNotice(notice,'Suppression non enregistrée. Vérifie ta connexion et réessaie.');
+        return;
+      }
+      showNotice(notice);
+      render();
+      const done = {highlight:'Surlignage supprimé.',underline:'Soulignement supprimé.',circle:'Contour supprimé.',bracket:'Crochet supprimé.'};
+      showUndo(only ? done[row.mark.kind] || 'Trait supprimé.' : 'Annotation supprimée.',result.undo);
+    }
+    return swipe;
   }
 
   function groupElement(group,{sub = false,filtered = false} = {}) {
@@ -373,6 +453,7 @@ function mountAnnotationRecap({dialog,book,rows,chapter,metadata,saveMetadata,ju
   download.addEventListener('click',() => {void exportPdf();});
 
   function close(focus = true) {
+    hideUndo();
     if (!dialog.open) return;
     for (const item of [filter,classify]) if (item.open) item.close();
     dialog.close(); onClosed(focus);

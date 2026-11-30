@@ -1978,7 +1978,10 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,de
       control.style.top = Math.max(0,rect.top - pageBounds.top - Math.max(0,44 - rect.height) / 2) + "px";
       control.style.width = Math.max(44,Math.min(rect.width,pageBounds.width)) + "px";
       control.style.height = Math.max(44,Math.min(rect.height,80)) + "px";
-      control.addEventListener("click",() => removeAnnotation(entry,true));
+      control.addEventListener("click",() => {
+        const rect = control.getBoundingClientRect();
+        chooseDeletion(rect.left + rect.width / 2,rect.top + rect.height / 2,entry,true);
+      });
       deleteTargets.append(control);
       if (focused === control.dataset.deleteTarget) control.focus({preventScroll:true});
     }
@@ -2073,6 +2076,46 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,de
     if (keyboard) (saved ? undoButton : deleteTool).focus({preventScroll:true});
   }
 
+  function applyOperation(operation,restore) {
+    if (operation.type !== "group") return changeDeletedAnnotation(operation,restore);
+    const parts = (restore ? [...operation.ops].reverse() : operation.ops).map(op => changeDeletedAnnotation(op,restore));
+    if (parts.some(part => !part)) return null;
+    return {readerAnnotations:Object.assign({},...parts.map(part => part.readerAnnotations || {}))};
+  }
+
+  async function removePassage(mark,linked,keyboard = false) {
+    if (!eraseMode || deletionBusy || !current) return;
+    snapshotPage();
+    deletionBusy = true;
+    closeDeleteChoice();
+    closeLinkMenu();
+    closeRibbonNotes();
+    const ops = [];
+    for (const entry of [...linked,mark]) {
+      const op = deletionOperation(entry);
+      if (!op || !changeDeletedAnnotation(op,false)) continue;
+      ops.push(op);
+    }
+    if (!ops.length) { deletionBusy = false; return; }
+    const first = ops.at(-1);
+    const operation = {...first,type:"group",ops,label:"Passage"};
+    undoStack.push(operation);
+    deleteMessage = "Passage supprimé.";
+    refreshAfterDeletion();
+    const saved = await enqueue({readerAnnotations:{[current.key]:persisted[current.key]}},{quiet:true});
+    if (signal.aborted) { deletionBusy = false; return; }
+    if (!saved) {
+      applyOperation(operation,true);
+      const index = undoStack.indexOf(operation);
+      if (index >= 0) undoStack.splice(index,1);
+      deleteMessage = "Suppression non enregistrée. L’annotation a été restaurée.";
+    }
+    deletionBusy = false;
+    refreshAfterDeletion();
+    announce(deleteMessage);
+    if (keyboard) (saved ? undoButton : deleteTool).focus({preventScroll:true});
+  }
+
   async function undoDeletion() {
     const operation = undoStack.at(-1);
     if (!operation || deletionBusy) return;
@@ -2084,7 +2127,7 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,de
     closeDeleteChoice();
     closeLinkMenu();
     closeRibbonNotes();
-    const payload = changeDeletedAnnotation(operation,true);
+    const payload = applyOperation(operation,true);
     if (!payload) { deletionBusy = false; return; }
     deleteMessage = operation.label + " restauré.";
     refreshAfterDeletion();
@@ -2093,7 +2136,7 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,de
     if (saved) {
       undoStack.pop();
     } else {
-      changeDeletedAnnotation(operation,false);
+      applyOperation(operation,false);
       deleteMessage = "Restauration non enregistrée. Tu peux réessayer avec Annuler.";
     }
     if (operation.type === "bookmark") bookmarkOverrides.delete(operation.key);
@@ -2110,17 +2153,54 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,de
     }
   }
 
-  function chooseDeletion(x,y) {
+  const passageMarks = new Set(["highlight","underline","circle","bracket"]);
+  function passageOf(entry) {
+    // Les annotations rattachées au même passage qu'un trait : repère, note, favori, citation, symbole lié…
+    if (entry.type !== "annotation" || !passageMarks.has(entry.item.kind) || !entry.item.range) return [];
+    const {start,end} = entry.item.range;
+    return annotationGeometry.filter(other => other !== entry && other.type === "annotation" &&
+      (other.item.highlightId === entry.id || (other.item.range?.start === start && other.item.range?.end === end && !passageMarks.has(other.item.kind))));
+  }
+  function chooseDeletion(x,y,forced = null,keyboard = false) {
     if (deletionBusy) return;
     renderDecorations();
-    const candidates = annotationGeometry.map(entry => ({entry,distance:Math.min(...entry.rectangles.map(rect =>
+    const candidates = forced ? [] : annotationGeometry.map(entry => ({entry,distance:Math.min(...entry.rectangles.map(rect =>
       Math.hypot(Math.max(rect.left - x,0,x - rect.right),Math.max(rect.top - y,0,y - rect.bottom))))}))
       .filter(result => result.distance <= 12).sort((a,b) => a.distance - b.distance);
     const closest = candidates[0]?.distance;
-    const selected = candidates.filter(result => result.distance <= (closest === 0 ? 0 : closest + 3)).map(result => result.entry);
+    let selected = forced ? [annotationGeometry.find(entry => entry.id === forced.id) || forced]
+      : candidates.filter(result => result.distance <= (closest === 0 ? 0 : closest + 3)).map(result => result.entry);
     closeDeleteChoice();
     if (!selected.length) return;
-    if (selected.length === 1) { removeAnnotation(selected[0]); return; }
+    // Choix d'Eli : si le passage porte d'autres annotations, on demande « Seulement le trait » ou « Tout le passage ».
+    const mark = selected.find(entry => passageOf(entry).length);
+    if (mark) {
+      const linked = passageOf(mark);
+      const names = {highlight:"le surlignage",underline:"le soulignement",circle:"le contour",bracket:"le crochet"};
+      const question = document.createElement("p");
+      question.className = "delete-choice-question";
+      question.textContent = "Ce passage a aussi : " + [...new Set(linked.map(entry => entry.label.toLocaleLowerCase("fr")))].join(", ") + ".";
+      const only = button("Seulement " + (names[mark.item.kind] || "le trait"),"delete-choice-button");
+      only.addEventListener("click",() => removeAnnotation(mark,keyboard));
+      const everything = button("Tout le passage","delete-choice-button delete-choice-all");
+      everything.addEventListener("click",() => removePassage(mark,linked,keyboard));
+      deleteChoice.append(question,only,everything);
+      selected = selected.filter(entry => entry !== mark && !linked.includes(entry));
+      for (const entry of selected) {
+        const description = entry.item.text || (entry.item.range ? quoteFor(entry.item.range) : "");
+        const choice = button(entry.label + (description ? " · " + description.slice(0,48) : ""),"delete-choice-button");
+        choice.addEventListener("click",() => removeAnnotation(entry,keyboard));
+        deleteChoice.append(choice);
+      }
+      deleteChoice.hidden = false;
+      const bounds = page.getBoundingClientRect();
+      deleteChoice.style.left = Math.max(8,Math.min(x - bounds.left - 20,bounds.width - deleteChoice.offsetWidth - 8)) + "px";
+      deleteChoice.style.top = Math.max(8,Math.min(y - bounds.top + 6,bounds.height - deleteChoice.offsetHeight - 8)) + "px";
+      only.focus({preventScroll:true});
+      announce("Ce passage porte d’autres annotations. Choisis ce que tu veux supprimer.");
+      return;
+    }
+    if (selected.length === 1) { removeAnnotation(selected[0],keyboard); return; }
     for (const entry of selected) {
       const description = entry.item.text || (entry.item.range ? quoteFor(entry.item.range) : "");
       const choice = button(entry.label + (description ? " · " + description.slice(0,48) : ""),"delete-choice-button");
@@ -2330,20 +2410,24 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,de
   }
 
   // Supprime depuis le récapitulatif un passage et tout ce qui y est rattaché (repère, note, citation, symbole…).
-  async function removeRecapRow(row) {
-    if (!current || deletionBusy || !row.members?.length) return false;
+  // Supprime depuis le récapitulatif : tout le passage, ou seulement son trait (les autres annotations restent, détachées).
+  // Renvoie {saved, undo} ; undo remet exactement l'état d'avant.
+  async function removeRecapRow(row,{only = false} = {}) {
+    if (!current || deletionBusy || !row.members?.length) return {saved:false};
     snapshotPage();
+    const mark = row.mark;
+    const members = only && mark ? row.members.filter(({item}) => item.id === mark.id) : row.members;
     const before = {}, payload = {readerAnnotations:{}}, bookmarks = {};
-    for (const {key,item,source} of row.members) {
-      if (source === 'bookmark') { bookmarks[item.bookmarkKey] = true; continue; }
-      before[key] ??= structuredClone(persisted[key]);
+    for (const {key,item,source} of members) {
+      if (source === 'bookmark') { bookmarks[item.bookmarkKey] = bookmarkValue(item.bookmarkKey); continue; }
+      if (!(key in before)) before[key] = structuredClone(persisted[key]);
       const entry = persisted[key] ||= {};
       if (source === 'note') entry.note = null;
       else {
-        const list = entry[source] ||= [];
-        const removed = list.filter(candidate => candidate.id === item.id).map(candidate => candidate.id);
-        entry[source] = list.filter(candidate => candidate.id !== item.id);
-        if (source === 'annotations') entry.annotations = entry.annotations.filter(candidate => !removed.includes(candidate.highlightId));
+        entry[source] = (entry[source] || []).filter(candidate => candidate.id !== item.id);
+        if (source === 'annotations') entry.annotations = only
+          ? entry.annotations.map(candidate => candidate.highlightId === item.id ? {...candidate,highlightId:null} : candidate)
+          : entry.annotations.filter(candidate => candidate.highlightId !== item.id);
       }
       payload.readerAnnotations[key] = entry;
     }
@@ -2360,17 +2444,31 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,de
       closeLinkMenu();
       refreshAfterDeletion();
     };
-    reload();
-    const saved = await enqueue(payload,{quiet:true});
-    if (signal.aborted) return saved;
-    if (!saved) {
+    const restore = () => {
       for (const [key,value] of Object.entries(before)) {
-        if (value === undefined) delete persisted[key]; else persisted[key] = value;
+        if (value === undefined) delete persisted[key]; else persisted[key] = structuredClone(value);
       }
       for (const key of Object.keys(bookmarks)) bookmarkOverrides.delete(key);
       reload();
-    }
-    return saved;
+    };
+    reload();
+    const saved = await enqueue(payload,{quiet:true});
+    if (signal.aborted) return {saved};
+    if (!saved) { restore(); return {saved}; }
+    return {saved,undo:async () => {
+      restore();
+      const back = {readerAnnotations:Object.fromEntries(Object.keys(before).map(key => [key,persisted[key] || {annotations:[],placement:[],note:null}]))};
+      for (const [key,value] of Object.entries(bookmarks)) {
+        (back.bookmarkMap ||= {})[key] = value ? true : null;
+        bookmarkOverrides.set(key,Boolean(value));
+      }
+      const ok = await enqueue(back,{quiet:true});
+      if (!ok && !signal.aborted) {
+        for (const key of Object.keys(before)) persisted[key] = payload.readerAnnotations[key];
+        reload();
+      }
+      return ok;
+    }};
   }
 
   const recap = mountAnnotationRecap({dialog:savedSection,book,rows:recapRows,chapter:recapChapter,
