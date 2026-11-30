@@ -1016,6 +1016,21 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
     if (document.fullscreenElement === reader) document.exitFullscreen().catch(() => {});
   }
   on(reader,'click',requestReaderFullscreen);
+  // Bouton « fiche du livre » de la liseuse (variante D choisie par Eli) : couverture et titre, à côté du chevron.
+  const readerBook = q('[data-reader-book]');
+  function labelReaderBook() {
+    const cover = q('[data-reader-book-cover]');
+    cover.hidden = !book.coverData;
+    if (book.coverData && cover.src !== book.coverData) cover.src = book.coverData;
+    q('[data-reader-book-placeholder]').hidden = Boolean(book.coverData);
+    q('[data-reader-book-title]').textContent = book.title || 'Fiche du livre';
+    readerBook.setAttribute('aria-label','Ouvrir la fiche du livre · ' + (book.title || ''));
+  }
+  labelReaderBook();
+  on(readerBook,'click',() => {
+    if (explorerMode) closeExplorer();
+    showBookDetails();
+  });
   on(readerExit,'click',() => {
     if (explorerMode) {closeExplorer();focus(viewport);}
     else closeReader();
