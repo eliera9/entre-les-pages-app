@@ -203,6 +203,25 @@
   #bibliotheque-app .reading-edp .repere-option .repere-option-label { flex:1; min-width:0; overflow-wrap:anywhere; }
   #bibliotheque-app .reading-edp .repere-option[aria-pressed="true"] { background:var(--tile); }
   #bibliotheque-app .reading-edp .repere-option .entry-check { flex:0 0 10px; color:var(--accent); }
+  #bibliotheque-app .reading-edp .link-actions[data-repere-wide] { width:min(320px,calc(100% - 8px)); }
+  #bibliotheque-app .reading-edp .repere-options[data-layout] { border:0; max-height:none; overflow:visible; padding:0 0 4px; }
+  #bibliotheque-app .reading-edp .repere-options[data-layout="grid"] { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:2px; }
+  #bibliotheque-app .reading-edp .repere-options[data-layout="grid"] .repere-option {
+    flex-direction:column; justify-content:center; gap:4px; min-height:56px; padding:6px 2px; border:0; border-radius:6px; text-align:center; font-size:12px;
+  }
+  #bibliotheque-app .reading-edp .repere-options[data-layout="grid"] .repere-option-label { flex:none; white-space:nowrap; font-size:11.5px; letter-spacing:-.01em; }
+  #bibliotheque-app .reading-edp .repere-options[data-layout] .entry-check { display:none; }
+  #bibliotheque-app .reading-edp .repere-options[data-layout="chips"] { display:flex; flex-wrap:wrap; gap:6px; padding-top:6px; max-height:150px; overflow:auto; }
+  #bibliotheque-app .reading-edp .repere-options[data-layout="chips"] .repere-option {
+    width:auto; min-height:36px; padding:4px 11px; gap:5px; border:1px solid var(--edge); border-radius:18px; font-size:13px;
+  }
+  #bibliotheque-app .reading-edp .repere-options[data-layout="chips"] .repere-option[aria-pressed="true"] { background:var(--tile); border-color:var(--accent); }
+  #bibliotheque-app .reading-edp .repere-options[data-layout="chips"] .repere-option[data-create] {
+    width:100%; justify-content:flex-start; border:0; border-radius:4px; color:var(--accent); font-weight:500; padding-inline:2px;
+  }
+  #bibliotheque-app .reading-edp .repere-empty { font:400 12px/1.35 var(--ui); color:var(--color-meta); padding:6px 2px; }
+  #bibliotheque-app .reading-edp .repere-fields input[data-repere-name] { border-block-end:1px solid var(--edge); min-height:40px; outline:0; }
+  #bibliotheque-app .reading-edp .repere-fields input[data-repere-name]:focus-visible { border-block-end-color:var(--accent); box-shadow:0 1px 0 var(--accent); }
   #bibliotheque-app .reading-edp .link-entry textarea {
     min-height:32px; max-height:102px; align-self:center; font-family:var(--serif); resize:none; overflow-wrap:anywhere;
   }

@@ -255,6 +255,7 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,de
   let repereType = "";
   let repereChoice = "";
   let matchingReperes = [];
+  let pickedRepere = false;
   const repereSymbols = {
     personnage:"♙",decor:"map-pin",indice:"⌕",objet:"key-round",
     evenement:"✧",relation:"♡",autre:"etiquette-personnalisee"
@@ -953,7 +954,7 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,de
     const anchor = flip ? above : below;
     const middle = (anchor.left + anchor.right) / 2;
     const gutter = marginReperes.hidden ? 0 : marginReperes.getBoundingClientRect().width;
-    const x = Math.min(area.right - width - 5,Math.max(area.left + gutter + 5,middle - width / 2));
+    const x = Math.max(frame.left + 4,Math.min(area.right - width - 5,Math.max(area.left + gutter + 5,middle - width / 2)));
     const tip = Math.max(8,Math.min(middle - x - 4,width - 15));
     linkMenu.toggleAttribute("data-above",flip);
     linkMenu.style.setProperty("--link-x",x - frame.left + "px");
@@ -1032,11 +1033,11 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,de
     const {type,custom,choice} = readRepereForm();
     if (!type) return "type";
     if (type === "autre" && !custom) return "custom";
-    return choice === "new" ? "name" : "choice";
+    return "choice";
   }
 
   function repereField() {
-    if (repereStep === "name") return repereName;
+    if (repereStep === "name" || repereStep === "choice") return repereName;
     if (repereStep === "custom") return repereCustom;
     return repereTrigger;
   }
@@ -1068,7 +1069,7 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,de
     const caption = choosingType ? "Type de repère" : "Choisir un repère";
     const selected = choosingType ? repereType : repereChoice;
     let name = "";
-    for (const option of repereOptions.children) {
+    for (const option of repereOptions.querySelectorAll("[data-repere-value]")) {
       const isSelected = option.dataset.repereValue === selected;
       option.setAttribute("aria-pressed",String(isSelected));
       option.querySelector(".entry-check").hidden = !isSelected;
@@ -1080,12 +1081,17 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,de
 
   function updateReperePicker() {
     const choosingType = repereStep === "type";
-    const options = choosingType ? [...repereLabels] :
-      [...matchingReperes.map(repere => [repere.id,repere.name,repere.symbol]),["new","Créer un repère…"]];
+    const query = repereName.value.trim();
+    const found = matchingReperes.filter(repere => !query || repereKey(repere.name).includes(repereKey(query)));
+    const exact = matchingReperes.some(repere => repereKey(repere.name) === repereKey(query));
+    const options = choosingType ? [...repereLabels].map(([value,label]) => [value,label === "Autre type…" ? "Autre" : label,repereSymbols[value]]) :
+      [...found.map(repere => [repere.id,repere.name,repere.symbol]),...(query && !exact ? [["new","Créer « " + query + " »"]] : [])];
     repereOptions.setAttribute("aria-label",choosingType ? "Types de repère" : "Repères du livre");
+    repereOptions.dataset.layout = choosingType ? "grid" : "chips";
     repereOptions.replaceChildren(...options.map(([value,label,symbol]) => {
       const option = button("","repere-option");
       option.dataset.repereValue = value;
+      if (value === "new" && !choosingType) option.dataset.create = "";
       const check = span("entry-check");
       check.setAttribute("aria-hidden","true");
       const title = span("repere-option-label",label);
@@ -1100,23 +1106,38 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,de
           setRepereStep(stepAfterType(),true);
         } else {
           repereChoice = value;
-          if (value === "new") setRepereStep("name",true);
-          else showRepereSelection();
+          rememberLinkDraft();
+          pickedRepere = true;
+          linkEntry.requestSubmit();
+          return;
         }
         rememberLinkDraft();
       });
       return option;
     }));
+    if (!choosingType && !options.length) {
+      const empty = span("repere-empty",matchingReperes.length ? "Aucun repère à ce nom." : "Tape un nom pour créer ton premier repère de ce type.");
+      repereOptions.append(empty);
+    }
     showRepereSelection();
-    if (!choosingType) paintRepereEmblems();
+    paintRepereEmblems();
   }
 
   function setRepereStep(step,focus = false) {
     repereStep = step;
-    setRepereOptionsOpen(false);
+    // Variante A + recherche (choix d'Eli) : les types en icônes, puis « Chercher ou ajouter… » au-dessus des repères du type.
     reperePicker.hidden = step !== "type" && step !== "choice";
+    reperePicker.dataset.step = step;
+    repereTrigger.hidden = true;
+    setRepereOptionsOpen(!reperePicker.hidden);
     repereCustom.hidden = step !== "custom";
-    repereName.hidden = step !== "name";
+    repereName.hidden = step !== "name" && step !== "choice";
+    if (step === "choice") {
+      repereName.placeholder = "Chercher ou ajouter…";
+      repereName.setAttribute("aria-label","Chercher ou ajouter : " + (repereLabels.get(repereType) || "repère").toLocaleLowerCase("fr"));
+      reperePicker.before(repereName);
+    }
+    linkMenu.toggleAttribute("data-repere-wide",step === "type" || step === "choice");
     if (!reperePicker.hidden) updateReperePicker();
     linkBack.setAttribute("aria-label",step === "type" ? "Retour aux quatre actions" : "Revenir au choix précédent");
     if (focus) repereField().focus({preventScroll:true});
@@ -1149,6 +1170,8 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,de
       } else if (repereStep === "custom") {
         mode = "next";
         linkSave.disabled = !custom;
+      } else if (repereStep === "choice") {
+        linkSave.disabled = !ready || !(name || findRepere(choice));
       } else {
         linkSave.disabled = !ready || !(repereStep === "name" ? name : findRepere(choice));
       }
@@ -1202,7 +1225,10 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,de
   }
 
   inlineNote.addEventListener("input",rememberLinkDraft);
-  repereName.addEventListener("input",rememberLinkDraft);
+  repereName.addEventListener("input",() => {
+    if (repereStep === "choice") { repereChoice = ""; updateReperePicker(); }
+    rememberLinkDraft();
+  });
   repereCustom.addEventListener("input",() => {
     renderRepereChoices();
     rememberLinkDraft();
@@ -1240,6 +1266,7 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,de
   linkBack.addEventListener("click",() => {
     if (!activeLinkEntry) return;
     if (activeLinkEntry.kind === "tag" && repereStep !== "type") {
+      repereName.value = "";
       if (repereStep === "name" && matchingReperes.length) {
         repereChoice = "";
         setRepereStep("choice",true);
@@ -1271,6 +1298,13 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,de
     let text = inlineNote.value.trim();
     let repereId;
     if (kind === "tag") {
+      if (repereStep === "choice" && !pickedRepere) {
+        const query = repereName.value.trim();
+        const match = matchingReperes.find(item => repereKey(item.name) === repereKey(query)) ||
+          (query ? matchingReperes.find(item => repereKey(item.name).includes(repereKey(query))) : null);
+        repereChoice = match ? match.id : query ? "new" : repereChoice;
+      }
+      pickedRepere = false;
       const {type,custom,choice,name} = readRepereForm();
       let repere = findRepere(choice);
       if (choice === "new") {
