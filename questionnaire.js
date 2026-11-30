@@ -1,7 +1,7 @@
 // Le dé de la pile et le questionnaire « Ta prochaine lecture ».
 // Validé slide par slide le 24 novembre (cahier des charges, zone 3).
 import {findPromesse, makeReadingArt} from "./promesse-form.js?v=promesse-litteraire-1";
-import {HUMEURS, EMOTIONS, DECORS, normalizeHumeurs} from "./promesse.js?v=promesse-litteraire-1";
+import {HUMEURS, EMOTIONS, DECORS, NOIRCEUR as DEGRES, SPICE as PIMENTS, normalizeHumeurs} from "./promesse.js?v=promesse-litteraire-1";
 
 const ART = name => `./art/questionnaire/${name}.webp`;
 const DAY = 86400000;
@@ -135,11 +135,17 @@ export function mountQuestionnaire({host, books, cover, openBook, startBook, sav
     {key: "temps", text: "Ce livre, tu le lis en…", weight: 1, kind: "frise", surprise: true},
     {key: "noirceur", text: "Ta lecture, tu la veux plutôt…", weight: 2, kind: "noirceur"},
     {key: "spice", text: "Ta romance, tu la veux plutôt…", weight: 1, kind: "spice",
-      visible: () => (state.answers.genres || []).some(name => ROMANCE.test(name))},
+      visible: () => wantsRomance(state.answers)},
     {key: "saga", text: "Ce soir, tu as envie de…", weight: 1, kind: "saga", surprise: true},
     {key: "pal", text: "Ce soir, tu sors de ta PAL…", weight: 1, kind: "pal", visible: () => pile().some(addedAt)},
   ];
-  const slides = () => SLIDES.filter(slide => !slide.visible || slide.visible());
+  let tablet = false;
+  const wantsRomance = answers => tablet
+    ? (answers.humeur || []).some(id => id === "romantique" || id === "sensuelle")
+    : (answers.genres || []).some(name => ROMANCE.test(name));
+  const slides = () => SLIDES.filter(slide =>
+    (!tablet || !["tropes", "genres"].includes(slide.key)) && (!slide.visible || slide.visible())
+  );
 
   function countValues(list, pick) {
     const counts = new Map();
@@ -182,9 +188,12 @@ export function mountQuestionnaire({host, books, cover, openBook, startBook, sav
     if (answers.temps?.length) {
       const limit = Math.max(...answers.temps.map(id => TEMPS.find(item => item[0] === id)?.[4] || 0));
       const pages = Number(promesse.pages);
-      add(1, limit === Infinity || (pages > 0 && pages <= limit));
+      add(1, limit === Infinity || (pages > 0 && (tablet && limit === 300 ? pages < limit : pages <= limit)));
     }
-    if (answers.noirceur != null) add(2, promesse.noirceur != null && promesse.noirceur <= NOIRCEUR[answers.noirceur][3]);
+    if (answers.noirceur != null) {
+      const limit = tablet ? answers.noirceur : NOIRCEUR[answers.noirceur][3];
+      add(2, promesse.noirceur != null && promesse.noirceur <= limit);
+    }
     if (answers.spice != null) {
       const romance = (book.genres || []).some(name => ROMANCE.test(name));
       const spice = promesse.spice ?? (romance ? null : 0);
@@ -205,7 +214,7 @@ export function mountQuestionnaire({host, books, cover, openBook, startBook, sav
         if (kept.length) answers[key] = kept;
       } else if (value != null) answers[key] = value;
     }
-    if (!(answers.genres || []).some(name => ROMANCE.test(name))) delete answers.spice;
+    if (!wantsRomance(answers)) delete answers.spice;
     const candidates = pile().filter(book => {
       // Jamais le tome 2 avant le tome 1
       if (!book.saga) return true;
@@ -222,6 +231,12 @@ export function mountQuestionnaire({host, books, cover, openBook, startBook, sav
   /* ---------- Ouverture : le dé roule, la carte sort du dé ---------- */
   function open(fromButton) {
     if (overlay) return;
+    const format = host.dataset.format === "tablet";
+    if (format !== tablet) {
+      tablet = format;
+      state = {step: -1, answers: {}, visited: new Set()};
+      results = null;
+    }
     trigger = fromButton;
     const dice = fromButton?.querySelector(".acc-dice-art") || fromButton;
     if (dice && !reduceMotion()) {
@@ -251,7 +266,7 @@ export function mountQuestionnaire({host, books, cover, openBook, startBook, sav
     overlay = make("div", "qz-overlay");
     const veil = make("div", "qz-veil");
     veil.addEventListener("click", () => close());
-    card = make("section", "qz-card");
+    card = make("section", tablet ? "qz-card qz-carnet" : "qz-card");
     card.setAttribute("role", "dialog");
     card.setAttribute("aria-modal", "true");
     card.setAttribute("aria-label", "Ta prochaine lecture");
@@ -340,7 +355,12 @@ export function mountQuestionnaire({host, books, cover, openBook, startBook, sav
       expand(true);
     });
     const body = make("div", "qz-intro");
-    body.append(medal, meta, title("Ta prochaine lecture"), phrase, start, random);
+    body.append(medal, meta, title("Ta prochaine lecture"), phrase);
+    if (tablet) {
+      const actions = make("div", "qz-intro-actions");
+      actions.append(start, random);
+      body.append(actions);
+    } else body.append(start, random);
     if (!count) {
       start.disabled = true;
       random.disabled = true;
@@ -389,6 +409,7 @@ export function mountQuestionnaire({host, books, cover, openBook, startBook, sav
     head.append(back, dots, closeButton());
 
     const pane = make("div", "qz-pane");
+    pane.dataset.question = slide.key;
     pane.append(title(slide.text));
     const foot = make("footer", "qz-foot");
     const skip = make("button", "qz-skip cursor-interaction", "Passer");
@@ -459,11 +480,25 @@ export function mountQuestionnaire({host, books, cover, openBook, startBook, sav
     tick.innerHTML = CHECK;
     button.append(text, tick);
     button.addEventListener("click", () => {
-      toggle(slide, id, id === "__vide");
+      if (tablet && slide.key === "temps" && id !== "__vide") {
+        const ids = TEMPS.map(([key]) => key);
+        const index = ids.indexOf(id);
+        const current = state.answers.temps || [];
+        state.answers.temps = current.at(-1) === id ? [] : ids.slice(0, index + 1);
+      } else toggle(slide, id, id === "__vide");
+      if (tablet && slide.key === "humeur" && !wantsRomance(state.answers)) delete state.answers.spice;
       for (const other of button.closest(".qz-pane").querySelectorAll(".qz-choice")) {
         other.setAttribute("aria-pressed", String((state.answers[slide.key] || []).includes(other.dataset.id)));
       }
-      refresh();
+      if (tablet && slide.key === "temps") syncFrise(button.closest(".qz-pane"));
+      if (tablet && slide.key === "humeur") {
+        const wasFocused = document.activeElement === button;
+        renderStep();
+        if (wasFocused) {
+          [...card.querySelectorAll(".qz-choice")].find(choice => choice.dataset.id === id)?.focus({preventScroll: true});
+        }
+      }
+      else refresh();
     });
     button.dataset.id = id;
     return button;
@@ -483,7 +518,18 @@ export function mountQuestionnaire({host, books, cover, openBook, startBook, sav
     if (tail.children.length) pane.append(tail);
   }
 
+  function syncFrise(pane) {
+    const selected = state.answers.temps || [];
+    const count = TEMPS.filter(([id]) => selected.includes(id)).length;
+    pane.querySelector(".qz-frise").style.setProperty("--qz-duration-fill", `${Math.max(0, (count - 1) * 50)}%`);
+    for (const button of pane.querySelectorAll(".qz-step")) {
+      button.toggleAttribute("data-limit", count > 0 && button.dataset.id === selected.at(-1));
+    }
+    pane.querySelector(".qz-included").textContent = count ? `${count} durée${count > 1 ? "s incluses" : " incluse"}` : "";
+  }
+
   function frise(slide, pane, refresh) {
+    if (tablet) pane.append(make("p", "qz-limit-note", "Choisis la durée la plus longue qui te convient."));
     const line = make("div", "qz-frise");
     line.append(make("span", "qz-thread"));
     for (const [id, label, sub, image] of TEMPS) {
@@ -492,6 +538,12 @@ export function mountQuestionnaire({host, books, cover, openBook, startBook, sav
       line.append(button);
     }
     pane.append(line);
+    if (tablet) {
+      const included = make("p", "qz-included");
+      included.setAttribute("aria-live", "polite");
+      pane.append(included);
+      syncFrise(pane);
+    }
     const tail = make("div", "qz-grid qz-tail");
     tail.append(choiceCard(slide, ["__vide", "Surprends-moi", "surprends-moi"], refresh, "is-dashed"));
     pane.append(tail);
@@ -509,7 +561,43 @@ export function mountQuestionnaire({host, books, cover, openBook, startBook, sav
     return input;
   }
 
+  function levelLabels(input, entries) {
+    const ticks = make("div", "qz-level-labels");
+    for (const [level, label] of entries) {
+      const button = make("button", "", label);
+      button.type = "button";
+      button.addEventListener("click", () => {
+        input.value = String(level);
+        input.dispatchEvent(new Event("input"));
+      });
+      ticks.append(button);
+    }
+    return ticks;
+  }
+
   function noirceur(pane, refresh) {
+    if (tablet) {
+      if (state.answers.noirceur == null) state.answers.noirceur = 3;
+      const phase = make("span", "qz-moon");
+      phase.setAttribute("aria-hidden", "true");
+      const word = make("p", "qz-word");
+      const said = make("p", "qz-said");
+      const input = slider({min: 1, max: 5, value: state.answers.noirceur, label: "Jusqu’à quel degré sombre", className: "is-dark", onInput: draw});
+      const ticks = levelLabels(input, DEGRES);
+      function draw(level) {
+        const [, name, phrase] = DEGRES[level - 1];
+        state.answers.noirceur = level;
+        phase.dataset.level = String(level);
+        word.textContent = "Jusqu’à " + name;
+        said.textContent = phrase;
+        input.setAttribute("aria-valuetext", "Jusqu’à " + name);
+        [...ticks.children].forEach((button, index) => button.setAttribute("aria-pressed", String(index === level - 1)));
+        refresh();
+      }
+      pane.append(make("p", "qz-limit-note", "Choisis jusqu’où tu veux aller."), phase, word, said, input, ticks);
+      draw(state.answers.noirceur);
+      return;
+    }
     if (state.answers.noirceur == null) state.answers.noirceur = 1;
     const picture = make("div", "qz-level-art");
     const word = make("p", "qz-word");
@@ -534,19 +622,26 @@ export function mountQuestionnaire({host, books, cover, openBook, startBook, sav
     const peppers = make("div", "qz-peppers");
     peppers.setAttribute("aria-hidden", "true");
     for (let i = 0; i < 5; i += 1) peppers.append(art("piment", "qz-pepper"));
+    const levels = tablet ? PIMENTS.map(([, ...text]) => text) : SPICE;
     const word = make("p", "qz-word");
     const said = make("p", "qz-said");
     const draw = level => {
       [...peppers.children].forEach((pepper, i) => pepper.classList.toggle("on", i < level));
-      word.replaceChildren(make("small", "", "jusqu'à… "), SPICE[level][0]);
-      said.textContent = SPICE[level][1];
-      input.setAttribute("aria-valuetext", `jusqu'à ${SPICE[level][0]}`);
+      word.replaceChildren(make("small", "", "jusqu'à… "), levels[level][0]);
+      said.textContent = levels[level][1];
+      input.setAttribute("aria-valuetext", `jusqu'à ${levels[level][0]}`);
     };
     const input = slider({min: 0, max: 5, value: state.answers.spice, label: "Ta romance, jusqu'à quel point épicée", className: "is-spice",
       onInput: level => { state.answers.spice = level; draw(level); refresh(); }});
     const ends = make("div", "qz-ends");
     ends.append(make("span", "", "Clean"), make("span", "", "Très spicy"));
-    pane.append(peppers, word, said, input, ends);
+    const ticks = tablet ? levelLabels(input, PIMENTS) : ends;
+    pane.append(peppers, word, said, input, ticks);
+    if (tablet) {
+      const mark = () => [...ticks.children].forEach((button, i) => button.setAttribute("aria-pressed", String(i === Number(input.value))));
+      input.addEventListener("input", mark);
+      mark();
+    }
     draw(state.answers.spice);
   }
 
@@ -610,7 +705,17 @@ export function mountQuestionnaire({host, books, cover, openBook, startBook, sav
       onInput: level => { state.answers.pal = level; draw(level); refresh(); }});
     const ends = make("div", "qz-ends");
     ends.append(make("span", "", "Un ancien"), make("span", "", "Une nouveauté"));
-    pane.append(covers, word, said, input, ends, count);
+    if (tablet) {
+      const tabs = levelLabels(input, PAL.map(([, name], index) => [index, name]));
+      [...tabs.children].forEach((button, index) => {
+        const size = groups.get(PAL[index][0]).length;
+        button.append(make("small", "", size ? `${size} livre${size > 1 ? "s" : ""}` : "Aucun livre"));
+      });
+      const mark = () => [...tabs.children].forEach((button, index) => button.setAttribute("aria-pressed", String(index === Number(input.value))));
+      input.addEventListener("input", mark);
+      mark();
+      pane.append(covers, word, said, input, tabs);
+    } else pane.append(covers, word, said, input, ends, count);
     draw(state.answers.pal);
   }
 
@@ -650,11 +755,43 @@ export function mountQuestionnaire({host, books, cover, openBook, startBook, sav
     main.setAttribute("aria-label", `${best.book.title}, ouvrir la fiche`);
     const big = make("span", "qz-best-cover");
     big.append(cover(best.book));
-    main.append(big, make("b", "qz-best-title", best.book.title));
-    if (best.book.author) main.append(make("span", "qz-best-author", best.book.author));
-    if (answeredSomething) main.append(make("span", "qz-pct", `${best.pct} % pour toi`));
+    const details = tablet ? make("div", "qz-best-details") : main;
+    main.append(big);
+    details.append(make("b", "qz-best-title", best.book.title));
+    if (best.book.author) details.append(make("span", "qz-best-author", best.book.author));
+    if (answeredSomething) details.append(make("span", "qz-pct", `${best.pct} % pour toi`));
+    if (tablet) {
+      const profile = best.book.promesse || {};
+      const reasons = [
+        [HUMEURS, normalizeHumeurs(profile.humeur), state.answers.humeur],
+        [EMOTIONS, profile.emotions, state.answers.emotions],
+        [DECORS, profile.decor, state.answers.decor]
+      ].flatMap(([entries, actual, wanted]) => entries
+        .filter(([id]) => actual?.includes(id) && wanted?.includes(id))
+        .map(([, label]) => label)).slice(0, 3);
+      if (reasons.length) {
+        const why = make("span", "qz-best-reasons");
+        why.append(make("strong", "", "Pourquoi ce livre ?"), make("span", "", reasons.join(" · ")));
+        details.append(why);
+      }
+      main.append(details);
+    }
     main.addEventListener("click", () => close(() => openBook(best.book)));
-    end.append(main);
+    const feature = tablet ? make("div", "qz-feature") : end;
+    if (tablet) {
+      const backdrop = make("div", "qz-feature-backdrop");
+      backdrop.setAttribute("aria-hidden", "true");
+      const knownDecor = (best.book.promesse?.decor || []).find(id => decorOptions.has(id));
+      if (knownDecor) {
+        const scene = make("img");
+        scene.alt = "";
+        scene.src = "./art/pal-decors/" + knownDecor + ".webp";
+        backdrop.append(scene);
+      } else if (best.book.coverData) backdrop.append(cover(best.book));
+      feature.append(backdrop);
+      end.append(feature);
+    }
+    feature.append(main);
 
     const others = rest.slice(0, 2);
     if (others.length) {
@@ -683,7 +820,7 @@ export function mountQuestionnaire({host, books, cover, openBook, startBook, sav
       state = {step: -1, answers: {}, visited: new Set()};
       close(() => startBook(book));
     });
-    foot.append(startNow);
+    (tablet ? feature : foot).append(startNow);
     if (results.length > 1) {
       const notThis = make("button", "qz-not cursor-interaction", "Pas celui-là");
       notThis.type = "button";
