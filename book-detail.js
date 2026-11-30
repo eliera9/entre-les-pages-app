@@ -72,6 +72,35 @@ function mountSavedBook({root, host, book, storage, engine, setReaderTheme, book
   const setText = (selector, value) => { q(selector).textContent = value || ''; };
   const focus = node => node.focus({preventScroll:true});
 
+  const hasPages=()=>Boolean(book.promesse?.pages || book.pages || book.pageCount);
+  if (!hasPages() && ['EPUB','Papier'].includes(book.format)) {
+    (async()=>{
+      let code=book.isbn || '';
+      let pages=engine.editionPages(code);
+      if (!pages && book.format==='EPUB') {
+        try {
+          const file=await storage.getDocument(book.id);
+          if (scope.signal.aborted) return;
+          if (file) {
+            const embedded=await engine.readEditionPages(new Uint8Array(await file.arrayBuffer()));
+            code=embedded.isbn || code;
+            pages=embedded.pageCount || engine.editionPages(code);
+          }
+        } catch { /* Une notice peut compléter un fichier indisponible. */ }
+      }
+      if (!pages && !scope.signal.aborted && (code || book.title && book.author)) {
+        const {createCatalogue}=await import('./catalogue-engine.js?v=pages-tous');
+        const query=new URLSearchParams({id:book.catalogueId || '',isbn:code,title:book.title || '',
+          author:book.author || '',volume:book.volume || '',publisher:book.publisher || '',format:book.format});
+        const edition=await createCatalogue([],scope.signal).details(query);
+        pages=edition.pageCount;
+      }
+      if (Number.isInteger(pages) && pages>0 && !scope.signal.aborted && !hasPages()) {
+        if (await save({pageCount:pages,...(!book.isbn && code ? {isbn:code} : {})})) render();
+      }
+    })().catch(()=>{});
+  }
+
   function renderStatus() {
     const key = Object.keys(statuses).find(id => statuses[id][0] === book.status);
     const label = statuses[key]?.[1] || book.status || statuses.pile[1];
@@ -112,6 +141,10 @@ function mountSavedBook({root, host, book, storage, engine, setReaderTheme, book
 
     setText('.ep-book-name', book.title);
     setText('[data-author-value]', book.author);
+    const editionCount=book.promesse?.pages || book.pageCount || book.pages || engine.editionPages(book.isbn);
+    const pageLabel=q('[data-edition-pages]');
+    pageLabel.hidden=!editionCount;
+    pageLabel.textContent=editionCount ? editionCount+' pages' : '';
     q('.ep-book-author').hidden = !book.author;
     const image = q('.ep-cover img');
     image.hidden = !book.coverData;
@@ -190,8 +223,8 @@ function mountSavedBook({root, host, book, storage, engine, setReaderTheme, book
     const choice = event.target.closest('[data-pick-status]');
     if (!choice) return;
     const status = statuses[choice.dataset.pickStatus][0];
-    const finishing = status === 'Terminé' && !book.finishedAt ? {finishedAt: Date.now()} : {};
-    if (await save({status, updatedAt: Date.now(), ...finishing})) { render(); setPopup(false, true); }
+    const changes = readingStatusChange(book,status);
+    if (await save(changes)) { render(); setPopup(false, true); }
   });
   on(q('[data-status-disclosure]'), 'focusout', event => {
     if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setPopup(false);
@@ -429,9 +462,13 @@ function mountSavedBook({root, host, book, storage, engine, setReaderTheme, book
     const position = 100 * number / Math.max(1,previewPages.length-1);
     chrome.style.setProperty('--curseur',position+'%');
     chrome.style.setProperty('--progress',position+'%');
-    const fraction = pages.printedTotal ? Number(row.number || 0)/pages.printedTotal : number/Math.max(1,previewPages.length-1);
+    // Sans numéros imprimés, le pourcentage suit le même calcul que la lecture (poids des sections), pas le rang de la vignette.
+    const weighted = pages.totalWeight && pages.before?.[row.position] != null;
+    const fraction = pages.printedTotal ? Number(row.number || 0)/pages.printedTotal
+      : weighted ? Math.min(1,(pages.before[row.position] + (row.position === index ? (pages.weights?.[index] || 1) * (pager.done || 0) : 0))/pages.totalWeight)
+      : number/Math.max(1,previewPages.length-1);
     setText('[data-reader-percent]',Math.round(fraction*100)+' %');
-    setText('[data-reader-progress]',row.number ? row.label+' · '+row.group : row.label);
+    setText('[data-reader-progress]',row.number ? [row.label,row.group].filter(Boolean).join(' · ') : row.label);
     if (align && explorerMode === 'grid') {
       const group = card.closest('.groupe-feuilles'), heading = group.querySelector('.rubrique');
       const top = grid.getBoundingClientRect().top;

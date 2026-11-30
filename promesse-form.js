@@ -37,25 +37,36 @@ function make(tag, className, text) {
   return node;
 }
 
-async function askServer(book, signal) {
-  // compteLecture est déclaré avec const dans compte.js : il n'est pas sur window, on le lit par son nom
-  const db = typeof compteLecture !== "undefined" ? compteLecture?.db : null;
-  if (!db?.functions) return null;
-  const {data, error} = await db.functions.invoke("catalogue", {
-    body: {action: "promesse", params: {title: book.title || "", author: book.author || "", isbn: book.isbn || book.isbns?.[0] || "",
-      genres: [...(book.genres || []), ...(book.subgenres || [])].slice(0, 20).join("|"), summary: (book.summary || "").slice(0, 3000)}},
-    signal,
-  });
-  if (error || !data?.promesse) return null;
-  return data;
+const analyses=new WeakMap();
+
+async function askServer(book, context, signal) {
+  const params={title:book.title || "",author:book.author || "",isbn:book.isbn || (book.isbns?.length===1 ? book.isbns[0] : "") || "",
+    genres:[...(book.genres || []),...(book.subgenres || []),...(book.subjects || [])].slice(0,20).join("|"),
+    summary:(book.summary || "").slice(0,4000),toc:context?.toc,opening:context?.opening,ending:context?.ending};
+  const {data,error}=await compteLecture.db.functions.invoke("catalogue",{body:{action:"promesse",params},signal});
+  return error ? null : data;
 }
 
-// Ce que promet un livre : la fonction Supabase d'abord (Hardcover + Gemini), sinon l'appareil seul
+export function beginAnalysis(book, context, signal) {
+  if (!analyses.has(book)) {
+    const deadline=AbortSignal.timeout(95000);
+    const active=signal ? AbortSignal.any([signal,deadline]) : deadline;
+    analyses.set(book,askServer(book,context,active).catch(()=>null));
+  }
+  return analyses.get(book);
+}
+
+export function forgetAnalysis(book) { analyses.delete(book); }
+
+export function reuseAnalysis(book,pending) {
+  analyses.set(book,pending);
+}
+
 export async function findPromesse(book, signal) {
   let server = null;
   const sources = {};
   try {
-    server = await askServer(book, signal);
+    server = await beginAnalysis(book,null,signal);
     if (server?.sources) Object.assign(sources, server.sources);
     else sources.serveur = server ? "ancienne version" : "pas de réponse";
     if (server && !Object.values(server.promesse || {}).some(value => Array.isArray(value) ? value.length : value != null)) sources.serveur = "rien trouvé";
@@ -77,7 +88,7 @@ export async function findPromesse(book, signal) {
   }
 }
 
-export function mountPromesse(section, {onDone} = {}) {
+export function mountPromesse(section, {onDone, signal} = {}) {
   let state = emptyPromesse();
   let touched = new Set();
   let romance = true;
@@ -355,6 +366,19 @@ export function mountPromesse(section, {onDone} = {}) {
   }
   track.addEventListener("scroll", updateDots, {passive: true});
 
+  const collected=new WeakMap();
+  function collect(book, metadata) {
+    if (!collected.has(book)) {
+      const result=Promise.resolve(metadata).then(()=>{
+        if (signal?.aborted) return null;
+        const deadline=AbortSignal.timeout(38000);
+        return findPromesse(book,signal ? AbortSignal.any([signal,deadline]) : deadline);
+      }).catch(()=>null);
+      collected.set(book,result);
+    }
+    return collected.get(book);
+  }
+
   let pending;
   function prefill(book, summaryReady) {
     const key = [book?.id, book?.title, book?.author].join("|");
@@ -378,13 +402,12 @@ export function mountPromesse(section, {onDone} = {}) {
     loading = true;
     notFound = false;
     render();
-    // Le résumé aide beaucoup Gemini : on l'attend quelques secondes au plus
-    if (summaryReady) await Promise.race([Promise.resolve(summaryReady).catch(() => {}), new Promise(resolve => setTimeout(resolve, 4000))]);
-    if (controller.signal.aborted) return;
-    const result = await findPromesse(book, AbortSignal.any([controller.signal, AbortSignal.timeout(28000)])).catch(() => null);
+    // Les réponses du formulaire utilisent la notice enrichie et sa pagination.
+    const result = await collect(book,summaryReady);
     if (controller.signal.aborted) return;
     sources = result?.sources || null;
-    const found = result?.promesse || null;
+    const found = {...result?.promesse};
+    if (Number.isInteger(book.pageCount) && book.pageCount>0 && book.pageCount<=5000) found.pages=book.pageCount;
     const romanceFound = Boolean(result?.romance);
     if (controller.signal.aborted) return;
     romance = romance || romanceFound;
@@ -393,6 +416,12 @@ export function mountPromesse(section, {onDone} = {}) {
     loading = false;
     notFound = true;
     render();
+  }
+
+  function retry(book,metadata) {
+    collected.delete(book);
+    bookKey="";
+    return prefill(book,metadata);
   }
 
   function clear() {
@@ -424,5 +453,5 @@ export function mountPromesse(section, {onDone} = {}) {
   }
 
   render();
-  return {prefill, clear, values, setVisible};
+  return {pagesEdited:()=>touched.has("pages"),collect, prefill, retry, clear, values, setVisible};
 }

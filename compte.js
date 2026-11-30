@@ -76,6 +76,7 @@ const compteLecture = (() => {
     setMode(true);
     window.lucide?.createIcons();
     auth.onAuthStateChange((_event, session) => {
+      if (!owner && !session?.user) accountScreen.hidden = false;
       if (owner && owner !== session?.user.id) {
         libraryScreen.hidden = true;
         location.reload();
@@ -83,7 +84,11 @@ const compteLecture = (() => {
         owner = session.user.id;
         accountScreen.hidden = true;
         libraryScreen.hidden = false;
-        setTimeout(openLibrary, 0);
+
+        setTimeout(async () => {
+          await openLibrary();
+          libraryScreen.removeAttribute('data-starting');
+        }, 0);
       }
     });
   }

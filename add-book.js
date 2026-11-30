@@ -392,6 +392,12 @@ function mountAddBook(stage, {engine, findFolder, folderCards, folderLabel, fold
     const series = fragment.querySelector(".ep-book-series");
     series.textContent = showSeries ? seriesLine(book) : "";
     series.hidden = !series.textContent;
+    if (showSeries && book.spinOffOf) {
+      const spin=document.createElement("span");
+      spin.className="ep-book-spin";
+      spin.textContent="Spin-off de "+book.spinOffOf;
+      series.after(spin);
+    }
     return fragment;
   }
 
@@ -407,6 +413,11 @@ function mountAddBook(stage, {engine, findFolder, folderCards, folderLabel, fold
     const author=identity.querySelector(".ep-book-author");
     author.hidden=!book.author;
     if (book.author) author.prepend("Par ");
+    if (book.pageCount) {
+      const pagination=document.createElement("span");
+      pagination.textContent=book.pageCount+" pages";
+      identity.append(pagination);
+    }
 
     const series=identity.querySelector(".ep-book-series");
     series.textContent=series.textContent.replace(/\bTome (?=\d+$)/i,"Tome\u00a0");
@@ -461,7 +472,7 @@ function mountAddBook(stage, {engine, findFolder, folderCards, folderLabel, fold
   const editCoverStatus=get("[data-edit-cover-status]");
   const nextBook=get("[data-next-book]");
   const summary=get(".ep-next-summary");
-  const editFields=["title","author","series","volume"].map(name=>editForm.elements.namedItem(name));
+  const editFields=["title","author","series","volume","spinOffOf"].map(name=>editForm.elements.namedItem(name));
   const tags=mountBookTags(editForm.querySelector("[data-book-tags]"),bookTagOptions,refreshIcons);
   const cards=[...form.querySelectorAll("[data-book]")];
   const searchForm=get(".ep-paper-search");
@@ -495,6 +506,35 @@ function mountAddBook(stage, {engine, findFolder, folderCards, folderLabel, fold
   const signal=lifecycle.signal;
   const pendingMetadata=new WeakMap();
   const editedSummaries=new WeakSet();
+  const completedMetadata=new WeakSet();
+  const editedFields=new WeakMap();
+  const analysisIssue=new WeakMap();
+  const ebookSamples=new WeakMap();
+  const lookupStatus=get("[data-book-lookup]");
+  const retryAnalysis=document.createElement("button");
+  retryAnalysis.type="button";
+  retryAnalysis.textContent="Relancer la recherche";
+  retryAnalysis.className="ep-access";
+  retryAnalysis.hidden=true;
+  lookupStatus.after(retryAnalysis);
+  retryAnalysis.addEventListener("click",async()=>{
+    const book=currentBook;
+    retryAnalysis.hidden=true;
+    const module=await analysisModule;
+    if (signal.aborted || currentBook!==book) return;
+    module.forgetAnalysis(book);
+    pendingMetadata.delete(book);
+    completedMetadata.delete(book);
+    analysisIssue.delete(book);
+    const ready=prepareMetadata(book);
+    renderBook(book);
+    if (selectedStatus==="to-read" && promesseForm) pendingPromesse=promesseForm.retry(book,ready);
+  });
+  for (const field of editFields) field.addEventListener("input",()=>{
+    if (!currentBook) return;
+    if (!editedFields.has(currentBook)) editedFields.set(currentBook,new Set());
+    editedFields.get(currentBook).add(field.name);
+  });
   const editedTags=new WeakMap();
   const normTag=value=>String(value).normalize("NFKD").replace(/\p{M}/gu,"").toLowerCase().replace(/[^\p{L}\p{N}]+/gu," ").trim();
   const tropeNames=["Slow burn","Enemies to lovers","Friends to lovers","Found family","Fake dating","Forced proximity","Second chance","Grumpy / Sunshine","Forbidden love","Only one bed","Marriage of convenience","Love triangle","Touch her and die","Secret identity","Rivals to lovers","Brother’s best friend","Opposites attract","Who did this to you"];
@@ -538,9 +578,10 @@ function mountAddBook(stage, {engine, findFolder, folderCards, folderLabel, fold
     promesseForm.setVisible(pile);
     if (pile && currentBook) pendingPromesse=promesseForm.prefill(currentBook,prepareMetadata(currentBook));
   }
-  const formReady=import("./promesse-form.js?v=8").then(module=>{
+  const analysisModule=import("./promesse-form.js?v=pages-tous");
+  const formReady=analysisModule.then(module=>{
     if (signal.aborted) return;
-    promesseForm=module.mountPromesse(promesseSection,{onDone(head) {
+    promesseForm=module.mountPromesse(promesseSection,{signal,onDone(head) {
       const next=following.querySelector(".ep-folder-zone") || head;
       next.scrollIntoView({block:"start",behavior:matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth"});
     }});
@@ -601,12 +642,24 @@ function mountAddBook(stage, {engine, findFolder, folderCards, folderLabel, fold
   }
 
   function renderBook(book) {
+    retryAnalysis.hidden=true;
     nextBook.replaceChildren(drawRecap(book));
     summary.textContent=book.summary || (editedSummaries.has(book) ? "Résumé indisponible." : "Recherche du résumé…");
+    lookupStatus.hidden=completedMetadata.has(book);
+    lookupStatus.textContent=lookupStatus.hidden ? "" : "Analyse du livre et recherche des informations de l’édition…";
     prepareMetadata(book).then(()=>{
       if (signal.aborted || currentBook!==book) return;
       nextBook.replaceChildren(drawRecap(book));
-      if (!editForm.hidden) tags.update(book);
+      const issue=analysisIssue.get(book);
+      lookupStatus.hidden=!issue;
+      retryAnalysis.hidden=!issue;
+      if (issue) lookupStatus.textContent=issue;
+      if (!editForm.hidden) {
+        tags.update(book);
+        for (const field of editFields) {
+          if (!editedFields.get(book)?.has(field.name) && !field.value) field.value=book[field.name] || "";
+        }
+      }
       summary.textContent=book.summary || "Résumé indisponible.";
       if (!editForm.hidden && !editSummaryChanged) editSummary.value=book.summary || "";
     });
@@ -710,7 +763,8 @@ function mountAddBook(stage, {engine, findFolder, folderCards, folderLabel, fold
     }
     try {
       // The same catalogue adapters can reach the public sources from the device.
-      const {createCatalogue}=await import("./catalogue-engine.js?v=2");
+      if (action==="details") return serverData || {};
+      const {createCatalogue}=await import("./catalogue-engine.js?v=pages-tous");
       if (query.paper && Number(query.page)>1) {
         if (serverData) return serverData;
         throw new Error("Recherche complémentaire indisponible.");
@@ -736,19 +790,58 @@ function mountAddBook(stage, {engine, findFolder, folderCards, folderLabel, fold
     return data;
   }
 
-  function prepareMetadata(book) {
+  function analyse(book,context) {
+    return analysisModule.then(module=>module.beginAnalysis(book,context,signal)).catch(()=>null);
+  }
+
+  function prepareMetadata(book,started) {
     if (!pendingMetadata.has(book)) {
       classify(book,{});
-      const query={id:book.id || "",title:book.title,author:book.author || "",volume:book.volume || "",
-        isbn:book.isbn || book.isbns?.[0] || "",metadata:"1"};
-      const request=AbortSignal.any([signal,AbortSignal.timeout(14500)]);
-      const lookup=book.id || query.isbn || query.author ? queryCatalogues("details",query,request) : Promise.resolve({});
-      pendingMetadata.set(book,lookup.catch(()=>({})).then(data=>{
-        if (!signal.aborted) {
-          classify(book,data);
-          if (!editedSummaries.has(book) && !book.summary) book.summary=data.summary || "";
+      const primary=started || analyse(book,ebookSamples.get(book));
+      pendingMetadata.set(book,primary.then(result=>{
+        if (signal.aborted) return book.summary;
+        const literary=result?.literature;
+        if (!result || result.sources?.gemini && result.sources.gemini!=="ok")
+          analysisIssue.set(book,"Gemini est indisponible. Les informations récupérées sont conservées.");
+        else if (!literary?.summary && !literary?.genres?.length && !literary?.tropes?.length)
+          analysisIssue.set(book,"Les sources consultées ne donnent pas assez d’indices pour analyser ce livre.");
+        if (literary) {
+          for (const key of ["series","volume","spinOffOf"]) {
+            if (!book[key] && !editedFields.get(book)?.has(key) && literary[key]) book[key]=literary[key];
+          }
+          for (const name of ["genres","subgenres","tropes"]) {
+            if (!editedTags.get(book)?.has(name) && Array.isArray(literary[name]) && literary[name].length)
+              book[name]=[...new Set([...literary[name],...(book[name] || [])])];
+          }
+          if (literary.summary && !editedSummaries.has(book)) book.summary=literary.summary;
+          if (literary.ambiance) book.ambiance=literary.ambiance;
+          if (literary.epoque) book.epoque=literary.epoque;
         }
-        return book.summary;
+        const query={id:book.id || "",title:book.title,author:book.author || "",volume:book.volume || "",
+          isbn:book.isbn || (book.isbns?.length===1 ? book.isbns[0] : ""),metadata:"1",format:book.format || "",publisher:book.publisher || ""};
+        const request=AbortSignal.any([signal,AbortSignal.timeout(36000)]);
+        const sample=false;
+        const eligible=book.id || query.isbn || query.author;
+        const server=eligible ? queryCatalogues("details",query,request) : {};
+        const catalogues=eligible && !sample ? import("./catalogue-engine.js?v=pages-tous").then(({createCatalogue})=>
+          createCatalogue([],request).details(new URLSearchParams(query))) : {};
+        const stop=new Promise(resolve=>request.addEventListener("abort",()=>resolve({}),{once:true}));
+        const sources=Promise.all([server,catalogues].map(source=>Promise.race([Promise.resolve(source).catch(()=>({})),stop])));
+        return sources.then(notices=>{
+          if (!signal.aborted) {
+            for (const data of notices) {
+              classify(book,data);
+              if (!editedSummaries.has(book) && !book.summary && data.summary) book.summary=data.summary;
+              for (const name of ["title","author","series","volume","isbn","coverData","publisher","publicationDate","language","pageCount"]) {
+                if (book[name] || editedFields.get(book)?.has(name) || !data[name]) continue;
+                if (name==="pageCount" && (!Number.isInteger(data[name]) || data[name]<1)) continue;
+                book[name]=data[name];
+              }
+            }
+            completedMetadata.add(book);
+          }
+          return book.summary;
+        });
       }));
     }
     return pendingMetadata.get(book);
@@ -780,7 +873,10 @@ function mountAddBook(stage, {engine, findFolder, folderCards, folderLabel, fold
     for (const info of books) {
       if (seen.has(info.id)) continue;
       seen.add(info.id);
-      const book={...info,format:"Papier"};
+      const typed=isbn(query.value.trim());
+      const known=info.isbns || [];
+      const selectedIsbn=info.isbn || (known.includes(typed) ? typed : known.length===1 ? known[0] : "");
+      const book={...info,isbn:selectedIsbn,format:"Papier"};
       const item=document.createElement("li");
       item.dataset.catalogueId=book.id;
       const button=document.createElement("button");
@@ -875,7 +971,7 @@ function mountAddBook(stage, {engine, findFolder, folderCards, folderLabel, fold
     fileChoice.hidden=Boolean(digitalBook);
     digitalPreview.hidden=!digitalBook;
     if (digitalBook) {
-      get("[data-ep-snapshot]").replaceChildren(drawBook(digitalBook));
+      get("[data-ep-snapshot]").replaceChildren(drawBook(digitalBook,true));
       nextButton.disabled=!digitalBook.title;
     }
   }
@@ -967,15 +1063,43 @@ function mountAddBook(stage, {engine, findFolder, folderCards, folderLabel, fold
       else throw new Error("Choisis un fichier EPUB ou PDF reconnu.");
       if (!current(version)) return;
       const fileName=file.name.replace(/\.(epub|pdf)$/i,"").trim();
+      let started;
+      if (format==="EPUB") {
+        message("Gemini analyse le résumé, le sommaire et les extraits disponibles…");
+        started=analyse({...info,title:info.title || fileName},info.analysisContext);
+        await started;
+        if (!current(version)) return;
+      }
       message("Recherche dans le catalogue…");
       const matched=await matchDocument(info,fileName);
       if (!current(version)) return;
-      const title=matched?.title || info.title || fileName;
-      const code=isbn(info.isbn || matched?.isbns?.[0]);
-      digitalBook={...matched,title,author:matched?.author || info.author || "",series:matched?.series || info.series || "",
-        volume:matched?.volume || info.volume || "",isbn:code,format,file,summary:info.summary || matched?.summary || "",
+      const title=info.title || matched?.title || fileName;
+      const code=isbn(info.isbn || matched?.isbn || (matched?.isbns?.length===1 ? matched.isbns[0] : ""));
+      digitalBook={...matched,pageCount:info.pageCount || matched?.pageCount,publisher:info.publisher || matched?.publisher,language:info.language || matched?.language,
+        publicationDate:info.publicationDate || matched?.publicationDate || matched?.publishedDate,title,author:info.author || matched?.author || "",series:info.series || matched?.series || "",
+        volume:info.volume || matched?.volume || "",isbn:code,format,file,summary:info.summary || matched?.summary || "",
         subjects:[...(info.subjects || []),...(matched?.subjects || [])]};
-      prepareMetadata(digitalBook);
+      const spinPattern=/\s*\(spin[- ]off\s+de\s+([^()]+)\)/i;
+      const spin=title.match(spinPattern) || fileName.match(spinPattern);
+      if (spin) {
+        digitalBook.spinOffOf=spin[1].trim();
+        digitalBook.title=title.replace(spinPattern,"").trim() || title;
+      }
+      const parts=digitalBook.title.match(/^(.+?)\s*[-–—:,]\s*tome\s+(\d+(?:[.,]\d+)?)\s*[-–—:.\n]\s*(.+)$/is);
+      if (parts && (!info.volume || String(info.volume)===parts[2])) {
+        digitalBook.series ||= parts[1].trim();
+        digitalBook.volume ||= parts[2];
+        digitalBook.title=parts[3].trim();
+      }
+      const imported=digitalBook;
+      if (info.analysisContext) ebookSamples.set(imported,info.analysisContext);
+      if (started) await analysisModule.then(module=>module.reuseAnalysis(imported,started)).catch(()=>{});
+      const ready=prepareMetadata(imported,started);
+      ready.then(()=>{if (current(version) && digitalBook===imported) drawDigital();});
+      formReady.then(()=>{
+        if (current(version) && digitalBook===imported && selectedStatus==="to-read")
+          promesseForm?.collect(imported,ready);
+      });
       manualTitle.value=title;
       titleField.hidden=Boolean(title);
       if (!title) recovery.hidden=false;
@@ -1102,7 +1226,7 @@ function mountAddBook(stage, {engine, findFolder, folderCards, folderLabel, fold
   const menu=get("[data-add-menu]");
   menu.addEventListener("click",()=>openSidebar(menu));
   stage.addEventListener("keydown",event=>{
-    if (event.defaultPrevented || event.key!=="Escape" || folderDialog.open || scanner.active()) return;
+    if (event.defaultPrevented || event.key!=="Escape" || document.querySelector("[data-folder-dialog]")?.open || scanner.active()) return;
     if (pickers.closeMenu(true) || folderPicker.close()) event.preventDefault();
     else if (!editForm.hidden) {
       setEditing(false);
@@ -1128,6 +1252,7 @@ function mountAddBook(stage, {engine, findFolder, folderCards, folderLabel, fold
         await pendingPromesse;
         const promesse=promesseForm?.values();
         if (promesse) reading.promesse=promesse;
+        reading.pagesEdited=promesseForm?.pagesEdited();
       }
       if (!signal.aborted && book===currentBook) await saveBook(book,reading,collection,()=>!signal.aborted && book===currentBook);
     } catch {
@@ -1138,7 +1263,7 @@ function mountAddBook(stage, {engine, findFolder, folderCards, folderLabel, fold
     }
   });
   readingFields.clear();
-  showStep("",false);
+  showStep("digital",false);
   refreshIcons();
   exit.focus({preventScroll:true});
 

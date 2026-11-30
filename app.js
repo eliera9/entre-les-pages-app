@@ -266,6 +266,104 @@ function createCoverReader({zip, getPdfEngine, createCanvas, parseXml, decodeIma
     }};
   }
 
+  async function readingSample(archive,opf,opfPath) {
+    const items=named(opf,'item');
+    const path=item=>archivePath(opfPath,item?.getAttribute('href'));
+    const byId=new Map(items.map(item=>[item.getAttribute('id'),item]));
+    const clean=value=>(value || '').replace(/\s+/gu,' ').trim();
+    const chapterPaths=[...new Set(named(opf,'itemref').filter(ref=>ref.getAttribute('linear')!=='no')
+      .map(ref=>byId.get(ref.getAttribute('idref'))).filter(item=>item && /html/i.test(item.getAttribute('media-type'))
+        && !item.getAttribute('properties')?.split(/\s+/).includes('nav')).map(path).filter(Boolean))];
+    const load=async p=>{
+      if (!p) return null;
+      try { const data=await readEntry(archive,p,2*MiB); return data ? readText(data) : null; }
+      catch { return null; }
+    };
+    let toc='';
+    for (const item of [items.find(el=>el.getAttribute('properties')?.split(/\s+/).includes('nav')),items.find(el=>/ncx/.test(el.getAttribute('media-type')))]) {
+      const doc=await load(path(item));
+      if (!doc) continue;
+      const nav=named(doc,'nav').find(el=>/\btoc\b/.test(el.getAttribute('epub:type') || el.getAttribute('role') || ''));
+      const labels=(nav ? named(nav,'a') : named(doc,'navLabel')).map(el=>clean(el.textContent)).filter(Boolean);
+      if (labels.length) { toc=labels.join(' · ').slice(0,4500);break; }
+    }
+    const visited=new Set();
+    async function sample(paths,tail) {
+      const passages=[];
+      let length=0;
+      for (const p of paths.slice(0,10)) {
+        if (visited.has(p)) continue;
+        const doc=await load(p), body=doc && named(doc,'body')[0];
+        if (!body) continue;
+        for (const el of body.querySelectorAll('script,style,nav,aside')) el.remove();
+        const role=[body,...body.querySelectorAll('section,article')].slice(0,5).map(el=>el.getAttribute('epub:type') || '').join(' ');
+        const heading=clean(body.querySelector('h1,h2')?.textContent);
+        if (/\b(cover|copyright-page|titlepage|toc|acknowledgments|bibliography|colophon)\b/i.test(role) ||
+            /^(remerciements|sommaire|table des matières|copyright|à propos de l.aut|also by|acknowledg)/i.test(heading)) continue;
+        const lines=[...body.querySelectorAll('p,blockquote')].map(el=>clean(el.textContent)).filter(Boolean);
+        const prose=lines.length ? lines.join('\n') : clean(body.textContent);
+        if (prose.length<100) continue;
+        visited.add(p);
+        const left=16000-length;
+        const part=tail ? prose.slice(-left) : prose.slice(0,left);
+        if (tail) passages.unshift(part); else passages.push(part);
+        length+=part.length+1;
+        if (length>=16000 || passages.length>=2) break;
+      }
+      return passages.join('\n').slice(0,16000);
+    }
+    // Réserver la fin même si tous les chapitres se trouvent dans un seul fichier XHTML.
+    const opening=await sample(chapterPaths,false);
+    if (chapterPaths.length<=4) visited.clear();
+    const ending=await sample([...chapterPaths].reverse(),true);
+    return {toc,opening,ending:ending===opening?'':ending};
+  }
+
+  // Pagination de l’édition numérique vérifiée dans la notice Numilog 1823359.
+  const ebookEditions=new Map([['9782381512594',380]]);
+  const editionPages=isbn=>ebookEditions.get(isbn);
+
+  async function epubPagination(archive,opf,opfPath) {
+    const meta=named(opf,'metadata')[0] || opf;
+    const declared=named(meta,'meta').find(el=>['schema:numberOfPages','calibre:user_metadata:#pages','calibre:pages'].includes(el.getAttribute('property') || el.getAttribute('name')));
+    let value=declared?.getAttribute('content') || declared?.textContent;
+    if (declared?.getAttribute('name')==='calibre:user_metadata:#pages') {
+      try { value=JSON.parse(value)['#value#'] ?? value; } catch { /* Valeur numérique simple. */ }
+    }
+    const count=Number(value);
+    const pageCount=Number.isInteger(count) && count>0 && count<=5000 ? count : undefined;
+    const ids=named(meta,'identifier');
+    let isbn=ids.map(node=>findIsbn(node.textContent)).find(Boolean);
+    if (!isbn) {
+      const items=new Map(named(opf,'item').map(node=>[node.getAttribute('id'),node]));
+      const spine=named(opf,'itemref');
+      const references=new Set([...spine.slice(0,8),...spine.slice(-3)]);
+      const candidates=new Set();
+      for (const ref of references) {
+        const item=items.get(ref.getAttribute('idref'));
+        if (!item || !/html/i.test(item.getAttribute('media-type'))) continue;
+        try {
+          const data=await readEntry(archive,archivePath(opfPath,item.getAttribute('href')),256*1024);
+          if (!data) continue;
+          const body=named(readText(data),'body')[0];
+          const content=(body?.textContent || '').replace(/\s+/g,' ');
+          if (content.length>12000 || !/copyright|©|droits réservés|propriété intellectuelle|dépôt légal|ISBN/i.test(content)) continue;
+          for (const raw of content.match(/\b97[89](?:[ \t-]*\d){10}\b/g) || []) {
+            const code=findIsbn(raw);
+            if (code) candidates.add(code);
+          }
+        } catch { /* Une page facultative peut être illisible. */ }
+      }
+      if (candidates.size===1) isbn=[...candidates][0];
+    }
+    return {isbn:isbn || '',pageCount:pageCount || editionPages(isbn)};
+  }
+
+  async function readEditionPages(bytes) {
+    const {archive,opf,opfPath}=await epubPackage(bytes);
+    return epubPagination(archive,opf,opfPath);
+  }
+
   async function fromEpub(bytes) {
     const {archive, opf, opfPath} = await epubPackage(bytes);
     const metadata = named(opf, 'metadata')[0] || opf;
@@ -286,10 +384,7 @@ function createCoverReader({zip, getPdfEngine, createCanvas, parseXml, decodeIma
     const title = (titles.find(node => refine(node, 'title-type') === 'main') || titles[0])?.textContent.trim() || '';
     const author = (creators.find(node =>
       (refine(node, 'role') || node.getAttribute('opf:role')) === 'aut') || creators[0])?.textContent.trim() || '';
-    const identifiers = named(metadata, 'identifier');
-    const primary = named(opf, 'package')[0]?.getAttribute('unique-identifier');
-    const isbn = findIsbn(identifiers.find(node => node.getAttribute('id') === primary)?.textContent)
-      || identifiers.map(node => findIsbn(node.textContent)).find(Boolean) || '';
+    const {isbn,pageCount}=await epubPagination(archive,opf,opfPath);
     const collections = properties.filter(node => node.getAttribute('property') === 'belongs-to-collection');
     const seriesMeta = collections.find(node => refine(node, 'collection-type') === 'series')
       || (collections.length === 1 && !refine(collections[0], 'collection-type') ? collections[0] : null);
@@ -322,7 +417,8 @@ function createCoverReader({zip, getPdfEngine, createCanvas, parseXml, decodeIma
       }
     }
 
-    return {type: 'EPUB', title, author, isbn, series, volume, summary, subjects: named(metadata, 'subject').slice(0,100).map(node => node.textContent.trim().slice(0,160)).filter(Boolean), cover, coverIssue};
+    return {type: 'EPUB', pageCount, analysisContext:await readingSample(archive,opf,opfPath), publisher: named(metadata,'publisher')[0]?.textContent.trim(),
+      language: named(metadata,'language')[0]?.textContent.trim(), publicationDate: named(metadata,'date').find(node => !node.getAttribute('opf:event') || node.getAttribute('opf:event') === 'publication')?.textContent.trim(), title, author, isbn, series, volume, summary, subjects: named(metadata, 'subject').slice(0,100).map(node => node.textContent.trim().slice(0,160)).filter(Boolean), cover, coverIssue};
   }
 
   async function fromPdf(bytes, track) {
@@ -493,7 +589,7 @@ function createCoverReader({zip, getPdfEngine, createCanvas, parseXml, decodeIma
     return target;
   }
 
-  return {openEpub, fromEpub, fromPdf, findIsbn, formatOf, imageCanvas, imageSpec, renderPage, cropRectangle, trimCover, longEdge};
+  return {openEpub, fromEpub, readEditionPages, editionPages, fromPdf, findIsbn, formatOf, imageCanvas, imageSpec, renderPage, cropRectangle, trimCover, longEdge};
 }
 
 // Earlier previews let users change the status of sample books, which saved these IDs locally.
@@ -570,6 +666,7 @@ async function activateLibrary(root) {
       empty: 'Aucun livre lu pour le moment.', emptyDescription: 'Les livres que tu marques comme terminés apparaîtront ici.',
       includes: book => book.status === 'Terminé',
     },
+    sagas: {title:'Mes sagas', empty:'Aucune saga pour le moment.', includes:book => Boolean(book.saga?.trim())},
     favorites: {title: 'Coups de cœur', includes: book => book.coupDeCoeur === true},
   };
   const criteria = [
@@ -649,7 +746,6 @@ async function activateLibrary(root) {
   const savedFilters = [{genre: ['Romantasy'], subgenre: [], trope: ['Slow burn'], status: ['À lire'], author: []}];
   function setTheme(theme) {
     root.dataset.theme = theme;
-    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'dark' ? '#211D20' : '#F7EEEB');
   }
   setTheme(preferences.theme === 'dark' ? 'dark' : 'light');
   if (Array.isArray(preferences.savedFilters)) savedFilters.splice(0, savedFilters.length, ...preferences.savedFilters);
@@ -681,7 +777,7 @@ async function activateLibrary(root) {
   let sort = preferences.genreSort === 'alpha' ? 'alpha' : 'custom';
   let bookSort = preferences.bookSort === 'title' ? 'title' : 'author';
   const folderTrail = [];
-  const catalogues = new Map(['all', 'pile', 'finished', 'favorites', 'genre'].map(view => [view, {
+  const catalogues = new Map(['all', 'pile', 'finished', 'favorites', 'sagas', 'genre'].map(view => [view, {
     sort: bookSort,
     expandedSagas: new Map(),
   }]));
@@ -1381,7 +1477,7 @@ async function activateLibrary(root) {
     catalogueView.toggleAttribute('data-catalogue-list', redesigned);
     catalogueView.toggleAttribute('data-favorites-catalogue', favorites);
     catalogueSearchForm.hidden = favorites && empty;
-    viewSwitch.hidden = favorites || searching || (empty && !hasCollections);
+    viewSwitch.hidden = scope === 'sagas' || favorites || searching || (empty && !hasCollections);
     find('[data-catalogue-search-form] [data-clear-catalogue-search]').hidden = !searching;
     const destination = nextCatalogueMode[catalogueMode];
     viewSwitch.setAttribute('aria-label', destination === 'overview'
@@ -1392,8 +1488,8 @@ async function activateLibrary(root) {
     }
     for (const entry of catalogueSections) {
       const isBooks = entry.section.dataset.cataloguePanel === 'books';
-      entry.section.hidden = favorites || searching ? !isBooks : !overview && entry.section.dataset.cataloguePanel !== effectiveMode;
-      entry.heading.hidden = favorites ? empty || !isBooks : !(overview || (searching && isBooks && !empty));
+      entry.section.hidden = scope === 'sagas' || favorites || searching ? !isBooks : !overview && entry.section.dataset.cataloguePanel !== effectiveMode;
+      entry.heading.hidden = scope === 'sagas' || favorites ? empty || !isBooks : !(overview || (searching && isBooks && !empty));
       entry.control.disabled = searching;
       if (!overview && !entry.section.hidden && entry.panel.inert) {
         setSectionExpanded(entry, true, false);
@@ -1871,18 +1967,125 @@ async function activateLibrary(root) {
     return cover;
   }
 
-  function bindBookGesture(control, getBook) {
+  const bookmark = el('section','search-bookmark');
+  bookmark.hidden = true;
+  bookmark.setAttribute('aria-label','Actions du livre');
+  root.append(bookmark);
+  let bookmarkId, statusView = false;
+  function anchorBook() {
+    return bookmarkId && document.getElementById('library-book-' + bookmarkId);
+  }
+  function dismissBookmark(focus = false) {
+    if (focus) anchorBook()?.focus({preventScroll:true});
+    bookmark.hidden = true;
+    root.querySelector('[data-bookmark-open]')?.removeAttribute('data-bookmark-open');
+    root.querySelector('[data-bookmark-owner]')?.removeAttribute('data-bookmark-owner');
+    bookmarkId = null;
+  }
+  function placeBookmark() {
+    if (bookmark.hidden) return;
+    const anchor = anchorBook();
+    if (!anchor?.getClientRects().length) return dismissBookmark();
+    anchor.closest('.elp-mosaic')?.setAttribute('data-bookmark-open','');
+    anchor.closest('.elp-tile')?.setAttribute('data-bookmark-owner','');
+    const rect = (anchor.querySelector('img,.elp-cover') || anchor).getBoundingClientRect();
+    const vv = window.visualViewport;
+    const left = vv?.offsetLeft || 0, top = vv?.offsetTop || 0;
+    const right = left + (vv?.width || innerWidth), bottom = top + (vv?.height || innerHeight);
+    if (rect.bottom <= top || rect.top >= bottom) return dismissBookmark();
+    const width = bookmark.offsetWidth, height = bookmark.offsetHeight;
+    const x = right - rect.right >= rect.left - left ? rect.right - width * .25 : rect.left - width * .75;
+    const menuX = Math.max(left + 5, Math.min(right - width - 5, x));
+    const cornerX = right - rect.right >= rect.left - left ? rect.right - 9 : rect.left + 9;
+    bookmark.style.setProperty('--pin-x',Math.max(12,Math.min(width-12,cornerX-menuX))+'px');
+    bookmark.style.left = menuX + 'px';
+    const menuY = Math.max(top + 6, Math.min(bottom - height - 6, rect.bottom - height * .28));
+    const bottomPin = rect.bottom > menuY + height;
+    bookmark.toggleAttribute('data-pin-bottom',bottomPin);
+    bookmark.style.setProperty('--pin-y',bottomPin?'100%':'0%');
+    bookmark.style.top = menuY + 'px';
+  }
+  function showBookmark(book, choosing = false, takeFocus = true) {
+    const opening = bookmark.hidden || bookmarkId !== book.id;
+    if (opening) dismissBookmark();
+    bookmarkId = book.id;
+    statusView = choosing;
+    bookmark.replaceChildren();
+    bookmark.hidden = false;
+    const status = book.status || 'À lire';
+    const label = value => value === 'Terminé' ? 'Lu' : value;
+    if (choosing) {
+      const heading = el('div','bookmark-status');
+      const back = button('', 'bookmark-back', () => showBookmark(book));
+      back.setAttribute('aria-label','Revenir aux actions'); back.append(icon('chevron-left'));
+      heading.append(back, el('span','', 'Statut actuel · ' + label(status)));
+      bookmark.append(heading);
+      for (const next of ['À lire','En cours','Terminé']) {
+        if (status === 'Terminé' && next === 'À lire') continue;
+        const pick = button(label(next),'bookmark-choice', async () => {
+          if (next === status) return;
+          for (const item of bookmark.querySelectorAll('button')) item.disabled = true;
+          try {
+            const updated = await storage.patchBook(book.id,readingStatusChange(book,next));
+            Object.assign(book,updated);
+            if (bookmarkId === book.id && statusView) showBookmark(book,true);
+            renderAnnualGoal(new Date());
+            announce(book.title + ' · ' + label(next));
+          } catch {
+            if (bookmarkId === book.id && statusView) showBookmark(book,true);
+            showStorageError();
+          }
+        });
+        pick.setAttribute('aria-pressed',String(status === next)); bookmark.append(pick);
+      }
+    } else {
+      bookmark.append(el('p','bookmark-title',book.title));
+      const fiche = button('Voir la fiche','bookmark-action',() => {
+        const anchor = anchorBook(); dismissBookmark();
+        openSecondary('book',book,anchor,{fromLibrary:true});
+      });
+      const change = button('Changer le statut','bookmark-action',() => showBookmark(book,true));
+      fiche.prepend(icon('file-text')); change.prepend(icon('check'));
+      bookmark.append(fiche,change);
+    }
+    refreshIcons(); placeBookmark();
+    if (opening && !matchMedia('(prefers-reduced-motion:reduce)').matches) {
+      bookmark.getAnimations().forEach(animation => animation.cancel());
+      bookmark.animate([{transform:'scale(.83,.69)',opacity:.25},{transform:'scale(1)',opacity:1}],
+        {duration:480,easing:'cubic-bezier(.2,.7,.2,1)'});
+    }
+    if (takeFocus) (bookmark.querySelector('[aria-pressed="true"]') || bookmark.querySelector('button'))?.focus({preventScroll:true});
+  }
+  document.addEventListener('pointerdown', event => {
+    if (!bookmark.hidden && !bookmark.contains(event.target)) dismissBookmark();
+  },true);
+  document.addEventListener('keydown', event => {
+    if (!bookmark.hidden && event.key === 'Escape') {event.preventDefault();dismissBookmark(true);}
+  });
+  document.addEventListener('scroll',placeBookmark,true);
+  window.addEventListener('resize',placeBookmark);
+  window.visualViewport?.addEventListener('resize',placeBookmark);
+  window.visualViewport?.addEventListener('scroll',placeBookmark);
+
+  function bindBookGesture(control, getBook, {homeCover = false} = {}) {
+    const open = read => {
+      const book = getBook();
+      if (!read && scope === 'home' && control.closest('[data-library-search-results]')) {
+        return showBookmark(book);
+      }
+      if (book) openSecondary('book', book, control, {
+        read, fromLibrary: true, openReadingSheet: !homeCover && !read && Boolean(book.readingSheet),
+      });
+    };
+    bindCoverGesture(control, open);
+  }
+
+  function bindCoverGesture(control, open) {
     let press;
     let suppressClick = false;
     const cancel = () => {
       clearTimeout(press?.timer);
       press = undefined;
-    };
-    const open = read => {
-      const book = getBook();
-      if (book) openSecondary('book', book, control, {
-        read, fromLibrary: true, openReadingSheet: !read && Boolean(book.readingSheet),
-      });
     };
     control.setAttribute('data-book-gesture', '');
     control.setAttribute('aria-keyshortcuts', 'Shift+Enter');
@@ -2121,8 +2324,7 @@ async function activateLibrary(root) {
     label.append(select);
     const favorite = button('', 'plain', () => save({coupDeCoeur: !book.coupDeCoeur}));
     favorite.append(icon('heart'), document.createTextNode(' Coup de cœur'));
-    select.addEventListener('change', () => save({status: select.value, updatedAt: Date.now(),
-      ...(select.value === 'Terminé' && !book.finishedAt ? {finishedAt: Date.now()} : {})}));
+    select.addEventListener('change', () => save(readingStatusChange(book,select.value)));
     const folderLabel = el('label', '', 'Ajouter à un dossier');
     const folderSelect = el('select');
     folderLabel.append(folderSelect);
@@ -2218,8 +2420,7 @@ async function activateLibrary(root) {
           return;
         }
         choice.disabled = true;
-        const updated = {...book, status, updatedAt: Date.now(),
-          ...(status === 'Terminé' && !book.finishedAt ? {finishedAt: Date.now()} : {})};
+        const updated = {...book,...readingStatusChange(book,status)};
         try {
           await storage.putBook(updated);
         } catch {
@@ -2271,7 +2472,14 @@ async function activateLibrary(root) {
     find('[data-results-count]').textContent = countLabel(matching.length);
     const noMatch = query && !matching.length;
     results.toggleAttribute('data-library-search-results', query);
-    resultsHeader.hidden = noMatch;
+    const caption = find('[data-search-caption]');
+    caption.hidden = !(scope === 'home' && query);
+    if (!caption.hidden) {
+      const count = caption.querySelector('small');
+      count.hidden = false;
+      count.textContent = countLabel(matching.length);
+    }
+    resultsHeader.hidden = noMatch || !caption.hidden;
     renderSearchEmpty(searchEmpty, noMatch, query, countFilters(applied) > 0);
     bookList.hidden = noMatch;
     const ordered = query ? sortedCatalogueEntries(matching, bookSort).flatMap(entry => entry.volumes)
@@ -2285,7 +2493,9 @@ async function activateLibrary(root) {
           showSaga: false,
           linkId: `library-book-${book.id}`,
         })));
+        [...mosaic.children].forEach((tile,i) => tile.style.setProperty('--arrival', Math.min(i,8)*170+'ms'));
         bookList.replaceChildren(mosaic);
+        if (!bookmark.hidden) placeBookmark();
       }
     } else bookList.replaceChildren(...ordered.map(bookRow));
     if (!matching.length && !query) {
@@ -2304,6 +2514,8 @@ async function activateLibrary(root) {
   }
 
   function renderContent() {
+    find('[data-search-caption]').hidden = true;
+    if (scope !== 'home' || !search.value.trim()) dismissBookmark();
     markBottomPage(scope === 'all' ? 'library' : 'home');
     refreshSidebarPage();
     syncCatalogueView();
@@ -2357,6 +2569,7 @@ async function activateLibrary(root) {
     renderRecent();
     renderPill(home && !emptyLibrary);
     if (showResults) renderResults(); else if (!accueilOn) renderGrid();
+    if (accueilOn) refreshIcons();
   }
 
   function setScope(view, value = null) {
@@ -2446,7 +2659,7 @@ async function activateLibrary(root) {
 
   async function saveAddedBook(data, reading, folderId, isCurrent) {
     const {file, id: catalogueId, isbns, ...details} = data;
-    const {statusChosen, promesse, ...readingFields} = reading;
+    const {statusChosen, promesse, pagesEdited, ...readingFields} = reading;
     let fingerprint;
     if (file) {
       const digest = await crypto.subtle.digest('SHA-256', await file.arrayBuffer());
@@ -2454,13 +2667,14 @@ async function activateLibrary(root) {
       fingerprint = Array.from(new Uint8Array(digest), value => value.toString(16).padStart(2, '0')).join('');
     }
     const documentId = fingerprint && 'cover-import-' + fingerprint;
-    const code = details.isbn || isbns?.[0] || '';
+    const code = details.isbn || (isbns?.length === 1 ? isbns[0] : '');
     const existing = books.find(book => (documentId && (book.id === documentId || book.fileFingerprint === fingerprint)) ||
       (catalogueId && book.catalogueId === catalogueId) || (code && book.isbn === code));
     const imported = {
       genres: [], subgenres: [], tropes: [],
       ...existing, ...details, ...(existing && !statusChosen ? {} : readingFields),
-      ...(promesse ? {promesse} : {}),
+      pageCount:pagesEdited ? promesse?.pages : existing?.promesse?.pages || existing?.pages || details.pageCount || existing?.pageCount,
+      ...(promesse ? {promesse:{...promesse,pages:pagesEdited ? promesse.pages : existing?.promesse?.pages || existing?.pages || details.pageCount || promesse.pages}} : {}),
       id: existing?.id ?? documentId ?? (catalogueId ? 'catalogue:' + catalogueId : 'paper:' + crypto.randomUUID()),
       isbn: code || existing?.isbn || '',
       catalogueId: catalogueId || existing?.catalogueId,
@@ -2470,7 +2684,7 @@ async function activateLibrary(root) {
       updatedAt: Date.now(),
       addedAt: existing?.addedAt ?? Date.now(),
     };
-    if (imported.status === 'Terminé' && !imported.finishedAt) imported.finishedAt = Date.now();
+    if (imported.status === 'Terminé' && !imported.finishedAt && !imported.finishDateUnknown) imported.finishedAt = Date.now();
     const position = reading.readingPosition;
     if (position?.unit === 'chapter') imported.chapter = position.value;
     if (position?.unit === 'percent') imported.progress = position.value;
@@ -2576,7 +2790,7 @@ async function activateLibrary(root) {
   function accFinishedAt(book) {
     const end = book.readingEnd;
     if (end?.year) return new Date(Number(end.year), Number(end.month || 12) - 1, Number(end.day || 1)).getTime();
-    return book.finishedAt || (book.status === 'Terminé' ? book.updatedAt || 0 : 0);
+    return book.finishedAt || (!book.finishDateUnknown && book.status === 'Terminé' ? book.updatedAt || 0 : 0);
   }
   function accAgo(time) {
     const days = Math.max(0, Math.floor((Date.now() - time) / 86400000));
@@ -2605,12 +2819,12 @@ async function activateLibrary(root) {
       const lastRead = Math.max(...read.map(accVolume));
       const candidate = group.find(book => accVolume(book) > lastRead && book.status !== 'Terminé');
       if (!candidate) continue;
-      const total = Math.max(...group.map(accVolume), Number(candidate.seriesTotal) || 0);
-      next.push({book: candidate, lastRead, total, readAt: Math.max(...read.map(accFinishedAt))});
+      const total = Math.ceil(Math.max(...group.map(accVolume), ...group.map(book => Number(book.seriesTotal) || 0), ...(parutions?.series?.[candidate.saga] || []).map(item => Number(item.position) || 0)));
+      next.push({book: candidate, readVolumes:new Set(read.map(accVolume)), total, readAt: Math.max(...read.map(accFinishedAt))});
     }
     return next.sort((a, b) => b.readAt - a.readAt);
   }
-  function accCard(book, {stamp, label, sub, extra, heart, menu} = {}) {
+  function accCard(book, {label, sub, extra, heart, homeCover} = {}) {
     const card = el('button', 'acc-card cursor-interaction');
     card.type = 'button';
     card.setAttribute('role', 'listitem');
@@ -2618,7 +2832,6 @@ async function activateLibrary(root) {
     card.setAttribute('aria-label', [label || book.title, sub].filter(Boolean).join(', '));
     const cover = el('span', 'acc-cover');
     cover.append(catalogueCover(book));
-    if (stamp) cover.append(el('i', 'acc-stamp', stamp));
     if (heart) {
       const mark = el('i', 'acc-heart', '♥');
       mark.setAttribute('aria-hidden', 'true');
@@ -2627,19 +2840,18 @@ async function activateLibrary(root) {
     card.append(cover, el('b', 'acc-name', label || book.title));
     if (sub) card.append(el('small', 'acc-sub', sub));
     if (extra) card.append(extra);
-    card.addEventListener('click', event => {
-      if (accPressFired) { accPressFired = false; event.preventDefault(); return; }
-      openSecondary('book', book, card, {fromLibrary: true});
-    });
-    if (menu) accLongPress(card, book);
+    if (homeCover) {
+      card.removeAttribute('role');
+      bindBookGesture(card, () => book, {homeCover:true});
+    } else {
+      card.addEventListener('click', () => openSecondary('book', book, card, {fromLibrary:true}));
+    }
     return card;
   }
 
   // Commencer un livre : statut « En cours », date du jour, puis la liseuse (avec fichier) ou la fiche
   async function accStartBook(book, before) {
-    const now = new Date();
-    const updated = {...book, status: 'En cours', updatedAt: Date.now(),
-      ...(book.readingStart?.year ? {} : {readingStart: {day: String(now.getDate()), month: String(now.getMonth() + 1), year: String(now.getFullYear())}})};
+    const updated = {...book,...readingStatusChange(book,'En cours')};
     try { await storage.putBook(updated); }
     catch { showStorageError(); return false; }
     Object.assign(book, updated);
@@ -2656,7 +2868,7 @@ async function activateLibrary(root) {
   accDice?.addEventListener('click', async () => {
     try {
       if (!questionnaire) {
-        const module = await import('./questionnaire.js?v=7');
+        const module = await import('./questionnaire.js?v=audit-1');
         questionnaire = module.mountQuestionnaire({
           host: root,
           books: () => books,
@@ -2677,135 +2889,6 @@ async function activateLibrary(root) {
     }
   });
 
-  // Appui long (0,5 s) sur un livre de la pile : la couverture se soulève, une bulle s'ouvre dessous
-  const accMenu = find('[data-acc-menu]');
-  const accVeil = find('[data-acc-veil]');
-  let accPressFired = false;
-  let accMenuCard = null;
-  function accLongPress(card, book) {
-    let timer = 0;
-    let start = null;
-    const cancel = () => { clearTimeout(timer); timer = 0; start = null; if (accMenuCard !== card) card.classList.remove('lifting'); };
-    card.addEventListener('pointerdown', event => {
-      if (!event.isPrimary || event.button !== 0) return;
-      accPressFired = false;
-      start = {x: event.clientX, y: event.clientY};
-      card.classList.add('lifting');
-      timer = setTimeout(() => { timer = 0; accPressFired = true; openAccMenu(card, book); }, 500);
-    });
-    card.addEventListener('pointermove', event => {
-      if (start && Math.hypot(event.clientX - start.x, event.clientY - start.y) > 8) cancel();
-    });
-    for (const type of ['pointerup', 'pointercancel', 'pointerleave']) card.addEventListener(type, () => { if (timer) cancel(); });
-    card.addEventListener('contextmenu', event => {
-      event.preventDefault();
-      if (accMenuCard === card) return;
-      clearTimeout(timer); timer = 0;
-      openAccMenu(card, book);
-    });
-  }
-  function accMenuItem(label, svg, action, extraClass = '') {
-    const item = el('button', `acc-menu-item cursor-interaction ${extraClass}`.trim());
-    item.type = 'button';
-    item.setAttribute('role', 'menuitem');
-    item.innerHTML = svg;
-    item.append(el('span', '', label));
-    item.addEventListener('click', action);
-    return item;
-  }
-  const ACC_ICONS = {
-    start: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></svg>',
-    heart: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg>',
-    heartOn: '<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg>',
-    remove: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14"/></svg>',
-  };
-  function placeAccMenu(card) {
-    const rect = card.querySelector('.acc-cover').getBoundingClientRect();
-    const width = accMenu.offsetWidth;
-    const height = accMenu.offsetHeight;
-    const left = Math.min(window.innerWidth - width - 12, Math.max(12, rect.left + rect.width / 2 - width / 2));
-    const below = rect.bottom + 10;
-    const top = below + height > window.innerHeight - 90 ? Math.max(12, rect.top - height - 10) : below;
-    accMenu.style.left = `${left}px`;
-    accMenu.style.top = `${top}px`;
-    accMenu.style.transformOrigin = `${rect.left + rect.width / 2 - left}px ${top >= below ? 0 : height}px`;
-  }
-  function closeAccMenu(focusCard = false) {
-    if (!accMenuCard) return;
-    const card = accMenuCard;
-    accMenuCard = null;
-    card.classList.remove('lifting');
-    accMenu.hidden = true;
-    accVeil.hidden = true;
-    accMenu.replaceChildren();
-    if (focusCard && card.isConnected) card.focus({preventScroll: true});
-  }
-  function openAccMenu(card, book) {
-    closeAccMenu();
-    accMenuCard = card;
-    card.classList.add('lifting');
-    if (navigator.vibrate) { try { navigator.vibrate(8); } catch {} }
-    accMenu.setAttribute('aria-label', `Actions pour ${book.title}`);
-    const title = el('p', 'acc-menu-title', book.title);
-    const busy = item => { for (const b of all('button', accMenu)) b.disabled = true; item?.setAttribute('aria-busy', 'true'); };
-    const start = accMenuItem('Commencer', ACC_ICONS.start, async () => {
-      busy(start);
-      const ok = await accStartBook(book, () => closeAccMenu());
-      if (!ok) closeAccMenu();
-    });
-    const favorite = accMenuItem(book.coupDeCoeur ? 'Retirer des coups de cœur' : 'Coup de cœur', book.coupDeCoeur ? ACC_ICONS.heartOn : ACC_ICONS.heart, async () => {
-      busy(favorite);
-      const updated = {...book, coupDeCoeur: !book.coupDeCoeur, updatedAt: Date.now()};
-      try { await storage.putBook(updated); }
-      catch { closeAccMenu(); showStorageError(); return; }
-      Object.assign(book, updated);
-      closeAccMenu(true);
-      renderContent();
-      announce(book.coupDeCoeur ? 'Ajouté aux coups de cœur.' : 'Retiré des coups de cœur.');
-    }, book.coupDeCoeur ? 'is-on' : '');
-    const remove = accMenuItem('Retirer de ma pile', ACC_ICONS.remove, () => {
-      // Confirmation dans la bulle : le livre quitte toute l'app
-      const question = el('p', 'acc-menu-ask', 'Supprimer ce livre de ta bibliothèque ?');
-      const actions = el('div', 'acc-menu-confirm');
-      const cancel = el('button', 'acc-menu-cancel cursor-interaction', 'Annuler');
-      cancel.type = 'button';
-      cancel.addEventListener('click', () => closeAccMenu(true));
-      const confirm = el('button', 'acc-menu-delete cursor-interaction', 'Supprimer');
-      confirm.type = 'button';
-      confirm.addEventListener('click', async () => {
-        busy(confirm);
-        try { await storage.removeBook(book.id); }
-        catch { closeAccMenu(); showStorageError(); return; }
-        const index = books.findIndex(item => item.id === book.id);
-        if (index >= 0) books.splice(index, 1);
-        closeAccMenu();
-        renderContent();
-        announce(`${book.title} a été supprimé.`);
-        search.focus({preventScroll: true});
-      });
-      actions.append(cancel, confirm);
-      accMenu.replaceChildren(title, question, actions);
-      placeAccMenu(card);
-      cancel.focus({preventScroll: true});
-    }, 'danger');
-    accMenu.replaceChildren(title, start, favorite, remove);
-    accMenu.hidden = false;
-    accVeil.hidden = false;
-    placeAccMenu(card);
-    start.focus({preventScroll: true});
-  }
-  accVeil.addEventListener('pointerdown', event => { event.preventDefault(); closeAccMenu(); });
-  accMenu.addEventListener('keydown', event => {
-    if (event.key === 'Escape') { event.stopPropagation(); closeAccMenu(true); return; }
-    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
-    const items = all('button:not([disabled])', accMenu);
-    const index = items.indexOf(document.activeElement);
-    const next = items[(index + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length];
-    event.preventDefault();
-    next?.focus();
-  });
-  window.addEventListener('scroll', () => closeAccMenu(), {passive: true});
-  window.addEventListener('resize', () => closeAccMenu());
   function accMore(count, noun, target) {
     const card = el('button', 'acc-card acc-more cursor-interaction');
     card.type = 'button';
@@ -2816,13 +2899,55 @@ async function activateLibrary(root) {
     card.addEventListener('click', target.open);
     return card;
   }
+  function publicationRank(book) {
+    const volume = parutions?.series?.[book.saga]?.find(v => Number(v.position) === Number(book.volume) && book.volume);
+    const date = book.publicationDate || book.publishedDate || book.releaseDate || book.release_date || volume?.date;
+    return date ? Date.parse(date) || 0 : 0;
+  }
+  function enableCarousel(track) {
+    let timer, held = false;
+    const motion = matchMedia('(prefers-reduced-motion: reduce)');
+    function schedule() {
+      clearTimeout(timer);
+      if (document.hidden || held || motion.matches || !track.getClientRects().length || track.scrollWidth <= track.clientWidth + 2) return;
+      timer = setTimeout(() => {
+        const [first, next] = track.children;
+        if (next && !track.matches(':focus-within') && !root.querySelector('dialog[open]')) {
+          const end = track.scrollLeft >= track.scrollWidth - track.clientWidth - 2;
+          track.scrollTo({left:end ? 0 : track.scrollLeft + next.offsetLeft - first.offsetLeft, behavior:'smooth'});
+        }
+        schedule();
+      }, 4000);
+    }
+    new ResizeObserver(schedule).observe(track);
+    track.addEventListener('pointerdown', () => { held = true; clearTimeout(timer); });
+    for (const name of ['pointerup','pointercancel']) window.addEventListener(name, () => {
+      if (held) { held = false; schedule(); }
+    });
+    track.addEventListener('scroll', schedule, {passive:true});
+    track.addEventListener('focusout', schedule);
+    document.addEventListener('visibilitychange', schedule);
+    motion.addEventListener('change', schedule);
+    return schedule;
+  }
+  const homeCarousels = new Map(['pile','sagas'].map(name => [
+    name, enableCarousel(find(`[data-acc-row="${name}"] [data-acc-track]`, accueil))
+  ]));
   function accFill(name, items, total, moreTarget, noun) {
     const row = find(`[data-acc-row="${name}"]`, accueil);
     row.hidden = items.length === 0;
     if (row.hidden) return;
-    find('[data-acc-count]', row).textContent = String(total);
+    find('[data-acc-count]', row).textContent = (name === 'bientot' || name === 'lus') ? countLabel(total) : String(total);
     const track = find('[data-acc-track]', row);
-    const cards = items.slice(0, ACC_MAX);
+    if (homeCarousels.has(name)) {
+      find('[data-acc-count]',row).textContent = name === 'pile' ? countLabel(total) : total + (total > 1 ? ' sagas' : ' saga');
+      const previous = track.scrollLeft;
+      track.replaceChildren(...items);
+      track.scrollLeft = previous;
+      homeCarousels.get(name)();
+      return;
+    }
+    const cards = name === 'bientot' ? items : items.slice(0, ACC_MAX);
     if (total > cards.length && moreTarget) cards.push(accMore(total - cards.length, noun(total - cards.length), moreTarget));
     track.replaceChildren(...cards);
     const dots = find('[data-acc-dots]', row);
@@ -2840,18 +2965,20 @@ async function activateLibrary(root) {
   }
   window.addEventListener('resize', () => { if (!accueil.hidden) accDotsFit(); });
   const accOpenList = view => () => openCatalogue(view);
-  function accTicks(lastRead, total, current) {
+  function sagaProgress(readVolumes, total, current) {
+    const status = el('span', 'acc-status');
     const ticks = el('span', 'acc-ticks');
     ticks.setAttribute('aria-hidden', 'true');
-    for (let volume = 1; volume <= Math.min(total, 12); volume += 1) {
-      ticks.append(el('i', volume <= lastRead ? 'read' : volume === current ? 'next' : ''));
+    for (let volume = 1; volume <= Math.min(total, 12); volume++) {
+      ticks.append(el('i', readVolumes.has(volume) ? 'read' : volume === current ? 'next' : ''));
     }
-    return ticks;
+    const count = el('small', 'acc-saga-progress', readVolumes.size + ' / ' + total);
+    status.append(ticks, count);
+    return status;
   }
 
   /* ---------- Parutions (Hardcover) : tomes à acheter et « Bientôt en librairie » ---------- */
   const PARU_KEY = 'elp-parutions';
-  const PREVENIR_KEY = 'elp-prevenir';
   let parutions = null;
   let parutionsRequestKey = '';
   try {
@@ -2889,17 +3016,22 @@ async function activateLibrary(root) {
     try {
       const {data, error} = await compteLecture.db.functions.invoke('catalogue', {body: {action: 'parutions', params: query}});
       if (!error && data?.series) {
+        // Une saga en échec garde ses tomes déjà connus, et la recherche est relancée dans 30 minutes au lieu de 12 heures.
+        const failed = Array.isArray(data.errors) && data.errors.length > 0;
+        if (failed && parutions?.series) {
+          for (const {name} of query.sagas) if (!(name in data.series) && parutions.series[name]) data.series[name] = parutions.series[name];
+        }
         parutions = data;
         parutionsRequestKey = key;
-        try { localStorage.setItem(PARU_KEY, JSON.stringify({at: Date.now(), key, data})); } catch {}
+        const at = failed ? Date.now() - 12 * 3600000 + 30 * 60000 : Date.now();
+        try { localStorage.setItem(PARU_KEY, JSON.stringify({at, key, data})); } catch {}
         if (!accueil.hidden) renderContent();
       }
     } catch {} finally { parutionsLoading = false; }
   }
-  const prevenir = () => { try { return new Set(JSON.parse(localStorage.getItem(PREVENIR_KEY) || '[]')); } catch { return new Set(); } };
   const dayStart = date => { const d = new Date(date); d.setHours(0, 0, 0, 0); return d.getTime(); };
   const parseDay = value => { const match = String(value || '').match(/^(\d{4})-(\d{2})-(\d{2})/); return match ? new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3])).getTime() : null; };
-  function remoteCard({key, label, sub, image, extra, onAdd, soon}) {
+  function remoteCard({label, sub, image, extra, onAdd, onOpen, releaseDays}) {
     const card = el('div', 'acc-card acc-remote');
     card.setAttribute('role', 'listitem');
     const cover = el('span', 'acc-cover');
@@ -2909,26 +3041,19 @@ async function activateLibrary(root) {
       img.addEventListener('error', () => img.replaceWith(Object.assign(el('span', 'elp-cover elp-cover-placeholder'), {textContent: ''})));
       cover.append(img);
     } else cover.append(el('span', 'elp-cover elp-cover-placeholder acc-remote-title', label));
-    if (soon) {
+    if (releaseDays !== undefined) {
       cover.classList.add('is-soon');
-      cover.append(el('i', 'acc-band', soon.out ? 'Sorti !' : 'À paraître'));
-      const bell = el('button', 'acc-bell cursor-interaction');
-      bell.type = 'button';
-      const on = () => prevenir().has(key);
-      const draw = () => {
-        bell.setAttribute('aria-pressed', String(on()));
-        bell.setAttribute('aria-label', on() ? `Ne plus me prévenir pour ${label}` : `Me prévenir de la sortie de ${label}`);
-        bell.innerHTML = `<svg viewBox="0 0 24 24" fill="${on() ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>`;
-      };
-      bell.addEventListener('click', () => {
-        const set = prevenir();
-        set.has(key) ? set.delete(key) : set.add(key);
-        try { localStorage.setItem(PREVENIR_KEY, JSON.stringify([...set])); } catch {}
-        draw();
-        announce(set.has(key) ? `Je te préviendrai à la sortie de ${label}.` : `Plus de rappel pour ${label}.`);
-      });
-      draw();
-      cover.append(bell);
+      if (releaseDays >= 0) {
+        const text = releaseDays === 0 ? 'Sort aujourd’hui' : releaseDays === 1 ? 'Sort demain' : `Sort dans ${releaseDays} jours`;
+        cover.append(el('span', 'acc-band', text));
+      }
+    }
+    if (onOpen) {
+      const hit = el('button','acc-remote-open cursor-interaction');
+      hit.type = 'button';
+      hit.setAttribute('aria-label',[label, sub].join(', '));
+      bindCoverGesture(hit, read => onOpen(read, hit));
+      cover.append(hit);
     }
     if (onAdd) {
       const plus = el('button', 'acc-plus cursor-interaction');
@@ -2952,9 +3077,9 @@ async function activateLibrary(root) {
       return await new Promise(resolve => { const reader = new FileReader(); reader.onload = () => resolve(String(reader.result)); reader.onerror = () => resolve(''); reader.readAsDataURL(blob); });
     } catch { return ''; }
   }
-  async function addToPile({title, author, saga, volume, image}) {
+  async function addToPile({title, author, saga, volume, image, publicationDate}) {
     const now = Date.now();
-    const book = {id: 'paper:' + crypto.randomUUID(), title, author: author || '', saga: saga || '', volume: volume ? String(volume) : '',
+    const book = {id: 'paper:' + crypto.randomUUID(), title, author: author || '', saga: saga || '', publicationDate, volume: volume ? String(volume) : '',
       status: 'À lire', format: 'Papier', genres: [], subgenres: [], tropes: [], addedAt: now, updatedAt: now};
     const cover = image ? await imageAsData(image) : '';
     if (cover) book.coverData = cover;
@@ -2979,16 +3104,26 @@ async function activateLibrary(root) {
       if (!next) continue;
       const date = parseDay(next.date);
       if (date == null || date > today) continue; // pas encore sorti : il ira dans « Bientôt »
-      const status = el('span', 'acc-status');
-      status.append(el('span', 'acc-pill-tag buy', 'À acheter'), accTicks(lastRead, Math.max(volumes.length, next.position), next.position));
+      const number = Number(next.position);
+      const total = Math.ceil(Math.max(number, ...volumes.map(v => Number(v.position) || 0), ...group.books.map(b => Number(b.seriesTotal) || 0)));
+      const status = sagaProgress(new Set(read.map(accVolume)), total, number);
+      const sub = 'Tome ' + String(next.position).replace('.', ',');
       out.push({readAt: Math.max(...read.map(accFinishedAt)), card: remoteCard({
-        key: `${group.name}#${next.position}`, label: group.name, sub: `tome ${next.position}`, image: next.image, extra: status,
-        onAdd: () => addToPile({title: next.title || `${group.name}, tome ${next.position}`, author: group.author, saga: group.name, volume: next.position, image: next.image}),
+        label:group.name, sub, image:next.image, extra:status,
+        onOpen(read, anchor) {
+          const dialog = find('[data-saga-details]');
+          find('h2', dialog).textContent = next.title || group.name;
+          find('p', dialog).textContent = read ? 'Aucun fichier numérique pour ce tome.' : [group.name, sub, group.author].filter(Boolean).join(' · ');
+          find('small', dialog).textContent = read ? '' : 'Fiche du livre';
+          dialog.showModal();
+          dialog.addEventListener('close', () => anchor.focus({preventScroll:true}), {once:true});
+        },
+        onAdd: () => addToPile({title: next.title || group.name+', '+sub, author: group.author, saga: group.name, volume: next.position, publicationDate: next.date, image: next.image}),
       })});
     }
     return out;
   }
-  // « Bientôt en librairie » : les 3 prochains mois, et « Sorti ! » pendant 7 jours
+  // Les prochaines sorties, avec une semaine de visibilité après parution.
   function accSoon() {
     if (!parutions) return [];
     const today = dayStart(Date.now());
@@ -2999,7 +3134,7 @@ async function activateLibrary(root) {
       for (const volume of parutions.series?.[group.name] || []) {
         const date = parseDay(volume.date);
         if (date == null || owned.has(volume.position) || date < today - 7 * DAY_MS || date > today + 92 * DAY_MS) continue;
-        items.push({key: `${group.name}#${volume.position}`, label: group.name, title: volume.title, sub: `tome ${volume.position}`, date, image: volume.image, heart: false});
+        items.push({key: `${group.name}#${volume.position}`, title: volume.title || group.name, author: volume.author || group.author, date, image: volume.image});
       }
     }
     for (const book of parutions.upcoming || []) {
@@ -3007,42 +3142,41 @@ async function activateLibrary(root) {
       if (date == null || date < today - 7 * DAY_MS || date > today + 92 * DAY_MS) continue;
       if (ownedTitles.has((book.title || '').toLocaleLowerCase('fr').trim())) continue;
       const key = book.saga && book.position ? `${book.saga}#${book.position}` : `titre:${book.title}`;
-      if (items.some(item => item.key === key)) continue;
-      items.push({key, label: book.saga || book.title, title: book.title, sub: book.saga && book.position ? `tome ${book.position}` : book.author, date, image: book.image, heart: true});
+      const seriesItem = items.find(item => item.key === key);
+      if (seriesItem) {
+        if (book.author) seriesItem.author = book.author;
+        if (book.title) seriesItem.title = book.title;
+        continue;
+      }
+      items.push({key, title: book.title, author: book.author, date, image: book.image});
     }
     items.sort((a, b) => a.date - b.date);
     return items.slice(0, 8).map(item => {
       const days = Math.round((item.date - today) / DAY_MS);
-      const out = days <= 0;
-      const when = el('small', `acc-when${out ? ' is-out' : ''}`, out ? 'Sorti !' : days === 1 ? 'demain' : `dans ${days} jours`);
-      const extra = el('span', 'acc-status');
-      extra.append(when);
-      if (item.heart) { const heart = el('span', 'acc-follow', '♥'); heart.title = 'Une autrice de tes coups de cœur'; extra.append(heart); }
-      return remoteCard({key: item.key, label: item.label, sub: item.sub, image: item.image, extra, soon: {out}});
+      return remoteCard({label: item.title, sub: item.author, image: item.image, releaseDays: days});
     });
   }
   const DAY_MS = 86400000;
 
   function renderAccueil(show) {
+    accDice.hidden = !show;
     accueil.hidden = !show;
     if (!show) return;
     loadParutions();
     const nextVolumes = accNextVolumes();
-    const sagaIds = new Set(nextVolumes.map(item => item.book.id));
-    const pile = books.filter(book => book.status === 'À lire' && !sagaIds.has(book.id))
-      .sort((a, b) => accAddedRank(b) - accAddedRank(a));
-    const pileTotal = books.filter(book => book.status === 'À lire').length;
-    accFill('pile', pile.map(book => accCard(book, {stamp: book.addedAt ? accAgo(book.addedAt) : '', menu: true})),
-      pileTotal, {label: 'Voir ma pile', open: accOpenList('pile')}, n => n === 1 ? 'autre livre' : 'autres livres');
-    const sagaCards = nextVolumes.map(({book, lastRead, total, readAt}) => {
-      const status = el('span', 'acc-status');
-      const pill = el('span', `acc-pill-tag ${book.status === 'À lire' ? 'pile' : 'buy'}`, book.status === 'À lire' ? 'Dans ta pile' : 'Dans ta bibliothèque');
-      status.append(pill, accTicks(lastRead, Math.max(total, accVolume(book)), accVolume(book)));
-      return {readAt, card: accCard(book, {label: book.saga, sub: `tome\u00a0${String(book.volume).replace('.', ',')}`, extra: status})};
-    });
+    const pile = books.filter(book => book.status === 'À lire').sort((a,b) =>
+      publicationRank(b) - publicationRank(a) || accAddedRank(b) - accAddedRank(a));
+    accFill('pile', pile.slice(0,10).map(book => accCard(book, {homeCover:true})), pile.length);
+    const sagaCards = nextVolumes.map(({book, readVolumes, total, readAt}) => ({
+      readAt,
+      card: accCard(book, {
+        homeCover:true, label:book.saga, sub:'Tome ' + String(book.volume).replace('.', ','),
+        extra:sagaProgress(readVolumes, total, accVolume(book))
+      })
+    }));
     for (const item of accToBuy()) sagaCards.push(item);
     sagaCards.sort((a, b) => b.readAt - a.readAt);
-    accFill('sagas', sagaCards.map(item => item.card), sagaCards.length, {label: 'Voir mes sagas', open: accOpenList('all')}, n => n === 1 ? 'autre saga' : 'autres sagas');
+    accFill('sagas', sagaCards.map(item => item.card), sagaCards.length);
     const soonCards = accSoon();
     accFill('bientot', soonCards, soonCards.length, null, () => '');
     const now = new Date();
@@ -3053,7 +3187,7 @@ async function activateLibrary(root) {
       lus.length, {label: 'Tout voir', open: accOpenList('finished')}, n => n === 1 ? 'autre livre' : 'autres livres');
   }
   for (const more of all('[data-acc-more]')) {
-    more.addEventListener('click', () => openCatalogue({pile: 'pile', sagas: 'all', lus: 'finished'}[more.dataset.accMore]));
+    more.addEventListener('click', () => openCatalogue({pile: 'pile', sagas: 'sagas', lus: 'finished'}[more.dataset.accMore]));
   }
   accueil.addEventListener('scroll', event => {
     const track = event.target;
@@ -3122,7 +3256,7 @@ async function activateLibrary(root) {
 
   function renderAnnualGoal(now) {
     const year = now.getFullYear();
-    const count = books.filter(book => book.status === 'Terminé' && new Date(accFinishedAt(book)).getFullYear() === year).length;
+    const count = books.filter(book => finishedInYear(book, year)).length;
     const percent = Math.min(count / annualReadingGoal, 1) * 100;
     find('[data-acc-goal-count]', accGoal).textContent = `${count} / ${annualReadingGoal}`;
     find('[data-acc-goal-ring]', accGoal).setAttribute('stroke-dasharray', `${percent} 100`);
@@ -3201,6 +3335,9 @@ async function activateLibrary(root) {
     const open = recentOpen();
     recentBox.hidden = !open;
     if (!open) return;
+    const caption = find('[data-search-caption]');
+    caption.hidden = false;
+    caption.querySelector('small').hidden = true;
     recentList.replaceChildren(...readRecent().map(q => {
       const item = el('li', 'acc-recent-item');
       const pick = el('button', 'acc-recent-pick cursor-interaction');
@@ -3221,7 +3358,7 @@ async function activateLibrary(root) {
   recentBox.addEventListener('pointerdown', event => event.preventDefault());
   find('[data-recent-clear]').addEventListener('click', () => { writeRecent([]); renderContent(); });
   search.addEventListener('focus', () => { searchFocused = true; if (recentOpen()) renderContent(); });
-  search.addEventListener('blur', () => { searchFocused = false; rememberSearch(); if (scope === 'home') renderContent(); });
+  search.addEventListener('blur', () => { searchFocused = false; rememberSearch(); if (scope === 'home' && !search.value.trim()) renderContent(); });
   search.addEventListener('keydown', event => { if (event.key === 'Enter') { rememberSearch(); search.blur(); } });
 
   // En-tête : se réduit en barre compacte collée en haut quand on fait défiler

@@ -747,7 +747,7 @@ html:has(#bibliotheque-app .reading-edp:not([hidden])) {scrollbar-gutter:auto; o
 #bibliotheque-app .reading-edp:focus {outline:0}
 
 #bibliotheque-app .reading-edp .livre .rail button,#bibliotheque-app .reading-edp .livre .pastille { width:44px; height:44px; display:grid; place-items:center; padding:0; border:0; color:var(--accent); background:transparent; border-radius:50%; }
-#bibliotheque-app .reading-edp .livre .poignee { position:absolute; z-index:1; top:calc(50% - 23px); right:calc(var(--course-rail) - var(--decalage)); transform:translateY(-50%); width:44px; height:50px; padding:0; border:0; background:transparent; display:flex; align-items:center; justify-content:flex-end; color:var(--accent); touch-action:none; user-select:none; }
+#bibliotheque-app .reading-edp .livre .poignee { position:absolute; z-index:1; top:calc(50% - 23px); right:0; transform:translateY(-50%); width:44px; height:50px; padding:0; border:0; background:transparent; display:flex; align-items:center; justify-content:flex-end; color:var(--accent); touch-action:none; user-select:none; }
 #bibliotheque-app .reading-edp .livre .poignee span { width:23px; height:38px; display:grid; place-items:center; border-radius:16px 0 0 16px; background:var(--tint); box-shadow:-2px 1px 6px var(--ombre); }
 #bibliotheque-app .reading-edp .livre .poignee svg { width:16px; height:16px; stroke-width:1.8; }
 #bibliotheque-app .reading-edp .livre .poignee[aria-expanded=false] svg { transform:rotate(180deg); }
