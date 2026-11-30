@@ -1190,8 +1190,13 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
         const images = Array.from(result.querySelectorAll('img'));
         await Promise.allSettled([readingFonts,...images.map(image => image.decode())]);
         if (version !== renderSequence) return;
-        if (section.sectionInfo[current]?.titlePage) {
+        const opening = section.sectionInfo[current];
+        if (opening?.titlePage) {
           await adaptEpubPublisherMarks(result,viewport.clientWidth);
+          if (version !== renderSequence) return;
+        }
+        if (opening && !opening.cover && (opening.titlePage || opening.plate || opening.kind === 'matter')) {
+          await Promise.allSettled(images.map(image => adaptEpubScanPage(image)));
           if (version !== renderSequence) return;
         }
       }

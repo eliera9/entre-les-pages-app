@@ -344,3 +344,48 @@ function createReadingPace() {
     }
   };
 }
+
+// Page de titre ou de garde numérisée : papier clair (même teinté ou en dégradé), encre sombre, presque pas de couleur.
+// Le papier devient transparent et l'encre reprend la couleur du texte en mode Nuit. Les photos et couvertures en couleur restent intactes.
+async function adaptEpubScanPage(image) {
+  const width = image.naturalWidth, height = image.naturalHeight;
+  if (width < 200 || height < 200 || image.dataset.readerPublisherMark) return;
+  try {
+    const probe = document.createElement('canvas');
+    probe.width = probe.height = 48;
+    const probeContext = probe.getContext('2d',{willReadFrequently:true});
+    probeContext.drawImage(image,0,0,48,48);
+    const sample = probeContext.getImageData(0,0,48,48).data;
+    const levels = [];
+    let calm = 0, opaque = 0;
+    for (let p=0;p<sample.length;p+=4) {
+      if (sample[p+3] < 245) continue;
+      opaque++;
+      const r = sample[p], g = sample[p+1], b = sample[p+2];
+      if (Math.max(r,g,b)-Math.min(r,g,b) < 42) calm++;
+      levels.push(r*.2126+g*.7152+b*.0722);
+    }
+    if (opaque < 2000) return;
+    const sorted = [...levels].sort((a,b) => a-b);
+    const paper = sorted[Math.floor(sorted.length*.8)], ink = sorted[Math.floor(sorted.length*.02)];
+    const paperShare = levels.filter(level => level > paper-45).length/opaque;
+    if (!(paper > 165 && paper-ink > 70 && calm/opaque > .96 && paperShare > .7)) return;
+    const canvas = document.createElement('canvas');
+    const scale = Math.min(1,2000/Math.max(width,height));
+    canvas.width = Math.max(1,Math.round(width*scale));
+    canvas.height = Math.max(1,Math.round(height*scale));
+    const context = canvas.getContext('2d',{willReadFrequently:true});
+    context.drawImage(image,0,0,canvas.width,canvas.height);
+    const bitmap = context.getImageData(0,0,canvas.width,canvas.height), pixels = bitmap.data;
+    const top = paper-45, floor = Math.min(ink,top-60);
+    for (let p=0;p<pixels.length;p+=4) {
+      const gray = pixels[p]*.2126+pixels[p+1]*.7152+pixels[p+2]*.0722;
+      pixels[p+3] = Math.round(pixels[p+3]*Math.max(0,Math.min(1,(top-gray)/Math.max(1,top-floor))));
+      pixels[p] = 73; pixels[p+1] = 58; pixels[p+2] = 59;
+    }
+    context.putImageData(bitmap,0,0);
+    image.src = canvas.toDataURL('image/png');
+    image.dataset.readerPublisherMark = 'ink';
+    await image.decode();
+  } catch { /* L'image d'origine reste affichée si le canevas est indisponible. */ }
+}

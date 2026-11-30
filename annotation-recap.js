@@ -8,7 +8,7 @@ const annotationRecapTypes = new Map([
   ['symbol','Symboles'], ['bookmark','Marque-pages'],
 ]);
 
-function mountAnnotationRecap({dialog,book,rows,chapter,metadata,saveMetadata,jump,onClosed}) {
+function mountAnnotationRecap({dialog,book,rows,chapter,metadata,saveMetadata,jump,remove,onClosed}) {
   const find = selector => dialog.querySelector(selector);
   const back = find('[data-recap-back]');
   const download = find('[data-recap-pdf]');
@@ -108,10 +108,42 @@ function mountAnnotationRecap({dialog,book,rows,chapter,metadata,saveMetadata,ju
       block.append(el('span','recap-note-caption','Ma note'),el('p','',note));
       node.append(block);
     }
+    const actions = el('div','recap-card-actions');
     const classifyButton = button('Classer','recap-classify-action');
     classifyButton.setAttribute('aria-haspopup','dialog');
     classifyButton.addEventListener('click',() => openClassification(row));
-    node.append(classifyButton);
+    if (remove) {
+      // Supprimer : une confirmation dans la carte, puis le passage et tout ce qui y est lié disparaissent.
+      const removeButton = button('Supprimer','recap-remove-action');
+      removeButton.setAttribute('aria-label','Supprimer · ' + (row.quote || row.label));
+      removeButton.addEventListener('click',() => {
+        const confirm = el('div','recap-remove-confirm');
+        confirm.setAttribute('role','group');
+        const linked = row.types.length > 1 ? ' et tout ce qui y est associé' : '';
+        confirm.append(el('p','',(row.quote ? 'Supprimer ce passage' : 'Supprimer ' + row.label.toLocaleLowerCase('fr')) + linked + ' ?'));
+        const yes = button('Supprimer','recap-remove-yes'), no = button('Garder','recap-remove-no');
+        no.addEventListener('click',() => {confirm.replaceWith(actions); removeButton.focus({preventScroll:true});});
+        yes.addEventListener('click',async () => {
+          yes.disabled = no.disabled = true;
+          const done = await remove(row);
+          if (!done) {
+            confirm.replaceChildren(el('p','','Suppression non enregistrée. Vérifie ta connexion et réessaie.'),no);
+            no.disabled = false;
+            no.textContent = 'Fermer';
+            return;
+          }
+          render();
+          showNotice(notice,'Annotation supprimée.');
+          setTimeout(() => { if (notice.textContent === 'Annotation supprimée.') showNotice(notice); },4000);
+        });
+        confirm.append(yes,no);
+        actions.replaceWith(confirm);
+        no.focus({preventScroll:true});
+      });
+      actions.append(removeButton);
+    }
+    actions.append(classifyButton);
+    node.append(actions);
     return node;
   }
 

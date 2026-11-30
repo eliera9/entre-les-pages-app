@@ -158,3 +158,22 @@
   .annotation-recap .recap-search .search-loupe { width: 27px; height: 27px; }
   #bibliotheque-app .annotation-recap .recap-title { font-size: 38px; }
 }
+
+/* Supprimer une annotation depuis le récapitulatif */
+.annotation-recap .recap-card-actions { display: flex; justify-content: flex-end; gap: 14px; clear: both; }
+#bibliotheque-app .annotation-recap .recap-card-actions .recap-classify-action { float: none; }
+#bibliotheque-app .annotation-recap .recap-remove-action {
+  min-height: 44px; margin: 0 0 -4px; padding: 4px 2px; border: 0; background: transparent;
+  color: var(--chapter); font: 400 15px/1.2 var(--recap-serif); cursor: pointer;
+}
+.annotation-recap .recap-remove-confirm {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px 14px; clear: both;
+  margin-top: 6px; padding-top: 8px; border-top: 1px solid var(--edge);
+}
+.annotation-recap .recap-remove-confirm p { flex: 1 1 100%; margin: 0; font: 400 14px/1.35 var(--ui); color: var(--chapter); }
+#bibliotheque-app .annotation-recap .recap-remove-confirm button {
+  min-height: 44px; padding: 4px 14px; border-radius: 22px; font: 400 15px/1.2 var(--ui); cursor: pointer;
+  border: 1px solid var(--edge); background: transparent; color: var(--accent);
+}
+#bibliotheque-app .annotation-recap .recap-remove-confirm .recap-remove-yes { background: var(--accent); border-color: var(--accent); color: var(--paper, #fff); }
+#bibliotheque-app .annotation-recap .recap-remove-confirm button:disabled { opacity: .55; }

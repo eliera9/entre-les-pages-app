@@ -128,6 +128,9 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,de
   let eraseMode = false;
   let deletionBusy = false;
   let deleteMessage = "";
+  const NOTICE_DELAY = 3000;
+  let shownNotice = "|0", noticeExpired = false, noticeTimer = 0;
+  signal.addEventListener("abort",() => clearTimeout(noticeTimer),{once:true});
   const undoStack = [];
   const bookmarkOverrides = new Map();
   let annotationGeometry = [];
@@ -327,6 +330,12 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,de
     undo.dataset.deleteUndo = "";
     deleteStatus.append(message,undo);
     readingColumn.insertBefore(deleteStatus,one(".reader-progress"));
+  }
+  const deleteTimer = deleteStatus.querySelector(".delete-timer") || document.createElement("span");
+  if (!deleteTimer.isConnected) {
+    deleteTimer.className = "delete-timer";
+    deleteTimer.setAttribute("aria-hidden","true");
+    deleteStatus.append(deleteTimer);
   }
   const undoButton = deleteStatus.querySelector("[data-delete-undo]");
   const undoMessage = deleteStatus.querySelector("[data-delete-message]");
@@ -929,24 +938,28 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,de
 
   function positionLinkMenu() {
     if (!linkHighlight || root.hidden) return;
-    const anchors = [...reading.querySelectorAll('[data-linked-marks~="' + linkHighlight.id + '"]')];
-    const rects = anchors.flatMap(anchor => [...anchor.getClientRects()]);
-    const anchor = rects.at(-1);
-    if (!anchor) return;
     const area = readingColumn.getBoundingClientRect();
+    const visible = rect => rect.width > 0 && rect.right > area.left && rect.left < area.right;
+    const anchors = [...reading.querySelectorAll('[data-linked-marks~="' + linkHighlight.id + '"]')];
+    const rects = anchors.flatMap(anchor => [...anchor.getClientRects()]).filter(visible);
+    if (!rects.length) return;
     const frame = layout.getBoundingClientRect();
     const {width,height} = linkMenu.getBoundingClientRect();
+    // Le menu ne modifie jamais la mise en page : il se place sous le passage, ou au-dessus s'il manque de place.
+    const below = rects.at(-1), above = rects[0];
+    const footer = root.querySelector("[data-reader-chrome]:not([hidden])")?.getBoundingClientRect();
+    const limit = Math.min(area.bottom,footer?.height ? footer.top : Infinity) - 6;
+    const flip = below.bottom + 6 + height > limit && above.top - 6 - height >= area.top;
+    const anchor = flip ? above : below;
     const middle = (anchor.left + anchor.right) / 2;
     const gutter = marginReperes.hidden ? 0 : marginReperes.getBoundingClientRect().width;
     const x = Math.min(area.right - width - 5,Math.max(area.left + gutter + 5,middle - width / 2));
     const tip = Math.max(8,Math.min(middle - x - 4,width - 15));
+    linkMenu.toggleAttribute("data-above",flip);
     linkMenu.style.setProperty("--link-x",x - frame.left + "px");
-    const y = anchor.bottom - frame.top + 6;
-    linkMenu.style.setProperty("--link-y",y + "px");
+    const y = flip ? anchor.top - frame.top - 6 - height : Math.min(anchor.bottom - frame.top + 6,limit - frame.top - height);
+    linkMenu.style.setProperty("--link-y",Math.max(0,y) + "px");
     linkMenu.style.setProperty("--link-tip",tip + "px");
-    const reserved = Number.parseFloat(layout.style.getPropertyValue("--link-room")) || 0;
-    const needed = Math.max(0,Math.ceil(y + height + 5 - frame.height + reserved));
-    layout.style.setProperty("--link-room",needed + "px");
   }
 
   const linkActions = [
@@ -987,7 +1000,6 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,de
     collapseLinkEntry();
     linkMenu.hidden = true;
     linkHighlight = null;
-    layout.style.removeProperty("--link-room");
   }
 
   function repereKey(value) {
@@ -1653,15 +1665,33 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,de
       marker.style.top = placed + "px";
       nextTop = placed + Math.max(marker.getBoundingClientRect().height,44) + 3;
     }
-    const reserved = parseFloat(page.style.getPropertyValue("--repere-margin-room")) || 0;
-    const needed = Math.max(0,Math.ceil(nextTop + 5 - bounds.height + reserved));
-    page.style.setProperty("--repere-margin-room",needed + "px");
+  }
+
+  // Quand la marge apparaît ou disparaît, la page reste sur le passage en cours d'annotation.
+  let passageFrame = 0;
+  function keepPassageInView(preferred) {
+    const start = preferred ?? (linkHighlight || activeTag)?.range?.start ?? selectedRange?.start;
+    const position = current?.position;
+    if (start == null || position == null) return;
+    cancelAnimationFrame(passageFrame);
+    passageFrame = requestAnimationFrame(() => requestAnimationFrame(() => {
+      if (!signal.aborted && current?.position === position) Promise.resolve(navigate(position,start)).catch(() => {});
+    }));
   }
 
   function renderMarginReperes() {
-    const markers = state.annotations.filter(onLeaf).filter(item => item.kind === "tag" && item.range && item.repereId)
+    const inMargin = item => item.kind === "tag" && item.range && item.repereId;
+    const markers = state.annotations.filter(onLeaf).filter(inMargin)
       .map(item => ({item,repere:findRepere(item.repereId)})).filter(({repere}) => repere);
-    page.toggleAttribute("data-with-margin-reperes",Boolean(markers.length));
+    // La marge des repères est réservée pour tout le livre : la largeur du texte ne change pas d'une page à l'autre.
+    const bookHasMargin = state.annotations.some(inMargin) ||
+      Object.entries(persisted).some(([key,entry]) => key !== current?.key && entry?.annotations?.some(inMargin));
+    if (page.hasAttribute("data-with-margin-reperes") !== bookHasMargin) {
+      const width = reading.getBoundingClientRect().width;
+      page.toggleAttribute("data-with-margin-reperes",bookHasMargin);
+      const recent = [...state.annotations].reverse().find(inMargin);
+      if (current && Math.abs(reading.getBoundingClientRect().width - width) > 1) keepPassageInView(recent?.range?.start);
+    }
     marginReperes.hidden = !markers.length;
     marginReperes.replaceChildren(...markers.map(({item,repere}) => {
       const marker = button("","margin-repere");
@@ -1682,7 +1712,6 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,de
       });
       return marker;
     }));
-    page.style.removeProperty("--repere-margin-room");
     if (markers.length) paintRepereEmblems();
     positionMarginReperes();
   }
@@ -1878,9 +1907,33 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,de
     root.dataset.hasUndo = String(Boolean(undoStack.length));
     deleteTool.setAttribute("aria-pressed",String(eraseMode));
     deleteTool.setAttribute("aria-label",eraseMode ? "Quitter la suppression d’annotations" : "Supprimer une annotation");
-    deleteStatus.hidden = !current || (!eraseMode && !undoStack.length && !deleteMessage);
+    // La pastille « supprimé · Annuler » s'efface seule après quelques secondes ; une nouvelle suppression la rouvre.
+    const notice = deleteMessage + "|" + undoStack.length;
+    if (notice !== shownNotice) {
+      shownNotice = notice;
+      noticeExpired = false;
+      clearTimeout(noticeTimer);
+      noticeTimer = 0;
+    }
+    if (deleteMessage && !deletionBusy && !noticeTimer) {
+      // Variante A choisie par Eli : la pastille reste 3 s, un trait fin montre le temps restant.
+      deleteStatus.removeAttribute("data-counting");
+      void deleteTimer.offsetWidth;
+      deleteStatus.style.setProperty("--countdown",NOTICE_DELAY + "ms");
+      deleteStatus.setAttribute("data-counting","");
+      noticeTimer = setTimeout(() => {
+        noticeExpired = true;
+        deleteMessage = "";
+        shownNotice = "|" + undoStack.length;
+        deleteStatus.removeAttribute("data-counting");
+        if (!signal.aborted) renderDeletionChrome();
+      },NOTICE_DELAY);
+    }
+    if (!deleteMessage) deleteStatus.removeAttribute("data-counting");
+    const quiet = noticeExpired && !deleteMessage;
+    deleteStatus.hidden = !current || (eraseMode ? false : quiet || (!undoStack.length && !deleteMessage));
     undoMessage.textContent = deleteMessage || (eraseMode ? "Touche l’annotation à supprimer." : "");
-    undoButton.hidden = !undoStack.length;
+    undoButton.hidden = !undoStack.length || (quiet && !eraseMode);
     undoButton.disabled = deletionBusy;
     undoButton.setAttribute("aria-label",undoStack.length ? "Annuler la suppression · " + undoStack.at(-1).label : "Annuler la suppression");
     deleteTargets.hidden = !eraseMode;
@@ -2222,7 +2275,7 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,de
   function recapRows() {
     if (!current) return [];
     const entries = new Map();
-    function collect(key,position,item,saved,fallbackId) {
+    function collect(key,position,item,saved,fallbackId,source = 'annotations') {
       const location = describeRecapPosition(position);
       const range = item.range;
       const id = key + ':' + (range ? range.start + '-' + range.end : item.id || fallbackId);
@@ -2232,6 +2285,7 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,de
       if (!entries.has(id)) entries.set(id,{id,position,offset,chapter:chapterLabel,chapterKey,
         quote:'',label:annotationName(item),notes:[],details:[],types:[],item,mark:null});
       const row = entries.get(id);
+      (row.members ||= []).push({key,item,source});
       if (item.quote) row.quote ||= item.quote;
       const kind = item.kind || (item.repereId ? 'tag' : item.slug);
       if (kind && !row.types.includes(kind)) row.types.push(kind);
@@ -2246,9 +2300,9 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,de
     }
     for (const [key,saved] of Object.entries(persisted)) {
       if (!Number.isInteger(saved.position) || saved.position < 0 || saved.position >= current.count) continue;
-      const items = [...(saved.annotations || []),...(saved.note ? [saved.note] : []),
-        ...(saved.placement || []).map(item => ({...item,kind:'symbol'}))];
-      items.forEach((item,index) => collect(key,saved.position,item,saved,'legacy-' + index));
+      (saved.annotations || []).forEach((item,index) => collect(key,saved.position,item,saved,'legacy-' + index,'annotations'));
+      if (saved.note) collect(key,saved.position,saved.note,saved,'legacy-note','note');
+      (saved.placement || []).forEach((item,index) => collect(key,saved.position,{...item,kind:'symbol'},saved,'legacy-p' + index,'placement'));
     }
     const unit = current.key.split('-')[0];
     for (const [key,marked] of Object.entries(book.bookmarkMap || {})) {
@@ -2256,7 +2310,7 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,de
       const [page,at] = key.slice(unit.length + 1).split('@');
       const position = Number(page) - 1;
       if (!Number.isInteger(position) || position < 0 || position >= current.count) continue;
-      collect(unit + '-' + page,position,{id:'bookmark-' + key,kind:'bookmark',offset:Number(at) || 0},{},key);
+      collect(unit + '-' + page,position,{id:'bookmark-' + key,kind:'bookmark',offset:Number(at) || 0,bookmarkKey:key},{},key,'bookmark');
     }
     return [...entries.values()].sort((a,b) => a.position - b.position || a.offset - b.offset);
   }
@@ -2275,8 +2329,52 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,de
     else if (item.kind === 'tag') showTag(state.annotations.find(candidate => candidate.text === item.text && candidate.kind === 'tag'));
   }
 
+  // Supprime depuis le récapitulatif un passage et tout ce qui y est rattaché (repère, note, citation, symbole…).
+  async function removeRecapRow(row) {
+    if (!current || deletionBusy || !row.members?.length) return false;
+    snapshotPage();
+    const before = {}, payload = {readerAnnotations:{}}, bookmarks = {};
+    for (const {key,item,source} of row.members) {
+      if (source === 'bookmark') { bookmarks[item.bookmarkKey] = true; continue; }
+      before[key] ??= structuredClone(persisted[key]);
+      const entry = persisted[key] ||= {};
+      if (source === 'note') entry.note = null;
+      else {
+        const list = entry[source] ||= [];
+        const removed = list.filter(candidate => candidate.id === item.id).map(candidate => candidate.id);
+        entry[source] = list.filter(candidate => candidate.id !== item.id);
+        if (source === 'annotations') entry.annotations = entry.annotations.filter(candidate => !removed.includes(candidate.highlightId));
+      }
+      payload.readerAnnotations[key] = entry;
+    }
+    for (const key of Object.keys(bookmarks)) {
+      (payload.bookmarkMap ||= {})[key] = null;
+      bookmarkOverrides.set(key,false);
+    }
+    const reload = () => {
+      if (!current) return;
+      const entry = persisted[current.key] || {};
+      state.annotations = structuredClone(entry.annotations || []);
+      state.placement = structuredClone(entry.placement || []);
+      state.bookmarked = bookmarkValue(bookmarkKey());
+      closeLinkMenu();
+      refreshAfterDeletion();
+    };
+    reload();
+    const saved = await enqueue(payload,{quiet:true});
+    if (signal.aborted) return saved;
+    if (!saved) {
+      for (const [key,value] of Object.entries(before)) {
+        if (value === undefined) delete persisted[key]; else persisted[key] = value;
+      }
+      for (const key of Object.keys(bookmarks)) bookmarkOverrides.delete(key);
+      reload();
+    }
+    return saved;
+  }
+
   const recap = mountAnnotationRecap({dialog:savedSection,book,rows:recapRows,chapter:recapChapter,
-    metadata:() => recapMetadata,jump:jumpFromRecap,
+    metadata:() => recapMetadata,jump:jumpFromRecap,remove:removeRecapRow,
     onClosed:focus => {syncChrome(); if (focus) fiche.focus({preventScroll:true});},
     saveMetadata:async changes => {
       const entries = Object.fromEntries(Object.entries(changes).map(([key,value]) => [key,{...value,documentRevision:book.documentRevision || ''}]));

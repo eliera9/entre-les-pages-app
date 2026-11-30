@@ -44,7 +44,7 @@
   #bibliotheque-app .reading-edp .icon-button svg { width:16px; height:16px; stroke-width:1.4; }
   #bibliotheque-app .reading-edp .annotation-icon { width:25px; height:25px; }
   #bibliotheque-app .reading-edp .reader-layout {
-    --rail-space:44px; --rail-width:44px; position:relative; padding-block-end:var(--link-room,0px);
+    --rail-space:44px; --rail-width:44px; position:relative;
     display:grid; grid-template-columns:minmax(0,1fr) var(--rail-space);
   }
   #bibliotheque-app .reading-edp .reading-column { display:flex; flex-direction:column; min-width:0; }
@@ -56,7 +56,6 @@
   #bibliotheque-app .reading-edp .page[data-with-margin-reperes] {
     --repere-margin-width:55px;
     padding-inline-start:var(--repere-margin-width);
-    padding-block-end:calc(15px + var(--repere-margin-room,0px));
   }
   #bibliotheque-app[data-format="tablet"] .reading-edp .page[data-with-margin-reperes] { --repere-margin-width:69px; }
   #bibliotheque-app .reading-edp .margin-reperes {
@@ -159,6 +158,7 @@
     width:6px; height:6px; transform:rotate(45deg); background:var(--panel); pointer-events:none;
     border-left:1px solid var(--edge); border-top:1px solid var(--edge);
   }
+  #bibliotheque-app .reading-edp .link-actions[data-above]::before { top:auto; bottom:-4px; transform:rotate(225deg); }
   #bibliotheque-app .reading-edp .link-shortcuts {
     display:grid; grid-template-columns:repeat(4,minmax(0,1fr));
   }
@@ -605,6 +605,15 @@
   padding:4px 15px 4px 20px; color:var(--chapter); background:transparent; border:0; font:400 12px/1.3 var(--ui);
 }
 #bibliotheque-app .reading-edp [data-delete-message] { min-width:0; overflow-wrap:anywhere; }
+#bibliotheque-app .reading-edp .delete-status { position:relative; }
+#bibliotheque-app .reading-edp .delete-timer {
+  position:absolute; inset:auto 18px 5px; height:2px; border-radius:1px; background:var(--undo-action);
+  transform-origin:left center; opacity:0; pointer-events:none;
+}
+#bibliotheque-app .reading-edp .delete-status[data-counting] .delete-timer {
+  opacity:.7; animation:delete-countdown var(--countdown,3000ms) linear forwards;
+}
+@keyframes delete-countdown { from { transform:scaleX(1); } to { transform:scaleX(0); } }
 #bibliotheque-app .reading-edp .delete-undo {
   display:inline-flex; align-items:center; justify-content:center; gap:6px; flex:none; min-width:50px;
   min-height:44px; padding:3px 9px; border:0; border-radius:22px; background:transparent;
