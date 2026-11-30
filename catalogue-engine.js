@@ -1,3 +1,5 @@
+import "./book-metadata.js";
+const metadata=globalThis.BookMetadata;
 const apple="https://itunes.apple.com";
 const openLibrary="https://openlibrary.org";
 const covers="https://covers.openlibrary.org";
@@ -5,19 +7,9 @@ const bnf="https://catalogue.bnf.fr";
 const text=(value,limit=240)=>typeof value==="string" ? value.trim().slice(0,limit) : "";
 const list=(value)=>Array.isArray(value) ? [...new Set(value.map(item=>text(item,120)).filter(Boolean))].slice(0,30) : [];
 const normal=(value)=>text(value,3000).normalize("NFKD").replace(/\p{M}/gu,"").replace(/œ/gi,"oe").replace(/æ/gi,"ae").toLowerCase().replace(/[^\p{L}\p{N}]+/gu," ").trim();
-const compact=(value)=>text(value).replace(/[\s-]/g,"").toUpperCase();
-const isbnPattern=/^(?:97[89]\d{10}|\d{9}[\dX])$/;
 const volumeMarker=/\b(?:tome|livre|book|vol(?:ume)?\.?|t(?=\d))\s*(\d+(?:[.,]\d+)?)/i;
 
-function isbn(value) {
-  const code=compact(value);
-  if (!isbnPattern.test(code)) return "";
-  const sum=[...code].reduce((total,digit,i)=>total+(digit==="X" ? 10 : Number(digit))*(code.length===10 ? 10-i : i%2 ? 3 : 1),0);
-  if (code.length===13) return sum%10===0 ? code : "";
-  if (sum%11!==0) return "";
-  const base="978"+code.slice(0,9);
-  return base+(10-[...base].reduce((total,digit,i)=>total+Number(digit)*(i%2 ? 3 : 1),0)%10)%10;
-}
+const isbn=metadata.editionIsbn;
 
 function artworkIsbn(cover) {
   const url=coverUrl(cover);
@@ -26,28 +18,13 @@ function artworkIsbn(cover) {
 }
 
 export function coverUrl(value) {
-  if (!value || typeof value!=="string") return "";
-  try {
-    const url=new URL(value);
-    if (url.protocol!=="https:" || url.username || url.password || url.port) return "";
-    if (url.hostname==="openapi.bnf.fr" && url.pathname==="/couverture/image/image/recupererImage" &&
-        (isbnPattern.test(url.searchParams.get("ISBN") || "") || /^ark:\/12148\/cb\d{8}[a-z0-9]$/.test(url.searchParams.get("idArk") || ""))) return url.href;
-    if (url.hostname==="covers.openlibrary.org" && /^\/b\/(?:id|isbn)\/[0-9X-]+-[SML]\.jpg$/i.test(url.pathname)) return url.href;
-    if (/^is\d+(?:-ssl)?\.mzstatic\.com$/.test(url.hostname) && /^\/image\//.test(url.pathname)) return url.href;
-  } catch { /* A missing cover uses the local book placeholder. */ }
-  return "";
+  const url=metadata.coverUrl(value);
+  return url && !new URL(url).hostname.endsWith(".hardcover.app") ? url : "";
 }
 
 function summary(value) {
   if (value && typeof value==="object") value=value.value;
-  return text(value,7000)
-    .replace(/<(?:br\s*\/?|\/p)>/gi,"\n").replace(/<[^>]*>/g,"")
-    .replace(/&#(x[\da-f]+|\d+);/gi,(entity,digits)=>{
-      const value=digits[0].toLowerCase()==="x" ? Number.parseInt(digits.slice(1),16) : Number(digits);
-      return value>0 && value<=0x10ffff && !(value>=0xd800 && value<=0xdfff) ? String.fromCodePoint(value) : entity;
-    })
-    .replace(/&(?:amp|quot|apos|nbsp|lt|gt|#39|#8217);/gi,entity=>({"&amp;":"&","&quot;":'"',"&apos;":"'","&nbsp;":" ","&lt;":"<","&gt;":">","&#39;":"'","&#8217;":"’"})[entity.toLowerCase()])
-    .replace(/[\t ]+/g," ").replace(/\n{3,}/g,"\n\n").trim().slice(0,1800);
+  return metadata.editorialText(value);
 }
 
 
@@ -72,7 +49,7 @@ function catalogueScore(book,query) {
   return words.every(word=>index.includes(word)) ? 400+20*words.filter(word=>title.includes(word)).length : 0;
 }
 
-export function createCatalogue(localRows=[], signal) {
+export function createCatalogue(localRows=[], signal, googleKey="") {
   async function readSource(url, format, timeout=8000) {
     const controller=new AbortController();
     const abort=()=>controller.abort();
@@ -100,7 +77,8 @@ export function createCatalogue(localRows=[], signal) {
       // Keep identifiers stable for books already imported before the app had its own catalogue.
       id:"monde:"+row.id,title:text(row.title),author:text(row.author),authors:list(row.authors),
       series:text(row.series),volume:text(row.volume,50),genres:list(row.genres?.length ? row.genres : [row.genre]),subgenres:list(row.subgenres),
-      tropes:list(row.tropes),summary:summary(row.summary),
+      tropes:list(row.tropes),summary:"",
+      publicationDate:metadata.publicationDate(row.publicationDate || row.publishedDate),
       coverData:coverUrl(row.cover),
       isbns:[...new Set([row.isbn,...list(row.isbns),artworkIsbn(row.cover)].map(isbn).filter(Boolean))],
     };
@@ -135,20 +113,31 @@ export function createCatalogue(localRows=[], signal) {
     return titles(b).some(title=>leftTitles.includes(title));
   }
 
+  function appleBook(row,lookupIsbn="") {
+      const title=text(row.trackName);
+      const artwork=text(row.artworkUrl100,1100);
+      return metadata.separateTitle({
+        id:"apple:"+row.trackId,title,aliases:[title],author:text(row.artistName),authors:list(text(row.artistName).split(/\s+&\s+/)),series:"",volume:"",
+        publicationDate:metadata.publicationDate(row.releaseDate),format:"EPUB",ebook:true,
+        genres:list(row.genres),subgenres:[],tropes:[],isbns:[...new Set([lookupIsbn,artworkIsbn(artwork)].filter(Boolean))],summary:summary(row.description),summarySource:"Apple Books", language:text(row.languageCodesISO2A?.[0]),
+        coverData:coverUrl(artwork),
+      });
+  }
   async function appleSearch(q) {
     const params=new URLSearchParams({term:q,country:"fr",media:"ebook",entity:"ebook",limit:"15"});
     const data=await json(apple+"/search?"+params,8000);
-    return (Array.isArray(data.results) ? data.results : []).filter(row=>row.kind==="ebook" && Number.isSafeInteger(row.trackId)).map(row=>{
-      const title=text(row.trackName);
-      const marker=title.match(volumeMarker);
-      const seriesName=marker ? title.slice(0,marker.index).replace(/[\s:–—,-]+$/g,"") : "";
-      const artwork=text(row.artworkUrl100,1100);
-      return {
-        id:"apple:"+row.trackId,title,author:text(row.artistName),series:seriesName,volume:marker?.[1] || "",
-        genres:list(row.genres),subgenres:[],tropes:[],isbns:[artworkIsbn(artwork)].filter(Boolean),summary:summary(row.description),
-        coverData:coverUrl(artwork.replace(/\/\d+x\d+[^/]*\.jpg$/i,"/480x480bb.jpg")),
-      };
-    }).filter(row=>row.title);
+    return (Array.isArray(data.results) ? data.results : []).filter(row=>row.kind==="ebook" && Number.isSafeInteger(row.trackId)).map(row=>appleBook(row)).filter(row=>row.title);
+  }
+
+  async function appleIsbn(code,expectedId="") {
+    const data=await json(apple+"/lookup?"+new URLSearchParams({isbn:code,country:"fr",entity:"ebook"}));
+    const rows=(Array.isArray(data.results) ? data.results : []).filter(row=>
+      row.kind==="ebook" && Number.isSafeInteger(row.trackId) && text(row.trackName));
+    if (rows.length!==1 || (expectedId && String(rows[0].trackId)!==expectedId)) return [];
+    // Apple lookup queried this exact ISBN. Artwork identifiers are optional corroboration.
+    const embedded=artworkIsbn(rows[0].artworkUrl100);
+    if (embedded && embedded!==code) return [];
+    return [appleBook(rows[0],code)];
   }
 
   function openLibraryCover(row) {
@@ -160,6 +149,8 @@ export function createCatalogue(localRows=[], signal) {
     const row=await readSource(openLibrary+"/isbn/"+code+".json","edition",8500);
     if (!row) return [];
     if (!text(row.title)) return [];
+    const returnedCodes=[...(row.isbn_10 || []),...(row.isbn_13 || [])].map(isbn).filter(Boolean);
+    if (returnedCodes.length && !returnedCodes.includes(code)) return [];
     const author=row.authors?.[0]?.key;
     const work=row.works?.[0]?.key;
     const [person,workData]=await Promise.all([
@@ -170,8 +161,8 @@ export function createCatalogue(localRows=[], signal) {
       id:text(row.key).replace("/books/","ol-edition:") || "isbn:"+code,
       title:text(row.title),author:text(person.name || row.by_statement),series:text(Array.isArray(row.series) ? row.series[0] : row.series),
       publisher:text(row.publishers?.[0]),language:text(row.languages?.[0]?.key).split("/").pop(),
-      publicationDate:text(row.publish_date),pageCount:row.number_of_pages,volume:"",genres:[],subjects:list([...(row.subjects || []), ...(workData.subjects || [])]),subgenres:[],tropes:[],isbns:[code],summary:summary(row.description || workData.description),
-      coverData:openLibraryCover(row) || openLibraryCover(workData),
+      publicationDate:metadata.publicationDate(row.publish_date),pageCount:metadata.editionPages(row.number_of_pages),volume:"",genres:[],subjects:list([...(row.subjects || []), ...(workData.subjects || [])]),subgenres:[],tropes:[],isbns:[code],summary:"",
+      coverData:openLibraryCover(row) || coverUrl(covers+"/b/isbn/"+code+"-L.jpg"),
     }];
   }
 
@@ -180,7 +171,7 @@ export function createCatalogue(localRows=[], signal) {
     const authorTerm=author.replace(/[{}:[\]"\\]/g," ").trim();
     const params=new URLSearchParams({
       q:authorTerm ? 'title:"'+term+'" author:"'+authorTerm+'"' : term,lang:"fr",limit:"12",
-      fields:"key,title,alternative_title,author_name,cover_i,isbn,series,subject,editions,editions.title,editions.isbn,editions.cover_i,editions.language",
+      fields:"key,title,alternative_title,author_name,cover_i,isbn,series,subject,editions,editions.title,editions.isbn,editions.cover_i,editions.language,editions.publish_date",
     });
     const data=await json(openLibrary+"/search.json?"+params,8000);
     return (Array.isArray(data.docs) ? data.docs : []).filter(row=>/^\/works\/OL\d+W$/.test(row.key || "") && text(row.title)).map(row=>{
@@ -192,7 +183,8 @@ export function createCatalogue(localRows=[], signal) {
         author:text(row.author_name?.[0]),authors:list(row.author_name),
         series:text(Array.isArray(row.series) ? row.series[0] : row.series),volume:bookVolume({title}),
         genres:list(row.subject).slice(0,8),subgenres:[],tropes:[],
-        isbns:[...new Set([...list(edition?.isbn),...list(row.isbn)].map(isbn).filter(Boolean))].slice(0,25),
+        isbns:[...new Set(list(edition ? edition.isbn : row.isbn).map(isbn).filter(Boolean))].slice(0,25),
+        publicationDate:metadata.publicationDate(edition?.publish_date),
         summary:"",coverData:openLibraryCover(edition || {}) || openLibraryCover(row),
       };
     });
@@ -222,18 +214,20 @@ export function createCatalogue(localRows=[], signal) {
       const author=authors[0] || sub(field("200"),"f");
       const seen=fields.filter(([,tag])=>tag==="010").map(([, ,value])=>isbn(sub(value,"a")));
       if (!title || (code && !seen.includes(code))) return [];
+      const imprintDate=sub(field("214") || field("210"),"d");
       const image="https://openapi.bnf.fr/couverture/image/image/recupererImage?"+new URLSearchParams({
         ...(seen.find(Boolean) ? {ISBN:seen.find(Boolean)} : {idArk:"ark:/12148/"+id}),couverture:"1",taille:"originale",
       });
       return [{
         id:"bnf:"+id,title,author,authors,
-        publisher:sub(field("214") || field("210"),"c"), publicationDate:(sub(field("214") || field("210"),"d").match(/\d{4}/) || [])[0],
+        ebook:/ressource électronique|en ligne|numérique|epub|\bpdf\b/i.test(sub(field("200"),"b")+" "+sub(field("215"),"a")) || Boolean(field("135")),publisher:sub(field("214") || field("210"),"c"), publicationDate:metadata.publicationDate(imprintDate) || (/^\D{0,15}(\d{4})\D{0,5}$/.exec(imprintDate)?.[1] || ""),
         pageCount:Number(sub(field("215"),"a").match(/(\d+)\s*p(?:ages|\.)/i)?.[1]) || undefined,
         language:sub(field("101"),"a"),aliases:[sub(field("454"),"t"),sub(field("500"),"a")].filter(Boolean),series:sub(field("461"),"t"),volume:sub(field("461"),"v") || sub(field("200"),"h"),
         genres:list(fields.filter(([,tag])=>tag==="608").map(([, ,value])=>sub(value,"a"))),
         subgenres:list(fields.filter(([,tag])=>tag==="608").map(([, ,value])=>sub(value,"x"))),tropes:[],
         isbns:[...new Set(seen.filter(Boolean))],
-        summary:sub(field("330"),"a",1800),coverData:coverUrl(image),
+        summary:/(?:quatri[eè]me|4e|4ème) de couverture|(?:source|fourni par|texte de)\s*:?\s*(?:l[’']?)?[eé]diteur/i.test(field("330"))
+          ? sub(field("330"),"a",100000) : "",summarySource:"BnF · éditeur",coverData:coverUrl(image),
       }];
     });
   }
@@ -252,8 +246,13 @@ export function createCatalogue(localRows=[], signal) {
       row.author=row.author || book.author;
       row.series=row.series || book.series;
       row.volume=row.volume || book.volume;
-      row.summary=row.summary || book.summary;
-      row.coverData=row.coverData || book.coverData;
+      const sameEdition=row.id===book.id || (row.isbns.length===1 && book.isbns.length===1 && row.isbns[0]===book.isbns[0]);
+      if (sameEdition) {
+        if (!row.summary && book.summarySource) {row.summary=book.summary;row.summarySource=book.summarySource;}
+        row.publicationDate=metadata.refineDate(row.publicationDate,book.publicationDate);
+        row.coverCandidates=[...new Set([...(row.coverCandidates || []),row.coverData,book.coverData].filter(Boolean))];
+        row.coverData ||= book.coverData;
+      }
       row.isbns=[...new Set([...row.isbns,...book.isbns])];
       if (!row.genres.length) row.genres=book.genres;
       if (!row.subgenres.length) row.subgenres=book.subgenres;
@@ -276,7 +275,7 @@ export function createCatalogue(localRows=[], signal) {
       const byTitle=(exact.length ? exact : books).filter(documentMatches);
       return byTitle.length===1 ? byTitle : [];
     };
-    const local=localRows.map(fromAppCatalogue);
+    const local=localRows.map(fromAppCatalogue).map(metadata.separateTitle);
     if (matchesDocument) {
       const match=selectDocument(local);
       if (match.length) return {books:match,partial:false};
@@ -285,11 +284,16 @@ export function createCatalogue(localRows=[], signal) {
     const byTitle=title && !isbn(title) && (!code || matchesDocument);
     const requests=[
       ...(byTitle ? [appleSearch([title,author].filter(Boolean).join(" ")),openLibrarySearch(title,author)] : []),
-      ...(code ? [openLibraryIsbn(code)] : []),
+      ...(code ? [openLibraryIsbn(code),appleIsbn(code)] : []),
       bnfSearch(title,code,author),
     ];
     const outcomes=await Promise.allSettled(requests);
-    const incoming=outcomes.flatMap(value=>value.status==="fulfilled" ? value.value : []);
+    const incoming=outcomes.flatMap(value=>value.status==="fulfilled" ? value.value : []).map(book=>{
+      const raw=book.title;
+      metadata.separateTitle(book);
+      if (raw!==book.title) book.aliases=[...new Set([raw,...(book.aliases || [])])];
+      return book;
+    });
     const eligible=matchesDocument ? incoming : code
       ? incoming.filter(book=>book.isbns.includes(code)) : incoming;
     const library=matchesDocument ? local : code
@@ -307,12 +311,15 @@ export function createCatalogue(localRows=[], signal) {
 
   async function googleEditions(title,author,code) {
     const term=code ? "isbn:"+code : 'intitle:"'+title+'" inauthor:"'+author+'"';
-    const data=await json("https://www.googleapis.com/books/v1/volumes?"+new URLSearchParams({q:term,maxResults:"10"}));
-    return (data.items || []).map(({volumeInfo:row={},saleInfo={}})=>({
+    const data=await json("https://www.googleapis.com/books/v1/volumes?"+new URLSearchParams({q:term,maxResults:"10",...(googleKey?{key:googleKey}:{})}));
+    return (data.items || []).map(({id,volumeInfo:row={},saleInfo={}})=>({
+      id:"google:"+id,summarySource:"Google Books",
       ebook:saleInfo.isEbook,
       title:text(row.title), author:text(row.authors?.[0]), authors:list(row.authors),
       isbns:(row.industryIdentifiers || []).map(item=>isbn(item.identifier)).filter(Boolean),
       subjects:list(row.categories), summary:summary(row.description),
+      coverData:["extraLarge","large","medium","small","thumbnail","smallThumbnail"]
+        .map(key=>coverUrl(row.imageLinks?.[key]?.replace(/^http:\/\//i,"https://"))).find(Boolean) || "",
       publisher:text(row.publisher), publicationDate:text(row.publishedDate),
       language:text(row.language), pageCount:row.pageCount,
     }));
@@ -326,52 +333,74 @@ export function createCatalogue(localRows=[], signal) {
     const code=isbn(params.get("isbn"));
     const key=id.match(/^ol-work:(OL\d+W)$/)?.[1];
     const appleId=id.match(/^apple:(\d+)$/)?.[1];
-    const [work,known,alternatives,national,google]=await Promise.all([
+    const [work,known,alternatives,national,google,appleEdition]=await Promise.all([
       key ? json(openLibrary+"/works/"+key+".json",8000).catch(()=>({})) : {},
       code ? openLibraryIsbn(code).catch(()=>[]) : [],
       appleId ? json(apple+"/lookup?"+new URLSearchParams({id:appleId,country:"fr"})).then(data=>
-        (Array.isArray(data.results) ? data.results : []).filter(row=>String(row.trackId)===appleId).map(row=>({title,author,volume,isbns:[],summary:summary(row.description)}))).catch(()=>[])
+        (Array.isArray(data.results) ? data.results : []).filter(row=>String(row.trackId)===appleId).map(row=>appleBook(row))).catch(()=>[])
         : title && author ? appleSearch([title,volume && "tome "+volume,author].filter(Boolean).join(" ")).catch(()=>[]) : [],
       id.startsWith("bnf:") || !appleId && !key ? bnfSearch(title,code,author).catch(()=>[]) : [],
       code || title && author ? googleEditions(title,author,code).catch(()=>[]) : [],
+      code ? appleIsbn(code,appleId).catch(()=>[]) : [],
     ]);
     const requested={title,author,volume};
     const nearby=[...alternatives,...national,...google].filter(book=>sameWork(requested,book));
     const sameVolume=nearby.filter(book=>!bookVolume(requested) || bookVolume(book)===bookVolume(requested));
-    const exact=nearby.find(book=>book.summary && code && book.isbns.includes(code));
-    const uniqueSummary=rows=>{
-      const texts=[...new Set(rows.map(book=>book.summary).filter(Boolean))];
-      return texts.length===1 ? texts[0] : "";
-    };
-    const description=summary(work.description) || exact?.summary || uniqueSummary(sameVolume) ||
-      known.find(book=>book.summary && sameWork(requested,book))?.summary || (!volume ? uniqueSummary(nearby) : "");
     const local = localRows.map(fromAppCatalogue).filter(book => (code && book.isbns.includes(code)) || sameWork(requested,book));
     const curated = local.length === 1 ? local[0] : null;
     const candidates = [...known,...sameVolume].filter(book =>
       (code && book.isbns.includes(code)) || sameWork(requested,book));
     // Une œuvre peut regrouper plusieurs éditions. Réserver les données physiques à la notice identifiée.
-    const editions=[...national,...known,...google].filter(row=>
-      (code && row.isbns.includes(code)) || (!code && id.startsWith("bnf:") && row.id===id));
+    const editions=[...national,...known,...appleEdition,...google,...alternatives].filter(row=>
+      (code && row.isbns.includes(code)) || (!code && /^(?:bnf|apple|google|ol-edition):/.test(id) && row.id===id));
     const edition={};
     for (const row of editions) {
-      for (const name of ["publisher","language","publicationDate","pageCount"]) {
+      edition.publicationDate=metadata.refineDate(edition.publicationDate,row.publicationDate);
+      for (const name of ["publisher","language","pageCount"]) {
         if (!edition[name] && row[name]) edition[name]=row[name];
       }
       if (!edition.isbn) edition.isbn=code || row.isbns[0];
     }
-    if (!code && !edition.pageCount && author && title) {
-      const publisher=normal(params.get("publisher") || "");
-      const format=params.get("format");
-      const counts=new Set([...national,...google].filter(row=>sameWork(requested,row) &&
-        (!publisher || normal(row.publisher)===publisher) &&
-        (format==="EPUB" ? row.ebook===true : format==="Papier" ? row.ebook!==true : true))
-        .map(row=>row.pageCount).filter(n=>Number.isInteger(n) && n>0));
-      if (counts.size===1) edition.pageCount=[...counts][0];
+    // Les exemplaires d’une même œuvre peuvent avoir des paginations et des textes de couverture différents.
+    const publisher=normal(params.get("publisher"));
+    const language=metadata.language(params.get("language"));
+    const format=normal(params.get("format"));
+    const confirmed=editions.filter(row=> !volume || !bookVolume(row) || bookVolume(row)===bookVolume(requested));
+    const byIdentity=code || confirmed.length ? [] : sameVolume.filter(row=>{
+      const lang=metadata.language(row.language);
+      if (language && language!==lang) return false;
+      if (publisher && normal(row.publisher)!==publisher) return false;
+      if (!volume && bookVolume(row)) return false;
+      if (format==="papier") return row.ebook===false || row.id?.startsWith("bnf:") && row.ebook!==true;
+      if (["epub","pdf","numerique"].includes(format)) return row.ebook===true;
+      return Boolean(publisher);
+    });
+    const editionKeys=new Set(byIdentity.map(row=>row.isbns?.[0] || row.id).filter(Boolean));
+    const physical=confirmed.length ? confirmed : editionKeys.size===1 && (publisher || language) ? byIdentity : [];
+    const counts=new Set(physical.map(row=>metadata.editionPages(row.pageCount)).filter(Boolean));
+    edition.pageCount=counts.size===1 ? [...counts][0] : undefined;
+    if (!edition.pageCount && format==="epub" && title && author) {
+      const [paperBnf,paperGoogle]=code || id ? await Promise.all([
+        bnfSearch(title,"",author).catch(()=>[]), googleEditions(title,author,"").catch(()=>[])
+      ]) : [national,google];
+      const matching=[...paperBnf,...paperGoogle].filter(row=>
+        row.ebook===false && sameWork(requested,row) &&
+        (!bookVolume(row) || bookVolume(row)===bookVolume(requested)) &&
+        (!volume || bookVolume(row) || normal(title)===normal(row.title) && normal(title)!==normal(params.get("series"))) &&
+        (!language || !row.language || metadata.language(row.language)===language) &&
+        metadata.editionPages(row.pageCount));
+      const preferred=matching.find(row=>publisher && normal(row.publisher)===publisher) || matching[0];
+      if (preferred) edition.pageCount=metadata.editionPages(preferred.pageCount);
     }
+    const notices=(confirmed.length ? confirmed : byIdentity).filter(row=>row.summarySource && row.summary &&
+      (!language || !row.language || metadata.language(row.language)===language));
+    const texts=new Set(notices.map(row=>row.summary));
+    const official=confirmed.length ? notices[0] : texts.size===1 ? notices[0] : undefined;
+    const coverCandidates=[...new Set(editions.map(row=>coverUrl(row.coverData)).filter(Boolean))];
     const matched=[...editions,...candidates];
     const first=name=>matched.find(row=>row[name])?.[name];
     return {...edition, title:first("title"),author:first("author"),series:first("series"),volume:first("volume"),
-      coverData:first("coverData"), summary:curated?.summary || description || first("summary") || "", genres:curated?.genres || [],
+      coverData:coverCandidates[0] || "",coverCandidates, summary:official?.summary || "",summarySource:official?.summarySource || "", genres:curated?.genres || [],
       subgenres:list([...(curated?.subgenres || []), ...candidates.flatMap(row => row.subgenres || [])]),
       tropes:curated?.tropes || [],
       subjects:list([...(Array.isArray(work.subjects) ? work.subjects : []), ...matched.flatMap(row => [...(row.subjects || []), ...(row.genres || [])])])};

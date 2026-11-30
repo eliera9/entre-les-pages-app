@@ -181,55 +181,81 @@
   color: light-dark(#6e5258, #c0a8be);
   font: italic 400 clamp(12px, 3.5cqi, 15px)/1.2 var(--elp-heading);
 }
-#bibliotheque-app .elp-folder-cover {
-  position: relative;
-  overflow: hidden;
-  background: linear-gradient(155deg, var(--elp-surface), var(--elp-tint));
-  box-shadow: inset 0 0 0 1px var(--elp-line);
-}
-#bibliotheque-app .elp-folder-cover .elp-cover {
-  position: absolute;
-  inset: 0;
-  inline-size: 100%;
-  pointer-events: none;
-}
-#bibliotheque-app .elp-folder-cover .elp-folder-glyph {
-  position: absolute;
+#bibliotheque-app .elp-saga-art {
   display: grid;
   place-items: center;
-  inset: auto 8% 8% auto;
-  min-inline-size: 31%;
-  min-block-size: 22%;
-  border: 1px solid var(--elp-line);
-  border-radius: 5px;
-  background: var(--elp-tint);
-  color: var(--elp-accent);
-}
-#bibliotheque-app .elp-folder-glyph :is(i, svg)[data-lucide] {
-  inline-size: min(20px, 80%);
-  block-size: 17px;
-}
-#bibliotheque-app .elp-folder-copy {
-  margin-block-start: 6px;
-  text-align: center;
-}
-#bibliotheque-app .elp-books .elp-saga-first {
+  inline-size: 100%;
+  aspect-ratio: 2 / 3;
   position: relative;
-  justify-self: center;
-  padding: 0 3px;
-  border: 0;
-  background: transparent;
-  color: light-dark(#784b5b, #c0a8be);
-  font: 400 clamp(11px, 3.1cqi, 13px)/1.2 var(--elp-serif);
-  text-decoration: underline;
-  text-underline-offset: 3px;
+  box-sizing: border-box;
+  border: 1px solid var(--elp-line);
+  border-radius: clamp(20px, 7cqi, 28px);
+  background: var(--elp-surface);
 }
-#bibliotheque-app .elp-saga-first::after {
-  content: "";
+#bibliotheque-app .elp-saga-miniatures {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  inline-size: 76%;
+  gap: 5px;
+}
+#bibliotheque-app .elp-saga-miniatures .elp-cover {
+  inline-size: calc((100% - 5px) / 2);
+  block-size: auto;
+  border-radius: 2px;
+}
+#bibliotheque-app .elp-saga-miniatures.is-dense .elp-cover { inline-size: calc((100% - 10px) / 3); }
+#bibliotheque-app .elp-saga-miniatures .elp-cover:only-child { inline-size: 65%; }
+#bibliotheque-app .elp-saga-miniatures .elp-cover-placeholder svg { inline-size: 45%; block-size: auto; }
+#bibliotheque-app .elp-saga-total {
   position: absolute;
-  inset: -6px -9px;
+  inset: auto 8px 8px auto;
+  display: grid;
+  place-items: center;
+  min-inline-size: 29px;
+  block-size: 29px;
+  padding-inline: 4px;
+  box-sizing: border-box;
+  border: 1px solid var(--elp-accent);
+  border-radius: 30px;
+  background: var(--elp-tint);
+  color: var(--elp-ink);
+  font: 400 16px/1 var(--elp-serif);
 }
-#bibliotheque-app .elp-leaving-tile { position: absolute; z-index: 1; pointer-events: none; list-style: none; }
+#bibliotheque-app [data-saga-volume] { position: relative; }
+#bibliotheque-app .elp-mosaic:has(> li > .elp-saga-close) {
+  --elp-saga-close-height: 26px;
+  row-gap: var(--elp-saga-close-height);
+}
+#bibliotheque-app .elp-mosaic:has(> li:nth-child(-n+3) > .elp-saga-close),
+#bibliotheque-app[data-format="tablet"] .elp-mosaic:has(> li:nth-child(4) > .elp-saga-close) {
+  padding-block-start: var(--elp-saga-close-height);
+}
+#bibliotheque-app .elp-saga-close {
+  position: absolute;
+  inset-block-end: 100%;
+  inset-inline-start: 50%;
+  translate: -50% 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-inline-size: 55px;
+  min-block-size: var(--elp-saga-close-height);
+  padding: 0 5px;
+  border: 0;
+  border-radius: 2px;
+  background: transparent;
+  color: var(--elp-muted);
+  font: 400 clamp(11px, 3.1cqi, 13px)/1.2 var(--elp-serif);
+  cursor: pointer;
+  white-space: nowrap;
+}
+#bibliotheque-app .elp-saga-close :is(svg,i) { width: 10px; height: 10px; }
+#bibliotheque-app .elp-saga-close:focus-visible {
+  outline: 1px solid currentColor;
+  outline-offset: -2px;
+}
 
 #bibliotheque-app .catalogue-book-actions {
   display: grid;
@@ -261,6 +287,10 @@
   color: light-dark(#784b5b, #d5bedc);
   background: light-dark(#f7eeeb, #342a35);
   box-shadow: 0 2px 7px light-dark(#52233316, #09050940);
+}
+#app-lecture #bibliotheque-app[data-accueil-page] .library-scroll-top {
+  inset-inline-start: max(13px, env(safe-area-inset-left));
+  inset-inline-end: auto;
 }
 #app-lecture #bibliotheque-app[data-catalogue-open] .library-scroll-top {
   inset-block-end: calc(13px + env(safe-area-inset-bottom));
@@ -322,6 +352,18 @@
 }
 #bibliotheque-app .catalogue-folder-section { margin-block-start: 16px; }
 #bibliotheque-app .catalogue-books-section { margin-block-start: 19px; }
+
+#bibliotheque-app [data-catalogue-view]:has(> [data-library-discovery]:not([hidden]) > [data-library-folder-path]:not([hidden]))
+  > [data-catalogue-panel] > .catalogue-zone-heading {
+  display: none;
+}
+#bibliotheque-app [data-catalogue-view]:has(> [data-library-discovery]:not([hidden]) > [data-library-folder-path]:not([hidden]))
+  > .catalogue-folder-section:not([hidden]) + .catalogue-books-section:not([hidden]) {
+  margin-block-start: 16px;
+  padding-block-start: 16px;
+  border-block-start: 1px solid var(--surface-line, var(--rule));
+}
+
 #bibliotheque-app [data-catalogue-books] { margin-block-start: 0; }
 
 #bibliotheque-app .elp-page-heading { margin-block-start: 10px; }
@@ -535,8 +577,7 @@
   background: var(--tint);
 }
 #app-lecture #bibliotheque-app [data-catalogue-view] .catalogue-view-art svg { display: none; }
-#app-lecture #bibliotheque-app [data-catalogue-view] .catalogue-view-art,
-#app-lecture #bibliotheque-app .catalogue-saga-art {
+#app-lecture #bibliotheque-app [data-catalogue-view] .catalogue-view-art {
   display: block;
   inline-size: 27px;
   block-size: 27px;
@@ -546,16 +587,6 @@
 #bibliotheque-app .catalogue-view-art[data-view-destination="collections"] { --catalogue-art-position: 12% 13%; }
 #bibliotheque-app .catalogue-view-art[data-view-destination="books"] { --catalogue-art-position: 88% 13%; }
 #bibliotheque-app .catalogue-view-art[data-view-destination="overview"] { --catalogue-art-position: 12% 88%; }
-#bibliotheque-app .catalogue-saga-art { --catalogue-art-position: 88% 88%; }
-#app-lecture #bibliotheque-app [data-catalogue-view] .elp-folder-glyph {
-  inline-size: 38px;
-  block-size: 38px;
-  border-radius: 9px;
-}
-#app-lecture #bibliotheque-app .catalogue-saga-art {
-  inline-size: 29px;
-  block-size: 29px;
-}
 @media (prefers-reduced-motion: no-preference) {
   #bibliotheque-app [data-catalogue-view] .catalogue-view-switch:not([data-turning]) .catalogue-view-switch-face {
     animation: ep-note-rock 5.6s ease-in-out infinite;

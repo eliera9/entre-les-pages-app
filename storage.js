@@ -142,7 +142,8 @@ function createLibraryStorage(databaseName = 'app-lecture', sync = false) {
         const books = tx.objectStore('books').getAll();
         const preferences = tx.objectStore('preferences').get('library');
         const folders = tx.objectStore('preferences').get('folders');
-        return () => ({books: books.result, preferences: preferences.result || {}, folders: folders.result || []});
+        const revision = tx.objectStore('preferences').get(revisionKey);
+        return () => ({books: books.result, preferences: preferences.result || {}, folders: folders.result || [], revision: revision.result});
       });
     },
     putBook(book, file, folderId, migrating = false) {
@@ -167,6 +168,12 @@ function createLibraryStorage(databaseName = 'app-lecture', sync = false) {
           } else if (file) tx.objectStore('documents').put(file, book.id);
         };
         return () => updated;
+      });
+    },
+    getBook(id) {
+      return transaction(['books'], 'readonly', tx => {
+        const book = tx.objectStore('books').get(id);
+        return () => book.result;
       });
     },
     getDocument(id) {
@@ -262,6 +269,58 @@ function createLibraryStorage(databaseName = 'app-lecture', sync = false) {
           }
           result = {folders, created: !taken};
         };
+        return () => result;
+      });
+    },
+    renameFolder(id, name, nameKey) {
+      const requestId = sync ? crypto.randomUUID() : null;
+      return transaction(['preferences'], 'readwrite', tx => {
+        const preferences = tx.objectStore('preferences');
+        const lookup = preferences.get('folders');
+        let result;
+        lookup.onsuccess = () => {
+          const folders = lookup.result ?? [];
+          const index = folders.findIndex(folder => folder.id === id);
+          const folder = folders[index];
+          if (!folder) { result = {outcome: 'missing', folders}; return; }
+          if (folders.some(item => item.id !== id && item.parent === folder.parent && item.nameKey === nameKey)) {
+            result = {outcome: 'duplicate', folders};
+            return;
+          }
+          folders[index] = {...folder, name, nameKey};
+          preferences.put(folders, 'folders');
+          if (sync) record(tx, {requestId, type: 'folder-rename', id, value: {name, nameKey}});
+          result = {folders};
+        };
+        return () => result;
+      });
+    },
+    moveBook(id, from, to) {
+      const requestId = sync ? crypto.randomUUID() : null;
+      return transaction(['books', 'preferences'], 'readwrite', tx => {
+        const books = tx.objectStore('books');
+        const book = books.get(id);
+        const folders = tx.objectStore('preferences').get('folders');
+        let result;
+        function move() {
+          if (book.readyState !== 'done' || folders.readyState !== 'done') return;
+          if (!book.result || (to && !(folders.result ?? []).some(folder => folder.id === to))) {
+            result = {outcome: 'missing'};
+            return;
+          }
+          const ids = new Set(book.result.folderIds ?? []);
+          if (from && !ids.has(from) && (!to || !ids.has(to))) {
+            result = {outcome: 'moved'};
+            return;
+          }
+          if (from) ids.delete(from);
+          if (to) ids.add(to);
+          const updated = {...book.result, folderIds: [...ids]};
+          books.put(updated);
+          if (sync) record(tx, {requestId, type: 'book-move', id, value: {from, to}});
+          result = {book: updated};
+        }
+        book.onsuccess = folders.onsuccess = move;
         return () => result;
       });
     },

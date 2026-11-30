@@ -1,31 +1,14 @@
-// Vitesse de lecture : pages imprimées lues par heure, mesurée en tournant les pages dans la liseuse
-let speedLast = null;
-function trackSpeed(printedPage, percent) {
-  const now = Date.now();
-  const bookPages = Number(speedBook?.promesse?.pages || speedBook?.pages) || 0;
-  const page = Number.isFinite(printedPage) && printedPage > 0 ? printedPage : bookPages && Number.isFinite(percent) ? percent / 100 * bookPages : null;
-  if (page == null) { speedLast = null; return; }
-  const previous = speedLast;
-  speedLast = {time: now, page, book: speedBook?.id};
-  if (!previous || previous.book !== speedLast.book) return;
-  const pages = page - previous.page;
-  const elapsed = now - previous.time;
-  // Une page tournée en 3 s à 5 min compte ; au-delà, c'était une pause
-  if (pages <= 0 || pages > 5 || elapsed < 3000 || elapsed > 300000) return;
-  try {
-    const stats = JSON.parse(localStorage.getItem('elp-vitesse') || '{}');
-    stats.pages = (Number(stats.pages) || 0) + pages;
-    stats.minutes = (Number(stats.minutes) || 0) + elapsed / 60000;
-    localStorage.setItem('elp-vitesse', JSON.stringify(stats));
-  } catch {}
-}
-let speedBook = null;
+const readerPositionSaves = new WeakMap();
 
-function mountSavedBook({root, host, book, storage, engine, setReaderTheme, bookTagOptions, refreshIcons, home, startInReader, startInNote, returnToLibrary, onSave, onRemove, onError}) {
-  speedBook = book;
-  speedLast = null;
+function canOpenBookReader(book) {
+  return book.format !== 'Papier' || Boolean(book.fileFingerprint || book.hasDocument);
+}
+
+function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folderChoices, root, host, book, storage, engine, setReaderTheme, bookTagOptions, refreshIcons, home, startInReader, startInNote, returnToLibrary, openSidebar, onSave, onRemove, onError}) {
+  const readingPace = createReadingPace();
   const scope = new AbortController();
   const on = (node, type, callback) => node.addEventListener(type, callback, {signal: scope.signal});
+  on(document,'visibilitychange', () => readingPace.pause());
   host.replaceChildren(root.querySelector('[data-saved-book-template]').content.cloneNode(true));
   host.dataset.bookId = book.id;
   const q = selector => host.querySelector(selector);
@@ -33,26 +16,50 @@ function mountSavedBook({root, host, book, storage, engine, setReaderTheme, book
   const stage = q('[data-saved-book]');
   const note = q('[data-note-preview]');
   const reader = q('[data-book-reader]');
-  const readerBack = q('[data-close-reader]');
-  const readerDetails = q('[data-reader-details]');
+  const readerExit = q('[data-reader-exit]');
   const preview = q('[data-book-preview]');
   const editor = q('[data-edit-fields]');
   const form = q('form');
   const tags = mountBookTags(form.querySelector('[data-book-tags]'), bookTagOptions, refreshIcons);
   const summary = q('[data-summary-view]');
   const access = q('[data-reader-access]');
+  const sagaReading = q('[data-saga-reading]');
+  const volumeButtons = [q('[data-saga-previous]'), q('[data-saga-next]')];
+  const authorSection = q('[data-same-author]');
+  const authorTrack = q('[data-author-track]');
+  let authorEntries;
+  let adjacentVolumes = [];
+  volumeButtons.forEach((button, index) => on(button, 'click', () => {
+    const volume = adjacentVolumes[index];
+    if (volume) relations.openSaved(volume.book);
+  }));
+  on(authorTrack, 'click', event => {
+    const index = event.target.closest('[data-author-entry]')?.dataset.authorEntry;
+    const entry = authorEntries?.[index];
+    if (!entry) return;
+    if (entry.saved) relations.openSaved(entry.book);
+    else relations.openDiscovery(entry.book, event.target.closest('button'));
+  });
   const read = q('[data-open-reader]');
   const edit = bar('[data-book-edit]');
+  const folderPicker = mountBookFolders({host, ...folderOptions, signal:scope.signal, triggerClass:edit.className});
+  edit.before(folderPicker.trigger);
+  const carnet = document.createElement('button');
+  carnet.type = 'button';
+  carnet.className = edit.className;
+  carnet.setAttribute('aria-label','Mes annotations');
+  carnet.title = 'Mes annotations';
+  carnet.innerHTML = '<svg class="navigation-icon" viewBox="0 0 24 24" aria-hidden="true"><image href="./art/carnet-etoile.webp" width="24" height="24"/></svg>';
+  edit.before(carnet);
   const trash = bar('[data-book-trash]');
   const homeButton = bar('[data-book-home]');
   const create = bar('[data-create-note]');
   const switcher = q('[data-open-note]');
-  const cancelNote = q('[data-cancel-note]');
   const trigger = q('[data-status-trigger]');
   const favorite = q('[data-saved-favorite]');
   const popup = q('[data-status-popup]');
   const bubble = q('[data-delete-layer]');
-  const hasSheet = Boolean(book.readingSheet);
+  let hasSheet = Boolean(book.readingSheet);
   const statuses = {
     pile: ['À lire', 'Pile à lire', 'pile'],
     'en-cours': ['En cours', 'En cours', 'cours'],
@@ -89,9 +96,9 @@ function mountSavedBook({root, host, book, storage, engine, setReaderTheme, book
         } catch { /* Une notice peut compléter un fichier indisponible. */ }
       }
       if (!pages && !scope.signal.aborted && (code || book.title && book.author)) {
-        const {createCatalogue}=await import('./catalogue-engine.js?v=pages-tous');
+        const {createCatalogue}=await import('./catalogue-engine.js?v=edition-officielle-1');
         const query=new URLSearchParams({id:book.catalogueId || '',isbn:code,title:book.title || '',
-          author:book.author || '',volume:book.volume || '',publisher:book.publisher || '',format:book.format});
+          author:book.author || '',volume:book.volume || '',publisher:book.publisher || '',format:book.format,language:book.language || ''});
         const edition=await createCatalogue([],scope.signal).details(query);
         pages=edition.pageCount;
       }
@@ -101,6 +108,16 @@ function mountSavedBook({root, host, book, storage, engine, setReaderTheme, book
     })().catch(()=>{});
   }
 
+  const detail = document.createElement('article');
+  detail.className = 'pal-saved-detail';
+  sagaReading.before(detail);
+  const favoriteHome = favorite.parentElement;
+  const sheetLink = document.createElement('button');
+  sheetLink.type = 'button';
+  sheetLink.className = 'pal-detail-sheet-link cursor-interaction';
+  sheetLink.setAttribute('aria-controls','book-reading-sheet');
+  sheetLink.innerHTML = '<svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 5h11a2 2 0 0 1 2 2v18H11a3 3 0 0 1-3-3V8a3 3 0 0 1 3-3Zm-3 16h16M13 5v16m3-10h4m-4 4h3"/><path d="M26.5 5v5m-2.5-2.5h5M5 22c-2.6 0-3.5 1.3-3.5 3.2 1.9.2 3.6-.6 4.3-2.4m19.5 3.3c.5-2 2.2-3 4-2.8-.4 2.1-2 3.6-4 3.7" opacity=".72"/></svg><span><span>Ma fiche</span> <span>de lecture</span></span>';
+  const detailModule = import('./promesse-form.js?v=module-unique-1');
   function renderStatus() {
     const key = Object.keys(statuses).find(id => statuses[id][0] === book.status);
     const label = statuses[key]?.[1] || book.status || statuses.pile[1];
@@ -114,6 +131,90 @@ function mountSavedBook({root, host, book, storage, engine, setReaderTheme, book
     }
   }
 
+  function renderRelatedBooks(viewing) {
+    sagaReading.hidden = access.hidden;
+    authorSection.hidden = true;
+    if (!viewing) return;
+    const {books, key, cover, discover} = relations;
+    const saga = key(book.saga || book.series || '');
+    const volumeNumber = book => {
+      const match = String(book.volume ?? '').trim().match(/^(?:(?:tome|volume|t\.)\s*)?(\d+(?:[.,]\d+)?)$/i);
+      return match ? Number(match[1].replace(',', '.')) : NaN;
+    };
+    const number = volumeNumber(book);
+    const volumes = saga && Number.isFinite(number)
+      ? books.filter(other => other.id !== book.id && key(other.saga || other.series || '') === saga)
+        .map(book => ({book, number: volumeNumber(book)}))
+        .filter(volume => Number.isFinite(volume.number))
+        .sort((a, b) => a.number - b.number)
+      : [];
+    adjacentVolumes = [volumes.findLast(volume => volume.number < number), volumes.find(volume => volume.number > number)];
+    sagaReading.hidden = access.hidden && !adjacentVolumes.some(Boolean);
+    sagaReading.toggleAttribute('data-has-saga-links', adjacentVolumes.some(Boolean));
+    volumeButtons.forEach((button, index) => {
+      const volume = adjacentVolumes[index];
+      button.hidden = !volume;
+      if (!volume) return;
+      const label = 'Tome ' + String(volume.number).replace('.', ',');
+      button.querySelector('[data-saga-label]').textContent = label;
+      button.setAttribute('aria-label', label + ' · ' + volume.book.title);
+    });
+
+    const author = key(book.author || '');
+    if (!author) return;
+    const byAuthor = other => key(other.author || '') === author;
+    const titleKey = book => key(book.title || '');
+    const isbn = book => BookMetadata.editionIsbn(book.isbn || book.editionIsbn);
+    const local = books.filter(byAuthor);
+    const titles = new Set(local.map(titleKey));
+    titles.add(titleKey(book));
+    const isbns = new Set(local.map(isbn).filter(Boolean));
+    const entries = [
+      ...local.filter(other => other.id !== book.id).map(book => ({book, saved: true})),
+      ...discover().filter(other => byAuthor(other) && !titles.has(titleKey(other)) &&
+        !(isbn(other) && isbns.has(isbn(other)))).map(book => ({book, saved: false})),
+    ];
+    authorSection.hidden = !entries.length;
+    if (!entries.length || (entries.length === authorEntries?.length && entries.every((entry, index) => {
+      const previous = authorEntries[index];
+      return entry.saved === previous.saved && ['id', 'coverData', 'title', 'status'].every(field => entry.book[field] === previous.book[field]);
+    }))) {
+      authorEntries = entries;
+      return;
+    }
+    authorEntries = entries;
+    const scroll = authorTrack.scrollLeft;
+    const active = document.activeElement?.dataset.authorEntry;
+    authorTrack.replaceChildren(...entries.map(({book, saved}, index) => {
+      const card = document.createElement('li');
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'cursor-interaction';
+      button.dataset.authorEntry = index;
+      const frame = document.createElement('span');
+      frame.className = 'ep-author-cover';
+      frame.toggleAttribute('data-author-discovery', !saved);
+      frame.append(cover(book));
+      const title = document.createElement('span');
+      title.className = 'ep-author-title';
+      title.textContent = book.title;
+      const finished = saved && ['Terminé', 'Lu'].includes(book.status);
+      if (finished) {
+        const band = document.createElement('span');
+        band.className = 'acc-band';
+        band.textContent = 'Lu';
+        frame.append(band);
+      }
+      button.append(frame, title);
+      button.setAttribute('aria-label', [book.title, !saved ? 'À découvrir' :
+        finished ? 'Lu' : 'Dans ma bibliothèque'].join(' · '));
+      card.append(button);
+      return card;
+    }));
+    authorTrack.scrollLeft = scroll;
+    if (active != null) authorTrack.querySelector('[data-author-entry="' + active + '"]')?.focus({preventScroll:true});
+  }
+
   function render() {
     const editing = mode === 'edit';
     const viewing = mode === 'book';
@@ -122,18 +223,22 @@ function mountSavedBook({root, host, book, storage, engine, setReaderTheme, book
     preview.hidden = !viewing;
     editor.hidden = form.hidden = q('#saved-summary-editor').hidden = !editing;
     summary.hidden = !viewing || !book.summary;
-    access.hidden = !viewing || (book.format === 'Papier' && !book.fileFingerprint);
+    access.hidden = !viewing || !canOpenBookReader(book);
+    renderRelatedBooks(viewing);
     note.hidden = !readingNote;
     reader.hidden = mode !== 'reader';
     root.toggleAttribute('data-book-reading', !reader.hidden);
     edit.hidden = trash.hidden = stage.hidden;
+    folderPicker.trigger.hidden = !editing;
     edit.setAttribute('aria-expanded', String(editing));
     homeButton.hidden = false;
-    create.hidden = !viewing || book.status !== 'Terminé' || hasSheet;
-    cancelNote.hidden = !readingNote || hasSheet;
+    const finishedBook = book.status === 'Terminé';
+    create.hidden = true;
+    sheetLink.title = hasSheet ? 'Ouvrir ma fiche de lecture' : 'Écrire ma fiche de lecture';
+    sheetLink.setAttribute('aria-label',sheetLink.title);
     const parent = readingNote ? note : q('[data-cover-column]');
     if (switcher.parentElement !== parent) parent.prepend(switcher);
-    switcher.hidden = !hasSheet || !(viewing || readingNote);
+    switcher.hidden = !hasSheet || !(readingNote || (viewing && !finishedBook));
     switcher.setAttribute('aria-label', readingNote ? 'Afficher la fiche du livre' : 'Afficher ma fiche de lecture');
     switcher.setAttribute('aria-controls', readingNote ? 'elp-saved-book' : 'book-reading-sheet');
     q('[data-note-next]').hidden = readingNote;
@@ -150,7 +255,7 @@ function mountSavedBook({root, host, book, storage, engine, setReaderTheme, book
     image.hidden = !book.coverData;
     if (book.coverData) image.src = book.coverData;
     else image.removeAttribute('src');
-    const series = book.saga || book.series;
+    const series = book.saga ?? book.series;
     const volume = book.volume == null ? '' : String(book.volume);
     const volumeText = volume && !/^(?:tome|volume|hors[- ]série)/i.test(volume) ? 'Tome ' + volume : volume;
     setText('[data-series-name]', series);
@@ -173,6 +278,27 @@ function mountSavedBook({root, host, book, storage, engine, setReaderTheme, book
     }
     setText('[data-summary-copy]', book.summary);
     renderStatus();
+    const ongoing = book.status === 'En cours';
+    carnet.hidden = !viewing || !ongoing || access.hidden;
+    setText('[data-reader-label]', ongoing ? 'Reprendre ma lecture' : 'Lire le livre');
+    const pal = viewing && (ongoing || finishedBook || book.status === 'À lire');
+    if (!finishedBook && favorite.parentElement !== favoriteHome) favoriteHome.append(favorite);
+    detail.hidden = !pal;
+    if (pal) {
+      preview.hidden = summary.hidden = true;
+      detailModule.then(module => {
+        if (scope.signal.aborted || detail.hidden) return;
+        module.renderPalDetail(detail,book,async (changes,{focusStatus=false}={}) => {
+          if (!await save(changes)) return;
+          render();
+          if (focusStatus) {
+            await detailModule;
+            const statusTrigger = detail.querySelector('[data-pal-status-trigger]');
+            if (mode === 'book' && statusTrigger) focus(statusTrigger);
+          }
+        },readingStatusChange,finishedBook ? favorite : null,finishedBook ? sheetLink : null);
+      });
+    }
     favorite.setAttribute('aria-pressed', String(book.coupDeCoeur === true));
   }
 
@@ -213,6 +339,10 @@ function mountSavedBook({root, host, book, storage, engine, setReaderTheme, book
     try {
       if (await save({coupDeCoeur: book.coupDeCoeur !== true})) {
         favorite.setAttribute('aria-pressed', String(book.coupDeCoeur === true));
+        if (book.status === 'Terminé') {
+          render();
+          if (!book.coupDeCoeur) focus(sheetLink);
+        }
       }
     } finally {
       favorite.removeAttribute('aria-disabled');
@@ -231,6 +361,8 @@ function mountSavedBook({root, host, book, storage, engine, setReaderTheme, book
   });
   on(document, 'pointerdown', event => {
     if (!q('[data-status-disclosure]').contains(event.target)) setPopup(false);
+    const statusMenu = detail.querySelector('.pal-detail-status details[open]');
+    if (statusMenu && !statusMenu.contains(event.target)) statusMenu.open = false;
     if (!q('[data-delete-dialog]').contains(event.target) && !trash.contains(event.target)) setDelete(false);
   });
   function fit() {
@@ -241,7 +373,53 @@ function mountSavedBook({root, host, book, storage, engine, setReaderTheme, book
   fit();
   on(window, 'resize', fit);
   on(window, 'scroll', anchorDelete);
-  on(trash, 'click', () => {setPopup(false); setDelete(bubble.hidden, true);});
+  const actions = document.createElement('div');
+  actions.className = 'pal-book-actions';
+  actions.setAttribute('popover','auto');
+  host.append(actions);
+  function action(label, handler) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = label;
+    const art = {'Suivre l’auteur':'feather','Ne plus suivre l’auteur':'feather','Gérer les dossiers':'folder','Supprimer':'trash-2'}[label];
+    if(art) button.dataset.actionArt=art;
+    button.onclick = handler;
+    actions.append(button);
+    return button;
+  }
+  on(trash, 'click', async () => {
+    if (actions.matches(':popover-open')) { actions.hidePopover(); return; }
+    setPopup(false); setDelete(false);
+    actions.replaceChildren();
+    if (book.author) {
+      const label = () => releaseWatch.has(book.author) ? 'Ne plus suivre l’auteur' : 'Suivre l’auteur';
+      const follow = action(label(), async () => {
+        follow.disabled = true;
+        try { await releaseWatch.follow(book.author,!releaseWatch.has(book.author)); actions.hidePopover(); }
+        catch { onError(); }
+        finally { follow.disabled = false; }
+      });
+      void releaseWatch.refresh().then(() => { follow.textContent = label(); });
+    }
+    action('Gérer les dossiers', () => {
+      actions.replaceChildren();
+      const choices = folderChoices();
+      if (!choices.length) actions.textContent = 'Aucun dossier';
+      for (const folder of choices) {
+        const button = action(folder.name, async () => {
+          const ids = new Set(book.folderIds || []);
+          if (ids.has(folder.id)) ids.delete(folder.id); else ids.add(folder.id);
+          if (await save({folderIds:[...ids]})) actions.hidePopover();
+        });
+        button.setAttribute('aria-pressed', String(book.folderIds?.includes(folder.id) || false));
+      }
+    });
+    action('Supprimer', () => { actions.hidePopover(); setDelete(true,true); });
+    const box = trash.getBoundingClientRect();
+    actions.style.top = (box.bottom+6)+'px';
+    actions.style.right = Math.max(8,innerWidth-box.right)+'px';
+    actions.showPopover();
+  });
   on(q('[data-cancel]'), 'click', () => setDelete(false, true));
   on(q('[data-delete]'), 'click', async () => {
     const button = q('[data-delete]');
@@ -261,15 +439,17 @@ function mountSavedBook({root, host, book, storage, engine, setReaderTheme, book
     container.append(img);
   }
   on(edit, 'click', () => {
+    if (['À lire','En cours','Terminé'].includes(book.status)) {editPal();return;}
     if (mode === 'edit') {form.requestSubmit(); return;}
     setPopup(false); setDelete(false);
     mode = 'edit';
+    folderPicker.reset(folderOptions.findFolder(book.folderIds?.[0]));
     pendingCover = book.coverData;
     coverRevision++;
     previewCover();
     q('[data-edit-cover]').value = '';
     for (const field of ['title','author','series','volume']) {
-      const value = field === 'series' ? book.saga || book.series : book[field];
+      const value = field === 'series' ? book.saga ?? book.series : book[field];
       form.elements.namedItem(field).value = Array.isArray(value) ? value.join('; ') : value ?? '';
     }
     tags.set(book);
@@ -297,46 +477,107 @@ function mountSavedBook({root, host, book, storage, engine, setReaderTheme, book
     if (!title) {focus(form.elements.title); return;}
     const changes = {title, author:value('author'), saga:value('series'), volume:value('volume'),
       ...tags.values(), summary:q('#saved-summary-editor').value.trim(), coverData:pendingCover};
+    if (changes.summary!==(book.summary || '')) changes.summarySource='manual';
     if ('series' in book) changes.series = changes.saga;
+    if (folderPicker.changed()) {
+      changes.folderIds = [...new Set([folderPicker.id(),...(book.folderIds || []).slice(1)].filter(Boolean))];
+    }
     if (await save(changes)) {mode = 'book'; render(); focus(edit);}
   });
 
+  let readingSheet;
+  const tabletMedia = matchMedia('(min-width: 700px)');
+  function openReadingSheet() {
+    readingSheet ||= window.mountReadingSheet({
+      node:q('[data-tablet-sheet]'),book,onBack:returnToBook,onSidebar:openSidebar,
+      onSave:async patch=>{
+        if (!await save(patch)) return false;
+        hasSheet=true;
+        const author=patch.author;
+        if (author && patch.readingSheet.answers.follow==='Oui') {
+          try {
+            if (!releaseWatch.has(author)) await releaseWatch.follow(author,true);
+          } catch {
+            return {followError:true};
+          }
+        }
+        return {followError:false};
+      }
+    });
+    root.setAttribute('data-tablet-reading-sheet','');
+    const mobile=root.dataset.format ? root.dataset.format==='phone' : !tabletMedia.matches;
+    readingSheet.open(mobile);
+  }
   function showNote() {
     setPopup(false); setDelete(false);
     mode = 'note';
-    setText('#book-reading-sheet-title', hasSheet ? 'Fiche de lecture' : 'Remplir ma fiche de lecture');
+    setText('#book-reading-sheet-title', 'Ma fiche de lecture');
     setText('[data-note-book]', book.title);
     render();
-    focus(hasSheet ? switcher : cancelNote);
+    openReadingSheet();
   }
   function backFromNote() {
-    mode = 'book'; render(); focus(hasSheet ? switcher : create);
+    readingSheet?.close();
+    root.removeAttribute('data-tablet-reading-sheet');
+    mode = 'book'; render();
+    window.scrollTo({top:0, behavior:'instant'});
+    if (book.status === 'Terminé') {
+      void detailModule.then(() => {if (mode === 'book' && sheetLink.isConnected) focus(sheetLink);});
+    } else focus(switcher);
   }
+  const sheetReducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+  const documentRoot = document.documentElement;
+  let sheetTransition;
+  let sheetFade;
+  let sheetUpdatePending = false;
+  function stopSheetTransition() {
+    sheetTransition?.skipTransition();
+    sheetTransition = undefined;
+    documentRoot.removeAttribute('data-reading-sheet-fade');
+    sheetFade?.cancel();
+  }
+  function changeSheet(update, next) {
+    if (sheetUpdatePending || scope.signal.aborted) return;
+    stopSheetTransition();
+    if (sheetReducedMotion.matches || document.visibilityState === 'hidden') {
+      update();
+      return;
+    }
+    if (!document.startViewTransition) {
+      update();
+      sheetFade = next.animate?.([{opacity:.45},{opacity:1}],{duration:160,easing:'ease-out'});
+      return;
+    }
+    sheetUpdatePending = true;
+    documentRoot.setAttribute('data-reading-sheet-fade','');
+    const transition = document.startViewTransition(() => {
+      sheetUpdatePending = false;
+      if (!scope.signal.aborted) update();
+    });
+    sheetTransition = transition;
+    transition.ready.catch(() => {});
+    const clear = () => {
+      if (sheetTransition === transition) {
+        sheetTransition = undefined;
+        documentRoot.removeAttribute('data-reading-sheet-fade');
+      }
+    };
+    transition.finished.then(clear,clear);
+  }
+  function returnToBook() {
+    if (book.status === 'Terminé') changeSheet(backFromNote, stage);
+    else backFromNote();
+  }
+  on(sheetLink, 'click', () => changeSheet(showNote, note));
   on(create, 'click', showNote);
-  on(cancelNote, 'click', backFromNote);
-  on(switcher, 'click', async () => {
-    if (switcher.hasAttribute('data-turning')) return;
-    const opening = mode === 'book';
-    const change = opening ? showNote : backFromNote;
-    const face = switcher.firstElementChild;
-    const reduced = matchMedia('(prefers-reduced-motion: reduce)');
-    if (reduced.matches || !face.animate) {change(); return;}
-    const direction = opening ? 1 : -1;
-    const start = getComputedStyle(face).transform;
-    switcher.setAttribute('data-turning', '');
-    const out = face.animate([{transform:start},{transform:'perspective(1400px) rotateY(' + 90 * direction + 'deg)'}], {duration:230,easing:'ease-in',fill:'forwards'});
-    try {
-      await out.finished;
-      if (scope.signal.aborted || switcher.hidden || root.dataset.sidebarOpen === 'true') return;
-      change();
-      out.cancel();
-      if (!reduced.matches) await face.animate([{transform:'perspective(1400px) rotateY(' + -90 * direction + 'deg)'},{transform:'perspective(1400px) rotateY(0deg)'}], {duration:230,easing:'ease-out'}).finished;
-    } catch (error) { if (error.name !== 'AbortError') throw error; }
-    finally {out.cancel(); switcher.removeAttribute('data-turning');}
+  on(switcher, 'click', () => {
+    if (mode === 'book') changeSheet(showNote, note);
+    else if (mode === 'note') returnToBook();
   });
 
   function stopReader() {
     readerSession++;
+    readingPace.pause();
     renderSequence++;
     closeExplorer();
     showLastLeaf();
@@ -365,11 +606,16 @@ function mountSavedBook({root, host, book, storage, engine, setReaderTheme, book
   let anchorLayout;
   let visibleChapters = [];
   let currentChapter;
-  let savePosition = Promise.resolve();
+  let trackReading = false;
   const readCounts = new Map();
   const unit = () => pages.label === 'Page' ? 'page' : 'chapter';
   const annotations = mountReaderAnnotations({
     root:reader,app:root,book,storage,save,signal:scope.signal,refreshIcons,
+    describeRecapPosition:position => {
+      const label = pages.sectionInfo?.[position]?.label || pages.chapterTitles?.[position] || pages.label + ' ' + (position+1);
+      const chapter = unit() === 'chapter' ? {key:'note-chapter-' + (position+1),label} : pages.outline?.find(item => position >= item.position);
+      return {label,chapterKey:chapter?.key,chapterLabel:chapter?.label};
+    },
     navigate:async (position,offset=0) => {
       if (!pages || position < 0 || position >= pages.count) return;
       if (position !== index) {
@@ -426,11 +672,12 @@ function mountSavedBook({root, host, book, storage, engine, setReaderTheme, book
 
   function pagesForExplorer() {
     return Array.from({length:pages.count},(_,position) => {
-      const label = pages.sectionInfo?.[position]?.label || pages.chapterTitles?.[position] || 'Page '+(position+1);
-      const breaks = pages.sectionInfo?.[position]?.pageBreaks || [];
+      const info = pages.sectionInfo?.[position];
+      const label = info?.chapters[0]?.displayLabel || info?.label || pages.chapterTitles?.[position] || 'Page '+(position+1);
+      const breaks = info?.pageBreaks || [];
       const chapter = pages.outline?.find(item => position >= item.position);
       return (breaks.length ? breaks : [{}]).map(entry => ({
-        position, anchor:entry.id, number:entry.number || (!pages.sectionInfo ? String(position+1) : ''), label:entry.number ? 'Page '+entry.number : label,
+        position, anchor:entry.id, cutBefore:entry.cutBefore, number:entry.number || (!pages.sectionInfo ? String(position+1) : ''), label:entry.number ? 'Page '+entry.number : label,
         group:pages.sectionInfo ? label : chapter?.label || (pages.outline?.length ? 'Ouverture du livre' : ''),
       }));
     }).flat();
@@ -457,18 +704,20 @@ function mountSavedBook({root, host, book, storage, engine, setReaderTheme, book
     slider.value = String(number);
     slider.setAttribute('aria-valuetext',previewPages[number].label);
     const row = previewPages[number];
-    const identity = [book.title,explorerMode === 'grid' ? book.author : row.label].filter(Boolean);
+    const detail = explorerMode === 'grid' && book.author ? 'par '+book.author
+      : explorerMode === 'carousel' ? row.label : '';
+    const identity = [book.title,detail].filter(Boolean);
     setText('[data-preview-subtitle]',identity.join(' · '));
     const position = 100 * number / Math.max(1,previewPages.length-1);
     chrome.style.setProperty('--curseur',position+'%');
     chrome.style.setProperty('--progress',position+'%');
     // Sans numéros imprimés, le pourcentage suit le même calcul que la lecture (poids des sections), pas le rang de la vignette.
     const weighted = pages.totalWeight && pages.before?.[row.position] != null;
-    const fraction = pages.printedTotal ? Number(row.number || 0)/pages.printedTotal
+    const fraction = pages.printedTotal && /^\d+$/.test(row.number) ? Number(row.number)/pages.printedTotal
       : weighted ? Math.min(1,(pages.before[row.position] + (row.position === index ? (pages.weights?.[index] || 1) * (pager.done || 0) : 0))/pages.totalWeight)
-      : number/Math.max(1,previewPages.length-1);
+      : position/100;
     setText('[data-reader-percent]',Math.round(fraction*100)+' %');
-    setText('[data-reader-progress]',row.number ? [row.label,row.group].filter(Boolean).join(' · ') : row.label);
+    setText('[data-reader-progress]',row.number ? row.label+' · Aperçu' : row.label);
     if (align && explorerMode === 'grid') {
       const group = card.closest('.groupe-feuilles'), heading = group.querySelector('.rubrique');
       const top = grid.getBoundingClientRect().top;
@@ -482,31 +731,43 @@ function mountSavedBook({root, host, book, storage, engine, setReaderTheme, book
   }
 
   const previewReads = new Map();
+  const previewLayouts = new WeakMap();
+  const previewResize = new ResizeObserver(entries => {
+    for (const {target} of entries) previewLayouts.get(target)?.();
+  });
+  scope.signal.addEventListener('abort',() => previewResize.disconnect(),{once:true});
+
+  function renderEpubPreview(paper, sample, fragment) {
+    const original = fragment.querySelector('.edition-sheet');
+    let sheet = sample.firstElementChild;
+    if (!sheet?.matches('.edition-sheet') || sample.childElementCount !== 1) {
+      sheet = original.cloneNode(false);
+      sheet.append(sample);
+    }
+    for (const link of sheet.querySelectorAll('a')) {
+      const text = document.createElement('span');
+      text.style.cssText = link.style.cssText;
+      text.append(...link.childNodes);
+      link.replaceWith(text);
+    }
+    paper.classList.add('epub-preview-leaf');
+    sheet.style.setProperty('--preview-source-width', (viewport.clientWidth || 320)+'px');
+    paper.append(sheet);
+
+    function fit() {
+      const width = Math.max(sheet.offsetWidth,sheet.scrollWidth);
+      const height = Math.max(sheet.offsetHeight,sheet.scrollHeight);
+      const scale = Math.min(1,paper.clientWidth/Math.max(1,width),paper.clientHeight/Math.max(1,height));
+      if (scale > 0) sheet.style.setProperty('--preview-scale',String(scale));
+    }
+    for (const target of [sheet,paper]) {
+      previewLayouts.set(target,fit);
+      previewResize.observe(target);
+    }
+    fit();
+  }
   function markerIn(fragment,id) {
     return id && fragment.querySelector('[data-epub-id="'+CSS.escape(id)+'"]');
-  }
-  // Preserve the text sequence used by existing bookmarks and annotations when
-  // a publisher's page boundary falls inside a paragraph.
-  function splitPrintedLeaves(fragment,info) {
-    const breaks = info.pageBreaks || [];
-    if (info.kind !== 'body' || breaks.length < 2) return;
-    const frame = fragment.querySelector('.edition-sheet');
-    if (!frame) return;
-    const starts = breaks.slice(1).map(entry => markerIn(frame,entry.id)).filter(Boolean);
-    const leaves = [];
-    for (const boundary of starts) {
-      const section = document.createElement('div');
-      section.className = 'printed-leaf';
-      const range = document.createRange();
-      range.selectNodeContents(frame);
-      range.setEndBefore(boundary);
-      section.append(range.extractContents());
-      leaves.push(section);
-    }
-    const final = document.createElement('div');
-    final.className = 'printed-leaf';
-    final.append(...Array.from(frame.childNodes));
-    frame.replaceChildren(...leaves,final);
   }
   function thumbnail(button,section,generation) {
     const number = Number(button.dataset.previewIndex), row = previewPages[number];
@@ -523,14 +784,13 @@ function mountSavedBook({root, host, book, storage, engine, setReaderTheme, book
       }).catch(() => {});
       return;
     }
-    // Share the sanitized chapter between visible thumbnails, bounded by section.
     let pending = previewReads.get(row.position);
     if (!pending) {
-      pending = section.read(row.position);
+      pending = section.read(row.position,{preview:true});
       previewReads.set(row.position,pending);
       if (previewReads.size > 4) previewReads.delete(previewReads.keys().next().value);
     }
-    pending.then(async fragment => {
+    pending.then(fragment => {
       if (generation !== thumbnailGeneration || !button.isConnected) return;
       const info = section.sectionInfo[row.position];
       const range = document.createRange();
@@ -538,35 +798,26 @@ function mountSavedBook({root, host, book, storage, engine, setReaderTheme, book
       const start = markerIn(fragment,row.anchor);
       const next = previewPages[number+1];
       const end = next?.position===row.position && markerIn(fragment,next.anchor);
-      if (start && row.anchor !== info.pageBreaks?.[0]?.id) range.setStartAfter(start);
+      if (start && row.anchor !== info.pageBreaks?.[0]?.id) {
+        if (row.cutBefore) range.setStartBefore(start);
+        else range.setStartAfter(start);
+      }
       if (end) range.setEndBefore(end);
       const sample = range.cloneContents();
       if (info.plate) {
         paper.classList.add('illust');
         const img = sample.querySelector('img');
         if (img) paper.append(img);
-      } else {
-        if (info.center) paper.classList.add('feuille-centree');
-        for (const link of sample.querySelectorAll('a')) link.replaceWith(...Array.from(link.childNodes));
-        const blocks = sample.querySelectorAll('h1,h2,h3,h4,h5,h6,p');
-        if (info.kind === 'body' && blocks.length && !sample.querySelector('img,ul,ol,table')) {
-          for (const block of blocks) {
-            if (!block.textContent.trim()) continue;
-            if (block.matches('h1,h2,h3,h4,h5,h6')) block.classList.add('titre-folio');
-            paper.append(block);
-          }
-        } else paper.append(sample);
-      }
-      for (const img of paper.querySelectorAll('img')) {
-        try {await img.decode(); if (generation===thumbnailGeneration && !info.cover) await adaptEpubIllustration(img);} catch {}
-      }
+      } else renderEpubPreview(paper,sample,fragment);
     }).catch(() => {});
   }
 
   function openExplorer(view,selected) {
     if (!readyToRead || !previewPages.length) return;
+    readingPace.pause();
     annotations.closeForReading();
     explorerMode = view;
+    previewResize.disconnect();
     explorer.hidden = false;
     reader.dataset.explorer = view;
     viewport.inert = true;
@@ -641,6 +892,7 @@ function mountSavedBook({root, host, book, storage, engine, setReaderTheme, book
   function closeExplorer() {
     if (!explorerMode) return;
     explorerMode = '';
+    previewResize.disconnect();
     thumbnailGeneration++;
     thumbnailObserver?.disconnect();
     explorer.hidden = true;
@@ -652,7 +904,7 @@ function mountSavedBook({root, host, book, storage, engine, setReaderTheme, book
     previewReads.clear();
     switchView.hidden = true;
     galleryButton.setAttribute('aria-label','Toutes les pages');
-    q('[data-reader-exit]').setAttribute('aria-label','Retour à la bibliothèque');
+    labelReaderExit();
     viewport.inert = false;
     rail.inert = !reader.hasAttribute('data-rail-open');
     galleryButton.setAttribute('aria-expanded','false');
@@ -724,6 +976,7 @@ function mountSavedBook({root, host, book, storage, engine, setReaderTheme, book
   function finishBook() {
     if (finished) return;
     finished = true;
+    recordPosition(true);
     annotations.closeForReading();
     const cover = q('[data-reader-end-cover]');
     cover.hidden = !book.coverData;
@@ -746,10 +999,11 @@ function mountSavedBook({root, host, book, storage, engine, setReaderTheme, book
     viewport.hidden = false;
     resizePages();
   }
-  bindPageTurns(endPage,scope.signal,() => finished,turn,() => openExplorer('carousel'));
+  bindPageTurns(endPage,scope.signal,() => finished,turn);
 
   let fullscreenPending = false;
-  function requestReaderFullscreen() {
+  function requestReaderFullscreen(event) {
+    if (event && (!event.isTrusted || event.target.closest('[data-reader-exit],input,textarea,select,[contenteditable]'))) return;
     if (!reader.hasAttribute('data-immersive') || fullscreenPending || document.fullscreenElement ||
         !document.fullscreenEnabled || !reader.requestFullscreen || navigator.userActivation?.isActive === false) return;
     fullscreenPending = true;
@@ -760,21 +1014,35 @@ function mountSavedBook({root, host, book, storage, engine, setReaderTheme, book
   function enterReading() {
     reader.setAttribute('data-immersive','');
     requestReaderFullscreen();
-    if (!fullscreenPending && !document.fullscreenElement) reader.addEventListener('click',requestReaderFullscreen,{once:true,capture:true});
   }
   function leaveFullscreen() {
-    reader.removeEventListener('click',requestReaderFullscreen,true);
     reader.removeAttribute('data-immersive');
     if (document.fullscreenElement === reader) document.exitFullscreen().catch(() => {});
   }
-  on(q('[data-reader-exit]'),'click',() => {
+  on(reader,'click',requestReaderFullscreen);
+  // Bouton « fiche du livre » de la liseuse (variante D choisie par Eli) : couverture et titre, à côté du chevron.
+  const readerBook = q('[data-reader-book]');
+  function labelReaderBook() {
+    const cover = q('[data-reader-book-cover]');
+    cover.hidden = !book.coverData;
+    if (book.coverData && cover.src !== book.coverData) cover.src = book.coverData;
+    q('[data-reader-book-placeholder]').hidden = Boolean(book.coverData);
+    q('[data-reader-book-title]').textContent = book.title || 'Fiche du livre';
+    readerBook.setAttribute('aria-label','Ouvrir la fiche du livre · ' + (book.title || ''));
+  }
+  labelReaderBook();
+  on(readerBook,'click',() => {
+    if (explorerMode) closeExplorer();
+    showBookDetails();
+  });
+  on(readerExit,'click',() => {
     if (explorerMode) {closeExplorer();focus(viewport);}
-    else (returnToLibrary || home)();
+    else closeReader();
   });
   const initializingAnnotations = annotations.initialize();
   refreshIcons();
 
-  function recordPosition(record,keepAnchor = false) {
+  function recordPosition(record,keepAnchor = false,forward = false) {
     if (!keepAnchor) {
       latestAnchor = pager.anchor();
       anchorLayout = {width:viewport.clientWidth,height:viewport.clientHeight,count:pager.count};
@@ -783,16 +1051,17 @@ function mountSavedBook({root, host, book, storage, engine, setReaderTheme, book
     const total = pages.totalWeight;
     const done = (pages.before[index] + currentWeight * pager.done) / total;
     const last = index === pages.count-1 && pager.number === pager.count-1;
-    const percent = last ? 100 : Math.min(99,Math.max(0,Math.round(done*100)));
+    const percent = finished ? 100 : Math.min(99,Math.max(0,Math.round(done*100)));
     let sampledWeight = 0, sampledWords = 0;
     for (const [i,words] of readCounts) {
       sampledWeight += pages.weights?.[i] || 1;
       sampledWords += words;
     }
     const wordsPerWeight = sampledWords ? sampledWords/sampledWeight : unit() === 'page' ? 250 : .14;
-    const remainingWords = unit() === 'chapter' ? (1-done)*total : (1-done)*total*wordsPerWeight;
-    const minutes = last ? 0 : Math.max(1,Math.ceil(remainingWords/220));
+    const bookWords = unit() === 'chapter' ? total : total*wordsPerWeight;
+    const remainingWords = Math.max(0, (1-done)*bookWords);
     let location = pages.label+' '+(index+1)+'/'+pages.count;
+    let chapterNumber = null;
     const info = pages.sectionInfo?.[index];
     if (info?.kind === 'matter' || (info && !pages.tocChapters.length)) {
       location = info.label || 'Page du livre';
@@ -801,31 +1070,53 @@ function mountSavedBook({root, host, book, storage, engine, setReaderTheme, book
       const candidate = visibleChapters.filter(item => item.element.getBoundingClientRect().left < left+viewport.clientWidth-1).at(-1);
       const chapter = candidate?.chapter || pages.tocChapters.filter(item => item.position < index).at(-1);
       if (chapter) {
-        location = 'Chapitre '+chapter.printedNumber+'/'+pages.tocChapters.length;
+        location = chapter.displayLabel;
+        chapterNumber = chapter.printedNumber || null;
         if (chapter !== currentChapter) {
-          const first = pages.tocChapters.find(item => item.position === chapter.position);
-          const key = 'note-chapter-'+(chapter.position+1)+(chapter === first ? '' : '@'+chapter.number);
-          annotations.setChapter({key,position:chapter.position,label:chapter.label,offset:candidate?.offset || 0});
-          setText('[data-chapter-title]',chapter.label);
+          annotations.setChapter({key:chapter.noteKey,position:chapter.position,label:location,offset:candidate?.offset || 0});
+          setText('[data-chapter-title]',location);
           currentChapter = chapter;
         }
       } else location = pages.chapterTitles[index] || 'Ouverture du livre';
+    } else if (unit() === 'page') {
+      const chapter = pages.outline?.find(item => index >= item.position);
+      chapterNumber = chapter?.number || null;
     }
     const leaf = previewPages[currentPreview()];
     const numbered = pages.printedTotal && /^\d+$/.test(leaf?.number);
-    const progressLocation = numbered ? leaf.number+' / '+pages.printedTotal : unit() === 'page' ? (index+1)+' / '+pages.count : location;
-    const label = progressLocation+' · '+formatRemainingReadingTime(minutes);
-    const shownPercent = numbered ? Math.round(100*Number(leaf.number)/pages.printedTotal) : percent;
+    if (info?.cover || info?.kind === 'matter' || info?.plate) readingPace.pause();
+    else readingPace.observe(done, bookWords, forward);
+    const progressLocation = info?.cover ? 'Couverture'
+      : numbered ? 'Page '+leaf.number+' sur '+pages.printedTotal
+      : unit() === 'page' ? [chapterNumber && 'Chapitre '+chapterNumber,'Page '+(index+1)+' sur '+pages.count].filter(Boolean).join(' · ') : location;
+    const minutes = readingPace.remaining(remainingWords);
+    const duration = last ? 'Fin du livre' : minutes === null ? 'Estimation en cours'
+      : 'Encore env. '+formatRemainingReadingTime(minutes);
+    const label = progressLocation+' · '+duration;
+    const shownPercent = percent;
     setText('[data-reader-percent]',shownPercent+' %');
     if (!explorerMode) showProgressSlider();
     setText('[data-reader-progress]',label);
     chrome.style.setProperty('--progress',shownPercent+'%');
     chrome.hidden = false;
-    trackSpeed(numbered ? Number(leaf.number) : null, percent);
-    if (record) {
-      const readingPosition = {unit:unit(),value:index+1,...latestAnchor};
-      savePosition = savePosition.then(() => save({readingPosition}));
-    }
+    if (!record || !trackReading) return;
+    const readingPosition = {unit:unit(),value:index+1,...latestAnchor,percent,page:numbered ? Number(leaf.number) : unit()==='page' ? index+1 : null,chapter:chapterNumber};
+    const now = new Date();
+    const completed = finished;
+    const pending = (readerPositionSaves.get(book) || Promise.resolve()).then(async () => {
+      const changes = {readingPosition, lastReadingAt:now.getTime()};
+      if (book.status !== 'Terminé') {
+        if (book.status !== 'En cours') Object.assign(changes,readingStatusChange(book,'En cours',now));
+        if (!book.readingStart && book.status !== 'En cours') {
+          changes.readingStart = {day:String(now.getDate()),month:String(now.getMonth()+1),year:String(now.getFullYear())};
+        }
+        changes.progress = percent;
+        if (chapterNumber !== null) changes.chapter = chapterNumber;
+        if (completed) Object.assign(changes,readingStatusChange({...book,status:'En cours'},'Terminé',now));
+      }
+      if (await save(changes) && mode === 'book') render();
+    });
+    readerPositionSaves.set(book,pending);
   }
   function slide(delta) {
     motion?.cancel();
@@ -837,12 +1128,13 @@ function mountSavedBook({root, host, book, storage, engine, setReaderTheme, book
   }
   function turn(delta) {
     if (!pages || !readyToRead || explorerMode) return;
+    trackReading = true;
     motion?.cancel();
     if (finished) {if (delta < 0) showLastLeaf();return;}
     const dest = pager.number + delta;
     if (dest >= 0 && dest < pager.count) {
       pager.show(dest);
-      recordPosition(true);
+      recordPosition(true,false,delta === 1);
       slide(delta);
     } else if (index+delta >= 0 && index+delta < pages.count) {
       index += delta;
@@ -850,7 +1142,7 @@ function mountSavedBook({root, host, book, storage, engine, setReaderTheme, book
     } else if (delta>0) finishBook();
   }
   const canTurn = () => !explorerMode && readyToRead && annotations.allowTurn();
-  bindPageTurns(surface,scope.signal,canTurn,turn,() => openExplorer('carousel'));
+  bindPageTurns(surface,scope.signal,canTurn,turn);
   on(reader,'keydown',event => {
     if (event.defaultPrevented || !canTurn() || event.target.closest('input,select,textarea,button,a,[contenteditable=true]') || window.getSelection()?.toString()) return;
     if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
@@ -862,7 +1154,7 @@ function mountSavedBook({root, host, book, storage, engine, setReaderTheme, book
     cancelAnimationFrame(layoutFrame);
     if (!readyToRead || finished || explorerMode) return;
     layoutFrame = requestAnimationFrame(() => {
-      if (!readyToRead) return;
+      if (!readyToRead || finished || explorerMode) return;
       motion?.cancel();
       pager.measure(unit(),latestAnchor,anchorLayout);
       recordPosition(false,true);
@@ -892,60 +1184,19 @@ function mountSavedBook({root, host, book, storage, engine, setReaderTheme, book
     } else pager.show(0);
     recordPosition(true);
   });
-  function presentHeading(fragment,label,title,anchor) {
-    const heading = anchor?.matches('h1,h2,h3,h4,h5,h6') ? anchor :
-      anchor?.querySelector('h1,h2,h3,h4,h5,h6') || (!anchor ? fragment.querySelector('[data-chapter-heading]') : null);
-    const header = document.createElement('div');
-    header.className = 'leaf-heading';
-    if (heading || anchor) (heading || anchor).before(header);
-    else fragment.prepend(header);
-    const normalize = text => String(text || '').replace(/\s+/gu,' ').trim().toLocaleLowerCase();
-    if (heading && normalize(heading.textContent) === normalize(label)) {
-      heading.classList.add('leaf-number','number-only');
-      header.append(heading);
-      if (title && normalize(title) !== normalize(label)) {
-        const subtitle = document.createElement('div');
-        subtitle.className = 'leaf-title';
-        subtitle.dataset.caption = title;
-        header.append(subtitle);
-      }
-      return header;
-    }
-    const number = document.createElement('span');
-    number.className = 'leaf-number';
-    const digit = document.createElement('i');
-    digit.dataset.caption = label;
-    number.append(digit);
-    header.append(number);
-    if (heading) {
-      heading.classList.add('leaf-title');
-      header.append(heading);
-    } else if (title && title !== label) {
-      const fallback = document.createElement('div');
-      fallback.className = 'leaf-title';
-      fallback.dataset.caption = title;
-      header.append(fallback);
-    }
-    return header;
-  }
-  function prepareOpenings(fragment,section,current,label) {
+  function prepareOpenings(fragment,section,current) {
     visibleChapters = [];
     currentChapter = null;
-    if (section.sectionInfo[current].kind === 'matter' || !section.tocChapters.length) return;
-    const entries = section.tocChapters.filter(item => item.position === current);
-    for (const chapter of entries) {
-      const anchor = chapter.anchor ? fragment.querySelector('[data-epub-id="'+CSS.escape(chapter.anchor)+'"]') : null;
-      if (chapter.anchor && !anchor && visibleChapters.length) continue;
-      const opening = presentHeading(fragment,'Chapitre '+chapter.printedNumber,chapter.label,anchor);
-      if (visibleChapters.length) opening.style.breakBefore = 'column';
-      visibleChapters.push({chapter,element:opening});
+    for (const chapter of section.sectionInfo[current].chapters) {
+      const element = chapter.anchor ? markerIn(fragment,chapter.anchor) :
+        fragment.querySelector('[data-chapter-heading]') || fragment.querySelector('.edition-sheet');
+      if (element) visibleChapters.push({chapter,element});
     }
   }
   async function drawPage(record=false,position={},direction=0) {
     const version = ++renderSequence;
     readyToRead = false;
     motion?.cancel();
-    readerDetails.hidden = true;
     const section = pages;
     const current = index;
     try {
@@ -956,13 +1207,17 @@ function mountSavedBook({root, host, book, storage, engine, setReaderTheme, book
       if (section.sectionInfo) {
         readingFonts ??= Promise.allSettled(['16px "Alegreya Lecture"','21px "Playfair Lecture"'].map(font => document.fonts?.load(font)));
         const images = Array.from(result.querySelectorAll('img'));
-        await Promise.all([readingFonts,...images.map(async image => {
-          try {
-            await image.decode();
-            if (version === renderSequence) await adaptEpubIllustration(image);
-          } catch { /* Display the embedded illustration when conversion is unavailable. */ }
-        })]);
+        await Promise.allSettled([readingFonts,...images.map(image => image.decode())]);
         if (version !== renderSequence) return;
+        const opening = section.sectionInfo[current];
+        if (opening?.titlePage) {
+          await adaptEpubPublisherMarks(result,viewport.clientWidth);
+          if (version !== renderSequence) return;
+        }
+        if (opening && !opening.cover && (opening.titlePage || opening.plate || opening.kind === 'matter')) {
+          await Promise.allSettled(images.map(image => adaptEpubScanPage(image)));
+          if (version !== renderSequence) return;
+        }
       }
       const info = section.sectionInfo?.[current];
       const label = info ? (info.label || section.chapterTitles[current] || 'Page du livre') : section.label+' '+(current+1);
@@ -973,15 +1228,7 @@ function mountSavedBook({root, host, book, storage, engine, setReaderTheme, book
       content.lang = section.language || document.documentElement.lang || 'fr';
       viewport.scrollLeft = 0;
       if (unit() === 'chapter') {
-        if (info.kind === 'body') {
-          const textNodes = document.createTreeWalker(result,NodeFilter.SHOW_TEXT);
-          while (textNodes.nextNode()) {
-            const node = textNodes.currentNode;
-            node.data = node.data.replace(/(\p{L})\u00a0(?=\p{L})/gu,'$1 ');
-          }
-        }
-        prepareOpenings(result,section,current,label);
-        splitPrintedLeaves(result,info);
+        prepareOpenings(result,section,current);
         if (info.plate) {
           const img = result.querySelector('img');
           if (img) {img.classList.add('page-plate'); if (!img.alt) img.alt = label;}
@@ -1000,7 +1247,7 @@ function mountSavedBook({root, host, book, storage, engine, setReaderTheme, book
       chrome.hidden = false;
       pager.measure(unit(),position);
       readyToRead = true;
-      recordPosition(record || !book.readingPosition);
+      recordPosition(record,false,direction === 1);
       slide(direction);
     } catch (error) {
       if (renderSequence !== version) return;
@@ -1008,26 +1255,37 @@ function mountSavedBook({root, host, book, storage, engine, setReaderTheme, book
       delete content.dataset.flow;
       chrome.hidden = false;
       content.textContent = error.message || 'Cette page est illisible.';
-      readerDetails.hidden = false;
     }
   }
   async function pdfChapters(pdf) {
     try {
       const outline = await pdf.getOutline();
       const chapters = [];
-      for (const item of outline?.slice(0,250) || []) {
-        const destination = typeof item.dest === 'string' ? await pdf.getDestination(item.dest) : item.dest;
-        if (!Array.isArray(destination) || destination[0] == null) continue;
-        const position = Number.isInteger(destination[0]) ? destination[0] : await pdf.getPageIndex(destination[0]);
-        if (position < 0 || position >= pdf.numPages || chapters.some(chapter => chapter.position === position)) continue;
-        chapters.push({key:'note-pdf-chapter-'+position,label:item.title.trim().slice(0,180) || 'Chapitre',position});
+      const pending = [...outline || []].reverse();
+      const indexed = new Map();
+      for (let visited=0;pending.length && visited<1000;visited++) {
+        const item = pending.pop();
+        pending.push(...(item.items || []).slice().reverse());
+        try {
+          const label = item.title?.trim().slice(0,180);
+          if (!label) continue;
+          const destination = typeof item.dest === 'string' ? await pdf.getDestination(item.dest) : item.dest;
+          if (!Array.isArray(destination) || destination[0] == null) continue;
+          const position = Number.isInteger(destination[0]) ? destination[0] : await pdf.getPageIndex(destination[0]);
+          if (position < 0 || position >= pdf.numPages) continue;
+          const number = label.match(/^(?:chapitre|chapter|cap[ií]tulo|capitolo|kapitel)\s+([0-9]+[a-z]?|[ivxlcdm]+)(?=$|[\s.:–—-])/iu)?.[1];
+          const existing = indexed.get(position);
+          if (!existing || (number && !existing.number)) indexed.set(position,{key:'note-pdf-chapter-'+position,label,position,number});
+        } catch { /* An invalid bookmark should not discard the other destinations. */ }
       }
+      chapters.push(...indexed.values());
       return chapters.sort((a,b) => b.position-a.position);
     } catch { return []; }
   }
 
-  async function openReader() {
+  async function openReader(forReading = true) {
     setPopup(false); setDelete(false); stopReader();
+    trackReading = forReading;
     const session = readerSession;
     const current = () => session === readerSession && !scope.signal.aborted;
     mode = 'reader'; render();
@@ -1039,13 +1297,12 @@ function mountSavedBook({root, host, book, storage, engine, setReaderTheme, book
     readCounts.clear();
     setText('[data-reader-content]', 'Ouverture du livre…');
     window.scrollTo({top:0, behavior:'instant'});
-    readerDetails.hidden = true;
-    readerBack.setAttribute('aria-label', openedDirectly ? 'Revenir à la bibliothèque' : 'Revenir à la fiche');
+    labelReaderExit();
     reader.tabIndex = -1;
     focus(reader);
     try {
-      if (book.format === 'Papier' && !book.fileFingerprint) throw Error('Ce livre papier n’a pas de fichier à ouvrir.');
-      await Promise.all([initializingAnnotations,savePosition]);
+      if (!canOpenBookReader(book)) throw Error('Ce livre papier n’a pas de fichier à ouvrir.');
+      await Promise.all([initializingAnnotations,readerPositionSaves.get(book)]);
       if (!current()) return;
       const file = await storage.getDocument(book.id);
       if (!current()) return;
@@ -1061,7 +1318,10 @@ function mountSavedBook({root, host, book, storage, engine, setReaderTheme, book
         const outline = await pdfChapters(pdf.document);
         section = {count:pdf.document.numPages, label:'Page', outline,
           preview:n => engine.renderPage(pdf.document,n+1,240,task => {if (!current()) task.cancel();}),
-          read:n => engine.renderPage(pdf.document, n + 1, 1600, task => {if (current()) pageTask = task; else task.cancel();},pdf.TextLayer)};
+          read:n => engine.renderPage(pdf.document,n+1,1600,task => {if (current()) pageTask=task; else task.cancel();},{
+            TextLayer:pdf.TextLayer, titles:[pdf.title,book.title], authors:[pdf.author,book.author],
+            outlineLabel:outline.find(chapter => chapter.position === n)?.label
+          })};
 
       } else throw Error('Ce format de livre est illisible.');
       if (!current()) return;
@@ -1086,11 +1346,10 @@ function mountSavedBook({root, host, book, storage, engine, setReaderTheme, book
       const position = book.readingPosition;
       const start = position && position.unit === (format === 'PDF' ? 'page' : 'chapter') ? Number(position.value) - 1 : 0;
       index = Math.max(0, Math.min(section.count - 1, Math.floor(start) || 0));
-      await drawPage(false,position?.unit === unit() ? position : {});
+      await drawPage(forReading,position?.unit === unit() ? position : {});
     } catch (error) {
       if (!current()) return;
       setText('[data-reader-content]', error.name === 'PasswordException' ? 'Ce PDF demande un mot de passe. Ouvre une copie déverrouillée pour le lire ici.' : error.message);
-      readerDetails.hidden = false;
     }
   }
   function showBookDetails() {
@@ -1101,29 +1360,36 @@ function mountSavedBook({root, host, book, storage, engine, setReaderTheme, book
     q('[data-reader-content]').replaceChildren();
     focus(q('.ep-book-name'));
   }
+  function labelReaderExit() {
+    readerExit.setAttribute('aria-label',openedDirectly ? 'Quitter la liseuse' : 'Revenir à la fiche du livre');
+  }
   function closeReader() {
-    if (openedDirectly) returnToLibrary();
+    if (openedDirectly) (returnToLibrary || home)();
     else {
       showBookDetails();
       if (!read.closest('[hidden]')) focus(read);
     }
   }
-  on(read, 'click', openReader);
-  on(readerBack, 'click', closeReader);
-  on(readerDetails, 'click', showBookDetails);
+  on(read, 'click', () => openReader());
+  on(carnet,'click',async () => {
+    await openReader(false);
+    if(mode==='reader' && readyToRead && !scope.signal.aborted) q('[data-fiche]').click();
+  });
   on(document, 'keydown', event => {
     if (event.defaultPrevented || event.key !== 'Escape' || root.dataset.sidebarOpen === 'true') return;
     if (mode === 'reader' && explorerMode) {event.preventDefault();closeExplorer();focus(galleryButton);return;}
-    if (mode === 'reader' && reader.hasAttribute('data-immersive')) {event.preventDefault();closeReader();return;}
+    if (mode === 'reader') {event.preventDefault();return;}
     if (!bubble.hidden) setDelete(false, true);
     else if (!popup.hidden) setPopup(false, true);
-    else if (mode === 'note') backFromNote();
-    else if (mode === 'reader') closeReader();
+    else if (mode === 'note') returnToBook();
   });
   setDelete(false);
+  void releaseWatch.refresh().then(() => {
+    if (!scope.signal.aborted && mode === 'book') renderRelatedBooks(true);
+  });
   q('.ep-book-name').tabIndex = -1;
   if (startInReader) void openReader();
-  else if (startInNote && hasSheet) {
+  else if (startInNote) {
     showNote();
     window.scrollTo({top:0, behavior:'instant'});
   } else {
@@ -1132,7 +1398,9 @@ function mountSavedBook({root, host, book, storage, engine, setReaderTheme, book
     focus(q('.ep-book-name'));
   }
   return () => {
-    scope.abort(); stopReader();
+    carnet.remove(); scope.abort(); stopSheetTransition(); stopReader();
+    root.removeAttribute('data-tablet-reading-sheet');
+    readingSheet?.close();
     for (const button of [edit, trash, homeButton, create]) button.hidden = true;
     host.replaceChildren();
     delete host.dataset.bookId;

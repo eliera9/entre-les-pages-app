@@ -20,8 +20,19 @@ function createCoverReader({zip, getPdfEngine, createCanvas, parseXml, decodeIma
   const named = (root, name) => [...root.getElementsByTagNameNS('*', name)];
 
   function readText(bytes) {
-    const body = utf8.decode(bytes).replace(/<!DOCTYPE[^>\[]*>/gi, '');
-    if (/<!\s*(?:DOCTYPE|ENTITY)/i.test(body)) throw Error('Ce document contient une déclaration XML non prise en charge.');
+    const [first,second] = bytes;
+    let encoding = 'utf-8';
+    if (first === 0xff && second === 0xfe || first === 0x3c && second === 0) encoding = 'utf-16le';
+    if (first === 0xfe && second === 0xff || first === 0 && second === 0x3c) encoding = 'utf-16be';
+    const xml = new TextDecoder(encoding,{fatal:true}).decode(bytes);
+    const start = /^(?:\s|<\?[\s\S]*?\?>|<!--[\s\S]*?-->)*/.exec(xml)[0].length;
+    const remainder = xml.slice(start);
+    let body = xml;
+    if (remainder.startsWith('<!DOCTYPE')) {
+      const declaration = /^<!DOCTYPE[^>\[]*>/.exec(remainder);
+      if (!declaration) throw Error('Ce document contient une déclaration XML non prise en charge.');
+      body = xml.slice(0,start) + xml.slice(start + declaration[0].length);
+    }
     const root = parseXml(body);
     if (named(root, 'parsererror').length) throw Error('Les métadonnées du livre sont illisibles.');
     return root;
@@ -108,14 +119,29 @@ function createCoverReader({zip, getPdfEngine, createCanvas, parseXml, decodeIma
     const titles = new Map();
     const chapters = [];
     const seenDestinations = new Set();
+    const declaredPages = new Map();
+    const epubType = el => el?.getAttributeNS('http://www.idpf.org/2007/ops','type') || el?.getAttribute('epub:type') || '';
     for (const item of [nav,ncx].filter(Boolean)) {
       try {
         const path = archivePath(opfPath,item.getAttribute('href'));
         const data = await readEntry(archive,path,2 * MiB);
         if (!data) continue;
         const toc = readText(data);
-        const menu = named(toc,'nav').find(el => /(?:^|\s)toc(?:\s|$)/.test(el.getAttribute('epub:type') || '') || el.getAttribute('role') === 'doc-toc');
-        const entries = menu ? named(menu,'a') : named(toc,'navPoint');
+        const navigations = named(toc,'nav');
+        const pageList = navigations.find(el => epubType(el).split(/\s+/).includes('page-list') || el.getAttribute('role') === 'doc-pagelist');
+        for (const entry of pageList ? named(pageList,'a') : named(toc,'pageTarget')) {
+          const ref = entry.getAttribute('href') || named(entry,'content')[0]?.getAttribute('src');
+          const target = archivePath(path,ref);
+          if (!target || !ref) continue;
+          const number = (entry.getAttribute('value') || (entry.localName === 'a' ? entry : named(entry,'navLabel')[0])?.textContent || '').trim();
+          let id;
+          try { id = decodeURIComponent(ref.split('#')[1] || ''); } catch { continue; }
+          if (!number) continue;
+          if (!declaredPages.has(target)) declaredPages.set(target,new Map());
+          if (!declaredPages.get(target).has(id)) declaredPages.get(target).set(id,number);
+        }
+        const menu = navigations.find(el => epubType(el).split(/\s+/).includes('toc') || el.getAttribute('role') === 'doc-toc');
+        const entries = chapters.length ? [] : menu ? named(menu,'a') : named(toc,'navPoint');
         for (const entry of entries) {
           const ref = entry.getAttribute('href') || named(entry,'content')[0]?.getAttribute('src');
           const target = archivePath(path,ref);
@@ -131,7 +157,6 @@ function createCoverReader({zip, getPdfEngine, createCanvas, parseXml, decodeIma
           if (!titles.has(target)) titles.set(target,label);
           chapters.push({position,anchor,label});
         }
-        if (chapters.length) break;
       } catch { /* A damaged optional table of contents does not prevent reading the spine. */ }
     }
     // The spine orders documents. A title page, map or appendix can be in both the spine
@@ -140,10 +165,19 @@ function createCoverReader({zip, getPdfEngine, createCanvas, parseXml, decodeIma
     const ordered = chapters.sort((a,b) => a.position-b.position);
     const clean = value => String(value || '').replace(/\s+/gu,' ').trim();
     const normal = value => clean(value).normalize('NFD').replace(/\p{M}/gu,'').toLowerCase();
-    const bookTitle = normal(named(opf,'metadata')[0] && named(named(opf,'metadata')[0],'title')[0]?.textContent);
+    const editionTitle = named(opf,'metadata')[0] && named(named(opf,'metadata')[0],'title')[0]?.textContent;
+    const bookTitle = normal(editionTitle);
     const chapterPrefix = /^(?:chapitre|chapter|cap[ií]tulo|capitolo|kapitel)\s+([0-9]+(?:[a-z])?|[ivxlcdm]+)(?=$|[\s.:–—-])/iu;
+    const chapterNumber = value => {
+      const label = clean(value);
+      const prefixed = label.match(chapterPrefix);
+      const bare = label.replace(/\.$/u,'');
+      return prefixed?.[1] || (/^(?:[0-9]+[a-z]?|[IVXLCDM]+)$/u.test(bare) ? bare : '');
+    };
+    const publisherMatter = /^(?:r[eé]seaux sociaux|suivez[-‑]nous(?: sur les r[eé]seaux sociaux)?|social media|follow us(?: on social media)?|[aà] propos de l['’][eé]diteur|du m[eê]me auteur|de la m[eê]me autrice|dans la m[eê]me collection|also by(?: the author)?)[.!]?$/iu;
     const namedMatter = /^(?:couverture|cover|titre|page de titre|title page|titre original|copyright|mentions l[eé]gales|d[eé]dicace|dedication|sommaire|table des mati[eè]res|contents|table of contents|carte|map|cartes|l['’]aut(?:eur|rice)|about the author|biographie|prologue|[eé]pilogue|remerciements|acknowledg(?:e)?ments|appendice|appendix|avant-propos|pr[eé]face|postface|notes|glossaire|glossary)$/iu;
-    const typeTokens = el => clean(el?.getAttributeNS('http://www.idpf.org/2007/ops','type') || el?.getAttribute('epub:type')).split(' ');
+    const typeTokens = el => clean(epubType(el)).split(' ');
+    let legacyChapterCount = 0;
     const weights = [];
     for (const [position,path] of paths.entries()) {
       if (cancelled()) throw new DOMException('Lecture fermée.','AbortError');
@@ -155,7 +189,7 @@ function createCoverReader({zip, getPdfEngine, createCanvas, parseXml, decodeIma
           const doc = readText(data);
           body = named(doc,'body')[0];
           if (body) {
-            heading = clean(body.querySelector('h1,h2')?.textContent);
+            heading = clean(body.querySelector('h1,h2,h3,h4,h5,h6')?.textContent);
             title = clean(named(doc,'title')[0]?.textContent);
             const primary = body.querySelector('section,article,nav');
             types = [...typeTokens(body),...typeTokens(primary)];
@@ -166,32 +200,63 @@ function createCoverReader({zip, getPdfEngine, createCanvas, parseXml, decodeIma
       const label = clean(inToc[0]?.label || heading || (normal(title) !== bookTitle && title) || '');
       const semanticMatter = types.some(t => /^(?:cover|frontmatter|backmatter|preamble|titlepage|copyright-page|dedication|toc|appendix|acknowledgments|colophon|prologue|epilogue|preface|part)$/.test(t));
       const explicit = types.includes('chapter') || chapterPrefix.test(label);
-      const isMatter = !explicit && (semanticMatter || namedMatter.test(label));
+      // Keep the previous annotation keys even when a publisher page leaves the chapter index.
+      const wasMatter = !explicit && (semanticMatter || namedMatter.test(label));
       const entries = inToc.filter(entry => !namedMatter.test(clean(entry.label)));
       const isPlate = !!body && words === 0 && [...body.getElementsByTagName('*')].filter(el => ['img','image'].includes(el.localName)).length === 1;
-      const kind = isMatter || isPlate && !explicit && !entries.length ? 'matter' : 'body';
-      const candidates = kind === 'body' ? entries : [];
-      if (!candidates.length && kind === 'body' && (explicit || !ordered.length && (heading || label))) {
-        candidates.push({position,anchor:'',label:heading || label});
+      const legacy = wasMatter || (isPlate && !explicit && !entries.length) ? [] : entries.slice();
+      if (!legacy.length && !wasMatter && (explicit || !ordered.length && (heading || label))) {
+        legacy.push({position,anchor:'',label:heading || label});
+      }
+      const legacyKeys = new Map();
+      for (const entry of legacy) {
+        legacyChapterCount++;
+        legacyKeys.set(entry.anchor,entry === legacy[0] ? '' : '@'+legacyChapterCount);
+      }
+      const headings = [...body?.querySelectorAll('h1,h2,h3,h4,h5,h6') || []];
+      const headingById = new Map([...body?.querySelectorAll('[id]') || []].map(node => [node.id,node]));
+      const isMatter = publisherMatter.test(label) || publisherMatter.test(heading) ||
+        (!explicit && !chapterNumber(heading) && (semanticMatter || namedMatter.test(label)));
+      const kind = isMatter || (isPlate && !explicit && !entries.length) ? 'matter' : 'body';
+      const sourceEntries = entries.length ? entries : (explicit || heading || label) ? [{position,anchor:'',label:heading || label}] : [];
+      const candidates = [];
+      if (kind === 'body') {
+        for (const entry of sourceEntries) {
+          if (publisherMatter.test(clean(entry.label))) continue;
+          const anchor = entry.anchor && headingById.get(entry.anchor);
+          if (entry.anchor && !anchor) continue;
+          const opening = anchor ? (anchor.closest('h1,h2,h3,h4,h5,h6') || anchor.querySelector('h1,h2,h3,h4,h5,h6')) : headings[0];
+          const headingLabel = clean(opening?.textContent);
+          const printedNumber = chapterNumber(headingLabel) || chapterNumber(entry.label);
+          const displayLabel = printedNumber ? 'Chapitre '+printedNumber : headingLabel || clean(entry.label);
+          const noteKey = 'note-chapter-'+(position+1)+(legacyKeys.get(entry.anchor) ?? (candidates.length ? '@'+entry.anchor : ''));
+          candidates.push({...entry,printedNumber,displayLabel,noteKey});
+        }
       }
       const cover = types.includes('cover') || /^(?:couverture|cover)$/iu.test(label);
       const center = kind === 'matter' && !isPlate && !types.includes('toc') &&
         (types.some(type => ['frontmatter','preamble','copyright-page','dedication','titlepage'].includes(type)) ||
          /^(?:copyright|biographie|l['’]autrice|dédicace|page de titre)$/iu.test(label)) &&
         !/^(?:sommaire|table des matières|contents|table of contents)$/iu.test(label);
-      const pageBreaks = body ? Array.from(body.querySelectorAll('[id]')).filter(el =>
-        el.getAttribute('role') === 'doc-pagebreak' || typeTokens(el).includes('pagebreak')
-      ).map(el => ({id:el.id,number:clean(el.getAttribute('aria-label') || el.getAttribute('title') || el.textContent)}))
-        .filter(entry => entry.number) : [];
-      sectionInfo.push({kind,plate:isPlate,cover,center,label,chapters:candidates,pageBreaks});
+      const pageLabels = declaredPages.get(path);
+      const pageBreaks = [];
+      if (pageLabels?.has('')) pageBreaks.push({id:'',number:pageLabels.get('')});
+      for (const el of body?.querySelectorAll('[id]') || []) {
+        const declared = pageLabels?.get(el.id);
+        const marker = el.getAttribute('role') === 'doc-pagebreak' || typeTokens(el).includes('pagebreak');
+        if (!declared && !marker) continue;
+        const number = declared || clean(el.getAttribute('aria-label') || el.getAttribute('title') || el.textContent);
+        if (number) pageBreaks.push({id:el.id,number,cutBefore:!marker});
+      }
+      const titlePage = !cover && !isPlate && (types.includes('titlepage') ||
+        /^(?:page de titre|page de garde|title page)$/u.test(editionLabel(label)) ||
+        position < 6 && !explicit && words <= 85 && editionLabel(editionTitle) &&
+        headings.some(node => editionLabel(node.textContent) === editionLabel(editionTitle)));
+      sectionInfo.push({kind,plate:isPlate,cover,center,titlePage,label,chapters:candidates,pageBreaks});
       weights.push(Math.max(1,words));
     }
     const printedTotal = sectionInfo.reduce((last,info) => Math.max(last,...info.pageBreaks.map(item => Number(item.number)||0)),0);
     const tocChapters = sectionInfo.flatMap(info => info.chapters);
-    tocChapters.forEach((chapter,i) => {
-      chapter.number=i+1;
-      chapter.printedNumber=clean(chapter.label).match(chapterPrefix)?.[1] || String(i+1);
-    });
     const language = named(opf,'language')[0]?.textContent?.trim();
     const editionStyles = createEpubEditionStyles(async (path,ref,cache,parse) => {
       const file = archivePath(path,ref);
@@ -199,29 +264,32 @@ function createCoverReader({zip, getPdfEngine, createCanvas, parseXml, decodeIma
       if (!cache.has(file)) cache.set(file,readEntry(archive,file,512*1024).then(bytes => bytes ? parse(utf8.decode(bytes)) : []).catch(() => []));
       return cache.get(file);
     });
-    return {count:paths.length,chapterTitles,weights,tocChapters,sectionInfo,printedTotal,language,async read(index) {
+    return {count:paths.length,chapterTitles,weights,tocChapters,sectionInfo,printedTotal,language,async read(index,{preview=false}={}) {
       const data = await readEntry(archive, paths[index], 10 * MiB);
       if (!data) throw Error('Ce chapitre est introuvable.');
       const doc = readText(data);
       const body = named(doc, 'body')[0];
       if (!body) throw Error('Ce chapitre est illisible.');
-      const heading = [...body.getElementsByTagName('*')].find(node => /^h[12]$/i.test(node.localName));
+      const heading = [...body.getElementsByTagName('*')].find(node => /^h[1-6]$/i.test(node.localName));
       chapterTitles[index] = heading?.textContent?.trim().slice(0,180) || titles.get(paths[index]) || named(doc,'title')[0]?.textContent?.trim().slice(0,180) || '';
       const fragment = document.createDocumentFragment();
       const info = sectionInfo[index];
-      const applyEdition = await editionStyles(doc,paths[index],info);
+      const headings = !preview && !info.titlePage && !info.plate && !info.cover
+        ? epubChapterHeadings(body,info.chapters) : new Map();
+      const applyEdition = await editionStyles(doc,paths[index],{...info,preview});
       const frame = document.createElement('div');
       frame.className='edition-sheet';
       if (info.center) frame.dataset.editionCenter='';
-      if (info.kind === 'matter' && !info.plate) applyEdition(body,frame);
+      if ((preview || info.kind === 'matter') && !info.plate) applyEdition(body,frame);
       fragment.append(frame);
-      const allowed = new Set('p div section article h1 h2 h3 h4 h5 h6 span em i strong b br hr ol ul li blockquote sup sub pre figure figcaption table tr td th tbody'.split(' '));
+      const allowed = new Set('p div section article aside header footer h1 h2 h3 h4 h5 h6 span em i strong b u s small mark abbr cite dfn q time bdi bdo ruby rt rp br wbr hr ol ul li dl dt dd blockquote sup sub pre code figure figcaption table caption thead tfoot tr td th tbody'.split(' '));
       async function append(source, target) {
         for (const child of source.childNodes) {
-          if (child.nodeType === 3) { target.append(document.createTextNode(child.nodeValue)); continue; }
+          if (child.nodeType === 3 || child.nodeType === 4) { target.append(document.createTextNode(child.nodeValue)); continue; }
           if (child.nodeType !== 1) continue;
           const tag = child.localName.toLowerCase();
-          if (['script','style','noscript','iframe','object','embed','form'].includes(tag)) continue;
+          if (['script','style','iframe','embed'].includes(tag)) continue;
+          if (child.hasAttribute('hidden')) continue;
           if (tag === 'img' || tag === 'image') {
             const ref = child.getAttribute('src') || child.getAttribute('href') || child.getAttribute('xlink:href');
             const image = await readEntry(archive, archivePath(paths[index], ref), 24 * MiB);
@@ -239,6 +307,8 @@ function createCoverReader({zip, getPdfEngine, createCanvas, parseXml, decodeIma
               });
               applyEdition(child,node);
               target.append(node);
+            } else if (child.getAttribute('alt')) {
+              target.append(document.createTextNode(child.getAttribute('alt')));
             }
             continue;
           }
@@ -252,13 +322,29 @@ function createCoverReader({zip, getPdfEngine, createCanvas, parseXml, decodeIma
             try { next.dataset.epubTarget = decodeURIComponent(ref.split('#')[1] || ''); } catch { next.dataset.epubTarget = ''; }
           }
           if (next !== target) {
+            for (const attr of ['lang','dir']) {
+              const value = child.getAttribute(attr) || (attr === 'lang' && child.getAttribute('xml:lang'));
+              if (value) next.setAttribute(attr,value);
+            }
+            const numericAttributes = {ol:['start'],li:['value'],td:['colspan','rowspan'],th:['colspan','rowspan']};
+            for (const attr of numericAttributes[tag] || []) {
+              const value = child.getAttribute(attr);
+              if (/^-?\d{1,4}$/.test(value || '')) next.setAttribute(attr,value);
+            }
+            if (tag === 'ol' && child.hasAttribute('reversed')) next.setAttribute('reversed','');
             applyEdition(child,next);
             if (child === heading) next.dataset.chapterHeading = '';
+            if (headings.has(child)) next.dataset.readerChapter = headings.get(child);
             const sourceId = child.getAttribute('id') || child.getAttribute('name');
             if (sourceId) next.dataset.epubId = sourceId;
             target.append(next);
           }
-          await append(child, next);
+          if (next !== target && next.dataset.readerChapter === 'title') {
+            const label = document.createElement('span');
+            label.className = 'reader-chapter-label';
+            next.append(label);
+            await append(child,label);
+          } else await append(child,next);
         }
       }
       await append(body, frame);
@@ -331,7 +417,7 @@ function createCoverReader({zip, getPdfEngine, createCanvas, parseXml, decodeIma
       try { value=JSON.parse(value)['#value#'] ?? value; } catch { /* Valeur numérique simple. */ }
     }
     const count=Number(value);
-    const pageCount=Number.isInteger(count) && count>0 && count<=5000 ? count : undefined;
+    const pageCount=globalThis.BookMetadata.editionPages(count);
     const ids=named(meta,'identifier');
     let isbn=ids.map(node=>findIsbn(node.textContent)).find(Boolean);
     if (!isbn) {
@@ -364,6 +450,21 @@ function createCoverReader({zip, getPdfEngine, createCanvas, parseXml, decodeIma
     return epubPagination(archive,opf,opfPath);
   }
 
+  async function jacketCopy(archive,opfPath,items) {
+    const candidates=items.filter(item=>/html/i.test(item.getAttribute('media-type')) &&
+      /(?:back[-_ ]?cover|jacket[-_ ]?copy|quatri[eè]me[-_ ]?de[-_ ]?couverture|4e[-_ ]?de[-_ ]?couverture)/i.test(item.getAttribute('href')));
+    for (const item of candidates.slice(0,3)) {
+      try {
+        const bytes=await readEntry(archive,archivePath(opfPath,item.getAttribute('href')),256*1024);
+        if (!bytes) continue;
+        const body=named(readText(bytes),'body')[0];
+        const lines=body ? named(body,'p').map(node=>node.textContent.trim()).filter(Boolean) : [];
+        if (lines.length) return lines.join('\n\n');
+      } catch { /* Une quatrième de couverture facultative peut être une simple image. */ }
+    }
+    return '';
+  }
+
   async function fromEpub(bytes) {
     const {archive, opf, opfPath} = await epubPackage(bytes);
     const metadata = named(opf, 'metadata')[0] || opf;
@@ -390,13 +491,21 @@ function createCoverReader({zip, getPdfEngine, createCanvas, parseXml, decodeIma
       || (collections.length === 1 && !refine(collections[0], 'collection-type') ? collections[0] : null);
     const series = seriesMeta?.textContent.trim() || calibre('series') || '';
     const volume = (seriesMeta && refine(seriesMeta, 'group-position')) || calibre('series_index') || '';
-    const summary = named(metadata, 'description')[0]?.textContent.replace(/<[^>]+>/g, ' ').trim().slice(0, 1800) || '';
+    const description=named(metadata,'description')[0];
+    const jacket=await jacketCopy(archive,opfPath,items);
+    const summary=jacket || globalThis.BookMetadata.editorialText(description?.textContent);
+    const attributed=Boolean(named(metadata,'publisher')[0]?.textContent.trim() && /(?:quatri[eè]me|4e) de couverture|(?:résumé|présentation|texte) de l[’']éditeur/i.test(summary));
+
     let cover = null;
+    let coverArea = 0;
+    const visited = new Set();
     let coverIssue = '';
 
     for (const entry of [declared, guide].filter(Boolean)) {
       const path = archivePath(opfPath, entry.getAttribute('href'));
-      if (!path) continue;
+      if (!path || visited.has(path)) continue;
+      visited.add(path);
+      let candidate;
       try {
         const item = items.find(item => archivePath(opfPath, item.getAttribute('href')) === path);
         const type = item?.getAttribute('media-type') || '';
@@ -406,19 +515,30 @@ function createCoverReader({zip, getPdfEngine, createCanvas, parseXml, decodeIma
             const doc = readText(wrapper);
             const image = [...named(doc, 'img'), ...named(doc, 'image')][0];
             const imagePath = archivePath(path, image?.getAttribute('src') || image?.getAttribute('href') || image?.getAttribute('xlink:href'));
-            if (imagePath) cover = await readEntry(archive, imagePath, 24 * MiB);
+            if (imagePath) candidate = await readEntry(archive, imagePath, 24 * MiB);
           }
         } else if (!type || rasterTypes.has(type)) {
-          cover = await readEntry(archive, path, 24 * MiB);
+          candidate = await readEntry(archive, path, 24 * MiB);
         }
-        if (cover) break;
+        const dimensions = candidate && imageSpec(candidate);
+        const area = dimensions ? dimensions.width * dimensions.height : 0;
+        if (candidate && area <= 48000000 && (!cover || area > coverArea) &&
+            (!dimensions || Math.max(dimensions.width, dimensions.height) <= 16000)) {
+          cover = candidate;
+          coverArea = area;
+        }
       } catch (error) {
         coverIssue = error.message;
       }
     }
 
+    const dates = named(metadata, 'date');
+    const event = node => (node.getAttribute('opf:event') || node.getAttributeNS('http://www.idpf.org/2007/opf', 'event') || '').toLowerCase();
+    const published = dates.filter(node => event(node) === 'publication');
+    const publicationDate = (published.length ? published : dates.filter(node => !event(node)))
+      .reduce((value, node) => globalThis.BookMetadata.refineDate(value, node.textContent), '');
     return {type: 'EPUB', pageCount, analysisContext:await readingSample(archive,opf,opfPath), publisher: named(metadata,'publisher')[0]?.textContent.trim(),
-      language: named(metadata,'language')[0]?.textContent.trim(), publicationDate: named(metadata,'date').find(node => !node.getAttribute('opf:event') || node.getAttribute('opf:event') === 'publication')?.textContent.trim(), title, author, isbn, series, volume, summary, subjects: named(metadata, 'subject').slice(0,100).map(node => node.textContent.trim().slice(0,160)).filter(Boolean), cover, coverIssue};
+      language: named(metadata,'language')[0]?.textContent.trim(), publicationDate, title, author, isbn, series, volume, summary, summarySource:jacket || attributed?'Éditeur · EPUB':'', subjects: named(metadata, 'subject').slice(0,100).map(node => node.textContent.trim().slice(0,160)).filter(Boolean), cover, coverIssue};
   }
 
   async function fromPdf(bytes, track) {
@@ -440,7 +560,9 @@ function createCoverReader({zip, getPdfEngine, createCanvas, parseXml, decodeIma
     const title = clean(metadata?.info?.Title);
     const author = clean(metadata?.info?.Author);
     const isbn = findIsbn(metadata?.metadata?.get('dc:identifier'));
-    return {type: 'PDF', document, title, author, isbn, subjects: String(metadata?.info?.Keywords || '').slice(0,5000).split(/[,;]/).map(item => item.trim()).filter(Boolean), TextLayer: pdf.TextLayer};
+    return {type: 'PDF', document, title, author, isbn, pageCount:globalThis.BookMetadata.editionPages(document.numPages),
+      publicationDate:globalThis.BookMetadata.publicationDate(metadata?.metadata?.get('prism:publicationdate')),
+      subjects: String(metadata?.info?.Keywords || '').slice(0,5000).split(/[,;]/).map(item => item.trim()).filter(Boolean), TextLayer: pdf.TextLayer};
   }
 
   function formatOf(bytes) {
@@ -515,22 +637,22 @@ function createCoverReader({zip, getPdfEngine, createCanvas, parseXml, decodeIma
     }
   }
 
-  async function renderPage(pdf, number, size, trackRender = () => {}, TextLayer = null) {
+  async function renderPage(pdf, number, size, trackRender = () => {}, reader = null) {
     const page = await pdf.getPage(number);
     const bounds = page.getViewport({scale: 1});
     const viewport = page.getViewport({scale: size / Math.max(bounds.width, bounds.height)});
     if (Math.min(viewport.width, viewport.height) < 1 || !Number.isFinite(viewport.width + viewport.height)) throw Error('Cette page a des dimensions invalides.');
     const canvas = createCanvas(Math.round(viewport.width), Math.round(viewport.height));
-    const context = canvas.getContext('2d', {alpha: Boolean(TextLayer), willReadFrequently: Boolean(TextLayer)});
-    const task = page.render({canvas, canvasContext: context, viewport, background: '#FFFFFF'});
+    const context = canvas.getContext('2d', {alpha:false});
+    const possibleTitlePage = reader && (number <= 8 || /^(?:page de titre|page de garde|title page)$/u.test(editionLabel(reader.outlineLabel)));
+    const task = page.render({canvas, canvasContext:context, viewport, background:'#FFFFFF',recordImages:Boolean(reader)});
     trackRender(task);
     await task.promise;
-    if (!TextLayer) return canvas;
+    if (!reader) return canvas;
     const result = document.createElement('div');
     result.className = 'pdf-page';
     result.style.setProperty('--pdf-ratio',String(canvas.width / canvas.height));
     result.append(canvas);
-    try { applyPdfPaper(canvas,result); } catch { /* Keep the original raster if this device cannot allocate the theme layers. */ }
     try {
       const text = await page.getTextContent();
       if (!text.items.some(item => item.str?.trim())) return result;
@@ -541,7 +663,15 @@ function createCoverReader({zip, getPdfEngine, createCanvas, parseXml, decodeIma
       layer.style.setProperty('--scale-round-x', '1px');
       layer.style.setProperty('--scale-round-y', '1px');
       result.append(layer);
-      await new TextLayer({textContentSource:text,container:layer,viewport}).render();
+      await new reader.TextLayer({textContentSource:text,container:layer,viewport}).render();
+      try {
+        const images = page.imageCoordinates || [];
+        if (images.length && fullPdfIllustration(images)) return result;
+        if (possibleTitlePage && pdfTitlePage(text.items,reader)) {
+          const marks = adaptPdfPublisherMarks(context,images);
+          if (marks) result.dataset.readerPublisherMarks = String(marks);
+        } else decoratePdfChapter(result,context,viewport,text.items,reader.outlineLabel);
+      } catch { /* Decorative changes must not affect the document or its selection layer. */ }
     } catch {
       result.querySelector('.textLayer')?.remove();
     }
@@ -549,8 +679,13 @@ function createCoverReader({zip, getPdfEngine, createCanvas, parseXml, decodeIma
   }
 
   function cropRectangle({data, width, height}, targetWidth, targetHeight) {
+    // Only a narrow, uniform four-sided dark frame qualifies as a removable scan border.
+    const corners=[0,4*(width-1),4*width*(height-1),4*(width*height-1)];
+    const darkFrame=corners.every(i=>data[i+3]>=248 && Math.max(data[i],data[i+1],data[i+2])<=24 &&
+      [0,1,2].every(c=>Math.abs(data[i+c]-data[c])<=4));
     const background = (x, y) => {
       const i = 4 * (y * width + x);
+      if (darkFrame) return data[i+3]>=248 && Math.max(Math.abs(data[i]-data[0]),Math.abs(data[i+1]-data[1]),Math.abs(data[i+2]-data[2]))<=5;
       return data[i + 3] <= 10 || (data[i] >= 248 && data[i + 1] >= 248 && data[i + 2] >= 248);
     };
     const blank = (length, visit) => {
@@ -571,6 +706,11 @@ function createCoverReader({zip, getPdfEngine, createCanvas, parseXml, decodeIma
     const across = width - left - right;
     const top = run(height, y => blank(across, x => background(x + left, y)));
     const bottom = run(height, y => blank(across, x => background(x + left, height - 1 - y)));
+    if (darkFrame && (!left || !right || !top || !bottom ||
+        Math.max(left,right)>width*.08 || Math.max(top,bottom)>height*.08 ||
+        Math.max(left,right)>2*Math.min(left,right) || Math.max(top,bottom)>2*Math.min(top,bottom))) {
+      return {x:0,y:0,width:targetWidth,height:targetHeight};
+    }
     const x = Math.round(left * targetWidth / width);
     const y = Math.round(top * targetHeight / height);
     const croppedWidth = targetWidth - x - Math.round(right * targetWidth / width);
@@ -642,6 +782,13 @@ async function activateLibrary(root) {
   const preferences = initial.preferences;
   let folders = initial.folders ?? [];
   const books = initial.books.filter(book => !exampleBookIds.has(book.id));
+  const releaseWatch=EbookReleases.mount({
+    root, storage, books:()=>books, api:EbookReleases.accountApi(compteLecture),
+    changed:()=>{
+      if(!accueil.hidden) accFill('bientot',accSoon(),releaseWatch.feed().length,null,()=> '');
+      discoveryPage.render();
+    }
+  });
   const collator = new Intl.Collator('fr', {sensitivity: 'base', numeric: true});
   const key = value => value.normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase('fr').replaceAll('œ','oe').replace(/[’']/g, ' ').trim();
   const unique = values => [...new Map(values.map(value => [key(value), value])).values()];
@@ -666,9 +813,17 @@ async function activateLibrary(root) {
       empty: 'Aucun livre lu pour le moment.', emptyDescription: 'Les livres que tu marques comme terminés apparaîtront ici.',
       includes: book => book.status === 'Terminé',
     },
+    priority: {title: 'En tête de ma pile', empty: 'Aucun livre à lire en priorité.', includes: isPriorityBook},
+    'read-favorites': {
+      title: 'Mes coups de cœur', empty: 'Aucun livre lu marqué comme coup de cœur.',
+      includes: book => book.status === 'Terminé' && book.coupDeCoeur === true,
+    },
     sagas: {title:'Mes sagas', empty:'Aucune saga pour le moment.', includes:book => Boolean(book.saga?.trim())},
     favorites: {title: 'Coups de cœur', includes: book => book.coupDeCoeur === true},
   };
+  function isPriorityBook(book) {
+    return book.status === 'À lire' && book.readingPriority === 'En premier';
+  }
   const criteria = [
     {label: 'Genre et sous-genre', icon: 'tags', kinds: ['genre', 'subgenre']},
     {label: 'Tropes', icon: 'bookmark', kinds: ['trope']},
@@ -677,9 +832,42 @@ async function activateLibrary(root) {
   ];
   const options = {
     genre: sorted(genres.map(genre => genre.name)), subgenre: sorted(allSubgenres),
-    trope: sorted(unique(books.flatMap(book => book.tropes))), status: statuses, author: sorted(unique(books.map(book => book.author).filter(Boolean))),
+    trope: sorted(unique(books.flatMap(book => book.tropes))), status: statuses, priority: ['Plus tard', 'Bientôt', 'En premier'], author: sorted(unique(books.map(book => book.author).filter(Boolean))),
   };
-  const bookTagOptions = {genres: options.genre, subgenres: options.subgenre, get tropes() { return options.trope; }};
+  const tagFields = ['genres', 'subgenres', 'tropes'];
+  const TAG_RECENT_LIMIT = 8;
+  const initialTagBooks = [...books].sort((a,b)=>(b.addedAt ?? b.updatedAt ?? 0)-(a.addedAt ?? a.updatedAt ?? 0));
+  const tagKey = value => key(value).replace(/[-']/g, ' ').replace(/\s+/g, ' ');
+  function recentTagLabels(values) {
+    const seen = new Set();
+    return values.filter(value=>{
+      if(typeof value!=='string'||!value.trim())return false;
+      const normalized=tagKey(value);
+      if(seen.has(normalized))return false;
+      seen.add(normalized);
+      return true;
+    }).slice(0,TAG_RECENT_LIMIT);
+  }
+  const recentTags = Object.fromEntries(tagFields.map(field=>[
+    field, recentTagLabels(Array.isArray(preferences.recentTags?.[field])
+      ? preferences.recentTags[field] : initialTagBooks.flatMap(book=>book[field] ?? []))
+  ]));
+  const bookTagOptions = {
+    genres: options.genre, subgenres: options.subgenre, get tropes() { return options.trope; },
+    recent: field=>recentTags[field],
+    used: field=>unique(books.flatMap(book=>book[field] ?? [])),
+  };
+  function rememberBookTags(book, previous) {
+    let changed = false;
+    for(const field of tagFields){
+      const existing = new Set((previous?.[field] ?? []).map(tagKey));
+      const used = (book[field] ?? []).filter(value=>!existing.has(tagKey(value)));
+      if(!used.length)continue;
+      recentTags[field]=recentTagLabels([...used.reverse(),...recentTags[field]]);
+      changed=true;
+    }
+    if(changed)savePreferences().catch(showStorageError);
+  }
   const emptyFilters = () => Object.fromEntries(Object.keys(options).map(kind => [kind, []]));
   const copy = filters => Object.fromEntries(Object.entries(filters).map(([kind, values]) => [kind, [...values]]));
   const countFilters = filters => Object.values(filters).filter(values => values.length).length;
@@ -716,6 +904,8 @@ async function activateLibrary(root) {
   const results = find('[data-results]');
   const statusNotice = find('[data-status-notice]');
   const bookList = find('[data-book-list]');
+  const discovery = find('[data-library-discovery]');
+  const resultsHome = results.parentElement;
   const resultsHeader = find('[data-results-header]');
   const searchEmpty = find('[data-search-empty]');
   const other = find('[data-other-view]');
@@ -772,12 +962,22 @@ async function activateLibrary(root) {
       genreSort: sort,
       bookSort,
       annualReadingGoal,
+      recentTags,
     });
   }
   let sort = preferences.genreSort === 'alpha' ? 'alpha' : 'custom';
-  let bookSort = preferences.bookSort === 'title' ? 'title' : 'author';
+  let bookSort = ['title', 'added', 'release', 'priority'].includes(preferences.bookSort) ? preferences.bookSort : 'author';
   const folderTrail = [];
-  const catalogues = new Map(['all', 'pile', 'finished', 'favorites', 'sagas', 'genre'].map(view => [view, {
+  const libraryOrganise = find('[data-library-organise]');
+  const libraryMoveBar = find('[data-library-move-bar]');
+  const libraryDropHere = find('[data-library-drop-here]');
+  const libraryMoveCancel = find('[data-library-move-cancel]');
+  const libraryMoveMessage = find('[data-library-move-message]');
+  let libraryOrganising = false;
+  let libraryMove = null;
+  let librarySaving = false;
+  const libraryFolderPath = find('[data-library-folder-path]');
+  const catalogues = new Map(['all', 'pile', 'finished', 'favorites', 'sagas', 'genre', 'priority', 'read-favorites'].map(view => [view, {
     sort: bookSort,
     expandedSagas: new Map(),
   }]));
@@ -799,13 +999,21 @@ async function activateLibrary(root) {
   let catalogueReturn = null;
   let libraryBookReturn = null;
   let categoryReturnTop = 0;
+  const discoveryPage = Decouverte.mount({
+    root, el, button, icon, announce, refreshIcons, key, emptyFilters,
+    list: releaseWatch.discoveries, hide: releaseWatch.hideDiscovery, undo: releaseWatch.restoreDiscovery,
+    sync: {start: releaseWatch.syncStart, status: releaseWatch.syncStatus, refresh: () => releaseWatch.refresh(true)},
+    bindPress: bindPressGesture,
+    add: source => openSecondary('add', null, source),
+    cover: catalogueCover, makeTile: catalogueBookTile, sortEntries: sortedCatalogueEntries, makeSaga: catalogueSaga,
+  });
 
   function updateScrollTop() {
     const focused = document.activeElement === scrollTopButton;
     scrollTopButton.hidden = !other.hidden || root.dataset.sidebarOpen === 'true' ||
-      (scope !== 'home' && !catalogues.has(scope)) || window.scrollY < window.innerHeight;
+      (scope !== 'home' && scope !== 'decouverte' && !catalogues.has(scope)) || window.scrollY < window.innerHeight;
     if (focused && scrollTopButton.hidden && other.hidden && root.dataset.sidebarOpen !== 'true') {
-      (catalogueView.hidden ? sidebarToggle : catalogueBack).focus({preventScroll: true});
+      (catalogueView.hidden ? sidebarToggle : inCoverGallery() ? galleryBack : inLibraryCatalogue() ? search : catalogueBack).focus({preventScroll: true});
     }
   }
 
@@ -814,12 +1022,24 @@ async function activateLibrary(root) {
     const catalogue = catalogues.get(scope);
     const visible = Boolean(catalogue) && other.hidden;
     catalogueView.hidden = !visible;
-    libraryContent.hidden = Boolean(catalogue) || !other.hidden;
-    catalogueBack.hidden = other.hidden && scope === 'home';
+    const coverGallery = visible && inCoverGallery();
+    renderLibraryHeader(visible && (inLibraryCatalogue() || coverGallery));
+    galleryBack.hidden = !coverGallery;
+    const discovering = scope === 'decouverte' && other.hidden;
+    discoveryPage.page.hidden = !discovering;
+    discoveryPage.setVisible(discovering);
+    root.toggleAttribute('data-decouverte-page', discovering);
+    if (discovering) {
+      const title = find('.library-toolbar-title');
+      title.textContent = 'Découverte';
+      title.hidden = false;
+    }
+    libraryContent.hidden = discovering || Boolean(catalogue) || !other.hidden;
+    catalogueBack.hidden = other.hidden && (scope === 'home' || discovering);
     const parentTitle = folderTrail.at(-1)?.title;
     const backTo = !other.hidden && catalogues.has(scope) ? catalogueTitleText() : parentTitle;
     catalogueBack.setAttribute('aria-label', backTo ? `Revenir à « ${backTo} »` : 'Revenir à la bibliothèque');
-    destinations.hidden = visible;
+    destinations.hidden = visible && !inLibraryCatalogue() && !inCoverGallery();
     favoriteCategory.trigger.hidden = !visible || scope === 'favorites';
     root.toggleAttribute('data-catalogue-open', visible);
     const active = countFilters(applied) + Number(visible && favoritesOnly);
@@ -1313,7 +1533,7 @@ async function activateLibrary(root) {
 
   function saveAppliedFilters() {
     if (!countFilters(applied)) return;
-    const signature = filters => JSON.stringify(filterLabelOrder.map(kind => sorted(filters[kind])));
+    const signature = filters => JSON.stringify([...filterLabelOrder, 'priority'].map(kind => sorted(filters[kind] ?? [])));
     const duplicate = savedFilters.some(filters => signature(filters) === signature(applied));
     if (!duplicate) {
       savedFilters.push(copy(applied));
@@ -1332,15 +1552,23 @@ async function activateLibrary(root) {
     renderContent();
   }
 
+  function inLibraryCatalogue() {
+    return scope === 'all' || scope === 'pile' || scope === 'finished';
+  }
+
+  function inLibraryRoot() {
+    return inLibraryCatalogue() && !currentFolder();
+  }
+
   function filterBooks(includeQuery, filters = applied) {
-    const field = catalogues.has(scope) ? catalogueSearch : search;
+    const field = catalogues.has(scope) && !inLibraryCatalogue() ? catalogueSearch : search;
     const words = includeQuery ? key(field.value).split(/\s+/).filter(Boolean) : [];
     return books.filter(book => {
-      const match = (kind, values) => !filters[kind].length || filters[kind].some(label => values.some(value => key(value) === key(label)));
+      const match = (kind, values) => !filters[kind]?.length || filters[kind].some(label => values.some(value => key(value) === key(label)));
       const searchable = key([book.title, book.author, book.saga ?? ''].join(' '));
       return words.every(word => searchable.includes(word)) &&
         match('genre', book.genres) && match('subgenre', book.subgenres) && match('trope', book.tropes) &&
-        match('status', [book.status]) && match('author', [book.author]);
+        match('status', [book.status]) && match('author', [book.author]) && match('priority', [book.readingPriority ?? '']);
     });
   }
 
@@ -1358,8 +1586,42 @@ async function activateLibrary(root) {
 
   function currentFolder() { return folderTrail.at(-1)?.folder; }
 
+  const libraryFolderRoot = 'list:all';
+  const libraryFolderRoots = new Set([libraryFolderRoot, 'list:pile', 'list:finished', 'list:priority', 'list:read-favorites']);
+
   function folderParent() {
-    return currentFolder()?.id ?? (scope === 'genre' ? `genre:${selectedGenre.name}` : `list:${scope === 'home' ? activeLibraryTab : scope}`);
+    const folder = currentFolder();
+    if (folder) return folder.id;
+    if (scope === 'genre') return `genre:${selectedGenre.name}`;
+    const parent = `list:${scope === 'home' ? activeLibraryTab : scope}`;
+    return libraryFolderRoots.has(parent) ? libraryFolderRoot : parent;
+  }
+
+  function childFolders(parent) {
+    return folders.filter(folder => parent === libraryFolderRoot
+      ? libraryFolderRoots.has(folder.parent) : folder.parent === parent);
+  }
+
+  function inCoverGallery() {
+    return scope === 'priority' || scope === 'read-favorites';
+  }
+
+  function libraryFolderIds() {
+    const childrenByParent = new Map();
+    for (const folder of folders) {
+      if (!childrenByParent.has(folder.parent)) childrenByParent.set(folder.parent, []);
+      childrenByParent.get(folder.parent).push(folder.id);
+    }
+    const visible = new Set();
+    const pending = [...libraryFolderRoots];
+    while (pending.length) {
+      for (const id of childrenByParent.get(pending.pop()) ?? []) {
+        if (visible.has(id)) continue;
+        visible.add(id);
+        pending.push(id);
+      }
+    }
+    return visible;
   }
 
   function catalogueTitleText() {
@@ -1368,7 +1630,10 @@ async function activateLibrary(root) {
 
   function catalogueIncludes(book) {
     const folder = currentFolder();
-    if (folder) return book.folderIds?.includes(folder.id) ?? false;
+    if (folder) {
+      return Boolean(book.folderIds?.includes(folder.id)) &&
+        (!inLibraryCatalogue() || libraryLists[scope].includes(book));
+    }
     if (scope === 'genre') {
       return libraryLists[activeLibraryTab].includes(book) && book.genres.includes(selectedGenre.name);
     }
@@ -1405,6 +1670,9 @@ async function activateLibrary(root) {
   };
   let catalogueMode = 'overview';
   const folderEmpty = find('[data-collection-empty]');
+  const collectionsPanel = folderGrid.closest('[data-catalogue-panel]');
+  const booksPanel = catalogueOutput.closest('[data-catalogue-panel]');
+  const booksHeading = find('[data-catalogue-book-heading]');
   let folderRequest = 0;
   const folderArtwork = ['sagas', 'reread', 'favorites', 'short', 'new'];
   const sectionMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -1472,12 +1740,14 @@ async function activateLibrary(root) {
     const searching = Boolean(catalogueSearch.value.trim());
     const empty = redesigned && catalogueListIsEmpty();
     const hasCollections = empty && folders.some(folder => folder.parent === folderParent());
-    const effectiveMode = empty && catalogueMode !== 'collections' ? 'books' : catalogueMode;
+    const effectiveMode = inCoverGallery() ? 'books' : inLibraryCatalogue() ? libraryDisplayMode() : empty && catalogueMode !== 'collections' ? 'books' : catalogueMode;
     const overview = effectiveMode === 'overview' && !searching;
+    const foldersWithBooks = inLibraryCatalogue() && effectiveMode === 'collections';
+    if (inLibraryCatalogue()) updateLibrarySwitcher(effectiveMode);
     catalogueView.toggleAttribute('data-catalogue-list', redesigned);
     catalogueView.toggleAttribute('data-favorites-catalogue', favorites);
-    catalogueSearchForm.hidden = favorites && empty;
-    viewSwitch.hidden = scope === 'sagas' || favorites || searching || (empty && !hasCollections);
+    catalogueSearchForm.hidden = inCoverGallery() || inLibraryCatalogue() || (favorites && empty);
+    viewSwitch.hidden = inCoverGallery() || scope === 'sagas' || favorites || searching || (empty && !hasCollections);
     find('[data-catalogue-search-form] [data-clear-catalogue-search]').hidden = !searching;
     const destination = nextCatalogueMode[catalogueMode];
     viewSwitch.setAttribute('aria-label', destination === 'overview'
@@ -1488,8 +1758,9 @@ async function activateLibrary(root) {
     }
     for (const entry of catalogueSections) {
       const isBooks = entry.section.dataset.cataloguePanel === 'books';
-      entry.section.hidden = scope === 'sagas' || favorites || searching ? !isBooks : !overview && entry.section.dataset.cataloguePanel !== effectiveMode;
-      entry.heading.hidden = scope === 'sagas' || favorites ? empty || !isBooks : !(overview || (searching && isBooks && !empty));
+      entry.section.hidden = scope === 'sagas' || favorites || searching ? !isBooks : !overview && !foldersWithBooks && entry.section.dataset.cataloguePanel !== effectiveMode;
+      entry.heading.hidden = foldersWithBooks ? !isBooks && !currentFolder()
+        : scope === 'sagas' || favorites ? empty || !isBooks : !(overview || (searching && isBooks && !empty));
       entry.control.disabled = searching;
       if (!overview && !entry.section.hidden && entry.panel.inert) {
         setSectionExpanded(entry, true, false);
@@ -1506,9 +1777,209 @@ async function activateLibrary(root) {
 
   function selectCatalogueMode(mode) {
     catalogueMode = mode;
-    updateCatalogueMode();
+    if (inLibraryCatalogue()) renderContent();
+    else updateCatalogueMode();
     expandVisibleCatalogueSections();
   }
+
+  const libraryTabs = all('[data-library-scope]');
+  const libraryToggle = find('[data-library-toggle]');
+  const libraryDialogs = new Map(all('[data-library-dialog]').map(dialog => [dialog.dataset.libraryDialog, dialog]));
+  const librarySheet = libraryDialogs.get('filters');
+  const libraryDialogHomes = new Map();
+  for (const dialog of libraryDialogs.values()) {
+    const home = document.createComment('library-dialog');
+    dialog.before(home);
+    libraryDialogHomes.set(dialog, home);
+  }
+  const libraryHeart = find('[data-library-heart]');
+  const libraryReset = find('[data-library-reset]');
+  const libraryOrders = all('[data-library-order]');
+  let libraryInvoker;
+  let libraryDraft;
+
+  function libraryDisplayMode() {
+    return catalogueMode === 'overview' ? 'books' : catalogueMode;
+  }
+
+  function updateLibrarySwitcher(mode) {
+    const destination = mode === 'books' ? 'collections' : 'books';
+    libraryToggle.setAttribute('aria-label', destination === 'books' ? 'Afficher les livres' : 'Afficher les dossiers');
+    for (const symbol of all('[data-library-icon]', libraryToggle)) {
+      symbol.hidden = symbol.dataset.libraryIcon !== destination;
+    }
+    libraryToggle.hidden = Boolean(search.value.trim()) || recentOpen() || Boolean(libraryMove?.active);
+  }
+
+  function renderLibraryHeader(visible) {
+    const gallery = inCoverGallery();
+    root.toggleAttribute('data-library-refitted', visible);
+    root.toggleAttribute('data-library-organise-toolbar', visible && !gallery);
+    libraryOrganise.hidden = !visible || gallery;
+    find('[data-library-refit]').hidden = !visible || gallery;
+    const title = find('.library-toolbar-title');
+    title.hidden = !visible;
+    if (!visible) {
+      libraryToggle.hidden = true;
+      return;
+    }
+    title.textContent = gallery ? libraryLists[scope].title : libraryLists.all.title;
+    if (gallery) {
+      updateLibrarySwitcher(carouselReturn.mode);
+      return;
+    }
+    const matching = filterBooks(true).filter(book => !favoritesOnly || book.coupDeCoeur);
+    for (const tab of libraryTabs) {
+      const tabScope = tab.dataset.libraryScope;
+      tab.setAttribute('aria-pressed', String(tabScope === scope));
+      const count = matching.filter(libraryLists[tabScope].includes).length;
+      const total = find('[data-library-tab-total]', tab);
+      const number = String(count);
+      if (total.textContent !== number) total.textContent = number;
+    }
+    for (const trigger of all('.library-find-tools [data-library-open]')) {
+      if (trigger.dataset.libraryOpen !== 'sort') trigger.classList.toggle('filter-active', Boolean(countFilters(applied) || favoritesOnly));
+    }
+  }
+
+  for (const tab of libraryTabs) tab.addEventListener('click', () => {
+    const next = tab.dataset.libraryScope;
+    if (next === scope) return;
+    const mode = libraryDisplayMode();
+    const query = search.value;
+    const favorite = favoritesOnly;
+    setScope(next);
+    catalogueMode = mode;
+    search.value = query;
+    favoritesOnly = favorite;
+    activeLibraryTab = next;
+    renderContent();
+    savePreferences().catch(showStorageError);
+  });
+
+  find('[data-library-new-folder]').addEventListener('click', () => {
+    setSidebarOpen(false);
+    folderButton.click();
+  });
+  find('[data-library-remove]').addEventListener('click', () => {
+    setSidebarOpen(false);
+    showWindow('remove');
+  });
+
+  libraryToggle.addEventListener('click', () => {
+    const gallery = inCoverGallery();
+    const showingBooks = (gallery ? carouselReturn.mode : libraryDisplayMode()) === 'books';
+    if (gallery) {
+      const {tab, favorite} = carouselReturn;
+      setScope(tab);
+      favoritesOnly = favorite;
+    }
+    selectCatalogueMode(showingBooks ? 'collections' : 'books');
+    announce(showingBooks ? 'Vue Dossiers' : 'Vue Livres');
+  });
+
+  const choiceLabels = {
+    status: {'Terminé': 'Lu'},
+    priority: {'Plus tard': 'À lire plus tard', 'Bientôt': 'À lire bientôt', 'En premier': 'À lire en priorité'},
+  };
+  const choiceIcons = {
+    status: {'À lire': 'bookmark', 'En cours': 'book-open', 'Terminé': 'book-check', 'En pause': 'pause', 'Abandonné': 'book-x'},
+    priority: {'Plus tard': 'clock', 'Bientôt': 'book-open', 'En premier': 'star'},
+  };
+
+  function refreshLibraryReset() {
+    libraryReset.disabled = !countFilters(libraryDraft) && !libraryHeart.checked;
+  }
+
+  function renderLibraryFilterChoices() {
+    for (const details of all('[data-library-facet]', librarySheet)) {
+      const kind = details.dataset.libraryFacet;
+      const values = libraryDraft[kind];
+      const choices = find('.library-facet-options', details);
+      choices.replaceChildren();
+      const offered = scope === 'decouverte' ? discoveryPage.filterOptions(kind) : options[kind];
+      for (const value of unique([...offered, ...values])) {
+        const row = el('label', 'library-facet-choice');
+        const field = el('input');
+        field.type = 'checkbox';
+        field.checked = values.includes(value);
+        const symbol = choiceIcons[kind]?.[value];
+        if (symbol) row.append(icon(symbol));
+        row.append(el('span', '', choiceLabels[kind]?.[value] ?? value), field, el('span', 'library-choice-check'));
+        field.addEventListener('change', () => {
+          libraryDraft[kind] = field.checked ? [...libraryDraft[kind], value] : libraryDraft[kind].filter(item => item !== value);
+          refreshLibraryReset();
+        });
+        choices.append(row);
+      }
+      if (!choices.children.length) choices.append(el('p', '', 'Aucun choix disponible.'));
+    }
+    refreshLibraryReset();
+    refreshIcons();
+  }
+
+  function openLibraryDialog(name, control) {
+    const parent = control.closest('dialog');
+    if (!parent) libraryInvoker = control;
+    parent?.close();
+    const dialog = libraryDialogs.get(name);
+    if (name === 'filters') {
+      libraryDraft = {...emptyFilters(), ...copy(scope === 'decouverte' ? discoveryPage.filters : applied)};
+      libraryHeart.checked = scope === 'decouverte' ? discoveryPage.favorites : favoritesOnly;
+      for (const details of all('details', librarySheet)) details.open = false;
+      renderLibraryFilterChoices();
+    }
+    if (name === 'sort') {
+      for (const order of libraryOrders) order.setAttribute('aria-pressed', String(order.dataset.libraryOrder === (scope === 'decouverte' ? discoveryPage.order : bookSort)));
+    }
+    if (scope === 'decouverte') root.append(dialog);
+    dialog.showModal();
+    if (name !== 'filters') {
+      const bounds = libraryInvoker.getBoundingClientRect();
+      dialog.style.top = `${Math.max(8, Math.min(bounds.bottom + 7, innerHeight - dialog.offsetHeight - 8))}px`;
+      dialog.style.right = `${Math.max(8, innerWidth - bounds.right)}px`;
+    }
+  }
+
+  for (const control of all('[data-library-open]')) control.addEventListener('click', () => openLibraryDialog(control.dataset.libraryOpen, control));
+  for (const dialog of libraryDialogs.values()) {
+    dialog.addEventListener('click', event => {
+      if (event.target !== dialog) return;
+      const bounds = dialog.getBoundingClientRect();
+      if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) dialog.close();
+    });
+    dialog.addEventListener('close', () => {
+      if (!dialog.open && dialog.parentNode === root) libraryDialogHomes.get(dialog).after(dialog);
+      if (![...libraryDialogs.values()].some(item => item.open)) libraryInvoker?.focus({preventScroll: true});
+    });
+  }
+  libraryHeart.addEventListener('change', refreshLibraryReset);
+  libraryReset.addEventListener('click', () => {
+    libraryDraft = emptyFilters();
+    libraryHeart.checked = false;
+    renderLibraryFilterChoices();
+  });
+  find('[data-library-apply]').addEventListener('click', () => {
+    librarySheet.close();
+    if (scope === 'decouverte') {
+      discoveryPage.setFilters(libraryDraft, libraryHeart.checked);
+    } else {
+      favoritesOnly = libraryHeart.checked;
+      applyFilters(libraryDraft);
+    }
+  });
+  for (const order of libraryOrders) order.addEventListener('click', () => {
+    if (scope === 'decouverte') {
+      libraryDialogs.get('sort').close();
+      discoveryPage.setOrder(order.dataset.libraryOrder);
+      return;
+    }
+    bookSort = order.dataset.libraryOrder;
+    for (const catalogue of catalogues.values()) catalogue.sort = bookSort;
+    libraryDialogs.get('sort').close();
+    renderContent();
+    savePreferences().catch(showStorageError);
+  });
 
   const viewFace = find('.catalogue-view-switch-face', viewSwitch);
   viewSwitch.addEventListener('click', async () => {
@@ -1541,6 +2012,291 @@ async function activateLibrary(root) {
     }
   });
 
+  function updateLibraryOrganising() {
+    root.toggleAttribute('data-library-organising', libraryOrganising);
+    catalogueView.toggleAttribute('data-library-moving', Boolean(libraryMove));
+    libraryOrganise.textContent = libraryOrganising ? 'Terminé' : 'Modifier';
+    libraryOrganise.setAttribute('aria-pressed', String(libraryOrganising));
+    libraryMoveBar.hidden = !libraryMove;
+    if (libraryMove) {
+      const name = currentFolder()?.name;
+      libraryDropHere.textContent = name ? `Déposer dans « ${name} »` : 'Déposer dans Livres sans dossier';
+    }
+  }
+
+  function replaceLibraryFolders(next) {
+    folders = next;
+    for (const [index, entry] of folderTrail.entries()) {
+      const folder = folders.find(item => item.id === entry.folder.id);
+      if (!folder) { folderTrail.length = index; break; }
+      entry.folder = folder;
+      if (index > 0) entry.title = folderTrail[index - 1].folder.name;
+    }
+  }
+
+  function editFolderTitle(folder, trigger) {
+    if (librarySaving || libraryMove) return;
+    const form = el('form', 'library-rename-field');
+    const input = el('input', '');
+    input.type = 'text';
+    input.required = true;
+    input.maxLength = 45;
+    input.value = folder.name;
+    input.setAttribute('aria-label', 'Nom du dossier');
+    const confirm = el('button', 'library-rename-save', '✓');
+    confirm.type = 'submit';
+    confirm.setAttribute('aria-label', 'Enregistrer le nom');
+    const error = el('span', 'library-rename-error');
+    error.setAttribute('role', 'status');
+    form.append(input, confirm, error);
+    trigger.replaceWith(form);
+    input.focus({preventScroll: true});
+    input.select();
+    form.addEventListener('keydown', event => {
+      if (event.key !== 'Escape' || librarySaving) return;
+      event.stopPropagation();
+      form.replaceWith(trigger);
+      trigger.focus({preventScroll: true});
+    });
+    form.addEventListener('submit', async event => {
+      event.preventDefault();
+      if (librarySaving) return;
+      const name = input.value.trim().replace(/\s+/g, ' ');
+      const nameKey = key(name);
+      if (!nameKey) {
+        error.textContent = 'Écris un nom.';
+        input.focus();
+        return;
+      }
+      librarySaving = true;
+      input.readOnly = true;
+      confirm.disabled = true;
+      try {
+        const result = await storage.renameFolder(folder.id, name, nameKey);
+        if (result.outcome) {
+          error.textContent = result.outcome === 'duplicate' ? 'Ce nom est déjà utilisé ici.' : 'Ce dossier est indisponible.';
+          input.focus();
+          return;
+        }
+        replaceLibraryFolders(result.folders);
+        renderContent();
+        all('[data-library-rename]', folderGrid).find(item => item.dataset.libraryRename === folder.id)?.focus({preventScroll: true});
+        announce('Dossier renommé.');
+      } catch {
+        error.textContent = 'Le nom n’a pas pu être enregistré.';
+        input.focus();
+      } finally {
+        librarySaving = false;
+        input.readOnly = false;
+        confirm.disabled = false;
+      }
+    });
+  }
+
+  function renderLibraryMoveDestination(focus = false) {
+    catalogueMode = 'collections';
+    renderContent();
+    expandVisibleCatalogueSections();
+    window.scrollTo({top: 0, behavior: 'instant'});
+    if (focus) libraryDropHere.focus({preventScroll: true});
+  }
+
+  function navigateLibraryMove(folder, depth) {
+    if (!libraryMove || librarySaving) return;
+    if (folder) folderTrail.push({folder, title: catalogueTitleText(), query: '', top: 0, mode: 'collections'});
+    else folderTrail.length = depth;
+    renderLibraryMoveDestination(libraryMove.pointerId === undefined);
+  }
+
+  function clearLibraryMoveTarget() {
+    if (!libraryMove) return;
+    clearTimeout(libraryMove.hoverTimer);
+    libraryMove.target?.removeAttribute('data-library-move-target');
+    libraryMove.target = null;
+  }
+
+  function cancelLibraryMove() {
+    if (!libraryMove || librarySaving) return;
+    const move = libraryMove;
+    clearLibraryMoveTarget();
+    cancelAnimationFrame(move.scrollFrame);
+    libraryMove = null;
+    move.ghost?.remove();
+    if (move.pointerId !== undefined && catalogueView.hasPointerCapture(move.pointerId)) {
+      catalogueView.releasePointerCapture(move.pointerId);
+    }
+    if (!move.active) return;
+    folderTrail.splice(0, folderTrail.length, ...move.trail);
+    catalogueMode = move.mode;
+    renderContent();
+    expandVisibleCatalogueSections();
+    window.scrollTo({top: move.scroll, behavior: 'instant'});
+    all('[data-library-move-book]', catalogueView).find(handle => handle.dataset.libraryMoveBook === move.book.id)?.focus({preventScroll: true});
+  }
+
+  function startLibraryMove(move, x, y) {
+    move.active = true;
+    libraryMoveMessage.textContent = '';
+    dismissBookmark();
+    if (move.pointerId !== undefined && move.cover) {
+      move.ghost = move.cover.cloneNode(true);
+      move.ghost.setAttribute('aria-hidden', 'true');
+      move.ghost.classList.add('library-moving-cover');
+      if (move.ghost.tagName === 'IMG') move.ghost.alt = '';
+      move.ghost.style.left = `${x}px`;
+      move.ghost.style.top = `${y}px`;
+      root.append(move.ghost);
+    }
+    renderLibraryMoveDestination(move.pointerId === undefined);
+    announce(`Déplacement de « ${move.book.title} ».`);
+  }
+
+  function queueLibraryMove(book, cover, event) {
+    if (!libraryOrganising || libraryMove || librarySaving || (event && event.button !== 0)) return;
+    libraryMove = {
+      book, cover, from: currentFolder()?.id ?? null, trail: folderTrail.slice(),
+      mode: catalogueMode, scroll: window.scrollY, pointerId: event?.pointerId,
+      startX: event?.clientX, startY: event?.clientY,
+    };
+    if (event) catalogueView.setPointerCapture(event.pointerId);
+    else startLibraryMove(libraryMove);
+  }
+
+  async function saveLibraryMove() {
+    const move = libraryMove;
+    if (!move?.active || librarySaving) return;
+    const folder = currentFolder();
+    const to = folder?.id ?? null;
+    if (to === move.from) { cancelLibraryMove(); return; }
+    clearLibraryMoveTarget();
+    cancelAnimationFrame(move.scrollFrame);
+    librarySaving = true;
+    libraryDropHere.disabled = true;
+    libraryMoveCancel.disabled = true;
+    move.ghost?.remove();
+    try {
+      const result = await storage.moveBook(move.book.id, move.from, to);
+      if (result.outcome || !result.book) {
+        libraryMoveMessage.textContent = result.outcome === 'moved'
+          ? 'Ce livre a déjà été déplacé. Annule pour retrouver son dossier.'
+          : 'Ce dossier ou ce livre est indisponible.';
+        return;
+      }
+      Object.assign(move.book, result.book);
+      libraryMove = null;
+      renderContent();
+      expandVisibleCatalogueSections();
+      libraryOrganise.focus({preventScroll: true});
+      announce(folder ? `Livre déplacé dans « ${folder.name} ».` : 'Livre retiré de ce dossier.');
+    } catch {
+      libraryMoveMessage.textContent = 'Le déplacement n’a pas pu être enregistré. Réessaie ou annule.';
+    } finally {
+      librarySaving = false;
+      libraryDropHere.disabled = false;
+      libraryMoveCancel.disabled = false;
+    }
+  }
+
+  function libraryMoveTarget(x, y) {
+    const target = document.elementFromPoint(x, y)?.closest('[data-folder-id], [data-library-move-level], [data-library-drop-here]');
+    return target && catalogueView.contains(target) ? target : null;
+  }
+
+  function updateLibraryMoveTarget(x, y) {
+    const target = libraryMoveTarget(x, y);
+    if (target === libraryMove.target) return;
+    clearLibraryMoveTarget();
+    libraryMove.target = target;
+    if (!target) return;
+    target.setAttribute('data-library-move-target', '');
+    if (target.hasAttribute('data-library-drop-here')) return;
+    libraryMove.hoverTimer = setTimeout(() => {
+      if (libraryMove?.target !== target) return;
+      clearLibraryMoveTarget();
+      const folder = folders.find(item => item.id === target.dataset.folderId);
+      if (folder || target.hasAttribute('data-library-move-level')) {
+        navigateLibraryMove(folder, Number(target.dataset.libraryMoveLevel));
+      }
+    }, 650);
+  }
+
+  function scrollWhileMovingBook(move) {
+    if (move.scrollFrame) return;
+    const scroll = () => {
+      move.scrollFrame = 0;
+      if (libraryMove !== move || librarySaving) return;
+      const distance = move.y < 72 ? move.y - 72 : move.y > innerHeight - 84 ? move.y - innerHeight + 84 : 0;
+      if (!distance) return;
+      const before = window.scrollY;
+      window.scrollBy({top: Math.sign(distance) * Math.min(20, Math.max(4, Math.abs(distance) / 3)), behavior: 'instant'});
+      if (before !== window.scrollY) {
+        updateLibraryMoveTarget(move.x, move.y);
+        move.scrollFrame = requestAnimationFrame(scroll);
+      }
+    };
+    move.scrollFrame = requestAnimationFrame(scroll);
+  }
+
+  catalogueView.addEventListener('pointermove', event => {
+    const move = libraryMove;
+    if (!move || move.pointerId !== event.pointerId || librarySaving) return;
+    const {clientX: x, clientY: y} = event;
+    if (!move.active) {
+      if (Math.hypot(x - move.startX, y - move.startY) < 7) return;
+      startLibraryMove(move, x, y);
+    }
+    move.x = x;
+    move.y = y;
+    if (move.ghost) {
+      move.ghost.style.left = `${x}px`;
+      move.ghost.style.top = `${y}px`;
+    }
+    updateLibraryMoveTarget(x, y);
+    scrollWhileMovingBook(move);
+  });
+  catalogueView.addEventListener('pointerup', event => {
+    const move = libraryMove;
+    if (move?.pointerId !== event.pointerId) return;
+    if (!move.active) {
+      const {book, cover} = move;
+      cancelLibraryMove();
+      queueLibraryMove(book, cover);
+      return;
+    }
+    const target = libraryMoveTarget(event.clientX, event.clientY);
+    const folder = folders.find(item => item.id === target?.dataset.folderId);
+    if (folder) navigateLibraryMove(folder);
+    if (folder || target?.hasAttribute('data-library-drop-here')) {
+      void saveLibraryMove();
+    } else cancelLibraryMove();
+  });
+  for (const name of ['pointercancel', 'lostpointercapture']) {
+    catalogueView.addEventListener(name, event => {
+      if (libraryMove?.pointerId === event.pointerId) cancelLibraryMove();
+    });
+  }
+  libraryDropHere.addEventListener('click', saveLibraryMove);
+  libraryMoveCancel.addEventListener('click', cancelLibraryMove);
+  catalogueView.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && libraryMove) {
+      event.preventDefault();
+      event.stopPropagation();
+      cancelLibraryMove();
+    }
+  });
+  libraryOrganise.addEventListener('click', () => {
+    if (librarySaving) return;
+    if (libraryMove) cancelLibraryMove();
+    if (libraryOrganising) {
+      libraryOrganising = false;
+      renderContent();
+    } else {
+      libraryOrganising = true;
+      search.value = '';
+      selectCatalogueMode('collections');
+    }
+  });
+
   function moveWithinCatalogue() {
     closeFolderForm();
     showWindow();
@@ -1552,26 +2308,74 @@ async function activateLibrary(root) {
   }
 
   function openFolder(folder) {
+    const insideLibrary = inLibraryCatalogue();
+    const field = insideLibrary ? search : catalogueSearch;
     folderTrail.push({
-      folder, title: catalogueTitleText(), query: catalogueSearch.value,
+      folder, title: catalogueTitleText(), query: field.value,
       top: window.scrollY, mode: catalogueMode,
     });
-    catalogueMode = 'overview';
-    catalogueSearch.value = '';
-    moveWithinCatalogue();
-  }
-
-  function returnFromFolder() {
-    const entry = folderTrail.pop();
+    catalogueMode = insideLibrary ? 'collections' : 'overview';
+    field.value = '';
+    if (!insideLibrary) {
+      moveWithinCatalogue();
+      return;
+    }
     closeFolderForm();
     showWindow();
-    catalogueSearch.value = entry.query;
+    renderContent();
+    expandVisibleCatalogueSections();
+    libraryFolderPath.querySelector('[aria-current]').focus({preventScroll: true});
+  }
+
+  function returnFromFolder(depth = folderTrail.length - 1) {
+    const entry = folderTrail[depth];
+    folderTrail.length = depth;
+    closeFolderForm();
+    showWindow();
+    const insideLibrary = inLibraryCatalogue();
+    const field = insideLibrary ? search : catalogueSearch;
+    field.value = entry.query;
     catalogueMode = entry.mode;
     renderContent();
     expandVisibleCatalogueSections();
     window.scrollTo({top: entry.top, behavior: 'auto'});
     const card = all('[data-folder-id]', folderGrid).find(item => item.dataset.folderId === entry.folder.id);
-    (card ?? catalogueBack).focus({preventScroll: true});
+    const focus = card && !card.closest('[hidden], [inert]') ? card : insideLibrary ? libraryToggle : catalogueBack;
+    (focus.hidden ? field : focus).focus({preventScroll: true});
+  }
+
+  function renderFolderPath() {
+    const show = inLibraryCatalogue() && (folderTrail.length > 0 || libraryMove?.active);
+    libraryFolderPath.hidden = !show;
+    if (!show) {
+      libraryFolderPath.replaceChildren();
+      return;
+    }
+    const list = el('ol', 'library-path-list');
+    const levels = ['Dossiers', ...folderTrail.map(entry => entry.folder.name)];
+    levels.forEach((name, depth) => {
+      const item = el('li', '');
+      if (depth) {
+        const divider = el('span', 'library-path-divider', '›');
+        divider.setAttribute('aria-hidden', 'true');
+        item.append(divider);
+      }
+      if (depth === folderTrail.length) {
+        const current = el('span', 'library-path-current', name);
+        current.setAttribute('aria-current', 'location');
+        current.tabIndex = -1;
+        item.append(current);
+      } else {
+        const back = button(name, 'library-path-link', () => {
+          if (libraryMove?.active) navigateLibraryMove(null, depth);
+          else returnFromFolder(depth);
+        });
+        back.dataset.libraryMoveLevel = depth;
+        item.append(back);
+      }
+      list.append(item);
+    });
+    libraryFolderPath.replaceChildren(list);
   }
 
   function createFolderArt(folder) {
@@ -1585,6 +2389,72 @@ async function activateLibrary(root) {
     return art;
   }
 
+  // Position des illustrations dans l’atlas, de gauche à droite.
+  const folderInkIndex = new Map([
+    ['romantasy', 0], ['romance paranormale', 1], ['dark romance', 2], ['romance psychologique', 3],
+    ['dark academia', 4], ['romance sportive', 5], ['romance contemporaine', 6], ['romance universitaire', 7],
+    ['thriller', 8], ['romantic suspense', 9], ['romance', 10], ['fantasy', 11],
+    ['manga', 12], ['fiction contemporaine', 13], ['science-fiction', 14], ['horreur', 15],
+    ['fiction historique', 16], ['aventure', 17], ['poesie', 18], ['theatre', 19],
+    ['documentaire / non-fiction', 20], ['essai', 21], ['developpement personnel', 22], ['memoires / temoignage', 23],
+  ]);
+  const folderInkByFamily = {
+    5: 6, 6: 5, 7: 9, 8: 16, 9: 1, 10: 11, 11: 14, 12: 8, 13: 15,
+    14: 16, 15: 13, 16: 17, 17: 3, 18: 19, 19: 10, 20: 18, 21: 19,
+    22: 23, 23: 23, 24: 21, 25: 8, 26: 22, 27: 20,
+  };
+  const folderInkByLabel = new Map();
+  for (const [family, names] of Object.entries(families)) {
+    for (const name of names) {
+      const label = key(name);
+      if (!folderInkByLabel.has(label)) folderInkByLabel.set(label, folderInkByFamily[family]);
+    }
+  }
+  for (const genre of genres) {
+    const drawing = folderInkByFamily[genre.groups[0]];
+    if (drawing === undefined) continue;
+    for (const name of [genre.name, ...genre.observed]) {
+      const label = key(name);
+      if (!folderInkByLabel.has(label)) folderInkByLabel.set(label, drawing);
+    }
+  }
+  const folderInkThemes = [
+    [/romance.*(?:academ|campus|universit|college)|campus novel/, 7],
+    [/dark academia|academie sombre|gothique/, 4],
+    [/romance.*psycholog/, 3],
+    [/hockey|football|tennis|basket|sport|rugby|boxe|patinage|baseball/, 5],
+    [/policier|thriller|mystere|enquete|true crime|serial killer/, 8],
+    [/espion|mafia|yakuza|bratva|cartel|crime organise|suspense/, 9],
+    [/vampire|loup-garou|fantome|paranormal|sorciere/, 1],
+    [/epouvante|fantastique|horreur|occult|hantise/, 15],
+    [/manga|bande dessinee|graphic novel|manhwa/, 12],
+    [/dystop|science[- ]fiction|cyberpunk|cosmi|spatial|space opera|robot|uchronie/, 14],
+    [/fantasy|dragon|ensorcel/, 11],
+    [/historique|antiquite|medieval|regence|renaissance|victorien|mondiale/, 16],
+    [/voyage|exploration|expedition|aventure|maritime|survie/, 17],
+    [/poesie|sonnet|slam|haiku|lyrique/, 18],
+    [/theatre|humour|comedie|satire|parodie/, 19],
+    [/science|technolog|philosophie|essai/, 21],
+    [/documentaire|non-fiction|nature|ecologie/, 20],
+    [/developpement personnel|confiance en soi|mindfulness/, 22],
+    [/biographie|memoire|temoignage|journal/, 23],
+    [/romance/, 10],
+  ];
+
+  function folderMedallion(folder) {
+    const name = key(folder.name);
+    const theme = folderInkThemes.find(([pattern]) => pattern.test(name))?.[1];
+    const index = folderInkIndex.get(name) ?? theme ?? folderInkByLabel.get(name) ?? 23;
+    const art = el('span', 'folder-genre-art');
+    art.innerHTML = '<svg class="folder-medallion" viewBox="0 0 52 52" fill="none" stroke="currentColor" stroke-linecap="round" aria-hidden="true"><path class="folder-medallion-ring" d="M16 46a22 22 0 1 1 20 0" stroke-width=".75"/></svg>';
+    const drawing = el('span', 'folder-literary-ink');
+    drawing.style.setProperty('--ink-x', `${(index % 6) * 20}%`);
+    drawing.style.setProperty('--ink-y', `${Math.floor(index / 6) * 100 / 3}%`);
+    drawing.setAttribute('aria-hidden', 'true');
+    art.append(drawing);
+    return art;
+  }
+
   function collectionTile(name, art, count, onClick) {
     const tile = button('', `genre${name.length > 18 ? ' long-name' : ''}`, onClick);
     const illustration = el('span', 'genre-illustration');
@@ -1595,17 +2465,37 @@ async function activateLibrary(root) {
     return tile;
   }
 
-  function folderGridItem(folder, count, open) {
+  function folderGridItem(folder, count, open, illustrated = false) {
     const item = el('li');
-    const card = collectionTile(folder.name, createFolderArt(folder), count, open);
-    card.dataset.folderId = folder.id;
-    item.append(card);
+    const card = collectionTile(folder.name, illustrated ? folderMedallion(folder) : createFolderArt(folder), count, open);
+    if (illustrated && inLibraryCatalogue() && libraryOrganising && !libraryMove?.active) {
+      const modeCard = el('div', card.className + ' library-edit-folder-card');
+      modeCard.dataset.folderId = folder.id;
+      const illustration = find('.genre-illustration', card);
+      const browse = button('', 'library-open-arranged-folder', open);
+      browse.setAttribute('aria-label', `Ouvrir « ${folder.name} »`);
+      browse.append(illustration);
+      const title = button(folder.name, 'genre-title library-rename-trigger', () => editFolderTitle(folder, title));
+      title.dataset.libraryRename = folder.id;
+      title.setAttribute('aria-label', `Renommer « ${folder.name} »`);
+      modeCard.append(browse, title);
+      const countLabel = find('.number-pill', card);
+      if (countLabel) modeCard.append(countLabel);
+      item.append(modeCard);
+    } else {
+      card.dataset.folderId = folder.id;
+      item.append(card);
+    }
     return item;
   }
 
-  function bookFolderCards(parent, open) {
+  function bookFolderEntries(parent) {
     const folderIds = new Set(folders.map(folder => folder.id));
-    const entries = folders.filter(folder => parent ? folder.parent === parent : !folderIds.has(folder.parent));
+    return folders.filter(folder => parent ? folder.parent === parent : !folderIds.has(folder.parent));
+  }
+
+  function bookFolderCards(parent, open) {
+    const entries = bookFolderEntries(parent);
     const names = new Map();
     for (const folder of entries) names.set(key(folder.name), (names.get(key(folder.name)) ?? 0) + 1);
     return entries.map(folder => {
@@ -1617,16 +2507,40 @@ async function activateLibrary(root) {
     });
   }
 
-  function drawCollections() {
-    const parent = folderParent();
-    const visible = folders.filter(folder => folder.parent === parent);
+  function collectionEntries() {
+    const children = childFolders(folderParent());
+    if (!children.length) return [];
+    const byId = new Map(folders.map(folder => [folder.id, folder]));
     const counts = new Map();
-    for (const book of books) {
-      for (const id of book.folderIds ?? []) counts.set(id, (counts.get(id) ?? 0) + 1);
+    const libraryList = inLibraryCatalogue() ? libraryLists[scope] : null;
+    const filterFolders = libraryList && (countFilters(applied) > 0 || favoritesOnly);
+    const folderBooks = filterFolders ? filterBooks(false) : books;
+    for (const book of folderBooks) {
+      if (libraryList && !libraryList.includes(book)) continue;
+      if (filterFolders && favoritesOnly && !book.coupDeCoeur) continue;
+      const visited = new Set();
+      for (const id of book.folderIds ?? []) {
+        let folder = byId.get(id);
+        while (folder && !visited.has(folder.id)) {
+          visited.add(folder.id);
+          counts.set(folder.id, (counts.get(folder.id) ?? 0) + 1);
+          folder = byId.get(folder.parent);
+        }
+      }
     }
-    folderEmpty.hidden = visible.length > 0;
-    folderGrid.hidden = !visible.length;
-    folderGrid.replaceChildren(...visible.map(folder => folderGridItem(folder, counts.get(folder.id) ?? 0, () => openFolder(folder))));
+    return children.filter(folder => counts.has(folder.id)).map(folder => ({folder, count: counts.get(folder.id)}));
+  }
+
+  function drawCollections() {
+    const moving = libraryMove?.active;
+    const entries = moving
+      ? childFolders(folderParent()).map(folder => ({folder, count: 0}))
+      : collectionEntries();
+    folderEmpty.hidden = entries.length > 0;
+    folderGrid.hidden = !entries.length;
+    folderGrid.replaceChildren(...entries.map(({folder, count}) => folderGridItem(folder, count,
+      () => moving ? navigateLibraryMove(folder) : openFolder(folder), true)));
+    refreshIcons();
   }
 
   function closeFolderForm(focusBack = false) {
@@ -1672,13 +2586,14 @@ async function activateLibrary(root) {
   }
 
   function showFolderLocation(id) {
+    if (libraryFolderRoots.has(id)) id = libraryFolderRoot;
     const folder = folders.find(item => item.id === id);
     folderBrowsing = bookFolderForm && !folder ? bookFolderForm.home : id;
     find('[data-folder-location-path]').textContent = bookFolderForm && !folder ? 'Mes collections' : folderLocationLabel(id);
     find('[data-folder-location-back]').hidden = !folder;
     const cards = bookFolderForm
       ? bookFolderCards(folder?.id ?? null, child => showFolderLocation(child.id))
-      : folders.filter(item => item.parent === id).map(item => folderGridItem(item, 0, () => showFolderLocation(item.id)));
+      : childFolders(id).map(item => folderGridItem(item, 0, () => showFolderLocation(item.id)));
     find('[data-folder-location-cards]').replaceChildren(...cards);
     find('[data-folder-location-empty]').hidden = cards.length > 0;
     showFolderScreen('location', find('[data-folder-choose-location]'));
@@ -1780,6 +2695,20 @@ async function activateLibrary(root) {
     showFolderScreen('create', find(control));
   });
 
+  async function createLibraryFolder(name, parent) {
+    const nameKey = key(name);
+    if (libraryFolderRoots.has(parent)) {
+      parent = libraryFolderRoot;
+      if (childFolders(parent).some(folder => (folder.nameKey ?? key(folder.name)) === nameKey)) return null;
+    }
+    if (parent.startsWith('folder:') && !folders.some(folder => folder.id === parent)) throw Error('Dossier parent introuvable.');
+    const id = `folder:${crypto.randomUUID()}`;
+    const result = await storage.createFolder({name, nameKey, parent, id});
+    folders = result.folders;
+    if (!catalogueView.hidden) drawCollections();
+    return result.created ? folders.find(folder => folder.id === id) : null;
+  }
+
   function openFolderEditor({trigger = folderButton, destination, home, onCreated}) {
     if (folderDialog.open) return;
     showWindow();
@@ -1848,30 +2777,17 @@ async function activateLibrary(root) {
     find('[data-folder-open-index]').disabled = true;
     find('[data-folder-open-location]').disabled = true;
     try {
-      const id = `folder:${crypto.randomUUID()}`;
-      const result = await storage.createFolder({name, nameKey: key(name), parent, id});
-      folders = result.folders;
-      if (!catalogueView.hidden) drawCollections();
+      const created = await createLibraryFolder(name, parent);
       if (request !== folderRequest) return;
-      if (result.created) {
+      if (created) {
         if (bookFolderForm) {
-          const created = folders.find(folder => folder.id === id);
-          if (created) {
-            const {onCreated} = bookFolderForm;
-            closeFolderForm();
-            onCreated(created, destination);
-            return;
-          }
+          const {onCreated} = bookFolderForm;
+          closeFolderForm();
+          onCreated(created, destination);
+          return;
         }
         showFolderFeedback(`${name} · ${destination}`, 'success');
         folderName.value = '';
-        if (!catalogueView.hidden && parent === folderParent() && !catalogueSearch.value.trim()) {
-          if (catalogueMode === 'books' || (showingCatalogueList() && catalogueListIsEmpty())) selectCatalogueMode('collections');
-          else {
-            clearTimeout(catalogueSections[0].timer);
-            setSectionExpanded(catalogueSections[0], true, false);
-          }
-        }
       } else {
         showFolderFeedback('Un dossier porte déjà ce nom ici.', 'invalid');
       }
@@ -2067,27 +2983,25 @@ async function activateLibrary(root) {
   window.visualViewport?.addEventListener('resize',placeBookmark);
   window.visualViewport?.addEventListener('scroll',placeBookmark);
 
-  function bindBookGesture(control, getBook, {homeCover = false} = {}) {
+  function bindBookGesture(control, getBook) {
     const open = read => {
       const book = getBook();
-      if (!read && scope === 'home' && control.closest('[data-library-search-results]')) {
+      if (!read && inLibraryCatalogue() && control.closest('[data-library-search-results]')) {
         return showBookmark(book);
       }
-      if (book) openSecondary('book', book, control, {
-        read, fromLibrary: true, openReadingSheet: !homeCover && !read && Boolean(book.readingSheet),
-      });
+      if (book) openSecondary('book', book, control, {read, fromLibrary: true});
     };
-    bindCoverGesture(control, open);
+    bindPressGesture(control, open);
   }
 
-  function bindCoverGesture(control, open) {
+  function bindPressGesture(control, open, {cover = true} = {}) {
     let press;
     let suppressClick = false;
     const cancel = () => {
       clearTimeout(press?.timer);
       press = undefined;
     };
-    control.setAttribute('data-book-gesture', '');
+    if (cover) control.setAttribute('data-book-gesture', '');
     control.setAttribute('aria-keyshortcuts', 'Shift+Enter');
     control.addEventListener('pointerdown', event => {
       if (!event.isPrimary || event.button !== 0 || control.disabled) return;
@@ -2109,6 +3023,9 @@ async function activateLibrary(root) {
     for (const type of ['pointerup', 'pointercancel', 'pointerleave', 'blur']) {
       control.addEventListener(type, cancel);
     }
+    control.addEventListener('touchend', event => {
+      if (suppressClick && event.cancelable && control.closest('[data-acc-track]')) event.preventDefault();
+    }, {passive: false});
     control.addEventListener('contextmenu', event => {
       if (event.pointerType === 'touch' || suppressClick || press) event.preventDefault();
     });
@@ -2133,100 +3050,116 @@ async function activateLibrary(root) {
     return link;
   }
 
-  function catalogueBookTile(book, {showSaga = true, linkId} = {}) {
+  function catalogueBookTile(book, {showSaga = true, linkId, volumeOnly = false, action, movable = false} = {}) {
     const tile = el('li', 'elp-tile');
     tile.dataset.tileKey = `book:${book.id}`;
-    const saga = showSaga && book.saga ? [book.saga, volumeLabel(book)].filter(Boolean).join(' • ') : '';
+    const saga = volumeOnly ? volumeLabel(book)
+      : showSaga && book.saga ? [book.saga, volumeLabel(book)].filter(Boolean).join(' • ') : '';
     const copy = el('span', 'elp-book-copy');
     if (saga) copy.append(el('span', 'elp-book-meta', saga));
+    if (action && book.readingOrderNote) copy.append(el('span', 'elp-book-meta', book.readingOrderNote));
     copy.append(el('span', 'elp-title', book.title));
     if (book.author) copy.append(el('span', 'elp-book-author', book.author));
-    const link = catalogueBookLink(book, 'elp-book-main', [saga, book.title, book.author].filter(Boolean).join(', '));
+    const label = [saga, book.title, book.author].filter(Boolean).join(', ');
+    const link = action ? button('', 'elp-book-main', () => action(link)) : catalogueBookLink(book, 'elp-book-main', label);
+    if (action) link.setAttribute('aria-label', label);
     link.append(catalogueCover(book), copy);
     if (linkId) link.id = linkId;
     tile.append(link);
+    if (movable) {
+      const cover = find('img', link) ?? link.firstElementChild;
+      const handle = button('', 'library-move-handle', event => {
+        if (event?.detail === 0) queueLibraryMove(book, cover);
+      });
+      handle.dataset.libraryMoveBook = book.id;
+      handle.setAttribute('aria-label', `Déplacer « ${book.title} »`);
+      handle.append(icon('grip-vertical'));
+      handle.addEventListener('pointerdown', event => {
+        if (!event.isPrimary || event.button !== 0) return;
+        event.preventDefault();
+        queueLibraryMove(book, cover, event);
+      });
+      tile.append(handle);
+    }
     return tile;
   }
 
-  function catalogueTilePositions() {
-    return new Map(all('.elp-mosaic > [data-tile-key]', catalogueOutput)
-      .map(tile => [tile.dataset.tileKey, {tile, rect: tile.getBoundingClientRect()}]));
+  function catalogueTilePositions(output = catalogueOutput) {
+    return new Map(all('.elp-mosaic > [data-tile-key]', output)
+      .map(tile => [tile.dataset.tileKey, tile.getBoundingClientRect()]));
   }
 
-  function animateCatalogue(before) {
-    const after = catalogueTilePositions();
-    const motion = {duration: 360, easing: 'cubic-bezier(.2, .7, .3, 1)'};
-    const offset = 'translate(-8px, -4px)';
-    for (const [id, {tile, rect}] of after) {
-      const from = before.get(id)?.rect;
-      if (!from) {
-        tile.animate([{opacity: 0, transform: offset}, {opacity: 1, transform: 'none'}], motion);
-        continue;
-      }
-      const x = from.left - rect.left;
-      const y = from.top - rect.top;
+  function animateCatalogue(before, sagaId, output = catalogueOutput) {
+    const motion = {duration: 360, easing: 'cubic-bezier(.2,.7,.3,1)'};
+    for (const tile of all('.elp-mosaic > [data-tile-key]', output)) {
+      const key = tile.dataset.tileKey;
+      const from = before.get(key);
+      if (!from || key === sagaId) continue;
+      const to = tile.getBoundingClientRect();
+      const x = from.left - to.left;
+      const y = from.top - to.top;
       if (x || y) tile.animate([{transform: `translate(${x}px, ${y}px)`}, {transform: 'none'}], motion);
     }
-    const bounds = catalogueOutput.getBoundingClientRect();
-    for (const [id, {tile, rect}] of before) {
-      if (after.has(id)) continue;
-      const closing = el('div', 'elp-leaving-tile');
-      closing.inert = true;
-      closing.setAttribute('aria-hidden', 'true');
-      Object.assign(closing.style, {
-        left: `${rect.left - bounds.left}px`,
-        top: `${rect.top - bounds.top}px`,
-        width: `${rect.width}px`,
-      });
-      closing.append(...tile.childNodes);
-      for (const item of all('[id]', closing)) item.removeAttribute('id');
-      catalogueOutput.append(closing);
-      closing.animate([{opacity: 1, transform: 'none'}, {opacity: 0, transform: offset}], motion)
-        .finished.then(() => closing.remove(), () => closing.remove());
-    }
   }
 
-  function catalogueFolder(volumes, first, state, expanded) {
+  function catalogueSaga(volumes, first, expandedSagas,
+      {output = catalogueOutput, render = renderCatalogue, tile: makeTile = catalogueBookTile} = {}) {
     const id = sagaKey(first);
-    const tile = el('li', 'elp-tile');
-    tile.dataset.tileKey = id;
-    const toggle = button('', 'elp-book-main', () => {
-      const animate = typeof tile.animate === 'function' && !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-      const before = animate ? catalogueTilePositions() : null;
-      state.set(id, !expanded);
-      renderCatalogue();
-      if (before) animateCatalogue(before);
-      all('[data-saga-folder]', catalogueOutput).find(item => item.dataset.sagaFolder === id)?.focus({preventScroll: true});
+    const expanded = expandedSagas.get(id) ?? false;
+    const toggle = button('', expanded ? 'elp-saga-close' : 'elp-book-main', () => {
+      const before = !sectionMotion.matches && typeof toggle.animate === 'function' ? catalogueTilePositions(output) : null;
+      expandedSagas.set(id, !expanded);
+      render();
+      const next = all('[data-saga-folder]', output).find(item => item.dataset.sagaFolder === id);
+      if (before) {
+        animateCatalogue(before, id, output);
+        if (!expanded) {
+          const opened = all('[data-saga-volume]', output).filter(item => item.dataset.sagaVolume === id);
+          for (const [index, volume] of opened.entries()) {
+            volume.animate([{transform: 'translateY(17px)', opacity: 0}, {transform: 'none', opacity: 1}],
+              {duration: 320, delay: Math.min(index, 8) * 110, easing: 'cubic-bezier(.2,.7,.3,1)', fill: 'backwards'});
+          }
+        }
+      }
+      next?.focus({preventScroll: true});
+      if (expanded) next?.scrollIntoView({block: 'nearest'});
     });
     toggle.dataset.sagaFolder = id;
-    toggle.setAttribute('aria-label', `${expanded ? 'Replier' : 'Ouvrir'} ${first.saga}`);
+    toggle.setAttribute('aria-label', expanded
+      ? `Fermer la saga ${first.saga}`
+      : `Déplier ${first.saga}, ${volumes.length} ${volumes.length === 1 ? 'tome' : 'tomes'}`);
     toggle.setAttribute('aria-expanded', String(expanded));
-    if (expanded) toggle.setAttribute('aria-controls', volumes.map(book => `catalogue-book-${book.id}`).join(' '));
-    const art = el('span', 'elp-cover elp-folder-cover');
-    art.setAttribute('aria-hidden', 'true');
-    const glyph = el('span', 'elp-folder-glyph');
-    glyph.append(el('span', 'catalogue-saga-art'));
-    art.append(catalogueCover(first), glyph);
-    toggle.append(art);
-    tile.append(toggle);
-    const copy = el('span', 'elp-book-copy');
-    if (expanded && volumes.includes(first)) {
-      const link = catalogueBookLink(first, 'elp-saga-first', `${first.title}, ${volumeLabel(first)}`);
-      link.textContent = volumeLabel(first) || first.title;
-      copy.classList.add('elp-folder-copy');
-      copy.append(link);
-      tile.append(copy);
-    } else {
-      copy.append(el('span', 'elp-book-meta', `${volumes.length} ${volumes.length === 1 ? 'tome' : 'tomes'}`));
-      toggle.append(copy);
+    if (expanded) {
+      const tiles = volumes.map(book => {
+        const volume = makeTile(book, {showSaga: false, volumeOnly: true});
+        volume.dataset.sagaVolume = id;
+        return volume;
+      });
+      toggle.setAttribute('aria-controls', tiles.map(tile => tile.firstElementChild.id).join(' '));
+      const count = `${volumes.length} ${volumes.length === 1 ? 'tome' : 'tomes'}`;
+      toggle.append(el('span', '', count), icon('minus'));
+      tiles[0].append(toggle);
+      return tiles;
     }
+
+    const tile = el('li', 'elp-tile');
+    tile.dataset.tileKey = id;
+    const art = el('span', 'elp-saga-art');
+    art.setAttribute('aria-hidden', 'true');
+    const miniatures = el('span', 'elp-saga-miniatures');
+    miniatures.classList.toggle('is-dense', volumes.length > 4);
+    for (const book of volumes.slice(0, 6)) miniatures.append(catalogueCover(book));
+    art.append(miniatures, el('span', 'elp-saga-total', String(volumes.length)));
+    const copy = el('span', 'elp-book-copy');
     copy.append(el('span', 'elp-title', first.saga));
     if (first.author) copy.append(el('span', 'elp-book-author', first.author));
-    return tile;
+    toggle.append(art, copy);
+    tile.append(toggle);
+    return [tile];
   }
 
-  function sortedCatalogueEntries(matching, sortBy, groupSagas = true) {
-    const firstInSaga = groupSagas ? new Map(sagaGroups(books.filter(book => book.saga))
+  function sortedCatalogueEntries(matching, sortBy, groupSagas = true, catalogueBooks = books) {
+    const firstInSaga = groupSagas ? new Map(sagaGroups(catalogueBooks.filter(book => book.saga))
       .map(([first]) => [sagaKey(first), first])) : null;
     const groups = groupSagas ? sagaGroups(matching) : matching.map(book => [book]);
     const entries = groups.map(volumes => {
@@ -2239,6 +3172,17 @@ async function activateLibrary(root) {
       return name.includes(',') ? name.split(',')[0] : name.split(/\s+/).at(-1);
     };
     return entries.sort((a, b) => {
+      if (sortBy === 'added' || sortBy === 'release') {
+        const date = book => sortBy === 'added' ? Number(book.addedAt ?? book.updatedAt ?? 0) :
+          Date.parse(book.publicationDate || book.publishedDate || book.releaseDate || book.release_date || '') || 0;
+        const difference = date(b.first) - date(a.first);
+        if (difference) return difference;
+      }
+      if (sortBy === 'priority') {
+        const rank = book => options.priority.indexOf(book.readingPriority);
+        const difference = rank(b.first) - rank(a.first);
+        if (difference) return difference;
+      }
       if (sortBy === 'author') {
         const authorOrder = collator.compare(surname(a.first.author), surname(b.first.author)) ||
           collator.compare(a.first.author ?? '', b.first.author ?? '');
@@ -2259,14 +3203,29 @@ async function activateLibrary(root) {
   }
 
   function renderCatalogue() {
+    if (inCoverGallery()) {
+      renderCoverGallery();
+      return;
+    }
     const searching = Boolean(catalogueSearch.value.trim());
     const catalogue = catalogues.get(scope);
-    const matching = filterBooks(true).filter(book => catalogueIncludes(book) && (!favoritesOnly || book.coupDeCoeur));
+    const foldersWithBooks = inLibraryCatalogue() && libraryDisplayMode() === 'collections';
+    const atLibraryRoot = foldersWithBooks && !currentFolder();
+    const placements = atLibraryRoot ? libraryFolderIds() : null;
+    const matching = filterBooks(true).filter(book => catalogueIncludes(book) &&
+      (!favoritesOnly || book.coupDeCoeur) && (!placements || !book.folderIds?.some(id => placements.has(id))));
     const redesigned = showingCatalogueList();
     const favorites = scope === 'favorites' && redesigned;
     const emptyList = redesigned && catalogueListIsEmpty();
     const hasFilters = countFilters(applied) > 0 || favoritesOnly;
-    const noResults = !emptyList && !matching.length && (searching || (hasFilters && books.some(catalogueIncludes)));
+    const hasVisibleFolders = foldersWithBooks && !folderGrid.hidden;
+    if (foldersWithBooks) {
+      collectionsPanel.hidden = !hasVisibleFolders;
+      booksPanel.hidden = hasVisibleFolders && !matching.length;
+    }
+    booksHeading.textContent = atLibraryRoot ? 'Livres sans dossier' : 'Mes livres';
+    const noResults = !emptyList && !matching.length && !hasVisibleFolders &&
+      (searching || (hasFilters && books.some(catalogueIncludes)));
     if (emptyList && !favorites) find('[data-catalogue-empty-description]').textContent = libraryLists[scope].emptyDescription;
     renderSearchEmpty(catalogueNoResults, noResults, searching, hasFilters);
     if (noResults) {
@@ -2294,6 +3253,13 @@ async function activateLibrary(root) {
     const entries = sortedCatalogueEntries(matching, catalogue.sort, !favorites);
     const grid = el('ul', 'elp-mosaic');
     for (const {first, volumes} of entries) {
+      if (libraryOrganising && inLibraryCatalogue()) {
+        const atPlacement = Boolean(currentFolder()) || libraryDisplayMode() === 'collections';
+        grid.append(...volumes.map(book => catalogueBookTile(book, {
+          movable: atPlacement || !book.folderIds?.length, showSaga: false
+        })));
+        continue;
+      }
       if (favorites || searching) {
         grid.append(...volumes.map(book => catalogueBookTile(book, {showSaga: false})));
         continue;
@@ -2302,11 +3268,7 @@ async function activateLibrary(root) {
         grid.append(catalogueBookTile(first));
         continue;
       }
-      const expanded = catalogue.expandedSagas.get(sagaKey(first)) ?? false;
-      grid.append(catalogueFolder(volumes, first, catalogue.expandedSagas, expanded));
-      if (expanded) {
-        for (const book of volumes) if (book !== first) grid.append(catalogueBookTile(book));
-      }
+      grid.append(...catalogueSaga(volumes, first, catalogue.expandedSagas));
     }
     catalogueOutput.replaceChildren(grid);
     refreshIcons();
@@ -2464,7 +3426,7 @@ async function activateLibrary(root) {
   function renderResults() {
     const query = Boolean(search.value.trim());
     const list = scope === 'genre' ? libraryLists[activeLibraryTab] : libraryLists[scope];
-    const matching = filterBooks(true).filter(book => query || (
+    const matching = filterBooks(true).filter(book => query ? (!inLibraryCatalogue() || (catalogueIncludes(book) && (!favoritesOnly || book.coupDeCoeur))) : (
       (scope !== 'genre' || book.genres.includes(selectedGenre.name)) &&
       (scope !== 'collection' || collection.ids.includes(book.id)) && (!list || list.includes(book))
     ));
@@ -2472,15 +3434,8 @@ async function activateLibrary(root) {
     find('[data-results-count]').textContent = countLabel(matching.length);
     const noMatch = query && !matching.length;
     results.toggleAttribute('data-library-search-results', query);
-    const caption = find('[data-search-caption]');
-    caption.hidden = !(scope === 'home' && query);
-    if (!caption.hidden) {
-      const count = caption.querySelector('small');
-      count.hidden = false;
-      count.textContent = countLabel(matching.length);
-    }
-    resultsHeader.hidden = noMatch || !caption.hidden;
-    renderSearchEmpty(searchEmpty, noMatch, query, countFilters(applied) > 0);
+    resultsHeader.hidden = noMatch || inLibraryCatalogue();
+    renderSearchEmpty(searchEmpty, noMatch, query, countFilters(applied) > 0 || (inLibraryCatalogue() && favoritesOnly));
     bookList.hidden = noMatch;
     const ordered = query ? sortedCatalogueEntries(matching, bookSort).flatMap(entry => entry.volumes)
       : sagaGroups(matching).flat();
@@ -2514,22 +3469,44 @@ async function activateLibrary(root) {
   }
 
   function renderContent() {
+    updateLibraryOrganising();
     find('[data-search-caption]').hidden = true;
-    if (scope !== 'home' || !search.value.trim()) dismissBookmark();
-    markBottomPage(scope === 'all' ? 'library' : 'home');
+    const librarySearch = inLibraryCatalogue();
+    discovery.hidden = !librarySearch;
+    const host = librarySearch ? discovery : resultsHome;
+    if (results.parentElement !== host) host.append(results);
+    if (!librarySearch || !search.value.trim()) dismissBookmark();
+    markBottomPage(scope === 'decouverte' ? 'decouverte' : inLibraryCatalogue() || inCoverGallery() ? 'library' : 'home');
     refreshSidebarPage();
     syncCatalogueView();
     root.toggleAttribute('data-accueil-page', scope === 'home');
+    if (scope === 'decouverte') {
+      discoveryPage.render();
+      return;
+    }
     if (catalogues.has(scope)) {
       if (!catalogueView.hidden) {
         const title = catalogueTitleText();
-        catalogueView.toggleAttribute('data-category-catalogue', scope === 'genre' || Boolean(currentFolder()));
+        catalogueView.toggleAttribute('data-category-catalogue', scope === 'genre' || (!librarySearch && Boolean(currentFolder())));
         catalogueTitle.setAttribute('aria-label', title);
         const [initial, ...rest] = title;
         find('.elp-script', catalogueTitle).textContent = initial;
         find('.elp-heading-rest', catalogueTitle).textContent = rest.join('');
         catalogueSearchForm.setAttribute('aria-label', `Rechercher dans « ${title} »`);
+        const query = librarySearch && Boolean(search.value.trim());
+        const searching = query || recentOpen();
+        catalogueView.toggleAttribute('data-discovery-active', searching);
         updateCatalogueMode();
+        renderFolderPath();
+        if (librarySearch) {
+          find('[data-clear-search]', discovery).hidden = !search.value;
+          find('[data-save-filter]', results).hidden = !countFilters(applied);
+          results.hidden = !query;
+          renderRecent();
+          renderLibraryCarousel(searching ? null : libraryCarouselViews[scope]);
+          if (query) renderResults();
+          if (searching) return;
+        }
         drawCollections();
         renderCatalogue();
       }
@@ -2540,7 +3517,6 @@ async function activateLibrary(root) {
     const searching = Boolean(search.value.trim());
     const showResults = !emptyLibrary && (!home || searching);
     find('[data-library-empty]').hidden = !emptyLibrary;
-    search.closest('.search').hidden = emptyLibrary;
     statusNotice.hidden = true;
     statusNotice.textContent = '';
     const accueilOn = home && !emptyLibrary && !searching;
@@ -2569,16 +3545,18 @@ async function activateLibrary(root) {
     renderRecent();
     renderPill(home && !emptyLibrary);
     if (showResults) renderResults(); else if (!accueilOn) renderGrid();
-    if (accueilOn) refreshIcons();
   }
 
   function setScope(view, value = null) {
+    if (libraryMove) cancelLibraryMove();
+    libraryOrganising = false;
     closeFolderForm();
     dismissImport();
     const entering = catalogues.has(view);
     const changeCatalogue = (scope !== view || folderTrail.length > 0 || catalogueMode !== 'overview' || view === 'genre') &&
       (catalogues.has(scope) || entering);
     if (changeCatalogue) resetCatalogueSections();
+    if (view === 'decouverte' && scope !== view) discoveryPage.enter();
     scope = view;
     catalogueMode = 'overview';
     folderTrail.length = 0;
@@ -2593,6 +3571,10 @@ async function activateLibrary(root) {
     other.hidden = true;
     showWindow();
     renderContent();
+    if (view === 'decouverte') {
+      window.scrollTo({top: 0, behavior: 'auto'});
+      void releaseWatch.refresh(true);
+    }
     if (changeCatalogue) {
       window.scrollTo({top: 0, behavior: 'auto'});
       if (entering) animateCatalogueSections();
@@ -2601,7 +3583,9 @@ async function activateLibrary(root) {
 
   function openCatalogue(view = 'all') {
     setScope(view);
-    catalogueTitle.focus({preventScroll: true});
+    const focus = inCoverGallery() ? galleryBack : inLibraryRoot()
+      ? libraryTabs.find(tab => tab.dataset.libraryScope === scope) : catalogueTitle;
+    focus.focus({preventScroll: true});
   }
 
   const coverAssets = './vendor/';
@@ -2657,7 +3641,7 @@ async function activateLibrary(root) {
     root.removeAttribute('data-adding-book');
   }
 
-  async function saveAddedBook(data, reading, folderId, isCurrent) {
+  async function saveAddedBook(data, reading, folderId, isCurrent, openSheet) {
     const {file, id: catalogueId, isbns, ...details} = data;
     const {statusChosen, promesse, pagesEdited, ...readingFields} = reading;
     let fingerprint;
@@ -2670,9 +3654,15 @@ async function activateLibrary(root) {
     const code = details.isbn || (isbns?.length === 1 ? isbns[0] : '');
     const existing = books.find(book => (documentId && (book.id === documentId || book.fileFingerprint === fingerprint)) ||
       (catalogueId && book.catalogueId === catalogueId) || (code && book.isbn === code));
+    const keepNewSummary=details.summarySource==='manual' || (details.summary && existing?.summarySource!=='manual');
+    const summaryRecord=keepNewSummary ? details : existing;
     const imported = {
       genres: [], subgenres: [], tropes: [],
       ...existing, ...details, ...(existing && !statusChosen ? {} : readingFields),
+      summary:summaryRecord?.summary ?? '',
+      summarySource:summaryRecord?.summarySource,
+      saga: details.series ?? details.saga ?? existing?.saga ?? existing?.series ?? "",
+      spinOffOf: details.spinOffOf ?? existing?.spinOffOf ?? "",
       pageCount:pagesEdited ? promesse?.pages : existing?.promesse?.pages || existing?.pages || details.pageCount || existing?.pageCount,
       ...(promesse ? {promesse:{...promesse,pages:pagesEdited ? promesse.pages : existing?.promesse?.pages || existing?.pages || details.pageCount || promesse.pages}} : {}),
       id: existing?.id ?? documentId ?? (catalogueId ? 'catalogue:' + catalogueId : 'paper:' + crypto.randomUUID()),
@@ -2684,6 +3674,12 @@ async function activateLibrary(root) {
       updatedAt: Date.now(),
       addedAt: existing?.addedAt ?? Date.now(),
     };
+    if (imported.status === 'Terminé' && statusChosen && Object.hasOwn(readingFields,'readingOpinion') && existing?.readingSheet) {
+      imported.readingSheet = typeof existing.readingSheet === 'string' ? readingFields.readingOpinion
+        : {...existing.readingSheet,text:readingFields.readingOpinion};
+    }
+    imported.series = imported.saga;
+    if (imported.status === 'À lire' && !imported.readingPriority) imported.readingPriority = 'Bientôt';
     if (imported.status === 'Terminé' && !imported.finishedAt && !imported.finishDateUnknown) imported.finishedAt = Date.now();
     const position = reading.readingPosition;
     if (position?.unit === 'chapter') imported.chapter = position.value;
@@ -2693,11 +3689,16 @@ async function activateLibrary(root) {
     }
     if (!isCurrent()) return;
     const book = await storage.putBook(imported, file, folderId);
+    rememberBookTags(book, existing);
     if (existing) Object.assign(existing, book);
     else books.unshift(book);
     options.author = sorted(unique(books.map(item => item.author).filter(Boolean)));
     options.trope = sorted(unique(books.flatMap(item => item.tropes)));
     if (isCurrent()) {
+      if (openSheet) {
+        openSecondary('book',book,restoreFocus,{fromLibrary:true,openReadingSheet:true});
+        return;
+      }
       returnFromSecondary();
       if (!catalogues.has(scope)) renderContent();
     } else if (other.hidden) {
@@ -2705,7 +3706,17 @@ async function activateLibrary(root) {
     }
   }
 
-  function showAddBook() {
+  function bookFolderOptions() {
+    return {
+      findFolder: id => folders.find(folder => folder.id === id),
+      folderEntries: bookFolderEntries,
+      folderLabel: folderPath,
+      createFolder: createLibraryFolder,
+      folderHome: scope === 'favorites' ? 'list:all' : folderTrail[0]?.folder.parent ?? folderParent(),
+    };
+  }
+
+  function showAddBook(existing, returnToBook) {
     const template = find('template[data-add-book-template]');
     addBookPage.append(template.content.cloneNode(true));
     addBookPage.hidden = false;
@@ -2715,14 +3726,31 @@ async function activateLibrary(root) {
     window.scrollTo({top: 0, behavior: 'auto'});
     closeImport = mountAddBook(stage, {
       engine: coverReader,
-      findFolder: id => folders.find(folder => folder.id === id),
-      folderCards: bookFolderCards,
-      folderLabel: folderPath,
-      folderHome: scope === 'favorites' ? 'list:all' : folderTrail[0]?.folder.parent ?? folderParent(),
-      initialFolder: currentFolder(),
-      openFolderEditor,
-      saveBook: saveAddedBook,
-      close: returnFromSecondary,
+      folderOptions: bookFolderOptions(),
+      initialFolder: existing ? folders.find(f => f.id === existing.folderIds?.[0]) : currentFolder(),
+      initialBook: existing,
+      saveBook: existing ? async (draft, reading, folderId, current) => {
+        const changes = {};
+        for (const field of ['title','author','series','volume','spinOffOf','genres','subgenres','tropes','summary','summarySource','publicationDate','pageCount','readingPriority','coverData']) {
+          if (field in draft) changes[field] = draft[field];
+        }
+        if(reading.readingJournal){for(const key of ["readingJournal","readingPosition","chapter","progress"])if(key in reading)changes[key]=reading[key]}
+        if (existing.status === 'Terminé' && reading.status === 'Terminé') {
+          for (const field of ['readingStart','readingEnd','rating','coupDeCoeur','readingOpinion']) changes[field]=reading[field];
+          if (existing.readingSheet) changes.readingSheet=typeof existing.readingSheet === 'string' ? reading.readingOpinion
+            : {...existing.readingSheet,text:reading.readingOpinion};
+        }
+        changes.saga = draft.series ?? existing.saga;
+        changes.promesse = {...existing.promesse,...reading.promesse};
+        if (folderId !== undefined) {
+          changes.folderIds = [...new Set([folderId,...(existing.folderIds || []).slice(1)].filter(Boolean))];
+        }
+        const updated = await storage.patchBook(existing.id,changes);
+        rememberBookTags(updated, existing);
+        Object.assign(existing,updated);
+        if (current()) returnToBook();
+      } : saveAddedBook,
+      close: existing ? returnToBook : returnFromSecondary,
       home() {
         setScope('home');
         window.scrollTo({top: 0, behavior: 'instant'});
@@ -2744,7 +3772,15 @@ async function activateLibrary(root) {
 
   function importedReading() {
     return books.filter(book => book.status === 'En cours')
-      .reduce((current, book) => !current || (book.updatedAt || 0) > (current.updatedAt || 0) ? book : current, null);
+      .reduce((current, book) => {
+        if (!current) return book;
+        const recent = (book.lastReadingAt || 0) - (current.lastReadingAt || 0);
+        return (recent || (book.updatedAt || 0) - (current.updatedAt || 0)) > 0 ? book : current;
+      }, null);
+  }
+
+  function resumeCurrentBook(source) {
+    openSecondary('reading', null, source, {fromLibrary:true});
   }
 
   function refreshReadingCover() {
@@ -2763,8 +3799,11 @@ async function activateLibrary(root) {
     author.textContent = book?.author || '';
     author.hidden = !author.textContent;
     const position = book?.readingPosition;
-    const atPage = position?.unit === 'page';
-    chapter.textContent = book ? atPage ? `Page ${position.value}` : `Chapitre ${(position?.unit === 'chapter' ? position.value : book.chapter) || 1}` : '';
+    const pageNumber = position?.page ?? (position?.unit === 'page' ? position.value : null);
+    const chapterNumber = position?.chapter ?? (Number.isFinite(position?.percent) ? null
+      : book?.chapter || (position?.unit === 'chapter' && position.value) || 1);
+    chapter.textContent = book ? pageNumber ? `Page ${pageNumber}` : chapterNumber ? `Chapitre ${chapterNumber}` : '' : '';
+    chapter.hidden = !chapter.textContent;
     progress.textContent = book ? `${book.progress || 0} %` : '';
     track.style.width = `${book?.progress || 0}%`;
     find('.reading-progress', reading).hidden = !book;
@@ -2774,7 +3813,7 @@ async function activateLibrary(root) {
     else picture.removeAttribute('src');
     find('[data-cover-empty]', reading).hidden = Boolean(cover);
     reading.disabled = !book;
-    reading.setAttribute('aria-label', book ? `Reprendre ${book.title}, ${chapter.textContent}, ${progress.textContent}` : label.textContent);
+    reading.setAttribute('aria-label', book ? [`Reprendre ${book.title}`,chapter.textContent,progress.textContent].filter(Boolean).join(', ') : label.textContent);
   }
 
   /* Accueil d'ouverture : ma pile, la suite des sagas, lus récemment, pastille du livre en cours. */
@@ -2801,6 +3840,16 @@ async function activateLibrary(root) {
     const months = Math.round(days / 30);
     return months < 12 ? `il y a ${months} mois` : `il y a ${Math.floor(days / 365)} an${days >= 730 ? 's' : ''}`;
   }
+  function accSagaDecision(read) {
+    let newest=-Infinity, answer='';
+    for (const book of read) {
+      const value=book.readingSheet?.answers?.saga;
+      if (!value) continue;
+      const date=accFinishedAt(book);
+      if (date>=newest) {newest=date;answer=value;}
+    }
+    return answer;
+  }
   /* Pour chaque saga commencée (au moins un tome lu), le tome suivant déjà présent dans la bibliothèque. */
   function accNextVolumes() {
     const groups = new Map();
@@ -2815,25 +3864,28 @@ async function activateLibrary(root) {
     for (const group of groups.values()) {
       group.sort((a, b) => accVolume(a) - accVolume(b));
       const read = group.filter(book => book.status === 'Terminé');
-      if (!read.length || group.some(book => book.status === 'En cours')) continue;
+      const decision=accSagaDecision(read);
+      if (!read.length || decision==='Non' || group.some(book => book.status === 'En cours')) continue;
       const lastRead = Math.max(...read.map(accVolume));
       const candidate = group.find(book => accVolume(book) > lastRead && book.status !== 'Terminé');
       if (!candidate) continue;
       const total = Math.ceil(Math.max(...group.map(accVolume), ...group.map(book => Number(book.seriesTotal) || 0), ...(parutions?.series?.[candidate.saga] || []).map(item => Number(item.position) || 0)));
-      next.push({book: candidate, readVolumes:new Set(read.map(accVolume)), total, readAt: Math.max(...read.map(accFinishedAt))});
+      next.push({book: candidate, preferred: decision==='Oui', readVolumes:new Set(read.map(accVolume)), total, readAt: Math.max(...read.map(accFinishedAt))});
     }
     return next.sort((a, b) => b.readAt - a.readAt);
   }
-  function accCard(book, {label, sub, extra, heart, homeCover} = {}) {
+  function accCard(book, {label, sub, volumeLabel, extra, heart, homeCover} = {}) {
     const card = el('button', 'acc-card cursor-interaction');
     card.type = 'button';
     card.setAttribute('role', 'listitem');
     card.dataset.book = book.id;
-    card.setAttribute('aria-label', [label || book.title, sub].filter(Boolean).join(', '));
+    card.setAttribute('aria-label', [label || book.title, volumeLabel || sub].filter(Boolean).join(', '));
     const cover = el('span', 'acc-cover');
     cover.append(catalogueCover(book));
+    if (volumeLabel) cover.append(el('span', 'acc-band', volumeLabel));
     if (heart) {
-      const mark = el('i', 'acc-heart', '♥');
+      const mark = el('span', 'acc-heart');
+      mark.innerHTML = '<svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19.6 28C12.8 22.1 3.2 15.6 3.2 9.8c0-6.7 8.2-8.5 12.4.9C17.9.9 28.1.6 28.1 8.2c0 6.1-7.4 13.1-15.7 20.1"/></svg>';
       mark.setAttribute('aria-hidden', 'true');
       cover.append(mark);
     }
@@ -2842,7 +3894,7 @@ async function activateLibrary(root) {
     if (extra) card.append(extra);
     if (homeCover) {
       card.removeAttribute('role');
-      bindBookGesture(card, () => book, {homeCover:true});
+      bindBookGesture(card, () => book);
     } else {
       card.addEventListener('click', () => openSecondary('book', book, card, {fromLibrary:true}));
     }
@@ -2851,14 +3903,17 @@ async function activateLibrary(root) {
 
   // Commencer un livre : statut « En cours », date du jour, puis la liseuse (avec fichier) ou la fiche
   async function accStartBook(book, before) {
-    const updated = {...book,...readingStatusChange(book,'En cours')};
-    try { await storage.putBook(updated); }
+    if (canOpenBookReader(book)) {
+      before?.();
+      openSecondary('book', book, search, {fromLibrary:true, read:true});
+      return true;
+    }
+    try { Object.assign(book, await storage.patchBook(book.id, readingStatusChange(book,'En cours'))); }
     catch { showStorageError(); return false; }
-    Object.assign(book, updated);
     before?.();
     renderContent();
     announce(`${book.title} · Lecture commencée.`);
-    openSecondary('book', book, search, {fromLibrary: true, read: Boolean(book.fileFingerprint)});
+    openSecondary('book', book, search, {fromLibrary:true});
     return true;
   }
 
@@ -2868,7 +3923,7 @@ async function activateLibrary(root) {
   accDice?.addEventListener('click', async () => {
     try {
       if (!questionnaire) {
-        const module = await import('./questionnaire.js?v=audit-1');
+        const module = await import('./questionnaire.js?v=liseuse-ensemble-1');
         questionnaire = module.mountQuestionnaire({
           host: root,
           books: () => books,
@@ -2930,7 +3985,101 @@ async function activateLibrary(root) {
     motion.addEventListener('change', schedule);
     return schedule;
   }
-  const homeCarousels = new Map(['pile','sagas'].map(name => [
+  const libraryCarousel = find('[data-library-carousel]');
+  const carouselTrack = find('[data-acc-track]', libraryCarousel);
+  const carouselOpen = find('[data-library-carousel-open]');
+  const scheduleLibraryCarousel = enableCarousel(carouselTrack);
+  let carouselDrag;
+
+  carouselTrack.addEventListener('pointerdown', event => {
+    if (!event.isPrimary || event.button !== 0 || carouselTrack.scrollWidth <= carouselTrack.clientWidth) return;
+    carouselDrag = {id: event.pointerId, x: event.clientX, y: event.clientY, left: carouselTrack.scrollLeft};
+  });
+  carouselTrack.addEventListener('pointermove', event => {
+    if (carouselDrag?.id !== event.pointerId) return;
+    const delta = event.clientX - carouselDrag.x;
+    if (!carouselTrack.hasPointerCapture(event.pointerId)) {
+      if (Math.abs(delta) <= 10 || Math.abs(delta) <= Math.abs(event.clientY - carouselDrag.y)) return;
+      carouselTrack.setPointerCapture(event.pointerId);
+      carouselTrack.dataset.dragging = '';
+    }
+    carouselTrack.scrollLeft = carouselDrag.left - delta;
+  });
+  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+    window.addEventListener(type, event => {
+      if (carouselDrag?.id !== event.pointerId || (type === 'lostpointercapture' && event.target !== carouselTrack)) return;
+      carouselDrag = undefined;
+      delete carouselTrack.dataset.dragging;
+    });
+  }
+  carouselTrack.addEventListener('dragstart', event => event.preventDefault());
+  const carouselTitle = find('[data-carousel-title]', carouselOpen);
+  const galleryBack = find('[data-library-gallery-back]');
+  const carouselArt = all('[data-carousel-art]', carouselOpen);
+  const libraryCarouselViews = {pile: 'priority', finished: 'read-favorites'};
+  let carouselReturn;
+
+  function carouselBooks(view) {
+    const rank = view === 'priority' ? accAddedRank : accFinishedAt;
+    return books.filter(libraryLists[view].includes).sort((a, b) => rank(b) - rank(a));
+  }
+
+  function renderLibraryCarousel(view) {
+    const items = view ? carouselBooks(view) : [];
+    libraryCarousel.hidden = !items.length;
+    if (!items.length) {
+      scheduleLibraryCarousel();
+      return;
+    }
+    const previous = libraryCarousel.dataset.view === view ? carouselTrack.scrollLeft : 0;
+    libraryCarousel.dataset.view = view;
+    const title = libraryLists[view].title;
+    carouselTitle.textContent = title;
+    carouselTrack.setAttribute('aria-label', view === 'priority' ? 'Livres à lire en priorité' : title);
+    for (const art of carouselArt) art.toggleAttribute('hidden', art.dataset.carouselArt !== view);
+    carouselTrack.replaceChildren(...items.map(book => {
+      const tile = el('li');
+      const cover = catalogueBookLink(book, 'elp-book-main', book.title);
+      cover.id = `carousel-cover-${book.id}`;
+      cover.append(catalogueCover(book), el('span', '', book.title));
+      tile.append(cover);
+      return tile;
+    }));
+    carouselTrack.scrollLeft = previous;
+    refreshIcons();
+    scheduleLibraryCarousel();
+  }
+
+  function renderCoverGallery() {
+    const items = carouselBooks(scope);
+    catalogueEmptyList.hidden = true;
+    catalogueFavoritesEmpty.hidden = true;
+    catalogueNoResults.hidden = true;
+    saveCatalogueFilter.hidden = true;
+    catalogueFilterNotice.hidden = true;
+    catalogueOutput.hidden = false;
+    if (!items.length) {
+      catalogueOutput.replaceChildren(el('p', 'catalogue-empty', libraryLists[scope].empty));
+      return;
+    }
+    const grid = el('ul', 'elp-mosaic');
+    for (const book of items) {
+      const tile = el('li', 'elp-tile');
+      const link = catalogueBookLink(book, 'elp-book-main', book.title);
+      link.append(catalogueCover(book));
+      tile.append(link);
+      grid.append(tile);
+    }
+    catalogueOutput.replaceChildren(grid);
+    refreshIcons();
+  }
+
+  carouselOpen.addEventListener('click', () => {
+    carouselReturn = {tab: scope, mode: libraryDisplayMode(), favorite: favoritesOnly, top: window.scrollY};
+    openCatalogue(libraryCarouselViews[scope]);
+  });
+
+  const homeCarousels = new Map(['pile','sagas','bientot'].map(name => [
     name, enableCarousel(find(`[data-acc-row="${name}"] [data-acc-track]`, accueil))
   ]));
   function accFill(name, items, total, moreTarget, noun) {
@@ -2940,14 +4089,14 @@ async function activateLibrary(root) {
     find('[data-acc-count]', row).textContent = (name === 'bientot' || name === 'lus') ? countLabel(total) : String(total);
     const track = find('[data-acc-track]', row);
     if (homeCarousels.has(name)) {
-      find('[data-acc-count]',row).textContent = name === 'pile' ? countLabel(total) : total + (total > 1 ? ' sagas' : ' saga');
+      find('[data-acc-count]',row).textContent = name === 'sagas' ? total + (total > 1 ? ' sagas' : ' saga') : countLabel(total);
       const previous = track.scrollLeft;
       track.replaceChildren(...items);
       track.scrollLeft = previous;
       homeCarousels.get(name)();
       return;
     }
-    const cards = name === 'bientot' ? items : items.slice(0, ACC_MAX);
+    const cards = items.slice(0, ACC_MAX);
     if (total > cards.length && moreTarget) cards.push(accMore(total - cards.length, noun(total - cards.length), moreTarget));
     track.replaceChildren(...cards);
     const dots = find('[data-acc-dots]', row);
@@ -2965,15 +4114,16 @@ async function activateLibrary(root) {
   }
   window.addEventListener('resize', () => { if (!accueil.hidden) accDotsFit(); });
   const accOpenList = view => () => openCatalogue(view);
-  function sagaProgress(readVolumes, total, current) {
+  function sagaProgress(readVolumes, total) {
     const status = el('span', 'acc-status');
     const ticks = el('span', 'acc-ticks');
     ticks.setAttribute('aria-hidden', 'true');
-    for (let volume = 1; volume <= Math.min(total, 12); volume++) {
-      ticks.append(el('i', readVolumes.has(volume) ? 'read' : volume === current ? 'next' : ''));
-    }
-    const count = el('small', 'acc-saga-progress', readVolumes.size + ' / ' + total);
-    status.append(ticks, count);
+    const remaining = Math.max(0, total - readVolumes.size);
+    ticks.classList.toggle('many-unread', remaining > 4);
+    for (let i = 0; i < Math.min(remaining, 4); i++) ticks.append(el('i'));
+    status.setAttribute('role', 'img');
+    status.setAttribute('aria-label', remaining === 1 ? '1 tome restant' : remaining + ' tomes restants');
+    status.append(ticks);
     return status;
   }
 
@@ -3000,8 +4150,7 @@ async function activateLibrary(root) {
     const sagas = accSagaGroups()
       .map(group => ({name: group.name, author: group.author, last: Math.max(0, ...group.books.map(book => book.status === 'Terminé' ? Number(accFinishedAt(book)) || 0 : 0))}))
       .sort((a, b) => b.last - a.last).slice(0, 10).map(({name, author}) => ({name, author}));
-    const authors = [...new Set(books.filter(book => book.coupDeCoeur && book.author).map(book => book.author.trim()))].slice(0, 6);
-    return {sagas, authors};
+    return {sagas, authors:[]};
   }
   let parutionsLoading = false;
   async function loadParutions() {
@@ -3031,7 +4180,7 @@ async function activateLibrary(root) {
   }
   const dayStart = date => { const d = new Date(date); d.setHours(0, 0, 0, 0); return d.getTime(); };
   const parseDay = value => { const match = String(value || '').match(/^(\d{4})-(\d{2})-(\d{2})/); return match ? new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3])).getTime() : null; };
-  function remoteCard({label, sub, image, extra, onAdd, onOpen, releaseDays}) {
+  function remoteCard({label, sub, volumeLabel, image, extra, onAdd, onOpen, releaseDays}) {
     const card = el('div', 'acc-card acc-remote');
     card.setAttribute('role', 'listitem');
     const cover = el('span', 'acc-cover');
@@ -3041,6 +4190,7 @@ async function activateLibrary(root) {
       img.addEventListener('error', () => img.replaceWith(Object.assign(el('span', 'elp-cover elp-cover-placeholder'), {textContent: ''})));
       cover.append(img);
     } else cover.append(el('span', 'elp-cover elp-cover-placeholder acc-remote-title', label));
+    if (volumeLabel) cover.append(el('span', 'acc-band', volumeLabel));
     if (releaseDays !== undefined) {
       cover.classList.add('is-soon');
       if (releaseDays >= 0) {
@@ -3051,8 +4201,8 @@ async function activateLibrary(root) {
     if (onOpen) {
       const hit = el('button','acc-remote-open cursor-interaction');
       hit.type = 'button';
-      hit.setAttribute('aria-label',[label, sub].join(', '));
-      bindCoverGesture(hit, read => onOpen(read, hit));
+      hit.setAttribute('aria-label',[label, volumeLabel || sub].filter(Boolean).join(', '));
+      bindPressGesture(hit, read => onOpen(read, hit));
       cover.append(hit);
     }
     if (onAdd) {
@@ -3077,12 +4227,18 @@ async function activateLibrary(root) {
       return await new Promise(resolve => { const reader = new FileReader(); reader.onload = () => resolve(String(reader.result)); reader.onerror = () => resolve(''); reader.readAsDataURL(blob); });
     } catch { return ''; }
   }
-  async function addToPile({title, author, saga, volume, image, publicationDate}) {
+  async function addToPile(source) {
+    const meta=globalThis.BookMetadata;
+    const {title,author,series,volume}=meta.separateTitle({title:source.title,author:source.author,series:source.saga || source.series,volume:source.volume});
+    const code=coverReader.findIsbn(String(source.isbn || ''));
+    const publicationDate=meta.publicationDate(source.publicationDate || source.date);
+    const image=meta.coverUrl(source.image || source.coverData);
+    const tags=name=>Array.isArray(source[name]) ? [...new Set(source[name].filter(value=>typeof value==='string' && value.trim()))] : [];
     const now = Date.now();
-    const book = {id: 'paper:' + crypto.randomUUID(), title, author: author || '', saga: saga || '', publicationDate, volume: volume ? String(volume) : '',
-      status: 'À lire', format: 'Papier', genres: [], subgenres: [], tropes: [], addedAt: now, updatedAt: now};
+    const book = {id: 'paper:' + crypto.randomUUID(), title, author: author || '', saga: series || '', publicationDate, volume: volume ? String(volume) : '',
+      isbn:code || '', status:'À lire',readingPriority:'Bientôt',format:'Papier',genres:tags('genres'),subgenres:tags('subgenres'),tropes:tags('tropes'),addedAt:now,updatedAt:now};
     const cover = image ? await imageAsData(image) : '';
-    if (cover) book.coverData = cover;
+    if (cover || image) book.coverData=cover || image;
     try { await storage.putBook(book); } catch { showStorageError(); return; }
     books.push(book);
     renderContent();
@@ -3095,7 +4251,8 @@ async function activateLibrary(root) {
     const out = [];
     for (const group of accSagaGroups()) {
       const read = group.books.filter(book => book.status === 'Terminé');
-      if (!read.length || group.books.some(book => book.status === 'En cours')) continue;
+      const decision=accSagaDecision(read);
+      if (!read.length || decision==='Non' || group.books.some(book => book.status === 'En cours')) continue;
       const lastRead = Math.max(...read.map(accVolume).filter(Number.isFinite), 0);
       const owned = new Set(group.books.map(accVolume).filter(Number.isFinite));
       if ([...owned].some(volume => volume > lastRead)) continue; // le tome suivant est déjà chez elle
@@ -3106,10 +4263,10 @@ async function activateLibrary(root) {
       if (date == null || date > today) continue; // pas encore sorti : il ira dans « Bientôt »
       const number = Number(next.position);
       const total = Math.ceil(Math.max(number, ...volumes.map(v => Number(v.position) || 0), ...group.books.map(b => Number(b.seriesTotal) || 0)));
-      const status = sagaProgress(new Set(read.map(accVolume)), total, number);
+      const status = sagaProgress(new Set(read.map(accVolume)), total);
       const sub = 'Tome ' + String(next.position).replace('.', ',');
-      out.push({readAt: Math.max(...read.map(accFinishedAt)), card: remoteCard({
-        label:group.name, sub, image:next.image, extra:status,
+      out.push({readAt: Math.max(...read.map(accFinishedAt)), preferred: decision==='Oui', card: remoteCard({
+        label:group.name, volumeLabel:sub, image:next.image, extra:status,
         onOpen(read, anchor) {
           const dialog = find('[data-saga-details]');
           find('h2', dialog).textContent = next.title || group.name;
@@ -3118,45 +4275,53 @@ async function activateLibrary(root) {
           dialog.showModal();
           dialog.addEventListener('close', () => anchor.focus({preventScroll:true}), {once:true});
         },
-        onAdd: () => addToPile({title: next.title || group.name+', '+sub, author: group.author, saga: group.name, volume: next.position, publicationDate: next.date, image: next.image}),
+        onAdd: () => addToPile({...next,title: next.title || group.name+', '+sub, author: group.author, saga: group.name, volume: next.position, publicationDate: next.date, image: next.image}),
       })});
     }
     return out;
   }
-  // Les prochaines sorties, avec une semaine de visibilité après parution.
+  function showRelease(item, trigger) {
+    const panel = el('dialog', 'release-panel');
+    panel.setAttribute('aria-labelledby', 'release-choice-title');
+    const cover = trigger.closest('.acc-card').querySelector('.elp-cover').cloneNode(true);
+    const body = el('div', 'release-actions');
+    const title = el('h2', '', item.title);
+    title.id = 'release-choice-title';
+    const add = button('Ajouter un EPUB', 'release-add', () => {
+      panel.close();
+      openSecondary('add');
+    });
+    const reader = el('span', 'release-reader');
+    reader.setAttribute('aria-hidden', 'true');
+    add.prepend(reader);
+    const ignore = button('Ignorer la proposition', 'release-ignore', () => {
+      try { releaseWatch.ignore(item); }
+      catch { announce('Impossible de mémoriser ce choix sur cet appareil.'); return; }
+      panel.close();
+      announce('Proposition ignorée.');
+    });
+    body.append(title, add, ignore);
+    panel.append(cover, body);
+    panel.addEventListener('close', () => panel.remove(), {once:true});
+    panel.addEventListener('click', event => {
+      if (event.target !== panel) return;
+      const box = panel.getBoundingClientRect();
+      if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) panel.close();
+    });
+    root.append(panel);
+    panel.showModal();
+  }
   function accSoon() {
-    if (!parutions) return [];
-    const today = dayStart(Date.now());
-    const items = [];
-    const ownedTitles = new Set(books.map(book => (book.title || '').toLocaleLowerCase('fr').trim()));
-    for (const group of accSagaGroups()) {
-      const owned = new Set(group.books.map(accVolume).filter(Number.isFinite));
-      for (const volume of parutions.series?.[group.name] || []) {
-        const date = parseDay(volume.date);
-        if (date == null || owned.has(volume.position) || date < today - 7 * DAY_MS || date > today + 92 * DAY_MS) continue;
-        items.push({key: `${group.name}#${volume.position}`, title: volume.title || group.name, author: volume.author || group.author, date, image: volume.image});
-      }
-    }
-    for (const book of parutions.upcoming || []) {
-      const date = parseDay(book.date);
-      if (date == null || date < today - 7 * DAY_MS || date > today + 92 * DAY_MS) continue;
-      if (ownedTitles.has((book.title || '').toLocaleLowerCase('fr').trim())) continue;
-      const key = book.saga && book.position ? `${book.saga}#${book.position}` : `titre:${book.title}`;
-      const seriesItem = items.find(item => item.key === key);
-      if (seriesItem) {
-        if (book.author) seriesItem.author = book.author;
-        if (book.title) seriesItem.title = book.title;
-        continue;
-      }
-      items.push({key, title: book.title, author: book.author, date, image: book.image});
-    }
-    items.sort((a, b) => a.date - b.date);
-    return items.slice(0, 8).map(item => {
-      const days = Math.round((item.date - today) / DAY_MS);
-      return remoteCard({label: item.title, sub: item.author, image: item.image, releaseDays: days});
+    return releaseWatch.feed().map(item => {
+      const card = remoteCard({label:item.title, sub:item.author, image:item.image, releaseDays:item.days});
+      const trigger = button('', 'release-trigger', () => showRelease(item, trigger));
+      trigger.setAttribute('aria-label', item.title);
+      trigger.setAttribute('aria-haspopup', 'dialog');
+      card.classList.add('release-card');
+      card.append(trigger);
+      return card;
     });
   }
-  const DAY_MS = 86400000;
 
   function renderAccueil(show) {
     accDice.hidden = !show;
@@ -3167,15 +4332,15 @@ async function activateLibrary(root) {
     const pile = books.filter(book => book.status === 'À lire').sort((a,b) =>
       publicationRank(b) - publicationRank(a) || accAddedRank(b) - accAddedRank(a));
     accFill('pile', pile.slice(0,10).map(book => accCard(book, {homeCover:true})), pile.length);
-    const sagaCards = nextVolumes.map(({book, readVolumes, total, readAt}) => ({
-      readAt,
+    const sagaCards = nextVolumes.map(({book, readVolumes, total, readAt, preferred}) => ({
+      readAt, preferred,
       card: accCard(book, {
-        homeCover:true, label:book.saga, sub:'Tome ' + String(book.volume).replace('.', ','),
-        extra:sagaProgress(readVolumes, total, accVolume(book))
+        homeCover:true, label:book.saga, volumeLabel:'Tome ' + String(book.volume).replace('.', ','),
+        extra:sagaProgress(readVolumes, total)
       })
     }));
     for (const item of accToBuy()) sagaCards.push(item);
-    sagaCards.sort((a, b) => b.readAt - a.readAt);
+    sagaCards.sort((a, b) => Number(b.preferred) - Number(a.preferred) || b.readAt - a.readAt);
     accFill('sagas', sagaCards.map(item => item.card), sagaCards.length);
     const soonCards = accSoon();
     accFill('bientot', soonCards, soonCards.length, null, () => '');
@@ -3211,7 +4376,8 @@ async function activateLibrary(root) {
     find('[data-acc-pill-sub]', accPill).textContent = [book.author, `${progress} %`].filter(Boolean).join(' · ');
     find('[data-acc-pill-bar]', accPill).style.width = `${progress}%`;
     find('[data-acc-ring]', accPill).setAttribute('stroke-dasharray', `${(2 * Math.PI * 17 * progress / 100).toFixed(1)} 999`);
-    accPill.setAttribute('aria-label', `Reprendre ${book.title}, ${progress} %`);
+    cover.setAttribute('aria-label', `Reprendre « ${book.title} »`);
+    find('[data-acc-resume]', accPill).setAttribute('aria-label', `Reprendre ${book.title}, ${progress} %`);
     accPill.classList.toggle('mini', accPillMini);
   }
   window.addEventListener('scroll', () => {
@@ -3222,14 +4388,10 @@ async function activateLibrary(root) {
     else return;
     accPill.classList.toggle('mini', accPillMini);
   }, {passive: true});
-  accPill.addEventListener('click', () => {
-    if (accPill.classList.contains('mini')) {
-      accPillMini = false;
-      accPill.classList.remove('mini');
-      return;
-    }
-    openSecondary('reading', null, accPill);
-  });
+  const readingCover = find('[data-acc-pill-cover]', accPill);
+  readingCover.addEventListener('click', () => resumeCurrentBook(readingCover));
+  const resumeReading = find('[data-acc-resume]', accPill);
+  resumeReading.addEventListener('click', () => resumeCurrentBook(resumeReading));
 
   // Accueil : salutation, pile à lire et objectif annuel dans la barre.
   const PRENOM = 'Elisa';
@@ -3329,7 +4491,7 @@ async function activateLibrary(root) {
     writeRecent([q, ...readRecent().filter(item => item.toLowerCase() !== q.toLowerCase())]);
   }
   function recentOpen() {
-    return scope === 'home' && searchFocused && !search.value.trim() && books.length > 0 && readRecent().length > 0;
+    return inLibraryRoot() && searchFocused && !search.value.trim() && books.length > 0 && readRecent().length > 0;
   }
   function renderRecent() {
     const open = recentOpen();
@@ -3358,20 +4520,8 @@ async function activateLibrary(root) {
   recentBox.addEventListener('pointerdown', event => event.preventDefault());
   find('[data-recent-clear]').addEventListener('click', () => { writeRecent([]); renderContent(); });
   search.addEventListener('focus', () => { searchFocused = true; if (recentOpen()) renderContent(); });
-  search.addEventListener('blur', () => { searchFocused = false; rememberSearch(); if (scope === 'home' && !search.value.trim()) renderContent(); });
+  search.addEventListener('blur', () => { searchFocused = false; rememberSearch(); if (inLibraryRoot() && !search.value.trim()) renderContent(); });
   search.addEventListener('keydown', event => { if (event.key === 'Enter') { rememberSearch(); search.blur(); } });
-
-  // En-tête : se réduit en barre compacte collée en haut quand on fait défiler
-  const headerBar = find('.toolbar');
-  let headerCompact = false;
-  function updateHeader() {
-    const y = window.scrollY;
-    const next = headerCompact ? y > 40 : y > 72;
-    if (next === headerCompact) return;
-    headerCompact = next;
-    headerBar.classList.toggle('is-compact', headerCompact);
-  }
-  window.addEventListener('scroll', updateHeader, {passive: true});
 
   const previewSpaces = {
     journal: {title: 'Journal', empty: 'Aucune note de lecture.'},
@@ -3380,6 +4530,9 @@ async function activateLibrary(root) {
   };
 
   function openSecondary(view, book = null, source = document.activeElement, {read = false, fromLibrary = false, openReadingSheet = false} = {}) {
+    if (libraryMove) cancelLibraryMove();
+    libraryOrganising = false;
+    root.removeAttribute('data-library-organising');
     closeFolderForm();
     const space = previewSpaces[view];
     markBottomPage(view === 'reading' || space ? view : 'home');
@@ -3413,13 +4566,34 @@ async function activateLibrary(root) {
         sidebarToggle.focus({preventScroll:true});
       }
       disposeBook = mountSavedBook({
+        editPal: () => openSecondary('add', book, source, {fromLibrary}),
+        relations: {
+          books, key, cover: catalogueCover,
+          discover: releaseWatch.discoveries, openDiscovery: discoveryPage.openBook,
+          openSaved(nextBook) {
+            const libraryReturn = libraryBookReturn;
+            const galleryReturn = catalogueReturn;
+            openSecondary('book', nextBook, source, {fromLibrary});
+            libraryBookReturn = libraryReturn;
+            catalogueReturn = galleryReturn;
+          },
+        },
+        folderOptions: bookFolderOptions(),
+        releaseWatch, folderChoices: () => folders.map(folder => ({id:folder.id,name:folderPath(folder)})),
         root, host: bookHost, book, storage, engine: coverReader, bookTagOptions, refreshIcons, home: fromLibrary ? returnFromSecondary : home,
-        startInReader: read || (view === 'reading' && (book.format !== 'Papier' || Boolean(book.fileFingerprint))),
+        startInReader: (read || view === 'reading') && canOpenBookReader(book),
         startInNote: openReadingSheet,
         returnToLibrary: fromLibrary ? returnFromSecondary : null,
+        openSidebar: opener => setSidebarOpen(true, opener),
         setReaderTheme(theme) {setTheme(theme);savePreferences().catch(showStorageError);},
         onError: showStorageError,
-        onSave(updated) { Object.assign(book, updated); refreshBookLists(); },
+        onSave(updated) {
+          const readingChanged = book.progress !== updated.progress || book.status !== updated.status ||
+            book.lastReadingAt !== updated.lastReadingAt;
+          Object.assign(book, updated);
+          refreshBookLists();
+          if (readingChanged && other.hidden) renderContent();
+        },
         onRemove() {
           const index = books.findIndex(item => item.id === book.id);
           if (index >= 0) books.splice(index, 1);
@@ -3440,7 +4614,7 @@ async function activateLibrary(root) {
       });
       theme.setAttribute('aria-pressed', String(root.dataset.theme === 'dark'));
       const settings = el('div', 'library-settings');
-      settings.append(theme, annualGoalSetting(), el('h3', '', 'Filtres enregistrés'));
+      settings.append(theme, annualGoalSetting(), releaseWatch.authorSettings(), el('h3', '', 'Filtres enregistrés'));
       for (const filters of savedFilters) {
         const label = filterLabelOrder.flatMap(name => filters[name]).filter(Boolean).join(' · ');
         settings.append(button(label, 'plain', () => {
@@ -3451,7 +4625,7 @@ async function activateLibrary(root) {
       otherBody.append(settings);
     }
     if (view === 'add') {
-      showAddBook();
+      showAddBook(book, () => openSecondary('book',book,source,{fromLibrary}));
       return;
     }
     if (view === 'collections') for (const entry of collections) otherBody.append(button(entry.name,'menu-row',() => setScope('collection',entry)));
@@ -3572,7 +4746,10 @@ async function activateLibrary(root) {
     if (openWindow) {
       if (openWindow === 'organiser') showWindow('', true);
       else showWindow('organiser');
-    } else if (root.dataset.sidebarOpen === 'true') setSidebarOpen(false);
+    } else if (root.dataset.sidebarOpen === 'true') {
+      event.preventDefault();
+      setSidebarOpen(false);
+    }
   });
   all('[data-sort-choice]').forEach(choice => choice.addEventListener('click', () => {
     sort = choice.dataset.sortChoice;
@@ -3605,8 +4782,9 @@ async function activateLibrary(root) {
   bindBookGesture(find('.reading', libraryContent), importedReading);
   all('[data-view-choice]:not([data-book-gesture])').forEach(choice => choice.addEventListener('click',() => {
     const view = choice.dataset.viewChoice;
-    if (catalogues.has(view)) openCatalogue(view);
-    else if (view === 'home') setScope(view);
+    if (view === 'reading') resumeCurrentBook(choice);
+    else if (catalogues.has(view)) openCatalogue(view);
+    else if (view === 'home' || view === 'decouverte') setScope(view);
     else if (libraryLists[view]) openLibraryList(view);
     else openSecondary(view, null, choice);
   }));
@@ -3622,11 +4800,12 @@ async function activateLibrary(root) {
     if (catalogues.has(scope)) {
       renderContent();
       const originalBook = catalogueReturn?.bookId
-        ? document.getElementById(`catalogue-book-${catalogueReturn.bookId}`) : null;
-      const target = originalBook ?? (catalogueReturn?.bookId ? catalogueSearch : restoreFocus) ?? catalogueBack;
+        ? document.getElementById(`${inLibraryCatalogue() && search.value.trim() ? 'library' : 'catalogue'}-book-${catalogueReturn.bookId}`) : null;
+      const railBook = libraryReturn?.id?.startsWith('carousel-cover-') ? document.getElementById(libraryReturn.id) : null;
+      const target = railBook ?? originalBook ?? (catalogueReturn?.bookId ? (inLibraryCatalogue() ? search : catalogueSearch) : restoreFocus) ?? catalogueBack;
       window.scrollTo({top: catalogueReturn?.top ?? 0, behavior: 'auto'});
       if (target.isConnected && !target.closest('[hidden], [inert]')) target.focus({preventScroll: true});
-      else catalogueBack.focus({preventScroll: true});
+      else (inLibraryCatalogue() ? search : catalogueBack).focus({preventScroll: true});
       catalogueReturn = null;
       return;
     }
@@ -3643,6 +4822,17 @@ async function activateLibrary(root) {
     if (restoreFocus?.closest('[hidden], [inert]')) restoreFocus = sidebarToggle;
     (restoreFocus ?? sidebarToggle).focus({preventScroll: true});
   }
+  galleryBack.addEventListener('click', () => {
+    const {tab, mode, favorite, top} = carouselReturn;
+    setScope(tab);
+    selectCatalogueMode(mode);
+    favoritesOnly = favorite;
+    renderContent();
+    window.scrollTo({top, behavior: 'auto'});
+    const returnControl = libraryCarousel.hidden
+      ? libraryTabs.find(button => button.dataset.libraryScope === tab) : carouselOpen;
+    returnControl.focus({preventScroll: true});
+  });
   catalogueBack.addEventListener('click', () => {
     if (!other.hidden) {
       returnFromSecondary();
@@ -3656,7 +4846,7 @@ async function activateLibrary(root) {
     setScope('home');
     if (category) window.scrollTo({top: categoryReturnTop, behavior: 'auto'});
     const card = category && all('[data-genre]', grid).find(item => item.dataset.genre === category);
-    (card || listAccess).focus({preventScroll: true});
+    (card || sidebarToggle).focus({preventScroll: true});
   });
   find('[data-catalogue-search-form]').addEventListener('submit', event => event.preventDefault());
   catalogueSearch.addEventListener('input', () => {
@@ -3674,7 +4864,7 @@ async function activateLibrary(root) {
     clear.addEventListener('click', () => {
       favoritesOnly = false;
       applyFilters(emptyFilters());
-      (catalogueView.hidden ? search : catalogueSearch).focus({preventScroll: true});
+      (inLibraryCatalogue() || catalogueView.hidden ? search : catalogueSearch).focus({preventScroll: true});
     });
   }
   scrollTopButton.addEventListener('click', () => {
@@ -3742,7 +4932,7 @@ async function activateLibrary(root) {
       return Object.assign(existing, book);
     });
     books.splice(0, books.length, ...updated);
-    folders = library.folders;
+    replaceLibraryFolders(library.folders ?? []);
     options.author = sorted(unique(books.map(book => book.author).filter(Boolean)));
     options.trope = sorted(unique(books.flatMap(book => book.tropes)));
   }
@@ -3750,15 +4940,20 @@ async function activateLibrary(root) {
   function openLibraryList(view) {
     setScope(view);
     applyFilters(emptyFilters());
-    catalogueBack.focus({preventScroll: true});
+    (inLibraryRoot() ? libraryTabs.find(tab => tab.dataset.libraryScope === scope) : catalogueBack).focus({preventScroll: true});
   }
 
   renderContent();
   refreshIcons();
+  releaseWatch.start();
   delete root.dataset.storageState;
   toolbar.inert = false;
   const syncStatus = find('[data-library-sync-status]');
   storage.subscribe?.((state, library) => {
+    if (state === 'arrangement-conflict') {
+      announce('Un dossier ou un livre a changé sur un autre appareil. La bibliothèque a été actualisée.');
+      return;
+    }
     syncStatus.hidden = state === 'synced';
     syncStatus.textContent = state === 'offline' ? 'Hors connexion' : state === 'pending' ? 'Synchronisation en attente'
       : state === 'online-only' ? 'Lecture en ligne · Le stockage de cet appareil est indisponible.' : '';

@@ -1,5 +1,5 @@
-// Partie « Ce qu'il me promet » du formulaire d'ajout : carrousel de 6 questions (5 hors romance).
-import {HUMEURS, EMOTIONS, DECORS, NOIRCEUR, SPICE, emptyPromesse, isRomance, guessPromesse, fillGaps} from "./promesse.js?v=5";
+// Partie « Ce qu'il me promet » du formulaire d'ajout : carrousel de quatre slides.
+import {HUMEURS, EMOTIONS, DECORS, NOIRCEUR, SPICE, emptyPromesse, normalizeHumeurs, guessPromesse, fillGaps, readingPresentation, inferReadingFeelings, inferPreciseDecors} from "./promesse.js?v=promesse-litteraire-1";
 
 const svg = (body, box = "0 0 32 32") => `<svg viewBox="${box}" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
 const ICONS = {
@@ -10,25 +10,26 @@ const ICONS = {
   spice: svg('<path d="M16 28c-5 0-8-3.4-8-7.8 0-4.6 3.6-6.6 4.6-11.2 2.8 1.6 3.6 4.4 3.4 6.4 1.2-1 2-2.6 2-4.4 3.4 2.4 6 5.6 6 9.4 0 4.4-3 7.6-8 7.6z"/><path d="M16 28c-2 0-3.4-1.4-3.4-3.4 0-2.2 2-3.2 2.4-5.2 1.6 1 2.6 2.6 2.6 4 .6-.4 1-1.2 1-2 1 1 1.6 2.2 1.6 3.4 0 1.8-1.6 3.2-4.2 3.2z"/>'),
   pages: svg('<path d="M4 9c4-1.5 8-1.5 12 1 4-2.5 8-2.5 12-1v15c-4-1.5-8-1.5-12 1-4-2.5-8-2.5-12-1z"/><path d="M16 10v15"/><path d="M7 13c2-.6 4-.6 6 .3M7 17c2-.6 4-.6 6 .3M19 13.3c2-.9 4-.9 6-.3"/>'),
   piment: '<svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 9c0-2.5 1.8-4 4-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path class="piment-body" d="M10.5 11.5c3.5-2.6 9-2.1 11 1.4 2.5 4.2-.7 12-7.5 16.9-1.4 1-3.2 0-2.8-1.6.9-4.6-.7-8.1-2.8-10.9-1.4-1.9-.4-4.6 2.1-5.8z" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>',
+  status: svg('<path d="M9 5h13v21.5l-6.5-4.8L9 26.5zM13 9.5h5m-5 3h4"/><path d="M25.9 7.5v4m-2-2h4m-22.8 9.5c-2.6.6-3.6 2.2-3 4.1 2-.4 3.1-1.8 3-4.1" opacity=".7"/>'),
   check: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+};
+const detailStatuses = [
+  {value:'À lire',label:'À lire',art:ICONS.status},
+  {value:'En cours',label:'En cours',art:svg('<path d="M5 8c4-1 7 0 11 3 4-3 7-4 11-3v17c-4-1-7 0-11 2-4-2-7-3-11-2zM16 11v16M8 14c2 0 4 .6 5 1.5m-5 3c2 0 4 .5 5 1.5m6-4.5c1-1 3-1.5 5-1.5"/><path d="M26 3v3m-1.5-1.5h3M3 15v2.5" opacity=".7"/>')},
+  {value:'Terminé',label:'Lu',art:svg('<path d="M7 6h16a2 2 0 0 1 2 2v15H9a2 2 0 0 0 0 4h16M9 6a2 2 0 0 0-2 2v17m6-10 2.6 2.5 4.8-5.5"/><path d="M27.5 9v3m-1.5-1.5h3M6 3v3m-1.5-1.5h3" opacity=".7"/>')},
+];
+const finishedDetailArt = {
+  dates: svg('<rect x="4.5" y="7.5" width="20" height="18.5" rx="3"/><path d="M9.5 5v5m10-5v5m-15 3h20M9 17.5h3m3.5 0h3M9 21.5h3"/><path d="M27.8 17.5v3.6m-1.8-1.8h3.6M25.5 25.8l1.8 1.8" opacity=".65"/>'),
+  evaluation: svg('<path d="M12 4.5l2.6 5.3 5.9.8-4.2 4.1 1 5.8-5.3-2.8-5.3 2.8 1-5.8-4.2-4.1 5.9-.8zM23.5 25.8l-4.7-4.3c-3.1-2.9 1.3-7.2 4.7-4.1 3.4-3.1 7.8 1.2 4.7 4.1z"/><path d="M26 6v4m-2-2h4M6 25l1.3 1.3" opacity=".65"/>'),
+  opinion: svg('<path d="M6 26 23 9M9 21C7 11 17 5 25.5 5 25 13 19 21 9 21Zm5-5h5.3M6 26h12"/><path d="M26.5 17v4m-2-2h4m-7.2 6.5h1.7" opacity=".65"/>'),
 };
 const SLIDES = [
   {key: "humeur", title: "Son humeur", list: HUMEURS, nothing: "Rien trouvé sur son humeur."},
   {key: "emotions", title: "En le refermant, je vais…", list: EMOTIONS, nothing: "Rien trouvé sur ce qu'il fait ressentir."},
   {key: "decor", title: "En le lisant, je serai…", list: DECORS, nothing: "Rien trouvé sur son décor."},
   {key: "noirceur", title: "Son côté sombre"},
-  {key: "spice", title: "Ça chauffe\u00a0?", romance: true},
-  {key: "pages", title: "Il me prendra combien de temps\u00a0?"},
 ];
-const PAGES_PER_HOUR = 50;
-// Ta vitesse mesurée dans la liseuse, dès qu'il y a au moins une heure de lecture
-function readingSpeed() {
-  try {
-    const stats = JSON.parse(localStorage.getItem("elp-vitesse") || "{}");
-    if (Number(stats.minutes) >= 60 && Number(stats.pages) > 0) return {perHour: Math.round(stats.pages / stats.minutes * 60), measured: true};
-  } catch {}
-  return {perHour: PAGES_PER_HOUR, measured: false};
-}
+const SPICE_SLIDE = {key: "spice", title: "Ça chauffe ?"};
 
 function make(tag, className, text) {
   const node = document.createElement(tag);
@@ -37,14 +38,27 @@ function make(tag, className, text) {
   return node;
 }
 
+export function makeReadingArt(group, id, className = "") {
+  const node = make("span", `reading-mood-art ${className}`.trim());
+  node.style.setProperty("--mood-art", `url("./art/reading-${group}/${id}.webp")`);
+  node.setAttribute("aria-hidden", "true");
+  return node;
+}
+
 const analyses=new WeakMap();
 
-async function askServer(book, context, signal) {
+async function askServer(book, context, signal, phase) {
   const params={title:book.title || "",author:book.author || "",isbn:book.isbn || (book.isbns?.length===1 ? book.isbns[0] : "") || "",
+    series:book.series || book.saga || "",volume:book.volume || "",publicationDate:book.publicationDate || "",
+    publisher:book.publisher || "",language:book.language || "",format:book.format || book.type || "",
     genres:[...(book.genres || []),...(book.subgenres || []),...(book.subjects || [])].slice(0,20).join("|"),
-    summary:(book.summary || "").slice(0,4000),toc:context?.toc,opening:context?.opening,ending:context?.ending};
+    summary:(book.summary || "").slice(0,4000),phase,rechercheWeb:context?.rechercheWeb,toc:context?.toc,opening:context?.opening,ending:context?.ending};
   const {data,error}=await compteLecture.db.functions.invoke("catalogue",{body:{action:"promesse",params},signal});
   return error ? null : data;
+}
+
+export async function searchImportWeb(book,context,signal) {
+  return askServer(book,context,AbortSignal.any([signal,AbortSignal.timeout(50000)]),"recherche-web");
 }
 
 export function beginAnalysis(book, context, signal) {
@@ -75,23 +89,32 @@ export async function findPromesse(book, signal) {
   }
   if (signal?.aborted) return null;
   const fromServer = server ? fillGaps(emptyPromesse(), server.promesse) : emptyPromesse();
-  const full = ["humeur", "emotions", "decor"].every(key => fromServer[key].length) && fromServer.noirceur != null && fromServer.pages != null && (!server?.romance || fromServer.spice != null);
+  const presentation = readingPresentation(book);
+  fromServer.emotions = inferReadingFeelings(presentation);
+  const preciseDecors = inferPreciseDecors(presentation);
+  const bookDecors = decors => [...new Set([...preciseDecors, ...(decors || [])])]
+    .filter(id => id !== "ville-nuit" || preciseDecors.includes(id))
+    .slice(0, 2);
+  fromServer.decor = bookDecors(fromServer.decor);
+  const full = Boolean(fromServer.humeur.length && fromServer.decor.length) && fromServer.noirceur != null && fromServer.pages != null && fromServer.spice != null;
   if (full) return {promesse: fromServer, romance: Boolean(server.romance), sources};
   // Ce qui manque encore : l'appareil cherche aussi de son côté (Google Books + Open Library)
   try {
     const guess = await guessPromesse(book, signal);
     for (const [name, value] of Object.entries(guess.sources || {})) sources[`${name} (téléphone)`] = value;
-    return {promesse: fillGaps(fromServer, guess.promesse), romance: Boolean(server?.romance) || guess.romance, sources};
+    const promesse = fillGaps(fromServer, guess.promesse);
+    promesse.emotions = fromServer.emotions;
+    promesse.decor = bookDecors(promesse.decor);
+    return {promesse, romance: Boolean(server?.romance) || guess.romance, sources};
   } catch (error) {
     sources.telephone = `erreur ${String(error?.message || "").slice(0, 40)}`;
     return {promesse: fromServer, romance: Boolean(server?.romance), sources};
   }
 }
 
-export function mountPromesse(section, {onDone, signal} = {}) {
+export function mountPromesse(section, {onPages, signal} = {}) {
   let state = emptyPromesse();
   let touched = new Set();
-  let romance = true;
   let loading = false;
   let notFound = false;
   let request = null;
@@ -100,15 +123,15 @@ export function mountPromesse(section, {onDone, signal} = {}) {
   let sources = null;
 
   section.replaceChildren();
-  const head = make("button", "ep-promesse-head cursor-interaction");
+  const heading = make("h3", "ep-promesse-heading");
+  const head = make("button", "ep-summary-heading ep-promesse-head cursor-interaction");
   head.type = "button";
   head.setAttribute("aria-expanded", "true");
-  const title = make("h3", "ep-promesse-title");
-  title.append(make("span", "ep-promesse-initial", "C"), "e qu'il me promet");
-  title.setAttribute("aria-label", "Ce qu'il me promet");
-  const chevron = make("span", "ep-promesse-chevron");
-  chevron.setAttribute("aria-hidden", "true");
-  head.append(title, chevron);
+  const title = make("span", "ep-promesse-title");
+  title.innerHTML = '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 8c-3-2-6-2-10-1v13c4-1 7-1 10 1 3-2 6-2 10-1V7c-3-.7-5-.7-7 0M12 9v12"/><path d="m16 1 .8 2.3L19 4l-2.2.8L16 7l-.8-2.2L13 4l2.2-.7Z"/></svg>';
+  title.append(document.createTextNode("Ce qu’il me promet"));
+  head.append(title);
+  heading.append(head);
   const body = make("div", "ep-promesse-body");
   body.id = "ep-promesse-body";
   head.setAttribute("aria-controls", body.id);
@@ -117,36 +140,39 @@ export function mountPromesse(section, {onDone, signal} = {}) {
   track.setAttribute("aria-roledescription", "carrousel");
   track.setAttribute("aria-label", "Questions sur ce que le livre promet");
   const dots = make("div", "ep-promesse-dots");
-  dots.setAttribute("aria-hidden", "true");
+  dots.setAttribute("role", "group");
+  dots.setAttribute("aria-label", "Questions du carrousel");
   const trace = make("p", "ep-promesse-trace");
   trace.hidden = true;
   body.append(track, dots, trace);
-  section.append(head, body);
+  section.append(heading, body);
 
   head.addEventListener("click", () => setOpen(!open));
 
-  function setOpen(next, scroll = false) {
+  function setOpen(next) {
     open = next;
     head.setAttribute("aria-expanded", String(open));
     body.hidden = !open;
     section.classList.toggle("is-closed", !open);
     if (open) { body.classList.remove("is-opening"); void body.offsetWidth; body.classList.add("is-opening"); }
-    if (!open && scroll) onDone?.(head);
   }
 
-  const slides = () => SLIDES.filter(slide => !slide.romance || romance);
+
 
   function slideShell(slide, index, total) {
     const node = make("section", `ep-promesse-slide slide-${slide.key}`);
     node.setAttribute("role", "group");
     node.setAttribute("aria-roledescription", "question");
     node.setAttribute("aria-label", `${index + 1} sur ${total} : ${slide.title}`);
+    node.append(slideHeading(slide));
+    return node;
+  }
+  function slideHeading(slide) {
     const top = make("header", "ep-promesse-slide-head");
     const icon = make("span", "ep-promesse-icon");
     icon.innerHTML = ICONS[slide.key];
-    top.append(icon, make("h4", "ep-promesse-question", slide.title), make("span", "ep-promesse-count", `${index + 1} / ${total}`));
-    node.append(top);
-    return node;
+    top.append(icon, make("h4", "ep-promesse-question", slide.title));
+    return top;
   }
 
   function goTo(index) {
@@ -186,7 +212,14 @@ export function mountPromesse(section, {onDone, signal} = {}) {
       const text = make("span", "ep-promesse-label");
       text.append(make("b", "", label));
       if (detail) text.append(make("small", "", detail));
-      option.append(input, box, text);
+      const art = slide.key === "decor"
+        ? make("img", "ep-choice-art")
+        : makeReadingArt(slide.key === "humeur" ? "moods" : "feelings", id, "ep-choice-art");
+      if (slide.key === "decor") {
+        art.alt = "";
+        art.src = "./art/pal-decors/" + id + ".webp";
+      }
+      option.append(input, box, art, text);
       input.addEventListener("change", () => {
         touched.add(slide.key);
         const list = state[slide.key].filter(value => value !== id);
@@ -296,75 +329,63 @@ export function mountPromesse(section, {onDone, signal} = {}) {
     draw();
   }
 
-  function pages(slide, index, node) {
-    const line = nothingLine({...slide, nothing: "Rien trouvé sur son nombre de pages."});
-    if (line) node.append(line);
-    const field = make("label", "ep-promesse-pages");
-    const input = make("input");
-    input.type = "number";
-    input.min = "1";
-    input.max = "5000";
-    input.step = "1";
-    input.inputMode = "numeric";
-    input.placeholder = "—";
-    input.value = state.pages ?? "";
-    input.setAttribute("aria-label", "Nombre de pages");
-    field.append(input, make("span", "", "pages"));
-    const said = make("p", "ep-promesse-said");
-    said.setAttribute("aria-live", "polite");
-    const pace = readingSpeed();
-    const speed = make("p", "ep-promesse-speed", pace.measured
-      ? `À ta vitesse : ${pace.perHour} pages par heure, mesurée dans la liseuse.`
-      : `Estimé à ${PAGES_PER_HOUR} pages par heure, le temps d'avoir assez de lectures pour connaître ton rythme.`);
-    const describe = () => {
-      const count = state.pages;
-      if (!count) { said.replaceChildren(make("b", "", "Pas encore réglé")); return; }
-      const hours = count / pace.perHour;
-      const time = hours < 1 ? "moins d'une heure" : `environ ${Math.round(hours)} h`;
-      said.replaceChildren(`${count} pages · ${time} de lecture`);
-    };
-    input.addEventListener("input", () => {
-      touched.add("pages");
-      const count = Math.round(Number(input.value));
-      state = {...state, pages: Number.isFinite(count) && count > 0 && count <= 5000 ? count : null};
-      describe();
-    });
-    const done = make("button", "ep-promesse-done cursor-interaction", "C'est bon");
-    done.type = "button";
-    done.insertAdjacentHTML("beforeend", ICONS.check);
-    done.addEventListener("click", () => setOpen(false, true));
-    node.append(field, said, speed, done);
-    describe();
-  }
-
   function render() {
-    const list = slides();
+    const list = SLIDES;
     const keep = track.scrollLeft;
+    observer.disconnect();
     track.replaceChildren(...list.map((slide, index) => {
       const node = slideShell(slide, index, list.length);
       if (slide.list) checklist(slide, index, node);
-      else if (slide.key === "noirceur") darkness(slide, index, node);
-      else if (slide.key === "spice") spice(slide, index, node);
-      else pages(slide, index, node);
+      else {
+        darkness(slide, index, node);
+        node.append(slideHeading(SPICE_SLIDE));
+        spice(SPICE_SLIDE, index, node);
+      }
       return node;
     }));
-    dots.replaceChildren(...list.map(() => make("i")));
+    dots.replaceChildren(...list.map((slide,index) => {
+      const button = make("button");
+      button.type = "button";
+      button.setAttribute("aria-label", slide.title);
+      button.append(make("i"));
+      button.addEventListener("click", () => goTo(index));
+      return button;
+    }));
     trace.hidden = true;
     const empty = !state.humeur.length && !state.emotions.length && !state.decor.length && state.noirceur == null && state.pages == null;
     if (notFound && empty && sources) {
       trace.textContent = "Ce que j'ai consulté : " + Object.entries(sources).map(([name, value]) => `${name} · ${value}`).join(" — ");
       trace.hidden = false;
     }
+    observer.observe(track);
+    for (const slide of track.children) observer.observe(slide,{box:'border-box'});
     track.scrollLeft = keep;
     updateDots();
   }
 
   function updateDots() {
-    const width = track.clientWidth || 1;
+    const width = (track.children[1]?.offsetLeft - track.children[0]?.offsetLeft) || track.clientWidth || 1;
     const index = Math.round(track.scrollLeft / width);
-    [...dots.children].forEach((dot, i) => dot.classList.toggle("on", i === index));
+    [...dots.children].forEach((dot,i) => {
+      dot.firstChild.classList.toggle("on", i === index);
+      dot.setAttribute("aria-current", i === index ? "step" : "false");
+    });
+    const active = track.children[index];
+    if (!active?.offsetHeight) return;
+    let height = active.offsetHeight;
+    if (track.closest('[data-format="phone"]') && width > 0) {
+      const position = track.scrollLeft / width;
+      for (const i of [Math.floor(position), Math.ceil(position)]) {
+        height = Math.max(height, track.children[i]?.offsetHeight || 0);
+      }
+    }
+    track.style.height = height + "px";
   }
   track.addEventListener("scroll", updateDots, {passive: true});
+
+  const observer = new ResizeObserver(updateDots);
+  observer.observe(track);
+  signal?.addEventListener("abort",()=>observer.disconnect(),{once:true});
 
   const collected=new WeakMap();
   function collect(book, metadata) {
@@ -391,9 +412,9 @@ export function mountPromesse(section, {onDone, signal} = {}) {
     request?.abort();
     const controller = new AbortController();
     request = controller;
-    romance = isRomance(book);
     if (book.promesse) {
-      state = {...emptyPromesse(), ...book.promesse};
+      state = {...emptyPromesse(), ...book.promesse, humeur: normalizeHumeurs(book.promesse.humeur)};
+      onPages?.(book,state.pages);
       loading = false;
       notFound = false;
       render();
@@ -407,12 +428,11 @@ export function mountPromesse(section, {onDone, signal} = {}) {
     if (controller.signal.aborted) return;
     sources = result?.sources || null;
     const found = {...result?.promesse};
-    if (Number.isInteger(book.pageCount) && book.pageCount>0 && book.pageCount<=5000) found.pages=book.pageCount;
-    const romanceFound = Boolean(result?.romance);
+    if (globalThis.BookMetadata.editionPages(book.pageCount)) found.pages=book.pageCount;
     if (controller.signal.aborted) return;
-    romance = romance || romanceFound;
     const kept = Object.fromEntries([...touched].map(name => [name, state[name]]));
     state = {...fillGaps(emptyPromesse(), found || {}), ...kept};
+    onPages?.(book,state.pages);
     loading = false;
     notFound = true;
     render();
@@ -433,7 +453,6 @@ export function mountPromesse(section, {onDone, signal} = {}) {
     notFound = false;
     bookKey = "";
     sources = null;
-    romance = true;
     setOpen(true);
     render();
   }
@@ -446,12 +465,205 @@ export function mountPromesse(section, {onDone, signal} = {}) {
 
   function values() {
     const result = {...state};
-    if (!romance) result.spice = null;
     const filled = result.humeur.length || result.emotions.length || result.decor.length ||
       result.noirceur != null || result.spice != null || result.pages != null;
-    return filled ? result : null;
+    return filled || touched.size ? result : null;
   }
 
   render();
-  return {pagesEdited:()=>touched.has("pages"),collect, prefill, retry, clear, values, setVisible};
+  return {collect, prefill, retry, clear, values, setVisible};
+}
+
+export function renderPalDetail(root,book,save,statusChange,favorite,sheetLink) {
+  const node=(tag,cls,text)=>make(tag,cls,text);
+  const hero=node('div','pal-detail-hero'), meta=node('div','pal-detail-meta');
+  const cover=node('img','pal-detail-cover');cover.alt=book.title;
+  if(book.coverData)cover.src=book.coverData;else cover.hidden=true;
+  hero.append(cover,meta);
+  const title=node('div','pal-detail-title');
+  title.append(node('h1','',book.title));
+  const info=node('details','pal-detail-info'), icon=node('summary','','ⓘ');
+  icon.setAttribute('aria-label','Informations sur l’édition');
+  const pages=book.promesse?.pages || book.pageCount || book.pages;
+  const edition = [book.publicationDate && 'Date de sortie · '+book.publicationDate,pages && pages+' pages'].filter(Boolean);
+  if (edition.length) {
+    info.append(icon,node('div','',edition.join(' · ')));
+    title.append(info);
+  }
+  meta.append(title);
+  const series=book.spinOffOf ? 'Spin-Off de '+book.spinOffOf : [book.series || book.saga,book.volume && (/^tome/i.test(book.volume)?book.volume:'Tome '+book.volume)].filter(Boolean).join(' · ');
+  for(const [cls,text] of [['pal-detail-author',book.author],['pal-detail-series',series],['pal-detail-genre',(book.genres || []).join(' · ')]])if(text)meta.append(node('div',cls,text));
+  const controls=node('div','pal-detail-controls');
+  function select(label,choices,value,change){
+    const field=node('label','',label), input=node('select');
+    for(const [key,name] of choices)input.add(new Option(name,key));
+    input.value=value;input.onchange=()=>save(change(input.value));field.append(input);controls.append(field);
+  }
+  const statusField = node('div','pal-detail-status');
+  const statusCaption = book.status === 'Terminé' ? 'Statut de lecture' : 'Statut';
+  statusField.append(node('span','',statusCaption));
+  const disclosure = node('details');
+  const selectedStatus = detailStatuses.find(item => item.value === book.status);
+  const statusLabel = selectedStatus?.label || book.status;
+  const trigger = node('summary');
+  if (selectedStatus) trigger.innerHTML = selectedStatus.art;
+  trigger.append(node('span','',statusLabel));
+  trigger.dataset.palStatusTrigger = '';
+  trigger.setAttribute('aria-label',statusCaption+' : '+statusLabel);
+  const statusMenu = node('div','pal-detail-status-menu');
+  statusMenu.setAttribute('role','group');
+  statusMenu.setAttribute('aria-label','Statuts de lecture');
+  for (const item of detailStatuses) {
+    const option = node('button');
+    option.type = 'button';
+    option.innerHTML = item.art;
+    option.append(node('span','',item.label));
+    option.setAttribute('aria-pressed',String(item === selectedStatus));
+    option.onclick = () => {
+      disclosure.open = false;
+      trigger.focus();
+      if (item !== selectedStatus) void save(statusChange(book,item.value),{focusStatus:true});
+    };
+    statusMenu.append(option);
+  }
+  disclosure.append(trigger,statusMenu);
+  disclosure.addEventListener('focusout',event => {
+    if (event.relatedTarget && !disclosure.contains(event.relatedTarget)) disclosure.open = false;
+  });
+  disclosure.addEventListener('keydown',event => {
+    if (event.key !== 'Escape' || !disclosure.open) return;
+    event.preventDefault();
+    disclosure.open = false;
+    trigger.focus();
+  });
+  statusField.append(disclosure);
+  controls.append(statusField);
+  const ongoing = book.status === 'En cours';
+  if (ongoing) {
+    const start = book.readingStart;
+    const date = typeof start==='string' ? start : [start?.day,start?.month,start?.year].filter(Boolean).join('/');
+    if(date){
+      const field=node('label','','Début de lecture');
+      field.append(node('span','',date));controls.append(field);
+    }
+  } else if (book.status === 'À lire') select('Priorité',[['Plus tard','À lire plus tard'],['Bientôt','À lire bientôt'],['En premier','À lire en priorité']],book.readingPriority||'Bientôt',v=>({readingPriority:v}));
+  if (sheetLink && book.status === 'Terminé') controls.append(sheetLink);
+  meta.append(controls);root.replaceChildren(hero);
+  const tags=node('div','pal-detail-tags');
+  for(const [label,values] of [['Sous-genres',book.subgenres],['Tropes',book.tropes]])if(values?.length){
+    const row=node('div');row.append(node('i','',label),node('span','',values.join(' · ')));tags.append(row);
+  }
+  if(tags.childElementCount)root.append(tags);
+  function heading(label,art){const h=node('h2');h.innerHTML=art;h.append(document.createTextNode(label));return h;}
+  if(book.summary?.trim())root.append(heading('Résumé',svg('<path d="M6 26 24 7M9 21C7 10 18 4 27 4c-1 10-7 19-18 17z"/>')),node('p','pal-detail-summary',book.summary));
+  if(ongoing){
+    const progress = node('section','ongoing-progress');
+    const title = heading('Ma progression',svg('<path d="M16 4l3 9 9 3-9 3-3 9-3-9-9-3 9-3z"/>'));
+    progress.append(title);
+    const pos = book.readingPosition || {};
+    const initial = book.readingJournal || {};
+    const tracked = Number.isFinite(pos.percent);
+    const percent = tracked ? pos.percent : initial.percent ?? book.progress;
+    const page = tracked ? pos.page : initial.page ?? (pos.unit === 'page' ? pos.value : null);
+    const chapter = tracked ? pos.chapter : initial.chapter ?? book.chapter ?? (pos.unit === 'chapter' ? pos.value : null);
+    const numbers = node('div','progress-values');
+    for (const [label,value] of [['Page',page],['Chapitre',chapter],['Pourcentage',percent == null ? null : percent + ' %']]) {
+      const column = node('div');
+      column.append(node('div','',label),node('span','progress-value',String(value ?? '—')));
+      numbers.append(column);
+    }
+    const ribbon = node('div','progress-ribbon');
+    const level = Math.max(0, Math.min(100, Number(percent) || 0));
+    ribbon.style.setProperty('--reading-percent', level + '%');
+    ribbon.setAttribute('aria-hidden','true');
+    ribbon.append(node('div','progress-fill'));
+    progress.append(numbers,ribbon);
+    root.append(progress);
+    return;
+  }
+  if (book.status === 'Terminé') {
+    const dates = node('div','pal-detail-reading-dates');
+    const monthName = new Intl.DateTimeFormat('fr',{month:'long',timeZone:'UTC'});
+    let finishDate;
+    for (const [label,value] of [['Début de lecture',book.readingStart],['Fin de lecture',book.readingEnd]]) {
+      const iso = typeof value === 'string' && value.match(/^(\d{4})-(\d{2})-(\d{2})(?:$|T)/);
+      const parts = iso ? {year:iso[1],month:iso[2],day:iso[3]} : value;
+      if (!parts || parts.unknown) continue;
+      const day = Number(parts.day);
+      const month = Number(parts.month);
+      const year = Number(parts.year);
+      const monthLabel = Number.isInteger(month) && month >= 1 && month <= 12
+        ? monthName.format(new Date(Date.UTC(2000,month-1,1))) : '';
+      const detail = [monthLabel,year > 0 ? year : ''].filter(Boolean).join(' ');
+      if (!(day > 0) && !detail) continue;
+      const column = node('div','pal-detail-reading-date');
+      column.append(node('span','',label));
+      if (day > 0) column.append(node('strong','',String(day)));
+      if (detail) column.append(node('span','',detail));
+      dates.append(column);
+      if (label === 'Fin de lecture') finishDate = column;
+    }
+    if (dates.childElementCount) {
+      const section = node('section');
+      const finishOnly = dates.childElementCount === 1 && finishDate;
+      if (finishOnly) {
+        finishDate.firstElementChild.remove();
+        dates.classList.add('pal-detail-finish-date');
+      }
+      section.append(heading(finishOnly ? 'Fin de lecture' : 'Mes dates de lecture',finishedDetailArt.dates),dates);
+      root.append(section);
+    }
+    const evaluation = node('section');
+    const columns = node('div','pal-detail-evaluation');
+    const rating = Number(book.rating);
+    if (rating > 0 && rating <= 5) {
+      const score = node('div','pal-detail-score');
+      const stars = node('div','pal-detail-stars');
+      stars.setAttribute('aria-hidden','true');
+      for (let index=0;index<5;index++) {
+        const star = node('span','','☆');
+        star.style.setProperty('--star-fill',Math.max(0,Math.min(rating-index,1))*100+'%');
+        stars.append(star);
+      }
+      score.append(stars,node('span','',new Intl.NumberFormat('fr').format(rating)+' sur 5'));
+      columns.append(score);
+    }
+    if (favorite && book.coupDeCoeur === true) {
+      const heart = node('div','pal-detail-heart');
+      heart.append(favorite,node('span','','Coup de cœur'));
+      columns.append(heart);
+    }
+    if (columns.childElementCount) {
+      const label = columns.childElementCount === 2 ? 'Ma note et mon coup de cœur'
+        : columns.firstElementChild.classList.contains('pal-detail-score') ? 'Ma note' : 'Mon coup de cœur';
+      evaluation.append(heading(label,finishedDetailArt.evaluation),columns);
+      root.append(evaluation);
+    }
+    const sheet = book.readingSheet;
+    const opinion = (typeof sheet === 'string' ? sheet : sheet?.text) ?? book.readingOpinion;
+    if (typeof opinion === 'string' && opinion.trim()) {
+      root.append(heading('Mon avis',finishedDetailArt.opinion),node('p','pal-detail-summary',opinion));
+    }
+    return;
+  }
+  const promise=book.promesse || {},rows=node('div','pal-detail-rows');
+  for(const slide of [...SLIDES,SPICE_SLIDE]){
+    const key=slide.key,value=key==="humeur"?normalizeHumeurs(promise.humeur):promise[key];
+    if(value==null)continue;
+    const row=node('section'),h=node('h3');h.innerHTML=ICONS[key];h.append(node('span','',slide.title));row.append(h);
+    if(slide.list){
+      const selected=slide.list.filter(([id])=>Array.isArray(value)&&value.includes(id));
+      if(!selected.length)continue;
+      if(key==='decor'){
+        const gallery=node('div','pal-detail-gallery');
+        for(const [id,label] of selected){const fig=node('figure'),img=node('img');img.src='./art/pal-decors/'+id+'.webp';img.alt='';fig.append(img,node('figcaption','',label));gallery.append(fig);}row.append(gallery);
+      }else row.append(node('p','',selected.map(x=>x[1]).join(' · ')));
+    }else{
+      const level=(key==='spice'?SPICE:NOIRCEUR).find(x=>x[0]===Number(value));if(!level)continue;
+      if(key==='spice'){const peppers=node('div','pal-detail-peppers');for(let i=1;i<=5;i++){const s=node('span',i<=value?'on':'');s.innerHTML=ICONS.piment;peppers.append(s);}row.append(peppers);}
+      row.append(node('p','',key==='spice'?level[2]:level.slice(1).join(' · ')));
+    }
+    rows.append(row);
+  }
+  if(rows.childElementCount)root.append(heading('Ce qu’il me promet',ICONS.pages),rows);
 }

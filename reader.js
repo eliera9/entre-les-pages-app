@@ -1,7 +1,7 @@
 // Reopening a book must wait for its previous reader's pending writes.
 const readerAnnotationWriteQueues = new Map();
 
-function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,signal,refreshIcons,onBookmark}) {
+function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,describeRecapPosition,signal,refreshIcons,onBookmark}) {
   const config = {"colors":[["Rose poudré","#d1aab6"],["Rose boisé","#b77b8d"],["Lilas doux","#c4a7cb"],["Sauge","#a7ad94"],["Miel","#d8b578"],["Sable","#d1b49c"],["Vieux rose","#c58a9c"],["Framboise","#b65c7c"],["Lavande","#ab9acf"],["Prune","#8e6384"],["Bleu brume","#adc6d8"],["Bleu ardoise","#788fa9"],["Vert amande","#c4ceaa"],["Eucalyptus","#83aea0"],["Pêche","#efb9a4"],["Terracotta","#c78772"],["Vanille","#ebd7a4"],["Taupe","#aa968b"]],"tools":[["surligner","Surligner"],["souligner","Souligner"],["entourer-le-texte","Entourer le texte"],["symbole","Symbole"],["note-de-passage","Note de passage"],["note-de-page","Note de page"],["note-de-chapitre","Note de chapitre"],["marque-page","Marque-page"],["passage-favori","Passage favori"],["citation","Citation"],["etiquette-personnalisee","Étiquette personnalisée"]]};
   const preferences = {color:config.colors[0][1],strength:"light",shape:"rounded"};
   const one = selector => root.querySelector(selector);
@@ -11,7 +11,7 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,si
   const rail = one("[data-rail]");
   const views = all("[data-view]");
   const fiche = one("[data-fiche]");
-  const savedSection = one("[data-view=saved]");
+  const savedSection = one("[data-annotation-recap]");
   fiche.setAttribute("aria-controls",savedSection.id);
   const page = one("[data-page]");
   const ribbonOpen = one("[data-ribbon-open]");
@@ -31,15 +31,17 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,si
   let offsets = [0];
   let current = null;
   let state = {annotations:[],placement:[],bookmarked:false};
-  let savedFilter = "all";
+  let recapMetadata = {};
   let persisted = {};
   let writeQueue = readerAnnotationWriteQueues.get(book.id)?.promise || Promise.resolve();
   const toolLabels = new Map(config.tools);
   toolLabels.set("crochet-en-marge","Crochet");
+  toolLabels.set("repere-tampon","Repère");
   const bookmarkNoteTypes = new Set(["note-de-page","note-de-chapitre"]);
   const contextualTools = new Set(["note-de-passage","passage-favori","citation",...bookmarkNoteTypes]);
   const railTools = config.tools.filter(([slug]) => !contextualTools.has(slug) && slug !== "etiquette-personnalisee");
   railTools.push(["crochet-en-marge","Crochet"]);
+  railTools.push(["repere-tampon","Repère"]);
   const toolButtons = new Map();
   const symbols = [
     ["♡","J’ai adoré ce passage"],["☺","Ça m’a fait rire"],["!","Ça m’a surprise"],
@@ -128,6 +130,9 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,si
   let eraseMode = false;
   let deletionBusy = false;
   let deleteMessage = "";
+  const NOTICE_DELAY = 3000;
+  let shownNotice = "|0", noticeExpired = false, noticeTimer = 0;
+  signal.addEventListener("abort",() => clearTimeout(noticeTimer),{once:true});
   const undoStack = [];
   const bookmarkOverrides = new Map();
   let annotationGeometry = [];
@@ -173,10 +178,35 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,si
     return node;
   }
 
+  const toolbarShapes = {
+    surligner:"M3 16 2 21l5-1L17 10a1.4 1.4 0 0 0 0-2l-3-3a1.4 1.4 0 0 0-2 0L3 14Zm0-2 4 4m3-11 5 5",
+    souligner:"M3 9q3-2.8 6.2-.3t6.6.6M3 13q3-2.3 6.5 0t6 .6M3 18h15",
+    symbole:"M5.5 19v-4h3l1.5-2-1.4-2.6a3 3 0 1 1 4.8 0L12 13l1.5 2h3v4Z",
+    "marque-page":"M6 5h9v15l-4.5-3.4L6 20Z",
+    "entourer-le-texte":"M10.8 4h.1M6.9 5h.1M4.2 7.8h.1M3.2 11.5h.1M4.2 15.3h.1M7 18.2h.1M10.8 19.2h.1M14.5 18.2h.1M17.3 15.3h.1M18.4 11.5h.1M7 12.3q1.8-2.2 3.4-.6t3.6-1.4",
+    "crochet-en-marge":"M14 5H9q-2 0-2 2v10q0 2 2 2h5",
+    "repere-tampon":"M3.5 11.2V4.6a1.1 1.1 0 0 1 1.1-1.1h6.6l8.6 8.6a1.1 1.1 0 0 1 0 1.6l-6.5 6.5a1.1 1.1 0 0 1-1.6 0ZM7.8 7.8h.1",
+    corbeille:"M4.5 8h12m-10.8 0 1 12h8l1-12M8 8V5h5v3m-4 3.3v5.4m3-5.4v5.4"
+  };
+  function toolbarArt(id) {
+    const shape = toolbarShapes[id];
+    if (!shape) return art(id);
+    const icon = vector("svg",{class:"reader-toolbar-icon",viewBox:"0 0 24 24",width:20,height:20,fill:"none",
+      stroke:"currentColor","stroke-width":1.35,"stroke-linecap":"round","stroke-linejoin":"round",
+      "aria-hidden":"true",focusable:"false"});
+    icon.append(vector("path",{d:shape}));
+    icon.append(vector("path",{d:"M20 2.5l.7 1.7 1.8.7-1.8.7-.7 1.7-.7-1.7-1.8-.7 1.8-.7Z","stroke-width":.85}));
+    icon.append(vector("circle",{cx:22,cy:9,r:.65,fill:"currentColor",stroke:"none"}));
+    return icon;
+  }
+
   function syncChrome() {
-    fiche.setAttribute("aria-expanded",String(!sheet.hidden && view === "saved"));
+    fiche.setAttribute("aria-expanded",String(recap.isOpen()));
     for (const [id] of panelViews) {
-      toolButtons.get(id)?.setAttribute("aria-expanded",String(!sheet.hidden && view !== "saved" && tool === id));
+      const control = toolButtons.get(id);
+      const inOptions = id === "symbole" && configuring === id;
+      control?.setAttribute("aria-expanded",String(inOptions || (!sheet.hidden && tool === id)));
+      if (id === "symbole") control?.setAttribute("aria-controls",inOptions ? options.id : sheet.id);
     }
   }
 
@@ -187,7 +217,7 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,si
     item.setAttribute("data-tooltip",label);
     item.setAttribute("data-tooltip-placement","left");
     item.tabIndex = index === 0 ? 0 : -1;
-    item.append(art(slug));
+    item.append(toolbarArt(slug));
     if (textTools.has(slug) || slug === "marque-page") item.setAttribute("aria-pressed","false");
     if (panelViews.has(slug)) {
       item.setAttribute("aria-controls",sheet.id);
@@ -228,6 +258,7 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,si
   let repereType = "";
   let repereChoice = "";
   let matchingReperes = [];
+  let pickedRepere = false;
   const repereSymbols = {
     personnage:"♙",decor:"map-pin",indice:"⌕",objet:"key-round",
     evenement:"✧",relation:"♡",autre:"etiquette-personnalisee"
@@ -252,6 +283,11 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,si
   const replacement = one("[data-pin-replace]");
   const pinChoices = one("[data-pin-choices]");
   const pinStatus = one("[data-pin-status]");
+  const contourPreview = one("[data-contour-preview]");
+  const trashHelp = one("[data-trash-help]");
+  const symbolView = one('[data-view="symbol"]');
+  const symbolHome = symbolView.previousElementSibling;
+  let shortSymbolTab = null;
   const bookmarkNotes = one("[data-bookmark-notes]");
   const bookmarkNoteButtons = all("[data-bookmark-note]");
   const pinned = document.createElement("div");
@@ -270,9 +306,9 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,si
   deleteTool.setAttribute("data-tooltip-placement","left");
   deleteTool.setAttribute("aria-pressed","false");
   deleteTool.tabIndex = -1;
-  const trashIcon = vector("svg",{viewBox:"0 0 24 24",width:17,height:17,fill:"none",stroke:"currentColor","stroke-width":1.4,"stroke-linecap":"round","stroke-linejoin":"round","aria-hidden":"true",focusable:"false"});
-  trashIcon.append(vector("path",{d:"M3 6h18M9 6V4h6v2M5 6l1 14h12l1-14M10 10v6M14 10v6"}));
-  deleteTool.append(trashIcon);
+  deleteTool.append(toolbarArt("corbeille"));
+  deleteTool.setAttribute("aria-controls",options.id);
+  deleteTool.setAttribute("aria-expanded","false");
   railFooter.append(deleteTool);
   rail.append(railFooter);
   const annotationDrawing = vector("svg",{class:"annotation-drawing","data-annotation-drawing":"","aria-hidden":"true",focusable:"false"});
@@ -299,6 +335,12 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,si
     deleteStatus.append(message,undo);
     readingColumn.insertBefore(deleteStatus,one(".reader-progress"));
   }
+  const deleteTimer = deleteStatus.querySelector(".delete-timer") || document.createElement("span");
+  if (!deleteTimer.isConnected) {
+    deleteTimer.className = "delete-timer";
+    deleteTimer.setAttribute("aria-hidden","true");
+    deleteStatus.append(deleteTimer);
+  }
   const undoButton = deleteStatus.querySelector("[data-delete-undo]");
   const undoMessage = deleteStatus.querySelector("[data-delete-message]");
   let profile = {};
@@ -313,12 +355,14 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,si
   let lastBracket = null;
   let underlineLine = "simple";
   const underlineStyles = one("[data-underline-styles]");
+  const bracketPreview = one("[data-bracket-preview]");
   const lineChoices = all("[data-line]");
   const underlineDefault = () => app.dataset.theme === "dark" ? "#c4a7cb" : "#b77b8d";
   const startingOrder = [...new Set([...pinnedIds,...toolButtons.keys()])];
   const useCount = new Map();
   let ranked = startingOrder.slice();
   let configuring = null;
+  let optionsTrigger = null;
   let optionsY = 4;
   let hold = null;
   let holdTimer;
@@ -362,6 +406,8 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,si
     highlightColors.setAttribute("aria-label",isUnderline ? "Couleurs du soulignement" : isBracket ? "Couleurs du crochet" : "Couleurs de surlignage");
     colorName.textContent = name;
     underlineStyles.hidden = !isUnderline;
+    bracketPreview.hidden = !isBracket;
+    if (isBracket) bracketPreview.style.setProperty("--preview-ink",color);
     if (isUnderline) {
       underlineStyles.style.setProperty("--line-color",color);
       for (const choice of lineChoices) choice.setAttribute("aria-pressed",String(choice.dataset.line === underlineLine));
@@ -399,14 +445,16 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,si
 
   function openOptions(id,trigger,focus = true) {
     if (deletionBusy) return;
-    setEraseMode(false);
+    const isTrash = id === "corbeille";
+    closeOptions();
+    if (!isTrash) setEraseMode(false);
     selectedRange = currentSelection() || selectedRange;
     closeRibbonNotes();
     closeLinkMenu();
     if (!sheet.hidden) showSheet(false);
     setPending(null);
-    if (configuring) toolButtons.get(configuring).removeAttribute("data-options-open");
     configuring = id;
+    optionsTrigger = trigger;
     options.dataset.menuTool = id;
     const bounds = layout.getBoundingClientRect();
     optionsY = trigger.getBoundingClientRect().top - bounds.top;
@@ -416,8 +464,14 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,si
     pinStatus.textContent = "";
     layout.setAttribute("data-pin-open","");
     trigger.setAttribute("data-options-open","");
-    one("[data-pin-title]").textContent = toolLabels.get(id);
-    one("[data-pin-heading-icon]").replaceChildren(art(id));
+    const title = isTrash ? "Corbeille" : toolLabels.get(id);
+    options.setAttribute("aria-label",isTrash ? "Aide sur la corbeille" : "Options · " + title);
+    one("[data-pin-title]").textContent = title;
+    one("[data-pin-heading-icon]").replaceChildren(toolbarArt(id));
+    pinToggle.hidden = isTrash;
+    trashHelp.hidden = !isTrash;
+    if (isTrash) deleteTool.setAttribute("aria-expanded","true");
+    contourPreview.hidden = id !== "entourer-le-texte";
     bookmarkNotes.hidden = id !== "marque-page";
     for (const control of bookmarkNoteButtons) control.hidden = control.dataset.bookmarkNote === "note-de-chapitre" && !current?.chapter;
     if (!bookmarkNotes.hidden) {
@@ -428,19 +482,43 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,si
         control.setAttribute("aria-label",hasNote ? name + " · Modifier" : name);
       }
     }
-    updatePin();
+    if (!isTrash) updatePin();
+    if (id === "symbole") {
+      shortSymbolTab = symbolTabs.find(tab => tab.getAttribute("aria-selected") === "true");
+      pinClose.closest("header").after(symbolView);
+      symbolView.hidden = false;
+      selectSymbolTab(symbolTabs[0]);
+      syncChrome();
+    }
     refreshHighlightSettings();
     positionOptions();
-    if (focus) pinToggle.focus({preventScroll:true});
+    if (!highlightSettings.hidden) {
+      const selected = highlightColors.querySelector('[aria-pressed="true"]')?.getBoundingClientRect();
+      const track = highlightColors.getBoundingClientRect();
+      if (selected && selected.left < track.left) highlightColors.scrollLeft += selected.left - track.left;
+      else if (selected && selected.right > track.right) highlightColors.scrollLeft += selected.right - track.right;
+    }
+    if (focus) (isTrash ? pinClose : pinToggle).focus({preventScroll:true});
   }
 
   function closeOptions(focus = false) {
     if (options.hidden) return;
-    const trigger = toolButtons.get(configuring);
+    const trigger = optionsTrigger;
     trigger?.removeAttribute("data-options-open");
     options.hidden = true;
     layout.removeAttribute("data-pin-open");
+    const previousTool = configuring;
     configuring = null;
+    optionsTrigger = null;
+    if (previousTool === "corbeille") deleteTool.setAttribute("aria-expanded","false");
+    if (previousTool === "symbole") {
+      symbolView.hidden = true;
+      meaning.hidden = true;
+      symbolHome.after(symbolView);
+      if (shortSymbolTab) selectSymbolTab(shortSymbolTab);
+      shortSymbolTab = null;
+      syncChrome();
+    }
     if (focus) trigger?.focus({preventScroll:true});
   }
 
@@ -537,8 +615,8 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,si
     hold = null;
   }
   rail.addEventListener("pointerdown",event => {
-    const trigger = event.target.closest("[data-tool]");
-    if (!trigger || event.button !== 0 || event.isPrimary === false) return;
+    const trigger = event.target.closest("[data-tool],[data-delete-tool]");
+    if (!current || !trigger || event.button !== 0 || event.isPrimary === false) return;
     cancelHold();
     suppressedClick = -Infinity;
     hold = {id:event.pointerId,x:event.clientX,y:event.clientY};
@@ -546,7 +624,7 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,si
       if (!hold || root.hidden) return;
       if (event.target !== trigger && !trigger.contains(event.target)) return;
       suppressedClick = performance.now() + 800;
-      openOptions(trigger.dataset.tool,trigger);
+      openOptions(trigger.dataset.tool || "corbeille",trigger);
     },475);
   });
   rail.addEventListener("pointermove",event => {
@@ -561,11 +639,11 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,si
     }
   },true);
   rail.addEventListener("contextmenu",event => {
-    const trigger = event.target.closest("[data-tool]");
+    const trigger = event.target.closest("[data-tool],[data-delete-tool]");
     if (!trigger) return;
     event.preventDefault();
-    if (event.pointerType === "touch" || performance.now() < suppressedClick) return;
-    openOptions(trigger.dataset.tool,trigger);
+    if (!current || event.pointerType === "touch" || performance.now() < suppressedClick) return;
+    openOptions(trigger.dataset.tool || "corbeille",trigger);
   });
 
   options.addEventListener("pointerdown",() => { selectedRange = currentSelection() || selectedRange; });
@@ -585,9 +663,8 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,si
       return;
     }
     if (event.key === "ContextMenu" || (event.key === "F10" && event.shiftKey)) {
-      if (!current.dataset.tool) return;
       event.preventDefault();
-      openOptions(current.dataset.tool,current);
+      openOptions(current.dataset.tool || "corbeille",current);
       return;
     }
     const list = [...rail.querySelectorAll("[data-tool],[data-delete-tool]")];
@@ -655,7 +732,7 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,si
     if (slug === "note-de-chapitre") {
       const key = current.chapter.key;
       const note = {kind:"note",slug,text,id:bookmarkNoteFor(slug)?.id || newId()};
-      persisted[key] = {...persisted[key],note,label:current.chapter.label,position:current.chapter.position,offset:current.chapter.offset || 0,documentRevision:book.documentRevision || ""};
+      persisted[key] = {...persisted[key],note,label:current.chapter.label,position:current.chapter.position,chapterKey:current.chapter.key,offset:current.chapter.offset || 0,documentRevision:book.documentRevision || ""};
       enqueue({readerAnnotations:{[key]:persisted[key]}});
     } else {
       const existing = bookmarkNoteFor(slug);
@@ -714,6 +791,10 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,si
   }
 
   function positionSymbolPanel() {
+    if (configuring === "symbole") {
+      positionOptions();
+      return;
+    }
     if (sheet.hidden || view !== "symbol") return;
     const bounds = layout.getBoundingClientRect();
     const anchor = toolButtons.get("symbole").getBoundingClientRect();
@@ -744,8 +825,7 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,si
     const restoreFocus = !open && sheet.contains(document.activeElement);
     sheet.hidden = !open;
     if (!open) {
-      const target = view === "saved" ? fiche :
-        toolButtons.get(bookmarkNoteTypes.has(tool) ? "marque-page" : tool);
+      const target = toolButtons.get(bookmarkNoteTypes.has(tool) ? "marque-page" : tool);
       setView("reading");
       if (restoreFocus) target?.focus({preventScroll:true});
     } else syncChrome();
@@ -756,7 +836,7 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,si
     setEraseMode(false);
     closeRibbonNotes();
     closeLinkMenu();
-    if (!sheet.hidden && view !== "saved" && tool === slug && panelViews.has(slug)) {
+    if (!sheet.hidden && tool === slug && panelViews.has(slug)) {
       showSheet(false);
       return;
     }
@@ -772,6 +852,13 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,si
     }
     if (!sheet.hidden) showSheet(false);
     if (view !== "reading") setView("reading");
+    if (slug !== "repere-tampon" && !stampPanel.hidden) closeStamp();
+    if (slug === "repere-tampon") {
+      setPending(null);
+      if (!stampPanel.hidden) { closeStamp(); announce("Tampon rangé."); }
+      else openStamp();
+      return;
+    }
     if (slug === "marque-page") {
       setPending(null);
       const key = bookmarkKey();
@@ -862,24 +949,28 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,si
 
   function positionLinkMenu() {
     if (!linkHighlight || root.hidden) return;
-    const anchors = [...reading.querySelectorAll('[data-linked-marks~="' + linkHighlight.id + '"]')];
-    const rects = anchors.flatMap(anchor => [...anchor.getClientRects()]);
-    const anchor = rects.at(-1);
-    if (!anchor) return;
     const area = readingColumn.getBoundingClientRect();
+    const visible = rect => rect.width > 0 && rect.right > area.left && rect.left < area.right;
+    const anchors = [...reading.querySelectorAll('[data-linked-marks~="' + linkHighlight.id + '"]')];
+    const rects = anchors.flatMap(anchor => [...anchor.getClientRects()]).filter(visible);
+    if (!rects.length) return;
     const frame = layout.getBoundingClientRect();
     const {width,height} = linkMenu.getBoundingClientRect();
+    // Le menu ne modifie jamais la mise en page : il se place sous le passage, ou au-dessus s'il manque de place.
+    const below = rects.at(-1), above = rects[0];
+    const footer = root.querySelector("[data-reader-chrome]:not([hidden])")?.getBoundingClientRect();
+    const limit = Math.min(area.bottom,footer?.height ? footer.top : Infinity) - 6;
+    const flip = below.bottom + 6 + height > limit && above.top - 6 - height >= area.top;
+    const anchor = flip ? above : below;
     const middle = (anchor.left + anchor.right) / 2;
     const gutter = marginReperes.hidden ? 0 : marginReperes.getBoundingClientRect().width;
-    const x = Math.min(area.right - width - 5,Math.max(area.left + gutter + 5,middle - width / 2));
+    const x = Math.max(frame.left + 4,Math.min(area.right - width - 5,Math.max(area.left + gutter + 5,middle - width / 2)));
     const tip = Math.max(8,Math.min(middle - x - 4,width - 15));
+    linkMenu.toggleAttribute("data-above",flip);
     linkMenu.style.setProperty("--link-x",x - frame.left + "px");
-    const y = anchor.bottom - frame.top + 6;
-    linkMenu.style.setProperty("--link-y",y + "px");
+    const y = flip ? anchor.top - frame.top - 6 - height : Math.min(anchor.bottom - frame.top + 6,limit - frame.top - height);
+    linkMenu.style.setProperty("--link-y",Math.max(0,y) + "px");
     linkMenu.style.setProperty("--link-tip",tip + "px");
-    const reserved = Number.parseFloat(layout.style.getPropertyValue("--link-room")) || 0;
-    const needed = Math.max(0,Math.ceil(y + height + 5 - frame.height + reserved));
-    layout.style.setProperty("--link-room",needed + "px");
   }
 
   const linkActions = [
@@ -920,7 +1011,6 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,si
     collapseLinkEntry();
     linkMenu.hidden = true;
     linkHighlight = null;
-    layout.style.removeProperty("--link-room");
   }
 
   function repereKey(value) {
@@ -953,11 +1043,11 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,si
     const {type,custom,choice} = readRepereForm();
     if (!type) return "type";
     if (type === "autre" && !custom) return "custom";
-    return choice === "new" ? "name" : "choice";
+    return "choice";
   }
 
   function repereField() {
-    if (repereStep === "name") return repereName;
+    if (repereStep === "name" || repereStep === "choice") return repereName;
     if (repereStep === "custom") return repereCustom;
     return repereTrigger;
   }
@@ -989,7 +1079,7 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,si
     const caption = choosingType ? "Type de repère" : "Choisir un repère";
     const selected = choosingType ? repereType : repereChoice;
     let name = "";
-    for (const option of repereOptions.children) {
+    for (const option of repereOptions.querySelectorAll("[data-repere-value]")) {
       const isSelected = option.dataset.repereValue === selected;
       option.setAttribute("aria-pressed",String(isSelected));
       option.querySelector(".entry-check").hidden = !isSelected;
@@ -1001,12 +1091,17 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,si
 
   function updateReperePicker() {
     const choosingType = repereStep === "type";
-    const options = choosingType ? [...repereLabels] :
-      [...matchingReperes.map(repere => [repere.id,repere.name,repere.symbol]),["new","Créer un repère…"]];
+    const query = repereName.value.trim();
+    const found = matchingReperes.filter(repere => !query || repereKey(repere.name).includes(repereKey(query)));
+    const exact = matchingReperes.some(repere => repereKey(repere.name) === repereKey(query));
+    const options = choosingType ? [...repereLabels].map(([value,label]) => [value,label === "Autre type…" ? "Autre" : label,repereSymbols[value]]) :
+      [...found.map(repere => [repere.id,repere.name,repere.symbol]),...(query && !exact ? [["new","Créer « " + query + " »"]] : [])];
     repereOptions.setAttribute("aria-label",choosingType ? "Types de repère" : "Repères du livre");
+    repereOptions.dataset.layout = choosingType ? "grid" : "chips";
     repereOptions.replaceChildren(...options.map(([value,label,symbol]) => {
       const option = button("","repere-option");
       option.dataset.repereValue = value;
+      if (value === "new" && !choosingType) option.dataset.create = "";
       const check = span("entry-check");
       check.setAttribute("aria-hidden","true");
       const title = span("repere-option-label",label);
@@ -1021,23 +1116,38 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,si
           setRepereStep(stepAfterType(),true);
         } else {
           repereChoice = value;
-          if (value === "new") setRepereStep("name",true);
-          else showRepereSelection();
+          rememberLinkDraft();
+          pickedRepere = true;
+          linkEntry.requestSubmit();
+          return;
         }
         rememberLinkDraft();
       });
       return option;
     }));
+    if (!choosingType && !options.length) {
+      const empty = span("repere-empty",matchingReperes.length ? "Aucun repère à ce nom." : "Tape un nom pour créer ton premier repère de ce type.");
+      repereOptions.append(empty);
+    }
     showRepereSelection();
-    if (!choosingType) paintRepereEmblems();
+    paintRepereEmblems();
   }
 
   function setRepereStep(step,focus = false) {
     repereStep = step;
-    setRepereOptionsOpen(false);
+    // Variante A + recherche (choix d'Eli) : les types en icônes, puis « Chercher ou ajouter… » au-dessus des repères du type.
     reperePicker.hidden = step !== "type" && step !== "choice";
+    reperePicker.dataset.step = step;
+    repereTrigger.hidden = true;
+    setRepereOptionsOpen(!reperePicker.hidden);
     repereCustom.hidden = step !== "custom";
-    repereName.hidden = step !== "name";
+    repereName.hidden = step !== "name" && step !== "choice";
+    if (step === "choice") {
+      repereName.placeholder = "Chercher ou ajouter…";
+      repereName.setAttribute("aria-label","Chercher ou ajouter : " + (repereLabels.get(repereType) || "repère").toLocaleLowerCase("fr"));
+      reperePicker.before(repereName);
+    }
+    linkMenu.toggleAttribute("data-repere-wide",step === "type" || step === "choice");
     if (!reperePicker.hidden) updateReperePicker();
     linkBack.setAttribute("aria-label",step === "type" ? "Retour aux quatre actions" : "Revenir au choix précédent");
     if (focus) repereField().focus({preventScroll:true});
@@ -1070,6 +1180,8 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,si
       } else if (repereStep === "custom") {
         mode = "next";
         linkSave.disabled = !custom;
+      } else if (repereStep === "choice") {
+        linkSave.disabled = !ready || !(name || findRepere(choice));
       } else {
         linkSave.disabled = !ready || !(repereStep === "name" ? name : findRepere(choice));
       }
@@ -1123,7 +1235,10 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,si
   }
 
   inlineNote.addEventListener("input",rememberLinkDraft);
-  repereName.addEventListener("input",rememberLinkDraft);
+  repereName.addEventListener("input",() => {
+    if (repereStep === "choice") { repereChoice = ""; updateReperePicker(); }
+    rememberLinkDraft();
+  });
   repereCustom.addEventListener("input",() => {
     renderRepereChoices();
     rememberLinkDraft();
@@ -1161,6 +1276,7 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,si
   linkBack.addEventListener("click",() => {
     if (!activeLinkEntry) return;
     if (activeLinkEntry.kind === "tag" && repereStep !== "type") {
+      repereName.value = "";
       if (repereStep === "name" && matchingReperes.length) {
         repereChoice = "";
         setRepereStep("choice",true);
@@ -1192,6 +1308,13 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,si
     let text = inlineNote.value.trim();
     let repereId;
     if (kind === "tag") {
+      if (repereStep === "choice" && !pickedRepere) {
+        const query = repereName.value.trim();
+        const match = matchingReperes.find(item => repereKey(item.name) === repereKey(query)) ||
+          (query ? matchingReperes.find(item => repereKey(item.name).includes(repereKey(query))) : null);
+        repereChoice = match ? match.id : query ? "new" : repereChoice;
+      }
+      pickedRepere = false;
       const {type,custom,choice,name} = readRepereForm();
       let repere = findRepere(choice);
       if (choice === "new") {
@@ -1238,7 +1361,7 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,si
     closeLinkMenu();
     renderText();
     renderFooter();
-    if (!sheet.hidden && view === "saved") renderSaved();
+    if (recap.isOpen()) recap.render();
     announce(kind === "citation" ? "Citation associée." : "Passage favori associé.");
   }
 
@@ -1271,8 +1394,148 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,si
     else showLinkMenu(highlight);
   });
 
+  // Tampon à repère (variante C choisie par Eli) : un repère choisi une fois, posé sur chaque passage sélectionné.
+  let stampRepere = null;
+  const passageMarkKinds = new Set(["highlight","underline","circle","bracket"]);
+  const stampPanel = document.createElement("div");
+  stampPanel.className = "stamp-panel";
+  stampPanel.dataset.stampPanel = "";
+  stampPanel.setAttribute("role","dialog");
+  stampPanel.setAttribute("aria-label","Tampon à repère");
+  stampPanel.hidden = true;
+  layout.append(stampPanel);
+
+  function placeStamp(active) {
+    const frame = layout.getBoundingClientRect();
+    stampPanel.toggleAttribute("data-active",active);
+    if (active) { stampPanel.style.top = ""; return; }
+    const nav = root.closest("[data-reader-surface]")?.querySelector(".commandes-lecture") || document.querySelector(".commandes-lecture");
+    const bottom = nav?.getBoundingClientRect().bottom ?? frame.top;
+    stampPanel.style.top = Math.max(8,bottom - frame.top + 6) + "px";
+  }
+
+  function stampPassage(operation,range) {
+    const repere = findRepere(operation.stamp);
+    if (!repere) return;
+    let mark = state.annotations.find(item => passageMarkKinds.has(item.kind) && item.range?.start === range.start && item.range?.end === range.end);
+    if (!mark) {
+      mark = {kind:"highlight",owner:"surligner",color:lastHighlight,range,id:newId()};
+      state.annotations.push(mark);
+    }
+    const already = state.annotations.some(item => item.kind === "tag" && item.repereId === repere.id &&
+      (item.highlightId === mark.id || (item.range?.start === range.start && item.range?.end === range.end)));
+    if (!already) {
+      state.annotations.push({id:newId(),kind:"tag",slug:"etiquette-personnalisee",text:repere.name,range,highlightId:mark.id,repereId:repere.id});
+      recordUse("repere-tampon");
+    }
+    persistPage({readerReperes:{[repere.id]:repere}});
+    clearSelection();
+    renderText();
+    renderFooter();
+    renderPageAnnotations();
+    if (recap.isOpen()) recap.render();
+    announce(already ? "« " + repere.name + " » est déjà sur ce passage." : "« " + repere.name + " » posé. Sélectionne un autre passage ou touche Terminer.");
+  }
+
+  function closeStamp() {
+    stampRepere = null;
+    stampPanel.hidden = true;
+    stampPanel.replaceChildren();
+    toolButtons.get("repere-tampon")?.setAttribute("aria-pressed","false");
+    if (pending?.stamp) setPending(null);
+  }
+
+  function armStamp(repere) {
+    stampRepere = repere;
+    const bar = document.createElement("div");
+    bar.className = "stamp-active";
+    const chip = button("","stamp-chip stamp-chip-on");
+    chip.append(repereEmblem(repere.symbol),span("",repere.name));
+    chip.setAttribute("aria-label","Changer de repère · " + repere.name);
+    chip.addEventListener("click",() => openStamp(true));
+    const hint = span("stamp-hint","Sélectionne les passages");
+    const done = button("Terminer","stamp-done");
+    done.addEventListener("click",() => { closeStamp(); announce("Tampon rangé."); });
+    bar.append(chip,hint,done);
+    stampPanel.replaceChildren(bar);
+    stampPanel.hidden = false;
+    placeStamp(true);
+    paintRepereEmblems();
+    setPending({kind:"highlight",owner:"repere-tampon",color:lastHighlight,stamp:repere.id});
+    assist.hidden = true;
+    toolButtons.get("repere-tampon")?.setAttribute("aria-pressed","true");
+    announce("Tampon « " + repere.name + " » actif. Sélectionne les passages à marquer.");
+  }
+
+  function openStamp(changing = false) {
+    if (!changing) closeStamp();
+    const box = document.createElement("div");
+    box.className = "stamp-choose";
+    const title = span("stamp-title","Quel repère poser ?");
+    const search = document.createElement("input");
+    search.type = "text";
+    search.className = "stamp-search";
+    search.placeholder = "Chercher ou ajouter…";
+    search.setAttribute("aria-label","Chercher ou ajouter un repère");
+    const list = document.createElement("div");
+    list.className = "stamp-list";
+    const close = button("","stamp-close");
+    close.setAttribute("aria-label","Fermer le tampon");
+    close.append(span("chevron right"));
+    close.addEventListener("click",() => { if (stampRepere) armStamp(stampRepere); else closeStamp(); });
+    function draw() {
+      const query = search.value.trim();
+      const found = repereCatalog.filter(item => !query || repereKey(item.name).includes(repereKey(query)));
+      list.replaceChildren(...found.map(item => {
+        const chip = button("","stamp-chip");
+        chip.append(repereEmblem(item.symbol),span("",item.name));
+        chip.setAttribute("aria-label",(item.custom || repereLabels.get(item.type) || "Repère") + " · " + item.name);
+        chip.addEventListener("click",() => armStamp(item));
+        return chip;
+      }));
+      if (query && !repereCatalog.some(item => repereKey(item.name) === repereKey(query))) {
+        const create = document.createElement("div");
+        create.className = "stamp-create";
+        create.append(span("stamp-create-label","Créer « " + query + " » comme :"));
+        for (const [type,label] of repereLabels) {
+          if (type === "autre") continue;
+          const choice = button("","stamp-chip");
+          choice.append(repereEmblem(repereSymbols[type]),span("",label));
+          choice.addEventListener("click",() => {
+            let repere = reperesForType(type,"").find(item => repereKey(item.name) === repereKey(query));
+            if (!repere) {
+              repere = {id:newId(),type,custom:"",name:query,symbol:repereSymbols[type]};
+              repereCatalog.push(repere);
+              persistPage({readerReperes:{[repere.id]:repere}});
+            }
+            armStamp(repere);
+          });
+          create.append(choice);
+        }
+        list.append(create);
+      } else if (!found.length) list.append(span("repere-empty","Tape un nom pour créer ton premier repère."));
+      paintRepereEmblems();
+    }
+    search.addEventListener("input",draw);
+    search.addEventListener("keydown",event => {
+      if (event.key === "Enter") { event.preventDefault(); list.querySelector(".stamp-chip")?.click(); }
+      if (event.key === "Escape") { event.preventDefault(); close.click(); }
+    });
+    const head = document.createElement("div");
+    head.className = "stamp-head";
+    head.append(title,close);
+    box.append(head,search,list);
+    stampPanel.replaceChildren(box);
+    stampPanel.hidden = false;
+    placeStamp(false);
+    toolButtons.get("repere-tampon")?.setAttribute("aria-pressed","true");
+    draw();
+    search.focus({preventScroll:true});
+  }
+
   function applyTextMark(operation,range) {
     if (deletionBusy || eraseMode) return;
+    if (operation.stamp) { stampPassage(operation,range); return; }
     let mark = annotationAt(operation.kind,range);
     const changed = !mark || mark.color !== operation.color || mark.line !== operation.line;
     if (mark) {
@@ -1322,13 +1585,13 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,si
   fiche.addEventListener("click",() => {
     setEraseMode(false);
     if (!options.hidden) closeOptions();
-    if (!sheet.hidden && view === "saved") {
-      showSheet(false);
-      return;
-    }
-    setView("saved");
-    renderSaved();
-    showSheet(true);
+    if (!current) return;
+    closeRibbonNotes();
+    closeLinkMenu();
+    showSheet(false);
+    clearSelection();
+    recap.open();
+    syncChrome();
   });
   for (const back of all("[data-back]")) back.addEventListener("click",() => {
     showSheet(false);
@@ -1356,7 +1619,7 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,si
   function showMeaning(glyph) {
     const label = symbolNames.get(glyph);
     announce(label);
-    if (!sheet.hidden && view === "symbol") {
+    if (configuring === "symbole" || (!sheet.hidden && view === "symbol")) {
       meaning.textContent = label;
       meaning.hidden = false;
       positionSymbolPanel();
@@ -1403,7 +1666,7 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,si
     renderText();
     if (!origin) {
       recordUse("symbole");
-      if (view === "symbol") {
+      if (view === "symbol" || configuring === "symbole") {
         meaning.hidden = true;
         positionSymbolPanel();
       }
@@ -1586,15 +1849,33 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,si
       marker.style.top = placed + "px";
       nextTop = placed + Math.max(marker.getBoundingClientRect().height,44) + 3;
     }
-    const reserved = parseFloat(page.style.getPropertyValue("--repere-margin-room")) || 0;
-    const needed = Math.max(0,Math.ceil(nextTop + 5 - bounds.height + reserved));
-    page.style.setProperty("--repere-margin-room",needed + "px");
+  }
+
+  // Quand la marge apparaît ou disparaît, la page reste sur le passage en cours d'annotation.
+  let passageFrame = 0;
+  function keepPassageInView(preferred) {
+    const start = preferred ?? (linkHighlight || activeTag)?.range?.start ?? selectedRange?.start;
+    const position = current?.position;
+    if (start == null || position == null) return;
+    cancelAnimationFrame(passageFrame);
+    passageFrame = requestAnimationFrame(() => requestAnimationFrame(() => {
+      if (!signal.aborted && current?.position === position) Promise.resolve(navigate(position,start)).catch(() => {});
+    }));
   }
 
   function renderMarginReperes() {
-    const markers = state.annotations.filter(onLeaf).filter(item => item.kind === "tag" && item.range && item.repereId)
+    const inMargin = item => item.kind === "tag" && item.range && item.repereId;
+    const markers = state.annotations.filter(onLeaf).filter(inMargin)
       .map(item => ({item,repere:findRepere(item.repereId)})).filter(({repere}) => repere);
-    page.toggleAttribute("data-with-margin-reperes",Boolean(markers.length));
+    // La marge des repères est réservée pour tout le livre : la largeur du texte ne change pas d'une page à l'autre.
+    const bookHasMargin = state.annotations.some(inMargin) ||
+      Object.entries(persisted).some(([key,entry]) => key !== current?.key && entry?.annotations?.some(inMargin));
+    if (page.hasAttribute("data-with-margin-reperes") !== bookHasMargin) {
+      const width = reading.getBoundingClientRect().width;
+      page.toggleAttribute("data-with-margin-reperes",bookHasMargin);
+      const recent = [...state.annotations].reverse().find(inMargin);
+      if (current && Math.abs(reading.getBoundingClientRect().width - width) > 1) keepPassageInView(recent?.range?.start);
+    }
     marginReperes.hidden = !markers.length;
     marginReperes.replaceChildren(...markers.map(({item,repere}) => {
       const marker = button("","margin-repere");
@@ -1615,7 +1896,6 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,si
       });
       return marker;
     }));
-    page.style.removeProperty("--repere-margin-room");
     if (markers.length) paintRepereEmblems();
     positionMarginReperes();
   }
@@ -1635,8 +1915,12 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,si
     if (!current) return;
     ensureAnnotationIds(state);
     persisted[current.key] = {
-      ...persisted[current.key],position:current.position,label:current.label,
-      annotations:state.annotations.map(item => item.range ? {...item,quote:quoteFor(item.range)} : {...item}),
+      ...persisted[current.key],position:current.position,label:current.label,chapterLabel:current.chapter?.label,chapterKey:current.chapter?.key,
+      annotations:state.annotations.map(item => {
+        item.chapterLabel ??= current.chapter?.label;
+        item.chapterKey ??= current.chapter?.key;
+        return item.range ? {...item,quote:quoteFor(item.range)} : {...item};
+      }),
       placement:state.placement.map(item => ({...item})),documentRevision:book.documentRevision || ""
     };
   }
@@ -1807,9 +2091,33 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,si
     root.dataset.hasUndo = String(Boolean(undoStack.length));
     deleteTool.setAttribute("aria-pressed",String(eraseMode));
     deleteTool.setAttribute("aria-label",eraseMode ? "Quitter la suppression d’annotations" : "Supprimer une annotation");
-    deleteStatus.hidden = !current || (!eraseMode && !undoStack.length && !deleteMessage);
+    // La pastille « supprimé · Annuler » s'efface seule après quelques secondes ; une nouvelle suppression la rouvre.
+    const notice = deleteMessage + "|" + undoStack.length;
+    if (notice !== shownNotice) {
+      shownNotice = notice;
+      noticeExpired = false;
+      clearTimeout(noticeTimer);
+      noticeTimer = 0;
+    }
+    if (deleteMessage && !deletionBusy && !noticeTimer) {
+      // Variante A choisie par Eli : la pastille reste 3 s, un trait fin montre le temps restant.
+      deleteStatus.removeAttribute("data-counting");
+      void deleteTimer.offsetWidth;
+      deleteStatus.style.setProperty("--countdown",NOTICE_DELAY + "ms");
+      deleteStatus.setAttribute("data-counting","");
+      noticeTimer = setTimeout(() => {
+        noticeExpired = true;
+        deleteMessage = "";
+        shownNotice = "|" + undoStack.length;
+        deleteStatus.removeAttribute("data-counting");
+        if (!signal.aborted) renderDeletionChrome();
+      },NOTICE_DELAY);
+    }
+    if (!deleteMessage) deleteStatus.removeAttribute("data-counting");
+    const quiet = noticeExpired && !deleteMessage;
+    deleteStatus.hidden = !current || (eraseMode ? false : quiet || (!undoStack.length && !deleteMessage));
     undoMessage.textContent = deleteMessage || (eraseMode ? "Touche l’annotation à supprimer." : "");
-    undoButton.hidden = !undoStack.length;
+    undoButton.hidden = !undoStack.length || (quiet && !eraseMode);
     undoButton.disabled = deletionBusy;
     undoButton.setAttribute("aria-label",undoStack.length ? "Annuler la suppression · " + undoStack.at(-1).label : "Annuler la suppression");
     deleteTargets.hidden = !eraseMode;
@@ -1854,7 +2162,10 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,si
       control.style.top = Math.max(0,rect.top - pageBounds.top - Math.max(0,44 - rect.height) / 2) + "px";
       control.style.width = Math.max(44,Math.min(rect.width,pageBounds.width)) + "px";
       control.style.height = Math.max(44,Math.min(rect.height,80)) + "px";
-      control.addEventListener("click",() => removeAnnotation(entry,true));
+      control.addEventListener("click",() => {
+        const rect = control.getBoundingClientRect();
+        chooseDeletion(rect.left + rect.width / 2,rect.top + rect.height / 2,entry,true);
+      });
       deleteTargets.append(control);
       if (focused === control.dataset.deleteTarget) control.focus({preventScroll:true});
     }
@@ -1914,7 +2225,7 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,si
       renderText();
       renderFooter();
       renderPageAnnotations();
-      if (!sheet.hidden && view === "saved") renderSaved();
+      if (recap.isOpen()) recap.render();
     }
     renderDeletionChrome();
   }
@@ -1949,6 +2260,46 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,si
     if (keyboard) (saved ? undoButton : deleteTool).focus({preventScroll:true});
   }
 
+  function applyOperation(operation,restore) {
+    if (operation.type !== "group") return changeDeletedAnnotation(operation,restore);
+    const parts = (restore ? [...operation.ops].reverse() : operation.ops).map(op => changeDeletedAnnotation(op,restore));
+    if (parts.some(part => !part)) return null;
+    return {readerAnnotations:Object.assign({},...parts.map(part => part.readerAnnotations || {}))};
+  }
+
+  async function removePassage(mark,linked,keyboard = false) {
+    if (!eraseMode || deletionBusy || !current) return;
+    snapshotPage();
+    deletionBusy = true;
+    closeDeleteChoice();
+    closeLinkMenu();
+    closeRibbonNotes();
+    const ops = [];
+    for (const entry of [...linked,mark]) {
+      const op = deletionOperation(entry);
+      if (!op || !changeDeletedAnnotation(op,false)) continue;
+      ops.push(op);
+    }
+    if (!ops.length) { deletionBusy = false; return; }
+    const first = ops.at(-1);
+    const operation = {...first,type:"group",ops,label:"Passage"};
+    undoStack.push(operation);
+    deleteMessage = "Passage supprimé.";
+    refreshAfterDeletion();
+    const saved = await enqueue({readerAnnotations:{[current.key]:persisted[current.key]}},{quiet:true});
+    if (signal.aborted) { deletionBusy = false; return; }
+    if (!saved) {
+      applyOperation(operation,true);
+      const index = undoStack.indexOf(operation);
+      if (index >= 0) undoStack.splice(index,1);
+      deleteMessage = "Suppression non enregistrée. L’annotation a été restaurée.";
+    }
+    deletionBusy = false;
+    refreshAfterDeletion();
+    announce(deleteMessage);
+    if (keyboard) (saved ? undoButton : deleteTool).focus({preventScroll:true});
+  }
+
   async function undoDeletion() {
     const operation = undoStack.at(-1);
     if (!operation || deletionBusy) return;
@@ -1960,7 +2311,7 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,si
     closeDeleteChoice();
     closeLinkMenu();
     closeRibbonNotes();
-    const payload = changeDeletedAnnotation(operation,true);
+    const payload = applyOperation(operation,true);
     if (!payload) { deletionBusy = false; return; }
     deleteMessage = operation.label + " restauré.";
     refreshAfterDeletion();
@@ -1969,7 +2320,7 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,si
     if (saved) {
       undoStack.pop();
     } else {
-      changeDeletedAnnotation(operation,false);
+      applyOperation(operation,false);
       deleteMessage = "Restauration non enregistrée. Tu peux réessayer avec Annuler.";
     }
     if (operation.type === "bookmark") bookmarkOverrides.delete(operation.key);
@@ -1986,17 +2337,54 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,si
     }
   }
 
-  function chooseDeletion(x,y) {
+  const passageMarks = new Set(["highlight","underline","circle","bracket"]);
+  function passageOf(entry) {
+    // Les annotations rattachées au même passage qu'un trait : repère, note, favori, citation, symbole lié…
+    if (entry.type !== "annotation" || !passageMarks.has(entry.item.kind) || !entry.item.range) return [];
+    const {start,end} = entry.item.range;
+    return annotationGeometry.filter(other => other !== entry && other.type === "annotation" &&
+      (other.item.highlightId === entry.id || (other.item.range?.start === start && other.item.range?.end === end && !passageMarks.has(other.item.kind))));
+  }
+  function chooseDeletion(x,y,forced = null,keyboard = false) {
     if (deletionBusy) return;
     renderDecorations();
-    const candidates = annotationGeometry.map(entry => ({entry,distance:Math.min(...entry.rectangles.map(rect =>
+    const candidates = forced ? [] : annotationGeometry.map(entry => ({entry,distance:Math.min(...entry.rectangles.map(rect =>
       Math.hypot(Math.max(rect.left - x,0,x - rect.right),Math.max(rect.top - y,0,y - rect.bottom))))}))
       .filter(result => result.distance <= 12).sort((a,b) => a.distance - b.distance);
     const closest = candidates[0]?.distance;
-    const selected = candidates.filter(result => result.distance <= (closest === 0 ? 0 : closest + 3)).map(result => result.entry);
+    let selected = forced ? [annotationGeometry.find(entry => entry.id === forced.id) || forced]
+      : candidates.filter(result => result.distance <= (closest === 0 ? 0 : closest + 3)).map(result => result.entry);
     closeDeleteChoice();
     if (!selected.length) return;
-    if (selected.length === 1) { removeAnnotation(selected[0]); return; }
+    // Choix d'Eli : si le passage porte d'autres annotations, on demande « Seulement le trait » ou « Tout le passage ».
+    const mark = selected.find(entry => passageOf(entry).length);
+    if (mark) {
+      const linked = passageOf(mark);
+      const names = {highlight:"le surlignage",underline:"le soulignement",circle:"le contour",bracket:"le crochet"};
+      const question = document.createElement("p");
+      question.className = "delete-choice-question";
+      question.textContent = "Ce passage a aussi : " + [...new Set(linked.map(entry => entry.label.toLocaleLowerCase("fr")))].join(", ") + ".";
+      const only = button("Seulement " + (names[mark.item.kind] || "le trait"),"delete-choice-button");
+      only.addEventListener("click",() => removeAnnotation(mark,keyboard));
+      const everything = button("Tout le passage","delete-choice-button delete-choice-all");
+      everything.addEventListener("click",() => removePassage(mark,linked,keyboard));
+      deleteChoice.append(question,only,everything);
+      selected = selected.filter(entry => entry !== mark && !linked.includes(entry));
+      for (const entry of selected) {
+        const description = entry.item.text || (entry.item.range ? quoteFor(entry.item.range) : "");
+        const choice = button(entry.label + (description ? " · " + description.slice(0,48) : ""),"delete-choice-button");
+        choice.addEventListener("click",() => removeAnnotation(entry,keyboard));
+        deleteChoice.append(choice);
+      }
+      deleteChoice.hidden = false;
+      const bounds = page.getBoundingClientRect();
+      deleteChoice.style.left = Math.max(8,Math.min(x - bounds.left - 20,bounds.width - deleteChoice.offsetWidth - 8)) + "px";
+      deleteChoice.style.top = Math.max(8,Math.min(y - bounds.top + 6,bounds.height - deleteChoice.offsetHeight - 8)) + "px";
+      only.focus({preventScroll:true});
+      announce("Ce passage porte d’autres annotations. Choisis ce que tu veux supprimer.");
+      return;
+    }
+    if (selected.length === 1) { removeAnnotation(selected[0],keyboard); return; }
     for (const entry of selected) {
       const description = entry.item.text || (entry.item.range ? quoteFor(entry.item.range) : "");
       const choice = button(entry.label + (description ? " · " + description.slice(0,48) : ""),"delete-choice-button");
@@ -2012,14 +2400,18 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,si
   }
 
   function eraseSurface(target) {
-    return target instanceof Element && !target.closest("[data-delete-choice],[data-delete-target]") &&
+    return options.hidden && target instanceof Element && !target.closest("[data-delete-choice],[data-delete-target]") &&
       (page.contains(target) || one("[data-page-foot]").contains(target));
   }
   deleteTool.addEventListener("focus",() => {
     for (const tool of toolButtons.values()) tool.tabIndex = -1;
     deleteTool.tabIndex = 0;
   });
-  deleteTool.addEventListener("click",() => { if (current) setEraseMode(!eraseMode); });
+  deleteTool.addEventListener("click",() => {
+    if (!current) return;
+    closeOptions();
+    setEraseMode(!eraseMode);
+  });
   undoButton.addEventListener("click",async event => {
     const keyboard = event.detail === 0;
     await undoDeletion();
@@ -2138,57 +2530,218 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,si
     return labels[item.kind] || (item.repereId ? "Repère personnalisé" : toolLabels.get(item.slug || item.owner)) || "Annotation";
   }
 
-  function renderSaved() {
-    const rows = [];
-    const savedPages = new Map(Object.entries(persisted));
-    for (const key of Object.keys(book.bookmarkMap || {})) {
-      if (!key.startsWith(current.key.split("-")[0] + "-") || !book.bookmarkMap[key]) continue;
-      const [unitNumber,at] = key.slice(key.indexOf("-")+1).split("@");
-      const number = Number(unitNumber);
-      if (number < 1 || number > current.count) continue;
-      const page = persisted[key] || {label:current.unitLabel + " " + number,position:number-1};
-      rows.push({icon:"marque-page",label:"Marque-page",copy:page.label,page:{...page,offset:Number(at)||0}});
-    }
-    for (const page of savedPages.values()) {
-      for (const item of [...(page.annotations || []),...(page.note ? [page.note] : []),...(page.placement || []).map(item => ({...item,kind:"symbol"}))]) {
-        if (savedFilter !== "all" && savedFilter !== item.kind) continue;
-        const icon = item.repereId ? "etiquette-personnalisee" : item.slug || item.owner || "symbole";
-        const copy = [item.glyph ? symbolNames.get(item.glyph) : "",item.text,item.quote,page.label].filter(Boolean).join(" · ");
-        rows.push({icon,label:annotationName(item),copy,page,item});
-      }
-    }
-    const visible = savedFilter === "all" ? rows : rows.filter(row => row.item?.kind === savedFilter);
-    const list = one("[data-saved-list]");
-    one("[data-saved-empty]").hidden = Boolean(visible.length);
-    list.hidden = !visible.length;
-    visible.sort((first,second) => first.page.position - second.page.position);
-    list.replaceChildren(...visible.map(({icon,label,copy,page,item}) => {
-      const element = document.createElement("li");
-      const action = button("","saved-jump");
-      const title = document.createElement("strong");
-      title.textContent = label;
-      action.append(title,span("",copy));
-      action.addEventListener("click", async () => {
-        showSheet(false);
-        await navigate(page.position,item?.range?.start ?? item?.offset ?? page.offset ?? 0);
-        if (signal.aborted || page.position !== current?.position) return;
-        const id = item?.highlightId || item?.id;
-        const mark = state.annotations.find(candidate => candidate.id === id);
-        if (mark?.range) {
-          const anchor = reading.querySelector('[data-linked-marks~="' + CSS.escape(String(id)) + '"]');
-          anchor?.scrollIntoView?.({block:"center"});
-          showLinkMenu(mark);
-        } else if (item && bookmarkNoteTypes.has(item.slug)) showRibbonNotes(item.slug);
-        else if (item?.kind === "tag") showTag(state.annotations.find(candidate => candidate.text === item.text && candidate.kind === "tag"));
-      });
-      element.append(art(icon),action);
-      return element;
-    }));
+  function recapChapter() {
+    if (!current) return null;
+    return {key:current.chapter?.key || current.key,label:current.chapter?.label || current.label,
+      position:current.chapter?.position ?? current.position,offset:current.chapter?.offset || 0};
   }
-  for (const tab of all("[data-saved-filter]")) tab.addEventListener("click",() => {
-    savedFilter = tab.dataset.savedFilter;
-    for (const item of all("[data-saved-filter]")) item.setAttribute("aria-pressed",String(item === tab));
-    renderSaved();
+
+  function recapRows() {
+    if (!current) return [];
+    const entries = new Map();
+    function collect(key,position,item,saved,fallbackId,source = 'annotations') {
+      const location = describeRecapPosition(position);
+      const range = item.range;
+      const id = key + ':' + (range ? range.start + '-' + range.end : item.id || fallbackId);
+      const chapterLabel = item.chapterLabel || saved.chapterLabel || location.chapterLabel || saved.label || location.label;
+      const chapterKey = item.chapterKey || saved.chapterKey || location.chapterKey || key;
+      const offset = range?.start ?? item.offset ?? saved.offset ?? 0;
+      if (!entries.has(id)) entries.set(id,{id,position,offset,chapter:chapterLabel,chapterKey,
+        quote:'',label:annotationName(item),notes:[],details:[],types:[],item,mark:null});
+      const row = entries.get(id);
+      (row.members ||= []).push({key,item,source});
+      if (item.quote) row.quote ||= item.quote;
+      const kind = item.kind || (item.repereId ? 'tag' : item.slug);
+      if (kind && !row.types.includes(kind)) row.types.push(kind);
+      if (['highlight','underline','circle','bracket'].includes(kind)) {
+        row.mark ||= item;
+        row.item = row.mark;
+      }
+      if (kind === 'note' && item.text) row.notes.push(item.text);
+      if (kind === 'tag' && item.text) row.details.push(repereDescription(item));
+      if (kind === 'symbol' && item.glyph) row.details.push(item.glyph + ' · ' + (symbolNames.get(item.glyph) || 'Symbole'));
+      if (row.quote && ['citation','favorite'].includes(kind)) row.details.push(annotationName(item));
+    }
+    for (const [key,saved] of Object.entries(persisted)) {
+      if (!Number.isInteger(saved.position) || saved.position < 0 || saved.position >= current.count) continue;
+      (saved.annotations || []).forEach((item,index) => collect(key,saved.position,item,saved,'legacy-' + index,'annotations'));
+      if (saved.note) collect(key,saved.position,saved.note,saved,'legacy-note','note');
+      (saved.placement || []).forEach((item,index) => collect(key,saved.position,{...item,kind:'symbol'},saved,'legacy-p' + index,'placement'));
+    }
+    const unit = current.key.split('-')[0];
+    for (const [key,marked] of Object.entries(book.bookmarkMap || {})) {
+      if (!marked || !key.startsWith(unit + '-')) continue;
+      const [page,at] = key.slice(unit.length + 1).split('@');
+      const position = Number(page) - 1;
+      if (!Number.isInteger(position) || position < 0 || position >= current.count) continue;
+      collect(unit + '-' + page,position,{id:'bookmark-' + key,kind:'bookmark',offset:Number(at) || 0,bookmarkKey:key},{},key,'bookmark');
+    }
+    return [...entries.values()].sort((a,b) => a.position - b.position || a.offset - b.offset);
+  }
+
+  async function jumpFromRecap(row) {
+    await navigate(row.position,row.offset);
+    if (signal.aborted || row.position !== current?.position) return;
+    const item = row.item;
+    const id = item.highlightId || item.id;
+    const mark = state.annotations.find(candidate => candidate.id === id);
+    if (mark?.range) {
+      const anchor = reading.querySelector('[data-linked-marks~="' + CSS.escape(String(id)) + '"]');
+      anchor?.scrollIntoView?.({block:'nearest',inline:'nearest'});
+      showLinkMenu(mark);
+    } else if (bookmarkNoteTypes.has(item.slug)) showRibbonNotes(item.slug);
+    else if (item.kind === 'tag') showTag(state.annotations.find(candidate => candidate.text === item.text && candidate.kind === 'tag'));
+  }
+
+  // Supprime depuis le récapitulatif un passage et tout ce qui y est rattaché (repère, note, citation, symbole…).
+  // Supprime depuis le récapitulatif : tout le passage, ou seulement son trait (les autres annotations restent, détachées).
+  // Renvoie {saved, undo} ; undo remet exactement l'état d'avant.
+  async function removeRecapRow(row,{only = false} = {}) {
+    if (!current || deletionBusy || !row.members?.length) return {saved:false};
+    snapshotPage();
+    const mark = row.mark;
+    const members = only && mark ? row.members.filter(({item}) => item.id === mark.id) : row.members;
+    const before = {}, payload = {readerAnnotations:{}}, bookmarks = {};
+    for (const {key,item,source} of members) {
+      if (source === 'bookmark') { bookmarks[item.bookmarkKey] = bookmarkValue(item.bookmarkKey); continue; }
+      if (!(key in before)) before[key] = structuredClone(persisted[key]);
+      const entry = persisted[key] ||= {};
+      if (source === 'note') entry.note = null;
+      else {
+        entry[source] = (entry[source] || []).filter(candidate => candidate.id !== item.id);
+        if (source === 'annotations') entry.annotations = only
+          ? entry.annotations.map(candidate => candidate.highlightId === item.id ? {...candidate,highlightId:null} : candidate)
+          : entry.annotations.filter(candidate => candidate.highlightId !== item.id);
+      }
+      payload.readerAnnotations[key] = entry;
+    }
+    for (const key of Object.keys(bookmarks)) {
+      (payload.bookmarkMap ||= {})[key] = null;
+      bookmarkOverrides.set(key,false);
+    }
+    const reload = () => {
+      if (!current) return;
+      const entry = persisted[current.key] || {};
+      state.annotations = structuredClone(entry.annotations || []);
+      state.placement = structuredClone(entry.placement || []);
+      state.bookmarked = bookmarkValue(bookmarkKey());
+      closeLinkMenu();
+      refreshAfterDeletion();
+    };
+    const restore = () => {
+      for (const [key,value] of Object.entries(before)) {
+        if (value === undefined) delete persisted[key]; else persisted[key] = structuredClone(value);
+      }
+      for (const key of Object.keys(bookmarks)) bookmarkOverrides.delete(key);
+      reload();
+    };
+    reload();
+    const saved = await enqueue(payload,{quiet:true});
+    if (signal.aborted) return {saved};
+    if (!saved) { restore(); return {saved}; }
+    return {saved,undo:async () => {
+      restore();
+      const back = {readerAnnotations:Object.fromEntries(Object.keys(before).map(key => [key,persisted[key] || {annotations:[],placement:[],note:null}]))};
+      for (const [key,value] of Object.entries(bookmarks)) {
+        (back.bookmarkMap ||= {})[key] = value ? true : null;
+        bookmarkOverrides.set(key,Boolean(value));
+      }
+      const ok = await enqueue(back,{quiet:true});
+      if (!ok && !signal.aborted) {
+        for (const key of Object.keys(before)) persisted[key] = payload.readerAnnotations[key];
+        reload();
+      }
+      return ok;
+    }};
+  }
+
+  // Onglet « Repères » de la page Annotations (variante 4 choisie par Eli) : créer, renommer, supprimer les repères du livre.
+  function reloadCurrentPage() {
+    if (!current) return;
+    const entry = persisted[current.key] || {};
+    state.annotations = structuredClone(entry.annotations || []);
+    closeLinkMenu();
+    renderText();
+    renderFooter();
+    renderPageAnnotations();
+  }
+  function repereUses(id) {
+    snapshotPage();
+    return Object.values(persisted).reduce((total,entry) =>
+      total + (entry?.annotations || []).filter(item => item.kind === "tag" && item.repereId === id).length,0);
+  }
+  const repereManager = {
+    types:[...repereLabels].filter(([type]) => type !== "autre").map(([type,label]) => ({type,label,symbol:repereSymbols[type]})),
+    emblem:symbol => { const node = repereEmblem(symbol); queueMicrotask(paintRepereEmblems); return node; },
+    list:() => repereCatalog.map(repere => ({...repere,label:repere.custom || repereLabels.get(repere.type) || "Repère",uses:repereUses(repere.id)})),
+    async add(type,name) {
+      const clean = name.trim().replace(/\s+/g," ");
+      if (!clean) return null;
+      const existing = reperesForType(type,"").find(item => repereKey(item.name) === repereKey(clean));
+      if (existing) return existing;
+      const repere = {id:newId(),type,custom:"",name:clean,symbol:repereSymbols[type]};
+      repereCatalog.push(repere);
+      if (await enqueue({readerReperes:{[repere.id]:repere}},{quiet:true})) return repere;
+      repereCatalog.splice(repereCatalog.indexOf(repere),1);
+      return null;
+    },
+    async rename(id,name) {
+      const repere = findRepere(id), clean = name.trim().replace(/\s+/g," ");
+      if (!repere || !clean) return false;
+      snapshotPage();
+      const before = {name:repere.name,entries:{}};
+      const payload = {readerReperes:{},readerAnnotations:{}};
+      repere.name = clean;
+      payload.readerReperes[id] = repere;
+      for (const [key,entry] of Object.entries(persisted)) {
+        if (!entry?.annotations?.some(item => item.kind === "tag" && item.repereId === id)) continue;
+        before.entries[key] = structuredClone(entry);
+        entry.annotations = entry.annotations.map(item => item.kind === "tag" && item.repereId === id ? {...item,text:clean} : item);
+        payload.readerAnnotations[key] = entry;
+      }
+      reloadCurrentPage();
+      const saved = await enqueue(payload,{quiet:true});
+      if (!saved && !signal.aborted) {
+        repere.name = before.name;
+        Object.assign(persisted,before.entries);
+        reloadCurrentPage();
+      }
+      return saved;
+    },
+    async remove(id) {
+      const repere = findRepere(id);
+      if (!repere) return false;
+      snapshotPage();
+      const before = {};
+      const payload = {readerReperes:{[id]:null},readerAnnotations:{}};
+      for (const [key,entry] of Object.entries(persisted)) {
+        if (!entry?.annotations?.some(item => item.kind === "tag" && item.repereId === id)) continue;
+        before[key] = structuredClone(entry);
+        entry.annotations = entry.annotations.filter(item => !(item.kind === "tag" && item.repereId === id));
+        payload.readerAnnotations[key] = entry;
+      }
+      const index = repereCatalog.indexOf(repere);
+      repereCatalog.splice(index,1);
+      reloadCurrentPage();
+      const saved = await enqueue(payload,{quiet:true});
+      if (!saved && !signal.aborted) {
+        repereCatalog.splice(index,0,repere);
+        Object.assign(persisted,before);
+        reloadCurrentPage();
+      }
+      return saved;
+    }
+  };
+
+  const recap = mountAnnotationRecap({dialog:savedSection,book,rows:recapRows,chapter:recapChapter,reperes:repereManager,
+    metadata:() => recapMetadata,jump:jumpFromRecap,remove:removeRecapRow,
+    onClosed:focus => {syncChrome(); if (focus) fiche.focus({preventScroll:true});},
+    saveMetadata:async changes => {
+      const entries = Object.fromEntries(Object.entries(changes).map(([key,value]) => [key,{...value,documentRevision:book.documentRevision || ''}]));
+      if (!await enqueue({readerAnnotations:entries},{quiet:true})) return false;
+      Object.assign(recapMetadata,entries);
+      return true;
+    }
   });
 
   function footerTags() {
@@ -2368,9 +2921,14 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,si
     ranked = [...pinnedIds,...startingOrder.filter(id => !pinnedIds.has(id))
       .sort((a,b) => (useCount.get(b) || 0) - (useCount.get(a) || 0))];
     arrangeRail(0);
-    persisted = structuredClone(Object.fromEntries(Object.entries(book.readerAnnotations || {})
-      .filter(([,entry]) => entry && typeof entry === "object" && entry.documentRevision === (book.documentRevision || ""))));
-    Object.values(persisted).forEach(ensureAnnotationIds);
+    const entries = structuredClone(Object.entries(book.readerAnnotations || {})
+      .filter(([,entry]) => entry && typeof entry === "object" && entry.documentRevision === (book.documentRevision || "")));
+    recapMetadata = Object.fromEntries(entries.filter(([key]) => key.startsWith('recap:')));
+    persisted = Object.fromEntries(entries.filter(([key]) => !key.startsWith('recap:')));
+    for (const [key,entry] of Object.entries(persisted)) {
+      const items = [...(entry.annotations || []),...(entry.placement || []),...(entry.note ? [entry.note] : [])];
+      items.forEach((item,index) => {item.id ??= 'legacy-' + key + '-' + index;});
+    }
     repereCatalog = Object.values(book.readerReperes || {}).filter(Boolean);
   }
 
@@ -2386,8 +2944,7 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,si
     closeLinkMenu();
     showSheet(false);
     clearSelection();
-    savedFilter = "all";
-    for (const tab of all("[data-saved-filter]")) tab.setAttribute("aria-pressed",String(tab.dataset.savedFilter === "all"));
+    recap.close(false);
     one("[data-page-foot]").hidden = true;
     one("[data-page-annotations]").hidden = true;
     pageMeaning.hidden = true;
@@ -2457,6 +3014,7 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,si
   window.addEventListener("resize",resize,{signal});
   document.fonts?.ready.then(resize);
   signal.addEventListener("abort",() => {
+    recap.close(false);
     clearTimeout(holdTimer);
     clearTimeout(selectionTimer);
     if (decorationFrame) cancelAnimationFrame(decorationFrame);
@@ -2468,7 +3026,7 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,si
     if (event.target.closest("[data-repere-options],[data-repere-trigger]") && !repereOptions.hidden) return;
     if (!options.hidden || !linkMenu.hidden || !sheet.hidden || !ribbonPanel.hidden) {
       event.preventDefault();
-      closeOptions();
+      closeOptions(true);
       closeLinkMenu();
       closeRibbonNotes();
       showSheet(false);
@@ -2478,6 +3036,6 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,si
   return {initialize,loadPage,clearPage,resize,setLeaf,characterRect,
     closeForReading:() => {setEraseMode(false);setPending(null);closeOptions();closeLinkMenu();closeRibbonNotes();showSheet(false);clearSelection();},
     setChapter:chapter => { if (current) {current.chapter=chapter;renderRibbon();} },textLength:() => offsets.at(-1),
-    allowTurn:() => !pending && !eraseMode && sheet.hidden && options.hidden && linkMenu.hidden && ribbonPanel.hidden};
+    allowTurn:() => !recap.isOpen() && !pending && !eraseMode && sheet.hidden && options.hidden && linkMenu.hidden && ribbonPanel.hidden};
 
 }

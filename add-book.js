@@ -1,4 +1,4 @@
-function mountAddBook(stage, {engine, findFolder, folderCards, folderLabel, folderHome, initialFolder, openFolderEditor, saveBook, close, home, openSidebar, bookTagOptions, refreshIcons}) {
+function mountAddBook(stage, {initialBook, engine, folderOptions, initialFolder, saveBook, close, home, openSidebar, bookTagOptions, refreshIcons}) {
   const root=stage;
   const copy=selector=>root.querySelector(selector).content.cloneNode(true);
   const lifecycle=new AbortController();
@@ -88,87 +88,6 @@ function mountAddBook(stage, {engine, findFolder, folderCards, folderLabel, fold
     return {setOptions,closeMenu};
   }
 
-  function mountFolders(following) {
-    const get = selector => following.querySelector(selector);
-    const disclosure = get("[data-book-folders]");
-    const panel = get("[data-book-folder-panel]");
-    const path = get("[data-book-folder-path]");
-    const parent = get("[data-book-folder-parent]");
-    const grid = get("[data-book-folder-grid]");
-    const choose = get("[data-book-folder-choose]");
-    const create = get("[data-book-folder-create]");
-    const remove = get("[data-book-folder-remove]");
-    const status = get("[data-creation-status]");
-    const created = get("[data-book-folder-created]");
-    const createdPath = get("[data-book-folder-created-path]");
-    let selected = initialFolder ?? null;
-    let browsing = null;
-
-    function renderSelection() {
-      get("[data-book-folder-value]").textContent = selected ? folderLabel(selected) : "Voir les dossiers";
-      remove.hidden = !selected;
-    }
-
-    function browse(folder, focusCards = false) {
-      browsing = folder;
-      path.hidden = !folder;
-      path.textContent = folder ? folderLabel(folder) : "";
-      parent.hidden = !folder;
-      choose.hidden = !folder;
-      const cards = folderCards(folder?.id ?? null, child => browse(child, true));
-      grid.replaceChildren(...cards);
-      grid.hidden = !cards.length;
-      get("[data-book-folder-empty]").hidden = cards.length > 0;
-      refreshIcons();
-      if (focusCards) (grid.querySelector("button") ?? (folder ? choose : create)).focus({preventScroll:true});
-    }
-
-    function close(returnFocus = true) {
-      if (panel.hidden) return false;
-      panel.hidden = true;
-      disclosure.setAttribute("aria-expanded","false");
-      if (returnFocus) disclosure.focus({preventScroll:true});
-      return true;
-    }
-
-    function select(folder, message, creationPath = "") {
-      selected = folder;
-      renderSelection();
-      close(false);
-      disclosure.focus({preventScroll:true});
-      created.hidden = !creationPath;
-      createdPath.textContent = creationPath;
-      status.textContent = message;
-    }
-
-    disclosure.addEventListener("click", () => {
-      created.hidden = true;
-      createdPath.textContent = "";
-      if (close()) return;
-      panel.hidden = false;
-      disclosure.setAttribute("aria-expanded","true");
-      browse(selected);
-    });
-    parent.addEventListener("click", () => browse(findFolder(browsing?.parent) ?? null, true));
-    choose.addEventListener("click", () => {
-      if (browsing) select(browsing,"Dossier choisi : " + folderLabel(browsing));
-    });
-    create.addEventListener("click", () => {
-      openFolderEditor({
-        trigger: create,
-        destination: browsing?.id ?? folderHome,
-        home: folderHome,
-        onCreated: (folder, destination) => {
-          if (lifecycle.signal.aborted) return;
-          select(folder,"",folder.name + " · " + destination);
-        },
-      });
-    });
-    remove.addEventListener("click", () => select(null,"Dossier retiré."));
-    renderSelection();
-    return {id: () => selected?.id ?? null, close};
-  }
-
   const datePartLabels={day:"Jour",month:"Mois",year:"Année"};
 
   function mountDatePickers(row) {
@@ -202,6 +121,7 @@ function mountAddBook(stage, {engine, findFolder, folderCards, folderLabel, fold
       return [year,year];
     });
     let date={day:"",month:"",year:""};
+    let original;
 
     function monthLength() {
       return date.month ? new Date(Date.UTC(Number(date.year) || 2000,Number(date.month),0)).getUTCDate() : 31;
@@ -215,6 +135,7 @@ function mountAddBook(stage, {engine, findFolder, folderCards, folderLabel, fold
       for (const button of buttons) {
         const part=button.dataset.datePart;
         setOptions(button,[["",datePartLabels[part],"Laisser vide"],...parts[part]],date[part],value=>{
+          original=undefined;
           date[part]=value;
           const invalidDay=Number(date.day)>monthLength();
           if (invalidDay) date.day="";
@@ -224,17 +145,25 @@ function mountAddBook(stage, {engine, findFolder, folderCards, folderLabel, fold
         });
       }
     }
-    function clear() {
+    function set(value) {
+      original=value;
+      const iso=typeof value==="string" && value.match(/^(\d{4})-(\d{2})-(\d{2})(?:$|T)/);
+      const source=iso ? {year:iso[1],month:iso[2],day:iso[3]} : value;
       date={day:"",month:"",year:""};
+      if (source && !source.unknown) {
+        for (const part of Object.keys(date)) {
+          if (Number(source[part])>0) date[part]=String(Number(source[part]));
+        }
+      }
       feedback.textContent="";
       feedback.hidden=true;
       render();
     }
     function parts() {
-      return Object.values(date).some(Boolean) ? {...date} : null;
+      return original !== undefined ? original : Object.values(date).some(Boolean) ? {...date} : null;
     }
 
-    return {clear,parts};
+    return {set,parts};
   }
 
   function mountRating(following) {
@@ -264,7 +193,7 @@ function mountAddBook(stage, {engine, findFolder, folderCards, folderLabel, fold
         const step=Number(control.dataset.ratingStep);
         control.setAttribute("aria-disabled",String(step<0 ? score===0 : score===5));
       }
-      status.textContent=score ? numbers.format(score)+" sur 5" : "Note non renseignée";
+      status.textContent=score ? " · "+numbers.format(score)+" sur 5" : " · sur 5";
     }
 
     for (const control of controls) {
@@ -292,7 +221,7 @@ function mountAddBook(stage, {engine, findFolder, folderCards, folderLabel, fold
     });
 
     return {
-      clear:()=>setScore(0),
+      set:value=>setScore(Number(value) || 0),
       value:()=>score || null,
     };
   }
@@ -307,6 +236,10 @@ function mountAddBook(stage, {engine, findFolder, folderCards, folderLabel, fold
     const finishDate=mountReadingDate(panel.querySelector('[data-reading-date="finish"]'),setOptions);
     const rating=mountRating(following);
     const favorite=following.querySelector("[data-favorite]");
+    const opinion=following.querySelector("[data-reading-opinion]");
+    const mirror=following.querySelector("[data-opinion-mirror]");
+    const resizeOpinion=()=>{mirror.textContent=opinion.value+" ";};
+    opinion.addEventListener("input",resizeOpinion);
     const units=[["page","Page"],["chapter","Chapitre"],["percent","Pourcentage"]];
     let unit="page";
     let progressByUnit={};
@@ -343,28 +276,93 @@ function mountAddBook(stage, {engine, findFolder, folderCards, folderLabel, fold
       statusChosen=false;
       renderStatus();
       progress.value="";
-      startDate.clear();
-      finishDate.clear();
-      rating.clear();
-      favorite.checked=false;
+      setFinishedDetails({});
       progressByUnit={};
       selectUnit("page");
     }
 
 
+    function setFinishedDetails(book) {
+      startDate.set(book.readingStart);
+      finishDate.set(book.readingEnd);
+      rating.set(book.rating);
+      favorite.checked=book.coupDeCoeur===true;
+      const sheet=book.readingSheet;
+      opinion.value=(typeof sheet==="string" ? sheet : sheet?.text) ?? book.readingOpinion ?? "";
+      resizeOpinion();
+    }
+
     function values() {
       const completed=selectedStatus==="finished";
+      const draftOpinion=opinion.value.trim();
       if (selectedStatus==="reading" && !progress.reportValidity()) return null;
       return {
         statusChosen,
         status:{"to-read":"À lire",reading:"En cours",finished:"Terminé"}[selectedStatus],
         ...(selectedStatus!=="to-read" ? {readingStart:startDate.parts()} : {}),
         ...(selectedStatus==="reading" && progress.value!=="" ? {readingPosition:{unit,value:Number(progress.value)}} : {}),
-        ...(completed ? {readingEnd:finishDate.parts(),rating:rating.value(),coupDeCoeur:favorite.checked} : {}),
+        ...(completed ? {
+          readingEnd:finishDate.parts(),rating:rating.value(),coupDeCoeur:favorite.checked,
+          ...(initialBook || draftOpinion ? {readingOpinion:draftOpinion} : {})
+        } : {}),
       };
     }
 
-    return {clear,values};
+    return {clear,values,setFinishedDetails};
+  }
+
+  const meta=globalThis.BookMetadata;
+  const separateSeriesTitle=meta.separateTitle;
+  const selectedCovers=new WeakSet();
+  const coverAreas=new WeakMap();
+
+  function loadedCover(url, request, cors=false) {
+    return new Promise(resolve=>{
+      if (request.aborted) return resolve(null);
+      const img=new Image();
+      const done=result=>{
+        img.onload=img.onerror=null;
+        request.removeEventListener("abort",stop);
+        resolve(result);
+      };
+      const stop=()=>{done(null);img.removeAttribute("src");};
+      request.addEventListener("abort",stop,{once:true});
+      img.referrerPolicy="no-referrer";
+      if (cors) img.crossOrigin="anonymous";
+      img.onload=()=>done(img.naturalWidth>=40 && img.naturalHeight>=60 ? img : null);
+      img.onerror=()=>done(null);
+      img.src=url;
+    });
+  }
+  async function improveCover(book,candidates) {
+    if (selectedCovers.has(book)) return;
+    const urls=[...new Set([book.coverData,...candidates].map(meta.coverUrl).filter(Boolean))].slice(0,6);
+    if (!urls.length) return;
+    const request=AbortSignal.any([signal,AbortSignal.timeout(6000)]);
+    const images=await Promise.all(urls.map(async url=>({url,img:await loadedCover(url,request)})));
+    const best=images.filter(x=>x.img).sort((a,b)=>b.img.naturalWidth*b.img.naturalHeight-a.img.naturalWidth*a.img.naturalHeight)[0];
+    if (!best || signal.aborted || selectedCovers.has(book)) return;
+    const area=best.img.naturalWidth*best.img.naturalHeight;
+    if (area<=(coverAreas.get(book) || 0)) return;
+    // Readable originals can also have actual blank scan margins removed. A CORS-inaccessible
+    // image remains usable at full resolution by URL, including when the application comes back online.
+    let chosen=best.url;
+    const readable=await loadedCover(best.url,request,true);
+    if (readable && typeof engine.trimCover==="function") {
+      const ratio=Math.min(1,(engine.longEdge || 1800)/Math.max(readable.naturalWidth,readable.naturalHeight));
+      const canvas=document.createElement("canvas");
+      canvas.width=Math.max(1,Math.round(readable.naturalWidth*ratio));
+      canvas.height=Math.max(1,Math.round(readable.naturalHeight*ratio));
+      try {
+        canvas.getContext("2d").drawImage(readable,0,0,canvas.width,canvas.height);
+        const trimmed=engine.trimCover(canvas);
+        if (trimmed!==canvas) chosen=trimmed.toDataURL("image/jpeg",.95);
+      } catch { /* The original remains available. */ }
+    }
+    if (!signal.aborted && !selectedCovers.has(book) && area>(coverAreas.get(book) || 0)) {
+      book.coverData=chosen;
+      coverAreas.set(book,area);
+    }
   }
 
   function seriesLine(book) {
@@ -390,14 +388,8 @@ function mountAddBook(stage, {engine, findFolder, folderCards, folderLabel, fold
     fragment.querySelector(".ep-book-name").textContent = book.title;
     fragment.querySelector(".ep-book-author").textContent = book.author;
     const series = fragment.querySelector(".ep-book-series");
-    series.textContent = showSeries ? seriesLine(book) : "";
+    series.textContent = showSeries ? (book.spinOffOf ? "Spin-Off de "+book.spinOffOf : seriesLine(book)) : "";
     series.hidden = !series.textContent;
-    if (showSeries && book.spinOffOf) {
-      const spin=document.createElement("span");
-      spin.className="ep-book-spin";
-      spin.textContent="Spin-off de "+book.spinOffOf;
-      series.after(spin);
-    }
     return fragment;
   }
 
@@ -482,7 +474,7 @@ function mountAddBook(stage, {engine, findFolder, folderCards, folderLabel, fold
   const searchMessage=get("[data-scan-message]");
   const retrySearch=get("[data-retry-paper]");
   const moreSearch=get("[data-more-paper]");
-  const nextButton=get("[data-ep-continue]");
+  const startButtons=[...stage.querySelectorAll("[data-start-status]")];
   const addButton=get("[data-confirm-book]");
   const saveStatus=document.createElement("p");
   saveStatus.className="ep-message";
@@ -539,7 +531,7 @@ function mountAddBook(stage, {engine, findFolder, folderCards, folderLabel, fold
   const normTag=value=>String(value).normalize("NFKD").replace(/\p{M}/gu,"").toLowerCase().replace(/[^\p{L}\p{N}]+/gu," ").trim();
   const tropeNames=["Slow burn","Enemies to lovers","Friends to lovers","Found family","Fake dating","Forced proximity","Second chance","Grumpy / Sunshine","Forbidden love","Only one bed","Marriage of convenience","Love triangle","Touch her and die","Secret identity","Rivals to lovers","Brother’s best friend","Opposites attract","Who did this to you"];
   const aliases=new Map(Object.entries({"proximite forcee":"Forced proximity","faux couple":"Fake dating","famille choisie":"Found family","seconde chance":"Second chance","amour interdit":"Forbidden love","triangle amoureux":"Love triangle","mariage de convenance":"Marriage of convenience","un seul lit":"Only one bed","science fiction":"Science-fiction","historical fiction":"Fiction historique","contemporary romance":"Romance contemporaine","cozy mystery":"Cozy mystery"}));
-  function classify(book,data) {
+  function classify(book,data,prefer=false) {
     const fields=["genres","subgenres","tropes"];
     const indexes=fields.map(name=>new Map([...(name==="tropes" ? tropeNames : []),...bookTagOptions[name]].map(label=>[normTag(label),label])));
     const result=Object.fromEntries(fields.map(name=>[name,new Map()]));
@@ -552,8 +544,17 @@ function mountAddBook(stage, {engine, findFolder, folderCards, folderLabel, fold
       for (const i of [2,0,1]) if (indexes[i].has(key)) { add(fields[i],indexes[i].get(key)); return true; }
       return false;
     }
-    for (const name of fields) for (const label of [...(book[name] || []),...(data[name] || [])]) {
-      if (name!=="genres" || !subject(label)) add(name,label);
+    for (const name of fields) {
+      const values=prefer ? [...(data[name] || []),...(book[name] || [])] : [...(book[name] || []),...(data[name] || [])];
+      for (const label of values) {
+        if (typeof label!=="string" || /^(?:books?|livres?|fiction|literature|littérature|juvenile fiction|young adult fiction|general|non classé|inconnu)$/i.test(label.trim())) continue;
+        const canonical=aliases.get(normTag(label)) || label;
+        const k=normTag(canonical);
+        if (indexes[2].has(k)) add("tropes",indexes[2].get(k));
+        else if (name==="genres" && subject(canonical)) continue;
+        else if (name==="genres" && label.includes("/")) label.split(/\s*\/\s*/).forEach(subject);
+        else if (name!=="genres" || prefer || ["romance","manga","bande dessinee"].includes(k) || indexes[0].has(k)) add(name,canonical);
+      }
     }
     for (const label of [...(book.subjects || []),...(data.subjects || [])]) {
       if (typeof label==="string" && !subject(label)) label.split(/[/;,>|]/).forEach(subject);
@@ -566,7 +567,8 @@ function mountAddBook(stage, {engine, findFolder, folderCards, folderLabel, fold
   for (const card of cards) card.setAttribute("aria-controls",card.dataset.book==="digital" ? digital.id : paper.id);
   for (const date of following.querySelectorAll("[data-reading-date]")) mountDatePickers(date);
   const pickers=mountPickers(following,form);
-  const folderPicker=mountFolders(following);
+  const folderPicker=mountBookFolders({host:stage, ...folderOptions, initialFolder, signal,
+    triggerClass:"ep-icon-button cursor-interaction"});
   const readingFields=mountReadingFields(following,pickers);
   // « Ce qu'il me promet » : seulement pour un livre de la pile, pré-rempli par l'app
   const promesseSection=following.querySelector("[data-promesse]");
@@ -578,16 +580,17 @@ function mountAddBook(stage, {engine, findFolder, folderCards, folderLabel, fold
     promesseForm.setVisible(pile);
     if (pile && currentBook) pendingPromesse=promesseForm.prefill(currentBook,prepareMetadata(currentBook));
   }
-  const analysisModule=import("./promesse-form.js?v=pages-tous");
+  const analysisModule=import("./promesse-form.js?v=module-unique-1");
   const formReady=analysisModule.then(module=>{
     if (signal.aborted) return;
-    promesseForm=module.mountPromesse(promesseSection,{signal,onDone(head) {
-      const next=following.querySelector(".ep-folder-zone") || head;
-      next.scrollIntoView({block:"start",behavior:matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth"});
+    promesseForm=module.mountPromesse(promesseSection,{signal,onPages(book,pages) {
+      if (book!==currentBook || editedFields.get(book)?.has('pageCount') || !Number.isInteger(pages) || pages<1) return;
+      book.pageCount ||= pages;
+      if (!palHost.hidden) palIdentity.update(book);
     }});
     syncPromesse();
   }).catch(()=>{promesseSection.hidden=true;});
-  for (const option of following.querySelectorAll('input[name="ep-statut-lecture"]')) option.addEventListener("change",syncPromesse);
+  for (const option of following.querySelectorAll('input[name="ep-statut-lecture"]')) option.addEventListener("change",()=>{syncPromesse();if(stage.dataset.step==='next')showStep('next',false)});
   let lastStep="";
   let currentBook;
   let origin;
@@ -616,11 +619,121 @@ function mountAddBook(stage, {engine, findFolder, folderCards, folderLabel, fold
     return base+(10-[...base].reduce((sum,digit,index)=>sum+Number(digit)*(index%2 ? 3 : 1),0)%10)%10;
   };
 
+  const palHost=document.createElement('section');
+  palHost.hidden=true;
+  palHost.setAttribute('aria-label','Informations du livre à ajouter dans ma PAL');
+  nextBook.before(palHost);
+  const palTitle=document.createElement('h2');
+  palTitle.className='pal-nav-title';
+  palTitle.textContent='AJOUTER DANS MA PAL';
+  actions.before(palTitle);
+  const palIdentity=mountPalIdentity(palHost,{
+    tagOptions:bookTagOptions,defaultTropes:tropeNames,signal,
+    coverOf:book=>drawBook(book,true).querySelector('.ep-cover'),
+    editCover:startEditing,
+    change(book,name,value){
+      const edits=['genres','subgenres','tropes'].includes(name)?editedTags:editedFields;
+      if(!edits.has(book))edits.set(book,new Set());
+      edits.get(book).add(name);
+      book[name]=value;
+    }
+  });
+  const summaryFrame=get('.ep-pal-summary');
+  const summaryToggle=get('#ep-pal-summary-toggle');
+  const summaryCopy=get('#ep-pal-summary-copy');
+  const summaryPanel=get('#ep-pal-summary-panel');
+  let summaryBook=null;
+  const autoSizeSummary=CSS.supports('field-sizing','content');
+  function resizeSummary() {
+    if (autoSizeSummary || !summaryCopy.getClientRects().length) return;
+    summaryCopy.style.height='auto';
+    summaryCopy.style.height=summaryCopy.scrollHeight+'px';
+  }
+  if (!autoSizeSummary) {
+    let width;
+    const watcher=new ResizeObserver(([entry])=>{
+      if (width===entry.contentRect.width) return;
+      width=entry.contentRect.width;
+      resizeSummary();
+    });
+    watcher.observe(summaryCopy);
+    signal.addEventListener('abort',()=>watcher.disconnect(),{once:true});
+  }
+  summaryToggle.addEventListener('click',()=>{
+    summaryPanel.inert=!summaryPanel.inert;
+    summaryToggle.setAttribute('aria-expanded',String(!summaryPanel.inert));
+  });
+  summaryCopy.addEventListener('input',()=>{
+    if (!currentBook) return;
+    currentBook.summary=summaryCopy.value.trim();
+    resizeSummary();
+    summaryCopy.toggleAttribute('data-empty', !currentBook.summary);
+    currentBook.summarySource='manual';
+    editedSummaries.add(currentBook);
+  });
+  function updatePalSummary(book){
+    if (!book) return;
+    if (summaryBook!==book){
+      summaryBook=book;
+      summaryPanel.inert=false;
+      summaryToggle.setAttribute('aria-expanded','true');
+    } else if (document.activeElement===summaryCopy && editedSummaries.has(book)) return;
+    const value=book.summary || '';
+    if (summaryCopy.value!==value) summaryCopy.value=value;
+    resizeSummary();
+    summaryCopy.toggleAttribute('data-empty', !value.trim());
+  }
+  const journalHost=document.createElement('section');
+  summaryFrame.after(journalHost);
+  const journal=mountReadingJournal(journalHost);
+  const confirmZone=addButton.closest('.ep-confirm-zone');
+  const confirmAnchor=document.createComment('confirmation');
+  confirmZone.before(confirmAnchor);
+  const defaultIcon=addButton.querySelector('img').getAttribute('src');
+  function syncPal(){
+    const isPal=stage.dataset.step==='next' && selectedStatus==='to-read';
+    const inProgress=stage.dataset.step==='next' && selectedStatus==='reading';
+    const finished=stage.dataset.step==='next' && selectedStatus==='finished';
+    const useBookHeader=isPal||inProgress||finished;
+    stage.toggleAttribute('data-finished',finished);
+    get('.ep-status-section > h3').textContent=finished?'Mes dates de lecture':'Statut de lecture';
+    stage.toggleAttribute('data-pal',useBookHeader);
+    stage.toggleAttribute('data-in-progress',inProgress);
+    journalHost.hidden=!inProgress||!editForm.hidden;
+    if(!journalHost.hidden && currentBook)journal.open(currentBook);
+    palTitle.textContent=initialBook?'MODIFIER MA FICHE':inProgress?'MA LECTURE EN COURS':finished?'FIN DE LECTURE':'AJOUTER DANS MA PAL';
+    const caption=addButton.querySelector('.collection-submit');
+    caption.lastChild.textContent=initialBook?'Enregistrer les modifications':inProgress?'Ajouter à mes lectures en cours':finished?'Ajouter à mes livres lus':'Ajouter à ma PAL';
+    if(finished){
+      get('.ep-status-section').after(addButton.closest('.ep-confirm-zone'));
+      caption.querySelector('img').src='./art/add-book/lu.png';
+
+    } else {
+      confirmAnchor.after(confirmZone);
+      caption.querySelector('img').src=defaultIcon;
+    }
+    palHost.setAttribute('aria-label','Informations du livre');
+    palHost.querySelector('.reperes').hidden=inProgress||finished;
+
+    folderPicker.trigger.hidden=!useBookHeader;
+    palHost.hidden=!(useBookHeader)||!editForm.hidden;
+    if(stage.dataset.step==='next')nextBook.hidden=useBookHeader||!editForm.hidden;
+    summaryFrame.hidden=palHost.hidden;
+    if (!summaryFrame.hidden) updatePalSummary(currentBook);
+    if(!useBookHeader){palIdentity.close();return}
+    nav.hidden=false;legacyHeader.hidden=true;decoration.hidden=true;back.hidden=true;
+    paperBack.hidden=false;paperBack.setAttribute('aria-label',lastStep==='digital'?'Retour aux trois cartes de statut':'Revenir aux résultats de recherche');
+    actions.append(folderPicker.trigger,exit);exit.hidden=false;
+    editToolbar.append(editButton);editToolbar.hidden=editForm.hidden;editButton.hidden=editForm.hidden;
+    if(!palHost.hidden)palIdentity.update(currentBook);
+  }
+
   function showStep(step,animate=true) {
     pickers.closeMenu();
     const pane={digital,paper,next:following}[step];
     const changed=pane?.hidden;
     stage.dataset.step=step;
+    paperBack.setAttribute("aria-label","Revenir aux résultats de recherche");
     const recap=step==="next";
     const paperRecap=recap && lastStep==="paper";
     const digitalRecap=recap && !paperRecap;
@@ -636,6 +749,7 @@ function mountAddBook(stage, {engine, findFolder, folderCards, folderLabel, fold
     editToolbar.hidden=!digitalRecap;
     for (const item of [digital,paper,following]) item.hidden=item!==pane;
     for (const card of cards) card.setAttribute("aria-expanded",String(card.dataset.book===step));
+    syncPal();
     if (changed && animate && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
       pane.animate?.([{opacity:0,transform:"translateY(4px)"},{opacity:1,transform:"translateY(0)"}],{duration:260,easing:"ease"});
     }
@@ -644,12 +758,14 @@ function mountAddBook(stage, {engine, findFolder, folderCards, folderLabel, fold
   function renderBook(book) {
     retryAnalysis.hidden=true;
     nextBook.replaceChildren(drawRecap(book));
+    if (!palHost.hidden) palIdentity.update(book);
     summary.textContent=book.summary || (editedSummaries.has(book) ? "Résumé indisponible." : "Recherche du résumé…");
     lookupStatus.hidden=completedMetadata.has(book);
     lookupStatus.textContent=lookupStatus.hidden ? "" : "Analyse du livre et recherche des informations de l’édition…";
     prepareMetadata(book).then(()=>{
       if (signal.aborted || currentBook!==book) return;
       nextBook.replaceChildren(drawRecap(book));
+    if (!palHost.hidden) palIdentity.update(book);
       const issue=analysisIssue.get(book);
       lookupStatus.hidden=!issue;
       retryAnalysis.hidden=!issue;
@@ -660,6 +776,7 @@ function mountAddBook(stage, {engine, findFolder, folderCards, folderLabel, fold
           if (!editedFields.get(book)?.has(field.name) && !field.value) field.value=book[field.name] || "";
         }
       }
+      if (!summaryFrame.hidden) updatePalSummary(book);
       summary.textContent=book.summary || "Résumé indisponible.";
       if (!editForm.hidden && !editSummaryChanged) editSummary.value=book.summary || "";
     });
@@ -669,6 +786,7 @@ function mountAddBook(stage, {engine, findFolder, folderCards, folderLabel, fold
     if (currentBook!==book) {
       readingFields.clear();
       promesseForm?.clear();
+      folderPicker.reset(initialFolder);
     }
     currentBook=book;
     syncPromesse();
@@ -680,7 +798,7 @@ function mountAddBook(stage, {engine, findFolder, folderCards, folderLabel, fold
     back.setAttribute("aria-label","Revenir à l’aperçu du livre");
     showStep("next");
     window.scrollTo({top:0,behavior:"instant"});
-    (step==="paper" ? paperBack : back).focus({preventScroll:true});
+    (stage.hasAttribute("data-pal") || step==="paper" ? paperBack : back).focus({preventScroll:true});
   }
 
   function setEditing(editing) {
@@ -692,6 +810,7 @@ function mountAddBook(stage, {engine, findFolder, folderCards, folderLabel, fold
     get("[data-edit-check]").hidden=!editing;
     editForm.hidden=editSummary.hidden=!editing;
     nextBook.hidden=summary.hidden=editing;
+    syncPal();
     if (!editing) {
       ++editCoverVersion;
       editCoverCanvas=null;
@@ -730,12 +849,14 @@ function mountAddBook(stage, {engine, findFolder, folderCards, folderLabel, fold
     Object.assign(currentBook,tags.values());
     if (editSummaryChanged) {
       currentBook.summary=editSummary.value.trim();
+      currentBook.summarySource='manual';
       editedSummaries.add(currentBook);
     }
+    if (editCoverCanvas) selectedCovers.add(currentBook);
     if (currentBook===digitalBook) {
       manualTitle.value=currentBook.title;
       titleField.hidden=true;
-      if (editCoverCanvas) setCover(editCoverCanvas);
+      if (editCoverCanvas) setCover(editCoverCanvas,true);
       else drawDigital();
     } else if (editCoverCanvas) {
       currentBook.coverData=engine.trimCover(editCoverCanvas).toDataURL("image/png");
@@ -764,7 +885,7 @@ function mountAddBook(stage, {engine, findFolder, folderCards, folderLabel, fold
     try {
       // The same catalogue adapters can reach the public sources from the device.
       if (action==="details") return serverData || {};
-      const {createCatalogue}=await import("./catalogue-engine.js?v=pages-tous");
+      const {createCatalogue}=await import("./catalogue-engine.js?v=edition-officielle-1");
       if (query.paper && Number(query.page)>1) {
         if (serverData) return serverData;
         throw new Error("Recherche complémentaire indisponible.");
@@ -782,6 +903,10 @@ function mountAddBook(stage, {engine, findFolder, folderCards, folderLabel, fold
     const cached=catalogueCache.get(key);
     if (cached && cached.until>Date.now()) return cached.data;
     const data=await queryCatalogues("catalogue",query,requestSignal);
+    for (const book of data.books || []) {
+      separateSeriesTitle(book);
+      book.publicationDate=meta.publicationDate(book.publicationDate || book.publishedDate);
+    }
     if (!Array.isArray(data.books)) throw new Error("Catalogue indisponible.");
     if (!data.partial && !requestSignal.aborted) {
       if (catalogueCache.size>=30) catalogueCache.delete(catalogueCache.keys().next().value);
@@ -795,6 +920,7 @@ function mountAddBook(stage, {engine, findFolder, folderCards, folderLabel, fold
   }
 
   function prepareMetadata(book,started) {
+    if(initialBook) return Promise.resolve(book.summary);
     if (!pendingMetadata.has(book)) {
       classify(book,{});
       const primary=started || analyse(book,ebookSamples.get(book));
@@ -806,38 +932,66 @@ function mountAddBook(stage, {engine, findFolder, folderCards, folderLabel, fold
         else if (!literary?.summary && !literary?.genres?.length && !literary?.tropes?.length)
           analysisIssue.set(book,"Les sources consultées ne donnent pas assez d’indices pour analyser ce livre.");
         if (literary) {
+          const changed=editedFields.get(book);
+          if (!changed?.has("publicationDate")) book.publicationDate=meta.refineDate(book.publicationDate,literary.publicationDate);
           for (const key of ["series","volume","spinOffOf"]) {
             if (!book[key] && !editedFields.get(book)?.has(key) && literary[key]) book[key]=literary[key];
           }
-          for (const name of ["genres","subgenres","tropes"]) {
-            if (!editedTags.get(book)?.has(name) && Array.isArray(literary[name]) && literary[name].length)
-              book[name]=[...new Set([...literary[name],...(book[name] || [])])];
+          if (!["title","series","volume"].some(key=>changed?.has(key))) {
+            separateSeriesTitle(book);
+            if (typeof literary.title==="string" && literary.title.trim()) {
+              const original=normTag(book.title), proposed=normTag(literary.title);
+              const series=normTag(book.series || ""), volume=normTag(book.volume || "");
+              const remainder=original.startsWith(proposed+" ") ? original.slice(proposed.length).trim()
+                : original.endsWith(" "+proposed) ? original.slice(0,-proposed.length).trim() : "";
+              const markers=[series,volume,series+" "+volume,volume+" "+series];
+              if (!original || (remainder && markers.includes(remainder.replace(/\b(tome|t|vol|volume|book|livre) (?=\d)/g,"").trim()))) book.title=literary.title.trim();
+            }
           }
-          if (literary.summary && !editedSummaries.has(book)) book.summary=literary.summary;
+          classify(book,literary,true);
+          if (!book.summarySource && literary.summarySource && literary.summary && !editedSummaries.has(book) && book.summarySource!=='manual') {
+            book.summary=literary.summary;
+            book.summarySource=literary.summarySource;
+          }
+          if (!book.pageCount && !changed?.has('pageCount') && meta.editionPages(literary.pageCount)) book.pageCount=literary.pageCount;
           if (literary.ambiance) book.ambiance=literary.ambiance;
           if (literary.epoque) book.epoque=literary.epoque;
         }
         const query={id:book.id || "",title:book.title,author:book.author || "",volume:book.volume || "",
-          isbn:book.isbn || (book.isbns?.length===1 ? book.isbns[0] : ""),metadata:"1",format:book.format || "",publisher:book.publisher || ""};
+          isbn:book.isbn || (book.isbns?.length===1 ? book.isbns[0] : ""),metadata:"1",format:book.format || "",publisher:book.publisher || "",language:book.language || ""};
         const request=AbortSignal.any([signal,AbortSignal.timeout(36000)]);
         const sample=false;
         const eligible=book.id || query.isbn || query.author;
         const server=eligible ? queryCatalogues("details",query,request) : {};
-        const catalogues=eligible && !sample ? import("./catalogue-engine.js?v=pages-tous").then(({createCatalogue})=>
+        const catalogues=eligible && !sample ? import("./catalogue-engine.js?v=edition-officielle-1").then(({createCatalogue})=>
           createCatalogue([],request).details(new URLSearchParams(query))) : {};
         const stop=new Promise(resolve=>request.addEventListener("abort",()=>resolve({}),{once:true}));
         const sources=Promise.all([server,catalogues].map(source=>Promise.race([Promise.resolve(source).catch(()=>({})),stop])));
-        return sources.then(notices=>{
+        return sources.then(async notices=>{
           if (!signal.aborted) {
+            const labels={volume:"tome",isbn:"ISBN",pageCount:"pagination",publicationDate:"date de sortie",publisher:"éditeur"};
+            const conflicts=new Set();
             for (const data of notices) {
+              for (const [key,label] of Object.entries(labels)) {
+                if (book[key] && data[key] && normTag(String(book[key]))!==normTag(String(data[key]))) {
+                  conflicts.add(label);
+                }
+              }
               classify(book,data);
-              if (!editedSummaries.has(book) && !book.summary && data.summary) book.summary=data.summary;
-              for (const name of ["title","author","series","volume","isbn","coverData","publisher","publicationDate","language","pageCount"]) {
+              if (!editedFields.get(book)?.has("publicationDate")) book.publicationDate=meta.refineDate(book.publicationDate,data.publicationDate);
+              if (!editedSummaries.has(book) && !book.summarySource && data.summarySource && data.summary) {
+                book.summary=data.summary;book.summarySource=data.summarySource;
+              }
+              for (const name of ["title","author","series","volume","isbn","publisher","language","pageCount"]) {
                 if (book[name] || editedFields.get(book)?.has(name) || !data[name]) continue;
                 if (name==="pageCount" && (!Number.isInteger(data[name]) || data[name]<1)) continue;
                 book[name]=data[name];
               }
             }
+            if (!["title","series","volume"].some(key=>editedFields.get(book)?.has(key))) separateSeriesTitle(book);
+            const covers=[...(book.coverCandidates || []),...notices.flatMap(row=>[...(row.coverCandidates || []),row.coverData])];
+            await improveCover(book,covers);
+            book.importReview=Array.from(conflicts);
             completedMetadata.add(book);
           }
           return book.summary;
@@ -868,6 +1022,30 @@ function mountAddBook(stage, {engine, findFolder, folderCards, folderLabel, fold
     }
   }
 
+  // Les résultats papier proposent les mêmes trois statuts que l’aperçu numérique.
+  const paperQuestion=get('.ep-reading-question').cloneNode(true);
+  paperQuestion.id='ep-paper-reading-question';
+  const paperChoices=get('.ep-start-statuses').cloneNode(true);
+  paperChoices.setAttribute('aria-labelledby',paperQuestion.id);
+  const paperPreview=document.createElement('div');
+  paperPreview.append(paperQuestion,paperChoices);
+  let selectedPaper=null;
+  function choosePaper(book,button){
+    const previous=paperPreview.parentElement?.querySelector('.ep-result');
+    previous?.setAttribute('aria-expanded','false');
+    if (previous===button){paperPreview.remove();selectedPaper=null;return}
+    selectedPaper=book;
+    button.after(paperPreview);
+    button.setAttribute('aria-expanded','true');
+    paperChoices.querySelector('button').focus({preventScroll:true});
+  }
+  paperChoices.addEventListener('click',event=>{
+    const choice=event.target.closest('[data-start-status]');
+    if (!choice || !selectedPaper) return;
+    openBook(selectedPaper,'paper',choice);
+    following.querySelector('input[name="ep-statut-lecture"][value="'+choice.dataset.startStatus+'"]').click();
+  });
+
   function appendSearchResults(books) {
     const seen=new Set([...results.children].map(item=>item.dataset.catalogueId));
     for (const info of books) {
@@ -876,14 +1054,15 @@ function mountAddBook(stage, {engine, findFolder, folderCards, folderLabel, fold
       const typed=isbn(query.value.trim());
       const known=info.isbns || [];
       const selectedIsbn=info.isbn || (known.includes(typed) ? typed : known.length===1 ? known[0] : "");
-      const book={...info,isbn:selectedIsbn,format:"Papier"};
+      const book={...info,isbn:selectedIsbn,format:"Papier",summary:info.summarySource ? info.summary : ""};
       const item=document.createElement("li");
       item.dataset.catalogueId=book.id;
       const button=document.createElement("button");
       button.type="button";
       button.className="ep-result cursor-interaction";
       button.append(drawBook(book,true));
-      button.addEventListener("click",()=>openBook(book,"paper",button));
+      button.setAttribute("aria-expanded","false");
+      button.addEventListener("click",()=>choosePaper(book,button));
       item.append(button);
       results.append(item);
     }
@@ -901,6 +1080,8 @@ function mountAddBook(stage, {engine, findFolder, folderCards, folderLabel, fold
     searchMessage.textContent="";
     if (page===1) {
       searchPage=0;
+      paperPreview.remove();
+      selectedPaper=null;
       results.replaceChildren();
       results.hidden=true;
     }
@@ -953,9 +1134,41 @@ function mountAddBook(stage, {engine, findFolder, folderCards, folderLabel, fold
     },delay);
   }
 
+  const progress=document.createElement("ol");
+  progress.className="ep-import-progress";
+  progress.hidden=true;
+  progress.setAttribute("aria-label","Préparation du livre");
+  const steps=["Analyse et recherche","Vérification","Fiche prête"].map(label=>{
+    const li=document.createElement("li");
+    li.textContent=label;
+    progress.append(li);
+    return li;
+  });
+  const reviewNotice=document.createElement("p");
+  reviewNotice.className="ep-message";
+  reviewNotice.hidden=true;
+  importStatus.before(progress,reviewNotice);
+  function importStep(index) {
+    progress.hidden=index<0;
+    if (index<2) reviewNotice.hidden=true;
+    steps.forEach((item,i)=>{
+      item.classList.toggle("complete",i<index);
+      if(i===index) item.setAttribute("aria-current","step");
+      else item.removeAttribute("aria-current");
+    });
+  }
+
+  const dropError=drop.querySelector(".ep-drop-error");
   function message(text="") {
+    dropError.hidden=true;
+    dropError.querySelector("[data-drop-error-text]").textContent="";
     importStatus.textContent=text;
     importStatus.hidden=!text;
+  }
+  function showDropError(text) {
+    message();
+    dropError.hidden=false;
+    dropError.querySelector("[data-drop-error-text]").textContent=text;
   }
   function current(version) {
     return !signal.aborted && version===documentVersion;
@@ -968,11 +1181,47 @@ function mountAddBook(stage, {engine, findFolder, folderCards, folderLabel, fold
     pdfTask=null;
   }
   function drawDigital() {
+    const showTransition=digitalBook && digitalPreview.hidden && drop.getClientRects().length &&
+      !matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (showTransition) {
+      const outgoing=drop.cloneNode(true);
+      outgoing.querySelector("input").remove();
+      outgoing.classList.add("ep-drop-leaving");
+      outgoing.inert=true;
+      outgoing.setAttribute("aria-hidden","true");
+      digital.append(outgoing);
+      const exit=outgoing.animate([{opacity:1,transform:"translateY(0)"},{opacity:0,transform:"translateY(-16px)"}],
+        {duration:550,easing:"ease",fill:"forwards"});
+      exit.finished.then(()=>outgoing.remove(),()=>outgoing.remove());
+    }
     fileChoice.hidden=Boolean(digitalBook);
     digitalPreview.hidden=!digitalBook;
+    if (showTransition) {
+      digitalPreview.animate([{opacity:0,transform:"translateY(24px)"},{opacity:1,transform:"translateY(0)"}],
+        {duration:650,delay:50,easing:"ease",fill:"backwards"});
+    }
     if (digitalBook) {
-      get("[data-ep-snapshot]").replaceChildren(drawBook(digitalBook,true));
-      nextButton.disabled=!digitalBook.title;
+      const snapshot=drawBook(digitalBook,true);
+      coverTools.hidden=true;
+      const frame=snapshot.querySelector(".ep-cover");
+      const button=document.createElement("button");
+      button.type="button";
+      button.className="ep-cover ep-cover-picker";
+      button.addEventListener("click",()=>imageInput.click());
+      if (digitalBook.coverData) {
+        button.setAttribute("aria-label","Changer la couverture");
+        button.append(frame.querySelector("img"));
+      } else {
+        button.innerHTML=`<svg aria-hidden="true" viewBox="0 0 64 72" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+          <path class="ep-binding" d="M12 6Q7 6 7 12v45q0 6 5 7h35V12q0-6-6-6Z"/>
+          <path d="M13 7v2m0 3v2m0 3v2m0 3v2m0 3v2m0 3v2m0 3v2m0 3v2m0 3v2m0 3v2M30 17l3 4-3 4-3-4Z"/>
+          <path class="ep-page-edges" d="M47 55H14q-7 0-7 5t7 5h33M14 60l27-2"/>
+          <path class="ep-cover-plus" d="M52 51v15m-7.5-7.5h15" stroke-width="2.6"/>
+        </svg><span>Ajouter une couverture</span>`;
+      }
+      frame.replaceWith(button);
+      get("[data-ep-snapshot]").replaceChildren(snapshot);
+      for (const button of startButtons) button.disabled=!digitalBook.title;
     }
   }
   function showCover(canvas) {
@@ -982,7 +1231,10 @@ function mountAddBook(stage, {engine, findFolder, folderCards, folderLabel, fold
     original.setAttribute("aria-pressed",String(!useTrimmed));
     drawDigital();
   }
-  function setCover(canvas) {
+  function setCover(canvas,manual=false) {
+    if (!manual && (selectedCovers.has(digitalBook) || (coverAreas.get(digitalBook)||0)>canvas.width*canvas.height)) return;
+    if (manual) selectedCovers.add(digitalBook);
+    coverAreas.set(digitalBook,canvas.width*canvas.height);
     sourceCanvas=canvas;
     trimmedCanvas=engine.trimCover(canvas);
     coverModes.hidden=sourceCanvas===trimmedCanvas;
@@ -994,7 +1246,7 @@ function mountAddBook(stage, {engine, findFolder, folderCards, folderLabel, fold
     return engine.imageCanvas(new Uint8Array(await file.arrayBuffer()));
   }
 
-  async function choosePdfPage(number,version=documentVersion) {
+  async function choosePdfPage(number,version=documentVersion,manual=false) {
     const ticket=++coverVersion;
     renderTask?.cancel();
     message("Préparation de la couverture…");
@@ -1005,36 +1257,14 @@ function mountAddBook(stage, {engine, findFolder, folderCards, folderLabel, fold
       });
       if (!current(version) || ticket!==coverVersion) return;
       renderTask=null;
-      setCover(canvas);
+      setCover(canvas,manual);
       for (const button of pages.querySelectorAll("button")) button.setAttribute("aria-pressed",String(Number(button.dataset.page)===number));
       message();
     } catch (error) {
       if (current(version) && ticket===coverVersion && error.name!=="RenderingCancelledException") {
-        message("Cette page est illisible. Essaie une autre page ou choisis une image.");
+        message("Touche l’encadré pour choisir une image.");
       }
     }
-  }
-
-  async function drawPdfPages(version) {
-    for (let number=1; number<=Math.min(pdfDocument?.numPages || 0,4); number++) {
-      let canvas;
-      try { canvas=await engine.renderPage(pdfDocument,number,230); } catch { continue; }
-      if (!current(version)) return;
-      const button=document.createElement("button");
-      button.type="button";
-      button.className="cover-page cursor-interaction";
-      button.dataset.page=String(number);
-      button.setAttribute("aria-pressed",String(number===1 && Boolean(sourceCanvas)));
-      const image=document.createElement("img");
-      image.src=canvas.toDataURL("image/png");
-      image.alt="";
-      const label=document.createElement("span");
-      label.textContent="Page "+number;
-      button.append(image,label);
-      button.addEventListener("click",()=>choosePdfPage(number));
-      pages.append(button);
-    }
-    if (current(version)) pages.hidden=pagesLabel.hidden=!pages.children.length;
   }
 
   async function importDocument(file) {
@@ -1048,7 +1278,8 @@ function mountAddBook(stage, {engine, findFolder, folderCards, folderLabel, fold
     recovery.hidden=coverModes.hidden=pages.hidden=pagesLabel.hidden=true;
     coverTools.open=false;
     pages.replaceChildren();
-    message("Lecture du fichier…");
+    importStep(0);
+    message();
     try {
       if (file.size>100*1024*1024) throw new Error("L’aperçu accepte les fichiers jusqu’à 100 Mo.");
       const bytes=new Uint8Array(await file.arrayBuffer());
@@ -1062,22 +1293,44 @@ function mountAddBook(stage, {engine, findFolder, folderCards, folderLabel, fold
       });
       else throw new Error("Choisis un fichier EPUB ou PDF reconnu.");
       if (!current(version)) return;
+      separateSeriesTitle(info);
       const fileName=file.name.replace(/\.(epub|pdf)$/i,"").trim();
-      let started;
-      if (format==="EPUB") {
-        message("Gemini analyse le résumé, le sommaire et les extraits disponibles…");
-        started=analyse({...info,title:info.title || fileName},info.analysisContext);
-        await started;
-        if (!current(version)) return;
+      const context={...info.analysisContext};
+      if (format==="PDF") {
+        const sample=[];
+        for (let n=1;n<=Math.min(3,info.document.numPages);n++) {
+          if (!current(version)) return;
+          const page=await info.document.getPage(n);
+          const content=await page.getTextContent().catch(()=>null);
+          if (content) sample.push(content.items.map(item=>item.str || "").join(" ").slice(0,4500));
+        }
+        context.opening=sample.join("\n");
       }
-      message("Recherche dans le catalogue…");
+      if (!current(version)) return;
+      const identity={...info,title:info.title || fileName,format};
+      const web=await analysisModule.then(module=>module.searchImportWeb(identity,context,signal)).catch(()=>null);
+      if (!current(version)) return;
+      context.rechercheWeb=web?.notes || "";
+      const started=analyse(identity,context);
+      importStep(1);
       const matched=await matchDocument(info,fileName);
       if (!current(version)) return;
       const title=info.title || matched?.title || fileName;
-      const code=isbn(info.isbn || matched?.isbn || (matched?.isbns?.length===1 ? matched.isbns[0] : ""));
-      digitalBook={...matched,pageCount:info.pageCount || matched?.pageCount,publisher:info.publisher || matched?.publisher,language:info.language || matched?.language,
-        publicationDate:info.publicationDate || matched?.publicationDate || matched?.publishedDate,title,author:info.author || matched?.author || "",series:info.series || matched?.series || "",
-        volume:info.volume || matched?.volume || "",isbn:code,format,file,summary:info.summary || matched?.summary || "",
+      const fileIsbn=isbn(info.isbn);
+      const identifiers=[matched?.isbn,...(matched?.isbns || [])].filter(Boolean).map(isbn);
+      const sameEdition=matched && (fileIsbn ? (isbn(matched.isbn)===fileIsbn || [...new Set(identifiers)].length===1 && identifiers.includes(fileIsbn)) :
+        info.publisher && normTag(info.publisher)===normTag(matched.publisher || "") &&
+        (matched.format===format || format==="EPUB" && matched.ebook===true) &&
+        (!info.language || !matched.language || normTag(info.language)===normTag(matched.language)));
+      const edition=sameEdition ? matched : {};
+      const code=fileIsbn || isbn(edition.isbn || (edition.isbns?.length===1 ? edition.isbns[0] : ""));
+      digitalBook={...matched,id:sameEdition ? matched.id : "",isbns:edition.isbns || [],
+        coverData:edition.coverData || "",coverCandidates:edition.coverCandidates || [],
+        pageCount:info.pageCount || edition.pageCount,publisher:info.publisher || edition.publisher,language:info.language || edition.language,
+        publicationDate:meta.refineDate(info.publicationDate,edition.publicationDate || edition.publishedDate),title,author:info.author || matched?.author || "",series:info.series || matched?.series || "",
+        volume:info.volume || matched?.volume || "",isbn:code,format,file,
+        summary:info.summarySource ? info.summary : edition.summarySource ? edition.summary : "",
+        summarySource:info.summarySource || edition.summarySource || "",
         subjects:[...(info.subjects || []),...(matched?.subjects || [])]};
       const spinPattern=/\s*\(spin[- ]off\s+de\s+([^()]+)\)/i;
       const spin=title.match(spinPattern) || fileName.match(spinPattern);
@@ -1085,31 +1338,32 @@ function mountAddBook(stage, {engine, findFolder, folderCards, folderLabel, fold
         digitalBook.spinOffOf=spin[1].trim();
         digitalBook.title=title.replace(spinPattern,"").trim() || title;
       }
-      const parts=digitalBook.title.match(/^(.+?)\s*[-–—:,]\s*tome\s+(\d+(?:[.,]\d+)?)\s*[-–—:.\n]\s*(.+)$/is);
-      if (parts && (!info.volume || String(info.volume)===parts[2])) {
-        digitalBook.series ||= parts[1].trim();
-        digitalBook.volume ||= parts[2];
-        digitalBook.title=parts[3].trim();
-      }
+      separateSeriesTitle(digitalBook);
       const imported=digitalBook;
       if (info.analysisContext) ebookSamples.set(imported,info.analysisContext);
       if (started) await analysisModule.then(module=>module.reuseAnalysis(imported,started)).catch(()=>{});
       const ready=prepareMetadata(imported,started);
-      ready.then(()=>{if (current(version) && digitalBook===imported) drawDigital();});
+      await ready;
+      if (!current(version) || digitalBook!==imported) return;
+      importStep(-1);
       formReady.then(()=>{
         if (current(version) && digitalBook===imported && selectedStatus==="to-read")
           promesseForm?.collect(imported,ready);
       });
-      manualTitle.value=title;
+      manualTitle.value=digitalBook.title;
       titleField.hidden=Boolean(title);
       if (!title) recovery.hidden=false;
+      const notes=[];
+
+      if (imported.importReview?.length) notes.push("À vérifier : "+imported.importReview.join(", ")+".");
+      reviewNotice.textContent=notes.join(" ");
+      reviewNotice.hidden=!notes.length;
       message();
       drawDigital();
       if (format==="PDF") {
         pdfDocument=info.document;
         recovery.hidden=false;
         await choosePdfPage(1,version);
-        if (current(version)) await drawPdfPages(version);
       } else if (info.cover) {
         try {
           const canvas=await engine.imageCanvas(info.cover);
@@ -1120,13 +1374,18 @@ function mountAddBook(stage, {engine, findFolder, folderCards, folderLabel, fold
       }
       if (current(version) && !digitalBook.coverData) {
         recovery.hidden=false;
-        if (format==="EPUB") {
-          coverTools.open=true;
-          message("Aucune couverture intégrée. Tu peux choisir une image.");
-        }
       }
     } catch (error) {
-      if (current(version)) message(error.name==="PasswordException" ? "Ce PDF est protégé par un mot de passe." : error.message || "Impossible d’ouvrir ce fichier.");
+      if (current(version)) importStep(-1);
+      if (!current(version)) return;
+      const reason=error.message || "Impossible d’ouvrir ce fichier.";
+      if (error.name==="PasswordException") {
+        showDropError("Ce PDF est protégé par un mot de passe. Choisis une copie sans mot de passe.");
+      } else if (fileChoice.hidden || file.size>100*1024*1024) {
+        message(reason);
+      } else {
+        showDropError("Ce fichier est illisible. Choisis un autre EPUB ou PDF.");
+      }
     }
   }
 
@@ -1147,6 +1406,7 @@ function mountAddBook(stage, {engine, findFolder, folderCards, folderLabel, fold
   });
   imageInput.addEventListener("change",async()=>{
     const file=imageInput.files?.[0];
+    imageInput.value="";
     if (!file || !digitalBook) return;
     const version=documentVersion;
     const ticket=++coverVersion;
@@ -1154,15 +1414,15 @@ function mountAddBook(stage, {engine, findFolder, folderCards, folderLabel, fold
     try {
       const canvas=await readCoverImage(file);
       if (!current(version) || ticket!==coverVersion) return;
-      setCover(canvas);
+      setCover(canvas,true);
       message();
       for (const page of pages.querySelectorAll("button")) page.setAttribute("aria-pressed","false");
     } catch (error) {
       if (current(version) && ticket===coverVersion) message(error.message || "Cette image est illisible.");
     }
   });
-  cropped.addEventListener("click",()=>{if (trimmedCanvas) showCover(trimmedCanvas);});
-  original.addEventListener("click",()=>{if (sourceCanvas) showCover(sourceCanvas);});
+  cropped.addEventListener("click",()=>{if (trimmedCanvas){selectedCovers.add(digitalBook);showCover(trimmedCanvas);}});
+  original.addEventListener("click",()=>{if (sourceCanvas){selectedCovers.add(digitalBook);showCover(sourceCanvas);}});
 
   editButton.addEventListener("click",()=>{
     if (editForm.hidden) startEditing();
@@ -1212,8 +1472,15 @@ function mountAddBook(stage, {engine, findFolder, folderCards, folderLabel, fold
   retrySearch.addEventListener("click",()=>showSearch({page:retryPage,delay:0}));
   moreSearch.addEventListener("click",()=>showSearch({page:searchPage+1,delay:0}));
   for (const card of cards) card.addEventListener("click",()=>showStep(card.dataset.book));
-  nextButton.addEventListener("click",()=>{if (digitalBook?.title) openBook(digitalBook,"digital",nextButton);});
+  for (const button of startButtons) {
+    button.addEventListener("click",()=>{
+      if (!digitalBook?.title) return;
+      openBook(digitalBook,"digital",button);
+      following.querySelector('input[name="ep-statut-lecture"][value="'+button.dataset.startStatus+'"]').click();
+    });
+  }
   function returnToResults() {
+    if(initialBook){close();return;}
     if (addButton.disabled || !applyBookEdits()) return;
     showStep(lastStep);
     window.scrollTo({top:originScroll,behavior:"instant"});
@@ -1226,8 +1493,8 @@ function mountAddBook(stage, {engine, findFolder, folderCards, folderLabel, fold
   const menu=get("[data-add-menu]");
   menu.addEventListener("click",()=>openSidebar(menu));
   stage.addEventListener("keydown",event=>{
-    if (event.defaultPrevented || event.key!=="Escape" || document.querySelector("[data-folder-dialog]")?.open || scanner.active()) return;
-    if (pickers.closeMenu(true) || folderPicker.close()) event.preventDefault();
+    if (event.defaultPrevented || event.key!=="Escape" || scanner.active()) return;
+    if (pickers.closeMenu(true)) event.preventDefault();
     else if (!editForm.hidden) {
       setEditing(false);
       editButton.focus({preventScroll:true});
@@ -1235,13 +1502,28 @@ function mountAddBook(stage, {engine, findFolder, folderCards, folderLabel, fold
     }
     else close();
   });
-  addButton.addEventListener("click",async()=>{
+  const choice=get('[data-finished-choice]');
+  addButton.addEventListener('click',()=>{
+    if (!initialBook && selectedStatus==='finished') {
+      if (applyBookEdits() && readingFields.values() && !choice.open) choice.showModal();
+    } else void submitBook(false);
+  });
+  choice.addEventListener('keydown',event=>{if(event.key==='Escape')event.stopPropagation()});
+  choice.addEventListener('click',event=>{
+    const action=event.target.closest('[data-finish]');
+    if(action){choice.close();void submitBook(action.dataset.finish==='sheet')}
+  });
+  async function submitBook(openSheet){
     if (!currentBook || addButton.disabled || !applyBookEdits()) return;
+    if (['to-read','reading'].includes(selectedStatus) && !currentBook.title?.trim()) {
+      saveStatus.textContent="Renseigne le titre du livre avant de l’ajouter.";palIdentity.focusTitle();return;
+    }
     const book=currentBook;
     const reading=readingFields.values();
     if (!reading) return;
+    if(selectedStatus==='reading'){const values=journal.values();if(!values)return;Object.assign(reading,values);}
     const pile=selectedStatus==="to-read";
-    const collection=folderPicker.id();
+    const collection=initialBook && !folderPicker.changed() ? undefined : folderPicker.id();
     addButton.disabled=true;
     saveStatus.textContent="Préparation de la fiche…";
     following.inert=true;
@@ -1251,19 +1533,34 @@ function mountAddBook(stage, {engine, findFolder, folderCards, folderLabel, fold
         await formReady;
         await pendingPromesse;
         const promesse=promesseForm?.values();
-        if (promesse) reading.promesse=promesse;
-        reading.pagesEdited=promesseForm?.pagesEdited();
+        reading.pagesEdited=editedFields.get(book)?.has('pageCount') || false;
+        if (promesse || reading.pagesEdited) reading.promesse={...promesse,pages:book.pageCount ?? (reading.pagesEdited ? null : promesse?.pages)};
       }
-      if (!signal.aborted && book===currentBook) await saveBook(book,reading,collection,()=>!signal.aborted && book===currentBook);
+      if (!signal.aborted && book===currentBook) await saveBook(book,reading,collection,()=>!signal.aborted && book===currentBook,openSheet);
     } catch {
       if (!signal.aborted) saveStatus.textContent="Enregistrement impossible. Vérifie l’espace disponible, puis réessaie.";
     } finally {
       following.inert=false;
       addButton.disabled=false;
     }
-  });
+  }
   readingFields.clear();
-  showStep("digital",false);
+  if(initialBook){
+    const draft=structuredClone(initialBook);
+    draft.series=draft.saga ?? draft.series ?? "";
+    draft.promesse ??= {};
+    draft.pageCount ??= draft.promesse.pages || draft.pages;
+    palTitle.textContent="MODIFIER MA FICHE";
+    const caption=addButton.querySelector(".collection-submit");
+    caption.lastChild.textContent="Enregistrer les modifications";
+    completedMetadata.add(draft);
+    openBook(draft,"digital",null);
+    if(draft.status==='En cours')following.querySelector('[name="ep-statut-lecture"][value="reading"]').click();
+    if(draft.status==='Terminé'){
+      readingFields.setFinishedDetails(draft);
+      following.querySelector('[name="ep-statut-lecture"][value="finished"]').click();
+    }
+  }else showStep("digital",false);
   refreshIcons();
   exit.focus({preventScroll:true});
 

@@ -1,0 +1,59 @@
+function mountReadingJournal(host) {
+  const root = host.attachShadow({mode:'open'});
+  root.innerHTML = `
+    <link rel="stylesheet" href="./reading-journal.css?v=ruban-satine-1">
+    <fieldset class="ongoing-progress ongoing-progress-form">
+      <legend><span>✧ Ma progression</span></legend>
+      <div class="progress-values">
+        <label>Page<span class="progress-value"><input name="page" type="number" inputmode="numeric" min="0" step="1" placeholder="—"></span></label>
+        <label>Chapitre<span class="progress-value"><input name="chapter" type="number" inputmode="numeric" min="0" step="1" placeholder="—"></span></label>
+        <label>Pourcentage<span class="progress-value"><input name="percent" type="number" inputmode="numeric" min="0" max="100" step="1" placeholder="—"><span class="progress-unit" aria-hidden="true">%</span></span></label>
+      </div>
+      <div class="progress-ribbon" aria-hidden="true"><div class="progress-fill"></div></div>
+    </fieldset>`;
+  const positions = [...root.querySelectorAll('input')];
+  const percentInput = root.querySelector('[name="percent"]');
+  const ribbon = root.querySelector('.progress-ribbon');
+  const number = input => input.value === '' ? null : input.valueAsNumber;
+  let book;
+  let initialPositions;
+
+  function updateRibbon() {
+    const percent = percentInput.validity.valid ? number(percentInput) : null;
+    ribbon.style.setProperty('--reading-percent', (percent ?? 0) + '%');
+  }
+  percentInput.addEventListener('input', updateRibbon);
+
+  return {
+    open(next) {
+      if (book === next) return;
+      book = next;
+      const data = book.readingJournal || {};
+      const previous = book.readingPosition;
+      for (const input of positions) {
+        const name = input.name;
+        const legacy = name === 'chapter' ? book.chapter : name === 'percent' ? book.progress : null;
+        input.value = previous?.[name] ?? data[name] ?? (previous?.unit === name ? previous.value : legacy) ?? '';
+      }
+      initialPositions = positions.map(input => input.value);
+      updateRibbon();
+    },
+    values() {
+      for (const input of positions) {
+        if (!input.reportValidity()) return null;
+      }
+      const [page, chapter, percent] = positions.map(number);
+      const readingJournal = {...book.readingJournal, page, chapter, percent};
+      const marker = page !== null ? {unit:'page', value:page}
+        : chapter !== null ? {unit:'chapter', value:chapter}
+        : percent !== null ? {unit:'percent', value:percent} : null;
+      const changed = positions.some((input, index) => input.value !== initialPositions[index]);
+      return {
+        readingJournal,
+        ...(marker && (!book.readingPosition || changed) ? {readingPosition:marker} : {}),
+        ...(chapter !== null ? {chapter} : {}),
+        ...(percent !== null ? {progress:percent} : {})
+      };
+    }
+  };
+}

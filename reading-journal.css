@@ -1,0 +1,87 @@
+.ongoing-progress {
+  --ribbon-track: light-dark(#E9D5D7, #48364C);
+  --ribbon-start: light-dark(#784B5B, #C6ABD1);
+  --ribbon-end: light-dark(#AF798E, #DFCBE8);
+  min-width: 0;
+}
+
+.progress-values {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  column-gap: 8px;
+  margin-block: 14px 18px;
+  text-align: center;
+}
+.progress-values > * {
+  min-width: 0;
+  color: var(--muted, currentColor);
+  font-size: clamp(13px, 2.2vw, 17px);
+}
+.progress-value {
+  display: flex;
+  width: min(100%, 76px);
+  min-height: 44px;
+  margin-inline: auto;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  border-bottom: 1px solid var(--rule);
+  color: var(--title, currentColor);
+  font-size: clamp(19px, 3.2vw, 25px);
+  line-height: 1.2;
+}
+.progress-value input {
+  appearance: textfield;
+  min-width: 0;
+  width: 100%;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: center;
+}
+.progress-value input::-webkit-inner-spin-button,
+.progress-value input::-webkit-outer-spin-button { appearance: none; margin: 0; }
+.progress-value input::placeholder { color: var(--muted); opacity: 1; }
+.progress-value:focus-within { border-bottom-color: var(--ribbon-start); }
+.progress-value input:focus-visible { outline: 2px solid var(--ribbon-start); outline-offset: -2px; }
+.progress-value:has(.progress-unit) input { width: 3ch; }
+.progress-value:has(input:placeholder-shown) .progress-unit { display: none; }
+
+.progress-ribbon {
+  height: clamp(8px, 1.4vw, 12px);
+  border-radius: 999px;
+  background: var(--ribbon-track);
+}
+.progress-fill {
+  width: var(--reading-percent, 0%);
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--ribbon-start), var(--ribbon-end));
+}
+
+:host {
+  display: block;
+  color: var(--text);
+  font: 16px/1.45 "Baskervville Formulaire", Georgia, serif;
+}
+:host([hidden]) { display: none !important; }
+.ongoing-progress-form { margin: 32px 0; padding: 0; border: 0; }
+.ongoing-progress-form legend { width: 100%; padding: 0; }
+.ongoing-progress-form legend span {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  color: var(--title);
+  font: normal clamp(24px, 4vw, 30px) "Instrument Serif Formulaire", serif;
+  white-space: nowrap;
+}
+.ongoing-progress-form legend span::before,
+.ongoing-progress-form legend span::after {
+  content: '';
+  height: 1px;
+  flex: 1;
+  background: var(--rule);
+}

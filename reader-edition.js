@@ -70,17 +70,17 @@ function createEpubEditionStyles(readCss) {
       if (!values) return;
       for (const [prop,{value}] of values) {
         if (info.plate) continue;
-        if (info.kind !== 'matter') {
+        if (!info.preview && info.kind !== 'matter') {
           // Keep intentional alignment and italic/bold inside the reader's validated novel typography.
           if (prop === 'font-size' && source.localName === 'span' && value.endsWith('%') && parseFloat(value) >= 200 && source.textContent.trim().length === 1) {target.style.fontSize=value;target.style.lineHeight='.92';continue;}
           if (!['text-align','font-style','font-weight','font-variant','vertical-align','text-indent'].includes(prop)) continue;
           if (source.matches('h1,h2,h3,h4,h5,h6')) continue;
         }
-        if (info.center && /^(padding|margin)-top$/.test(prop) && value.endsWith('%') && parseFloat(value)>=20) {
+        if (!info.preview && info.center && /^(padding|margin)-top$/.test(prop) && value.endsWith('%') && parseFloat(value)>=20) {
           target.dataset.editionOpeningSpace=value;
           continue;
         }
-        if (prop === 'font-size' && /^(p|h[1-6])$/.test(source.localName) && /[0-9](?:%|em|rem|px|pt)$/.test(value)) {
+        if (!info.preview && prop === 'font-size' && /^(p|h[1-6])$/.test(source.localName) && /[0-9](?:%|em|rem|px|pt)$/.test(value)) {
           target.style.fontSize='max(var(--reader-label-size),'+value+')';
         } else target.style.setProperty(prop,value);
       }
@@ -88,151 +88,216 @@ function createEpubEditionStyles(readCss) {
   };
 }
 
-// Replace a light paper field with transparency. A colour photograph keeps its original interior.
-async function adaptEpubIllustration(image) {
-  if (!image.naturalWidth || !image.naturalHeight) return;
-  const probe=document.createElement('canvas');
-  probe.width=probe.height=40;
-  const probeContext=probe.getContext('2d',{willReadFrequently:true});
-  if (!probeContext) return;
-  probeContext.drawImage(image,0,0,40,40);
-  const sampled=probeContext.getImageData(0,0,40,40).data;
-  let neutral=0, light=0, edge=0, opaque=0;
-  for (let i=0;i<1600;i++) {
-    const p=i*4,r=sampled[p],g=sampled[p+1],b=sampled[p+2];
-    if (sampled[p+3]<245) continue;
-    opaque++;
-    if (Math.max(r,g,b)-Math.min(r,g,b)<14) neutral++;
-    if (Math.min(r,g,b)>226) {
-      light++;
-      if (i<40 || i>=1560 || i%40===0 || i%40===39) edge++;
+function editionLabel(text = '') {
+  return text.normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+}
+
+function editionChapterLabel(text) {
+  return /^(?:chapitre|chapter|capitulo|capitolo|kapitel) (?:\p{L}+|\d+[a-z]?)(?: |$)/u.test(editionLabel(text));
+}
+
+function editionChapterOrdinal(text) {
+  const number = editionLabel(text);
+  return /^(?:\d+[a-z]?|un|une|deux|trois|quatre|cinq|six|sept|huit|neuf|dix(?: (?:sept|huit|neuf))?|onze|douze|treize|quatorze|quinze|seize|vingt|one|two|three|four|five|six|seven|eight|nine|ten)$/u.test(number)
+    || /^[IVXLCDM]{1,8}\.?$/u.test(text.trim());
+}
+
+function epubChapterHeadings(body, chapters) {
+  const headings = new Map();
+  const ids = new Map([...body.querySelectorAll('[id]')].map(node => [node.id,node]));
+  const heading = 'h1,h2,h3,h4,h5,h6,[role="heading"]';
+  const label = element => editionLabel(element?.textContent);
+  const shortTitle = element => element && element.textContent.trim().length <= 150 && label(element);
+  const chapterNumber = node => editionChapterLabel(node.textContent) || editionChapterOrdinal(node.textContent);
+  const opening = body.querySelector(heading) || [...body.querySelectorAll('p')].slice(0,3).find(el =>
+    chapterNumber(el) || chapters.some(chapter => label(el) && label(el) === editionLabel(chapter.label)));
+
+  for (const chapter of chapters) {
+    const anchor = ids.get(chapter.anchor);
+    const direct = anchor?.closest(heading) || anchor?.querySelector(heading);
+    const adjacent = anchor?.nextElementSibling;
+    const candidate = direct || (!chapter.anchor ? opening : [anchor,adjacent].find(node =>
+      node && (node.matches(heading) || node.matches('p') && (label(node) === editionLabel(chapter.label) || chapterNumber(node)))));
+    if (shortTitle(candidate)) headings.set(candidate,'title');
+  }
+  for (const node of [...headings.keys()]) {
+    const following = node.nextElementSibling;
+    if (shortTitle(following) && !headings.has(following) && !chapterNumber(following) &&
+        (following.matches(heading+', [role="doc-subtitle"]') || following.getAttribute('epub:type') === 'subtitle' ||
+         /(?:^|[\s_-])(?:sous-?titre|subtitle)(?:$|[\s_-])/iu.test(following.className))) {
+      headings.set(following,'subtitle');
     }
   }
-  const ink=opaque>0 && neutral/opaque>.975 && (light/opaque>.38 || opaque<1400);
-  const paperCorners=[0,39,1560,1599].filter(i => {
-    const p=i*4;
-    return sampled[p+3]>245 && Math.min(sampled[p],sampled[p+1],sampled[p+2])>230;
-  }).length;
-  if (!ink && edge<124 && (paperCorners<3 || edge<12)) return;
-  const canvas=document.createElement('canvas');
-  const scale=Math.min(1,2200/Math.max(image.naturalWidth,image.naturalHeight));
-  const width=canvas.width=Math.max(1,Math.round(image.naturalWidth*scale));
-  const height=canvas.height=Math.max(1,Math.round(image.naturalHeight*scale));
-  const ctx=canvas.getContext('2d',{willReadFrequently:true});
-  if (!ctx) return;
-  ctx.drawImage(image,0,0,width,height);
-  const bitmap=ctx.getImageData(0,0,width,height),pixels=bitmap.data;
-  if (ink) {
-    for (let p=0;p<pixels.length;p+=4) {
-      const gray=(pixels[p]*.2126+pixels[p+1]*.7152+pixels[p+2]*.0722);
-      pixels[p+3]=Math.round(pixels[p+3]*Math.max(0,1-gray/250));
-      pixels[p]=73;pixels[p+1]=58;pixels[p+2]=59;
+  return headings;
+}
+
+// Read only the uniform white matte around a small, standalone mark.
+function clearPublisherMatte(image) {
+  const {data,width,height} = image;
+  const paper = i => data[i+3] >= 248 && Math.min(data[i],data[i+1],data[i+2]) >= 240 &&
+    Math.max(data[i],data[i+1],data[i+2]) - Math.min(data[i],data[i+1],data[i+2]) <= 9;
+  let border = 0, borderWhite = 0, white = 0, neutral = 0;
+  for (let y=0;y<height;y++) for (let x=0;x<width;x++) {
+    const i = 4*(y*width+x);
+    if (data[i+3] < 248) return null;
+    if (x === 0 || x === width-1 || y === 0 || y === height-1) {
+      border += 1;
+      if (paper(i)) borderWhite += 1;
+    }
+    if (paper(i)) white += 1;
+    else if (Math.max(data[i],data[i+1],data[i+2])-Math.min(data[i],data[i+1],data[i+2]) <= 12) neutral += 1;
+  }
+  const total = width*height;
+  if (borderWhite < border*.85 || white < total*.52 || total-white < Math.max(12,total*.008) || white <= border) return null;
+  const monochrome = neutral === total-white;
+  if (monochrome) {
+    // Recover antialiased ink and the paper inside letterforms.
+    for (let i=0;i<data.length;i+=4) {
+      const lightness = (data[i]+data[i+1]+data[i+2])/3;
+      const alpha = 255-lightness;
+      data[i] = data[i+1] = data[i+2] = 0;
+      data[i+3] = lightness >= 240 ? 0 : alpha;
     }
   } else {
-    const queue=new Uint32Array(width*height);
-    let begin=0,end=0;
-    function clear(i) {
-      const p=i*4;
-      if (pixels[p+3]===0 || Math.min(pixels[p],pixels[p+1],pixels[p+2])<237) return;
-      pixels[p+3]=0;queue[end++]=i;
+    const queue = new Uint32Array(total);
+    let first = 0, last = 0;
+    function add(offset) {
+      if (!paper(offset*4)) return;
+      data[offset*4+3] = 0;
+      queue[last++] = offset;
     }
-    for (let x=0;x<width;x++) {clear(x);clear((height-1)*width+x);}
-    for (let y=1;y<height-1;y++) {clear(y*width);clear(y*width+width-1);}
-    while (begin<end) {
-      const i=queue[begin++],x=i%width;
-      if (x>0) clear(i-1);
-      if (x<width-1) clear(i+1);
-      if (i>=width) clear(i-width);
-      if (i<width*(height-1)) clear(i+width);
+    for (let x=0;x<width;x++) {add(x);add(total-width+x);}
+    for (let y=1;y<height-1;y++) {add(y*width);add(y*width+width-1);}
+    while (first < last) {
+      const offset = queue[first++];
+      if (offset % width) add(offset-1);
+      if ((offset+1) % width) add(offset+1);
+      if (offset >= width) add(offset-width);
+      if (offset < total-width) add(offset+width);
     }
-    if (!end) return;
+    if (last < total*.46) return null;
   }
-  ctx.putImageData(bitmap,0,0);
-  image.src=canvas.toDataURL('image/png');
-  image.dataset.editionPaper='transparent';
-  if (ink) image.dataset.editionInk='';
-  await image.decode();
+  return {monochrome};
 }
 
-// Locate continuous-tone illustrations on a small preview so their colours and internal whites stay intact.
-function pdfPaperRegions(canvas) {
-  const probe=document.createElement('canvas');
-  const scale=Math.min(1,320/Math.max(canvas.width,canvas.height));
-  const w=probe.width=Math.max(1,Math.round(canvas.width*scale));
-  const h=probe.height=Math.max(1,Math.round(canvas.height*scale));
-  const ctx=probe.getContext('2d',{willReadFrequently:true});
-  if (!ctx) return null;
-  ctx.drawImage(canvas,0,0,w,h);
-  const pixels=ctx.getImageData(0,0,w,h).data;
-  const marks=new Uint8Array(w*h), art=new Uint8Array(w*h);
-  const edgeLevels=[];
-  for (let i=0;i<marks.length;i++) {
-    const p=i*4, low=Math.min(pixels[p],pixels[p+1],pixels[p+2]), high=Math.max(pixels[p],pixels[p+1],pixels[p+2]);
-    marks[i]=low<228 || high-low>18;
-    if (i<w || i>=w*(h-1) || i%w===0 || i%w===w-1) edgeLevels.push(low);
+async function adaptEpubPublisherMarks(fragment, pageWidth) {
+  const decoded = [];
+  for (const image of fragment.querySelectorAll('img')) {
+    const width = image.naturalWidth, height = image.naturalHeight;
+    if (width < 12 || height < 8 || width > Math.min(360,pageWidth*.5) || height > 130) continue;
+    try {
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      const context = canvas.getContext('2d',{willReadFrequently:true});
+      context.drawImage(image,0,0);
+      const pixels = context.getImageData(0,0,width,height);
+      const mark = clearPublisherMatte(pixels);
+      if (!mark) continue;
+      context.putImageData(pixels,0,0);
+      image.src = canvas.toDataURL('image/png');
+      image.dataset.readerPublisherMark = mark.monochrome ? 'ink' : 'colour';
+      decoded.push(image.decode());
+    } catch { /* Keep the embedded image when canvas processing is unavailable. */ }
   }
-  edgeLevels.sort((a,b)=>a-b);
-  if (edgeLevels[Math.floor(edgeLevels.length*.45)]<228) return null;
-  const paper=Math.min(253,edgeLevels[Math.floor(edgeLevels.length*.75)]);
-  const queue=new Int32Array(w*h);
-  for (let start=0;start<marks.length;start++) {
-    if (!marks[start]) continue;
-    let end=1, tones=0, colour=0, x0=w,x1=0,y0=h,y1=0;
-    marks[start]=0;queue[0]=start;
-    for (let n=0;n<end;n++) {
-      const i=queue[n], x=i%w,y=Math.floor(i/w),p=i*4;
-      x0=Math.min(x0,x);x1=Math.max(x1,x);y0=Math.min(y0,y);y1=Math.max(y1,y);
-      const low=Math.min(pixels[p],pixels[p+1],pixels[p+2]),high=Math.max(pixels[p],pixels[p+1],pixels[p+2]);
-      if (high-low>18) colour++;
-      if (low>36 && high<212) tones++;
-      for (let ny=Math.max(0,y-1);ny<=Math.min(h-1,y+1);ny++) {
-        for (let nx=Math.max(0,x-1);nx<=Math.min(w-1,x+1);nx++) {
-          const j=ny*w+nx;
-          if (marks[j]) {marks[j]=0;queue[end++]=j;}
-        }
+  await Promise.allSettled(decoded);
+}
+
+function pdfTitlePage(items, {titles,authors}) {
+  const pageText = ' '+editionLabel(items.map(item => item.str || '').join(' '))+' ';
+  const words = pageText.trim().split(/\s+/u);
+  const matches = values => values.some(value => value && pageText.includes(' '+editionLabel(value)+' '));
+  return words.length <= 85 && matches(titles) && matches(authors);
+}
+
+function uniformPdfPaper(context, left, top, width, height) {
+  const {width:pageWidth,height:pageHeight} = context.canvas;
+  if (left < 2 || top < 2 || left+width+2 >= pageWidth || top+height+2 >= pageHeight) return null;
+  const edges = [
+    context.getImageData(left-2,top-2,width+4,1),context.getImageData(left-2,top+height+1,width+4,1),
+    context.getImageData(left-2,top,1,height),context.getImageData(left+width+1,top,1,height)
+  ];
+  const reference = edges[0].data.slice(0,3);
+  return edges.every(({data}) => data.every((value,index) => index%4===3 ||
+    Math.abs(value-reference[index%4]) <= 12)) ? reference : null;
+}
+
+function fullPdfIllustration(coordinates) {
+  for (let i=0;i+5<coordinates.length;i+=6) {
+    const points = coordinates.slice(i,i+6);
+    const xs = [points[0],points[2],points[4]], ys = [points[1],points[3],points[5]];
+    if (Math.max(...xs)-Math.min(...xs) >= .64 && Math.max(...ys)-Math.min(...ys) >= .38) return true;
+  }
+  return false;
+}
+
+function adaptPdfPublisherMarks(context, coordinates) {
+  const {width:pageWidth,height:pageHeight} = context.canvas;
+  const patches = [];
+  for (let i=0;i+5<coordinates.length;i+=6) {
+    // PDF.js records the top-left, bottom-left and top-right corners in page units.
+    const [x,y,x2,y2,x3,y3] = coordinates.slice(i,i+6);
+    if (Math.abs(x-x2) > .002 || Math.abs(y-y3) > .002) continue;
+    const left = Math.round(x*pageWidth), top = Math.round(y*pageHeight);
+    const width = Math.round(x3*pageWidth)-left, height = Math.round(y2*pageHeight)-top;
+    if (width < 12 || height < 8 || width > pageWidth*.42 || height > pageHeight*.14) continue;
+    const paper = uniformPdfPaper(context,left,top,width,height);
+    if (!paper || Math.min(...paper) >= 240) continue;
+    const pixels = context.getImageData(left,top,width,height);
+    const mark = clearPublisherMatte(pixels);
+    if (!mark) continue;
+    const ink = mark.monochrome && Math.max(...paper) < 100 ? [197,174,203] : null;
+    for (let p=0;p<pixels.data.length;p+=4) {
+      const alpha = pixels.data[p+3]/255;
+      for (let channel=0;channel<3;channel++) {
+        pixels.data[p+channel] = alpha*(ink?.[channel] ?? pixels.data[p+channel]) + (1-alpha)*paper[channel];
       }
+      pixels.data[p+3]=255;
     }
-    const width=x1-x0+1,height=y1-y0+1, area=width*height;
-    if (width<8 || height<8 || (colour<area*.09 && tones<area*.40)) continue;
-    for (let y=y0;y<=y1;y++) art.fill(1,y*w+x0,y*w+x1+1);
+    patches.push({pixels,left,top});
   }
-  return {w,h,art,paper};
+  for (const patch of patches) context.putImageData(patch.pixels,patch.left,patch.top);
+  return patches.length;
 }
 
-// Keep the PDF page coordinates and text selection layer. Only the identifiable paper and neutral ink are themed.
-function applyPdfPaper(canvas,container) {
-  const region=pdfPaperRegions(canvas);
-  if (!region) return;
-  const ctx=canvas.getContext('2d');
-  const ink=document.createElement('canvas');
-  ink.width=canvas.width;ink.height=canvas.height;
-  const inkCtx=ink.getContext('2d');
-  if (!ctx || !inkCtx) return;
-  const original=ctx.getImageData(0,0,canvas.width,canvas.height);
-  const pixels=original.data, mask=inkCtx.createImageData(canvas.width,canvas.height);
-  const inkPixels=mask.data, columns=new Uint16Array(canvas.width);
-  for (let x=0;x<columns.length;x++) columns[x]=Math.floor(x*region.w/columns.length);
-  let hasInk=false;
-  for (let y=0;y<canvas.height;y++) {
-    const row=Math.floor(y*region.h/canvas.height)*region.w;
-    for (let x=0;x<canvas.width;x++) {
-      const p=4*(y*canvas.width+x);
-      if (region.art[row+columns[x]]) continue;
-      const r=pixels[p],g=pixels[p+1],b=pixels[p+2];
-      if (Math.max(r,g,b)-Math.min(r,g,b)>18) continue;
-      const alpha=Math.round(pixels[p+3]*Math.max(0,1-(r*.2126+g*.7152+b*.0722)/region.paper));
-      pixels[p+3]=0;
-      if (!alpha) continue;
-      inkPixels[p]=73;inkPixels[p+1]=58;inkPixels[p+2]=59;inkPixels[p+3]=alpha;
-      hasInk=true;
-    }
+function decoratePdfChapter(result, context, viewport, items, outlineLabel) {
+  if (viewport.rotation) return;
+  const lines = [];
+  for (const item of items) {
+    if (!item.str?.trim() || !item.transform || Math.abs(item.transform[1]) > .1) continue;
+    const [x,y] = viewport.convertToViewportPoint(item.transform[4],item.transform[5]);
+    const size = item.height*viewport.scale;
+    const right = x+item.width*viewport.scale;
+    if (y <= 0 || y > viewport.height*.48 || size <= 0) continue;
+    const row = lines.find(line => Math.abs(line.y-y) <= Math.max(1,size*.12));
+    if (row) {
+      row.left=Math.min(row.left,x); row.right=Math.max(row.right,right);
+      row.text.push(item.str);
+    } else lines.push({left:x,right,y,size,text:[item.str]});
   }
-  if (hasInk) inkCtx.putImageData(mask,0,0);
-  ctx.putImageData(original,0,0);
-  if (hasInk) {
-    ink.className='pdf-ink';
-    ink.setAttribute('aria-hidden','true');
-    container.append(ink);
+  for (const row of lines.sort((a,b) => a.y-b.y).slice(0,5)) {
+    const label = row.text.join(' ');
+    if (!editionChapterLabel(label) && (!outlineLabel || editionLabel(label)!==editionLabel(outlineLabel))) continue;
+    const middle = (row.left+row.right)/2;
+    const {width,height} = context.canvas;
+    if (Math.abs(middle-width/2)>width*.025) continue;
+    const length = width*.05, gap = width*.025;
+    const y = Math.round(row.y-row.size*.35);
+    const starts = [Math.round(row.left-gap-length),Math.round(row.right+gap)];
+    if (starts[0]<width*.04 || starts[1]+length>width*.96) continue;
+    const paper = starts.map(x => uniformPdfPaper(context,x,y,Math.ceil(length),1));
+    if (paper.some(value => !value)) continue;
+    for (const [index,x] of starts.entries()) {
+      const rule = document.createElement('i');
+      rule.setAttribute('aria-hidden','true');
+      rule.className='reader-pdf-chapter-rule';
+      rule.style.left = 100*x/width+'%';
+      rule.style.top = 100*y/height+'%';
+      rule.style.width = 100*length/width+'%';
+      rule.style.color = Math.max(...paper[index]) < 115 ? '#b79abd' : '#8e5368';
+      result.append(rule);
+    }
+    break;
   }
 }
 
@@ -240,4 +305,87 @@ function formatRemainingReadingTime(minutes) {
   const hours=Math.floor(minutes/60), remainder=minutes%60;
   if (!hours) return remainder+' min';
   return hours+' h'+(remainder?' '+String(remainder).padStart(2,'0')+' min':'');
+}
+
+function createReadingPace() {
+  const key = 'elp-rythme-lecture-v1';
+  let words = 0, minutes = 0, samples = 0, previous;
+  try {
+    const stored = JSON.parse(localStorage.getItem(key) || '{}');
+    if (stored.words > 0 && stored.minutes > 0 && Number.isFinite(stored.words + stored.minutes)) {
+      ({words, minutes} = stored);
+      samples = Math.min(10, Number(stored.samples) || 0);
+    }
+  } catch {}
+
+  function observe(position, totalWords, forward) {
+    if (document.hidden) { previous = undefined; return; }
+    const now = performance.now();
+    const last = previous;
+    previous = {position, time:now};
+    if (!forward || !last) return;
+    const elapsed = now - last.time;
+    const read = (position - last.position) * totalWords;
+    const rate = read * 60000 / elapsed;
+    if (elapsed < 3000 || elapsed > 300000 || rate < 30 || rate > 900 || !Number.isFinite(rate)) return;
+    // Give more weight to recent pages so the estimate follows changes in pace.
+    words = words * .92 + read;
+    minutes = minutes * .92 + elapsed / 60000;
+    samples = Math.min(10, (Number(samples) || 0) + 1);
+    try { localStorage.setItem(key, JSON.stringify({words, minutes, samples})); } catch {}
+  }
+
+  return {
+    observe,
+    pause() { previous = undefined; },
+    remaining(remainingWords) {
+      if (samples < 3 || !(minutes > 0) || !(words > 0) || !Number.isFinite(remainingWords)) return null;
+      return Math.max(1, Math.ceil(remainingWords * minutes / words));
+    }
+  };
+}
+
+// Page de titre ou de garde numérisée : papier clair (même teinté ou en dégradé), encre sombre, presque pas de couleur.
+// Le papier devient transparent et l'encre reprend la couleur du texte en mode Nuit. Les photos et couvertures en couleur restent intactes.
+async function adaptEpubScanPage(image) {
+  const width = image.naturalWidth, height = image.naturalHeight;
+  if (width < 200 || height < 200 || image.dataset.readerPublisherMark) return;
+  try {
+    const probe = document.createElement('canvas');
+    probe.width = probe.height = 48;
+    const probeContext = probe.getContext('2d',{willReadFrequently:true});
+    probeContext.drawImage(image,0,0,48,48);
+    const sample = probeContext.getImageData(0,0,48,48).data;
+    const levels = [];
+    let calm = 0, opaque = 0;
+    for (let p=0;p<sample.length;p+=4) {
+      if (sample[p+3] < 245) continue;
+      opaque++;
+      const r = sample[p], g = sample[p+1], b = sample[p+2];
+      if (Math.max(r,g,b)-Math.min(r,g,b) < 42) calm++;
+      levels.push(r*.2126+g*.7152+b*.0722);
+    }
+    if (opaque < 2000) return;
+    const sorted = [...levels].sort((a,b) => a-b);
+    const paper = sorted[Math.floor(sorted.length*.8)], ink = sorted[Math.floor(sorted.length*.02)];
+    const paperShare = levels.filter(level => level > paper-45).length/opaque;
+    if (!(paper > 165 && paper-ink > 70 && calm/opaque > .96 && paperShare > .7)) return;
+    const canvas = document.createElement('canvas');
+    const scale = Math.min(1,2000/Math.max(width,height));
+    canvas.width = Math.max(1,Math.round(width*scale));
+    canvas.height = Math.max(1,Math.round(height*scale));
+    const context = canvas.getContext('2d',{willReadFrequently:true});
+    context.drawImage(image,0,0,canvas.width,canvas.height);
+    const bitmap = context.getImageData(0,0,canvas.width,canvas.height), pixels = bitmap.data;
+    const top = paper-45, floor = Math.min(ink,top-60);
+    for (let p=0;p<pixels.length;p+=4) {
+      const gray = pixels[p]*.2126+pixels[p+1]*.7152+pixels[p+2]*.0722;
+      pixels[p+3] = Math.round(pixels[p+3]*Math.max(0,Math.min(1,(top-gray)/Math.max(1,top-floor))));
+      pixels[p] = 73; pixels[p+1] = 58; pixels[p+2] = 59;
+    }
+    context.putImageData(bitmap,0,0);
+    image.src = canvas.toDataURL('image/png');
+    image.dataset.readerPublisherMark = 'ink';
+    await image.decode();
+  } catch { /* L'image d'origine reste affichée si le canevas est indisponible. */ }
 }
