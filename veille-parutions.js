@@ -148,7 +148,10 @@ const EbookReleases = (() => {
     }
     function feed(){
       const now=today(), seen=new Set(), output=[];
+      // Mêmes règles que Découverte : jamais un livre de la bibliothèque, ni une sortie retirée ou signalée.
+      const proposed=new Set(discoveries().map(book=>book.id));
       for(const item of items){
+        if(!proposed.has(releaseKey(item)))continue;
         if(!visible(item.date,now))continue;
         const key=releaseKey(item);
         try { if (localStorage.getItem(ignoredKey(key))) continue; } catch {}
@@ -327,6 +330,7 @@ const EbookReleases = (() => {
       dismissals.set(identity,hidden);
       archiveRevision++;
       cache();
+      changed();
       void syncArchive();
     }
     // « Une erreur sur ce livre ? » : le serveur garde la correction, ce téléphone l'applique tout de suite.

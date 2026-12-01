@@ -607,6 +607,8 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
   let visibleChapters = [];
   let currentChapter;
   let trackReading = false;
+  // Ouvrir un livre ne le commence pas : il passe « En cours » seulement quand elle tourne une page.
+  let opening = false;
   const readCounts = new Map();
   const unit = () => pages.label === 'Page' ? 'page' : 'chapter';
   const annotations = mountReaderAnnotations({
@@ -1100,6 +1102,7 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
     chrome.style.setProperty('--progress',shownPercent+'%');
     chrome.hidden = false;
     if (!record || !trackReading) return;
+    if (opening && book.status !== 'En cours' && book.status !== 'Terminé') return;
     const readingPosition = {unit:unit(),value:index+1,...latestAnchor,percent,page:numbered ? Number(leaf.number) : unit()==='page' ? index+1 : null,chapter:chapterNumber};
     const now = new Date();
     const completed = finished;
@@ -1346,7 +1349,9 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
       const position = book.readingPosition;
       const start = position && position.unit === (format === 'PDF' ? 'page' : 'chapter') ? Number(position.value) - 1 : 0;
       index = Math.max(0, Math.min(section.count - 1, Math.floor(start) || 0));
-      await drawPage(forReading,position?.unit === unit() ? position : {});
+      opening = true;
+      try { await drawPage(forReading,position?.unit === unit() ? position : {}); }
+      finally { opening = false; }
     } catch (error) {
       if (!current()) return;
       setText('[data-reader-content]', error.name === 'PasswordException' ? 'Ce PDF demande un mot de passe. Ouvre une copie déverrouillée pour le lire ici.' : error.message);
