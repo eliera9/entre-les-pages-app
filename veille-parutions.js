@@ -162,10 +162,39 @@ const EbookReleases = (() => {
       const result = new Map();
       const library = books();
       const finished = book => book.status === 'Terminé' || book.status === 'Lu';
+      // Un livre déjà présent dans la bibliothèque n'est jamais proposé, même si la librairie l'écrit autrement :
+      // « Les Couronnes de Nyaxia, T1 : Le Serpent… » ou « Onyx Storm - Version française ».
+      const plainKey = value => String(value || '').normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase('fr').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+      const coreTitle = (title, saga) => {
+        let text = plainKey(title).replace(/\b(?:version|edition|traduction) francaise\b|\bvf\b/g, ' ');
+        const series = plainKey(saga);
+        if (series.length > 2) text = text.split(series).join(' ');
+        return text.replace(/\b(?:tome|t|vol|volume|livre|partie)\s*\d+(?:[.,]\d+)?\b/g, ' ')
+          .replace(/\b(?:roman|ebook|integrale)\b/g, ' ').replace(/\s+/g, ' ').trim();
+      };
+      const volumeOf = value => {
+        const number = Number(String(value ?? '').replace(',', '.'));
+        return String(value ?? '').trim() !== '' && Number.isFinite(number) ? number : null;
+      };
+      const sameWriter = (a, b) => {
+        const left = plainKey(a), right = plainKey(b);
+        return Boolean(left && right) && (left === right || (' ' + left + ' ').includes(' ' + right + ' ') || (' ' + right + ' ').includes(' ' + left + ' '));
+      };
       const matches = (item, book) => {
         const itemIsbn = BookMetadata.editionIsbn(item.isbn);
         const bookIsbn = BookMetadata.editionIsbn(book.isbn ?? book.editionIsbn);
-        return Boolean(itemIsbn && itemIsbn === bookIsbn) || releaseKey(item) === releaseKey(book);
+        if (itemIsbn && itemIsbn === bookIsbn) return true;
+        if (releaseKey(item) === releaseKey(book)) return true;
+        if (!sameWriter(item.author, book.author)) return false;
+        const itemSaga = plainKey(item.saga || item.series), bookSaga = plainKey(book.saga || book.series);
+        const sameSaga = Boolean(itemSaga && itemSaga === bookSaga);
+        const itemVolume = volumeOf(item.position ?? item.volume), bookVolume = volumeOf(book.volume ?? book.tome);
+        if (sameSaga && itemVolume != null && itemVolume === bookVolume) return true;
+        const a = coreTitle(item.title, item.saga || book.saga), b = coreTitle(book.title, book.saga || item.saga);
+        if (!a || !b) return false;
+        if (a === b) return true;
+        const [shorter, longer] = a.length <= b.length ? [a, b] : [b, a];
+        return shorter.length >= 8 && (' ' + longer + ' ').includes(' ' + shorter + ' ');
       };
       const hidden = new Map();
       function append(item, saved, categories, result) {
@@ -194,7 +223,7 @@ const EbookReleases = (() => {
         if (!item.title || !item.author || !/^\d{4}-\d{2}-\d{2}$/.test(item.date)) continue;
         const identity=releaseKey(item);
         const saved=library.find(book=>matches(item,book));
-        const hasDocument=saved&&(saved.fileFingerprint||saved.document||saved.remoteDocument);
+        const hasDocument=Boolean(saved);
         const isUpcoming=soon(item.date,now);
         const saga=item.saga||'';
         const readSaga=saga&&library.some(book=>normalize(book.saga||book.series)===normalize(saga));
@@ -227,7 +256,7 @@ const EbookReleases = (() => {
       for(const [identity,{item}] of archive){
         if(result.has(identity)||hidden.has(identity))continue;
         const saved=library.find(book=>matches(item,book));
-        if(saved&&(saved.fileFingerprint||saved.document||saved.remoteDocument))continue;
+        if(saved)continue;
         append(item,saved,new Set(),removed(identity,item)?hidden:result);
       }
       if(revised)cache();
@@ -254,6 +283,13 @@ const EbookReleases = (() => {
       archiveRequest=api.discoveryArchive(candidates,Object.fromEntries(changes)).then(rows=>{
         let revised=false;
         const activeKeys=new Set(items.map(releaseKey));
+        // Le serveur fait foi : une découverte qu'il ne garde plus disparaît aussi de ce téléphone.
+        if(Array.isArray(rows)){
+          const kept=new Set(rows.map(row=>row?.key).filter(Boolean));
+          for(const key of [...archive.keys()]){
+            if(!kept.has(key)&&!activeKeys.has(key)&&!dismissals.has(key)){archive.delete(key);revised=true;}
+          }
+        }
         for(const row of rows||[]){
           if(!row.key||!row.item)continue;
           savedInArchive.add(row.key);
