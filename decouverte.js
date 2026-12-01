@@ -149,6 +149,7 @@ const Decouverte = (() => {
     clear.removeAttribute('data-clear-search');
     page.insertBefore(searchRow, output);
     const expanded = new Map();
+    const openAuthors = new Map();
     const display = {output, render, tile: discoveryTile};
     let active = 'all';
     let filters = emptyFilters();
@@ -462,6 +463,65 @@ const Decouverte = (() => {
       return tile;
     }
 
+    // Onglet Auteurs suivis : une pile par autrice, qui s'ouvre sur place avec ses sagas en piles et ses livres seuls.
+    const surname = name => String(name || '').trim().split(/\s+/).at(-1) || '';
+    function withSeries(book) {
+      if (book.saga) return book;
+      const found = String(book.title).match(/^(.*?)\s*[-–:,(]\s*(?:tome|t|livre|vol|volume)\.?\s*(\d+(?:[.,]\d+)?)\)?\s*[-–:]?\s*(.*)$/i);
+      if (!found || found[1].trim().length < 3) return book;
+      const series = found[1].replace(/^la saga\s+/i, '').trim();
+      return {...book, saga: series, volume: book.volume ?? Number(found[2].replace(',', '.')), title: found[3].trim() || book.title};
+    }
+    function authorMosaic(list) {
+      const groups = new Map();
+      for (const book of list) {
+        const id = key(book.author || '');
+        if (!groups.has(id)) groups.set(id, {name: book.author || 'Auteur inconnu', books: []});
+        groups.get(id).books.push(withSeries(book));
+      }
+      const grid = el('ul', 'elp-mosaic');
+      const authors = [...groups.entries()].sort(([, a], [, b]) =>
+        surname(a.name).localeCompare(surname(b.name), 'fr') || a.name.localeCompare(b.name, 'fr'));
+      for (const [id, {name, books}] of authors) grid.append(authorPile('auteur:' + id, name, books));
+      return grid;
+    }
+    function authorPile(id, name, books) {
+      const count = books.length + ' ' + (books.length === 1 ? 'livre' : 'livres');
+      const toggle = () => { openAuthors.set(id, !openAuthors.get(id)); render(); document.querySelector('[data-author-pile="' + CSS.escape(id) + '"]')?.focus({preventScroll: true}); };
+      if (openAuthors.get(id)) {
+        const panel = el('li', 'decouverte-auteur');
+        const close = button('', 'decouverte-auteur-fermer', toggle);
+        close.dataset.authorPile = id;
+        close.setAttribute('aria-expanded', 'true');
+        close.setAttribute('aria-label', 'Fermer ' + name + ', ' + count);
+        close.append(el('span', 'decouverte-auteur-nom', name), el('span', '', ' · ' + count), icon('minus'));
+        const inner = el('ul', 'elp-mosaic');
+        for (const {first, volumes} of sortEntries(books, order, true, books)) {
+          if (first.saga && volumes.length > 1) inner.append(...makeSaga(volumes, first, expanded, display));
+          else inner.append(...volumes.map(book => discoveryTile(book, {showSaga: true})));
+        }
+        panel.append(close, inner);
+        return panel;
+      }
+      const tile = el('li', 'elp-tile');
+      tile.dataset.tileKey = id;
+      const open = button('', 'elp-book-main', toggle);
+      open.dataset.authorPile = id;
+      open.setAttribute('aria-expanded', 'false');
+      open.setAttribute('aria-label', 'Déplier ' + name + ', ' + count);
+      const art = el('span', 'elp-saga-art');
+      art.setAttribute('aria-hidden', 'true');
+      const miniatures = el('span', 'elp-saga-miniatures');
+      miniatures.classList.toggle('is-dense', books.length > 4);
+      for (const book of books.slice(0, 6)) miniatures.append(cover(book));
+      art.append(miniatures, el('span', 'elp-saga-total', String(books.length)));
+      const copy = el('span', 'elp-book-copy');
+      copy.append(el('span', 'elp-title', name), el('span', 'elp-book-author', count));
+      open.append(art, copy);
+      tile.append(open);
+      return tile;
+    }
+
     function render() {
       if (page.hidden) return;
       const words = key(field.value).split(/\s+/).filter(Boolean);
@@ -487,7 +547,7 @@ const Decouverte = (() => {
       // Les livres qui ne relèvent plus d’aucun onglet restent visibles, à part, sous « Plus suivis ».
       const followed = matching.filter(book => book.categories.size);
       const unfollowed = active === 'all' ? matching.filter(book => !book.categories.size) : [];
-      output.replaceChildren(mosaic(followed));
+      output.replaceChildren(active === 'author' && !words.length ? authorMosaic(followed) : mosaic(followed));
       if (unfollowed.length) {
         const heading = el('h2', 'decouverte-section', 'Plus suivis');
         const note = el('p', 'decouverte-section-note', 'Ces livres ne correspondent plus à aucun onglet.');

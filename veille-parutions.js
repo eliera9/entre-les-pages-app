@@ -210,8 +210,9 @@ const EbookReleases = (() => {
           coverData: saved?.coverData || BookMetadata.coverUrl(item.image) || previous?.coverData,
           summary: BookMetadata.editorialText(item.summary) || previous?.summary || '',
           readingOrderNote: [
+            ({'spin-off': 'Spin-off', 'préquelle': 'Préquelle', 'nouvelle': 'Nouvelle liée', 'intermédiaire': 'Tome intermédiaire'})[item.relation],
             item.optional && 'Facultatif',
-            saga && item.position == null && !parsed.volume && 'Ordre à confirmer',
+            saga && item.position == null && !parsed.volume && !['spin-off', 'préquelle', 'nouvelle'].includes(item.relation) && 'Ordre à confirmer',
           ].filter(Boolean).join(' · ') || previous?.readingOrderNote || '',
           categories: new Set([...(previous?.categories ?? []), ...categories]),
           discoverySource: item,

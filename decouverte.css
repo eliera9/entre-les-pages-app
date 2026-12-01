@@ -234,3 +234,16 @@
 #app-lecture #bibliotheque-app .icone-onglet-missing {--icone:url("./icone-onglet-manquants.png")}
 #app-lecture #bibliotheque-app .icone-onglet-upcoming {--icone:url("./icone-onglet-sorties.png")}
 #app-lecture #bibliotheque-app .icone-onglet-author {--icone:url("./icone-onglet-auteurs.png")}
+/* Auteurs suivis : la pile d'une autrice ouverte sur place, avec ses sagas en piles. */
+#app-lecture #bibliotheque-app .decouverte-auteur {
+  grid-column:1 / -1;padding:6px 10px 14px;border-radius:22px;
+  background:color-mix(in srgb, var(--tint) 55%, transparent);
+}
+#app-lecture #bibliotheque-app .decouverte-auteur > .elp-mosaic {margin-block-start:6px}
+#app-lecture #bibliotheque-app .decouverte-auteur-fermer {
+  display:flex;align-items:center;gap:6px;margin:2px auto 6px;min-block-size:36px;padding:4px 10px;
+  border:0;border-radius:18px;background:none;color:var(--muted);font:400 14px/1.2 Baskervville,Georgia,serif;cursor:pointer;
+}
+#app-lecture #bibliotheque-app .decouverte-auteur-nom {color:var(--title);font:400 19px/1.1 "Cormorant Garamond",Georgia,serif}
+#app-lecture #bibliotheque-app .decouverte-auteur-fermer svg {inline-size:11px;block-size:11px}
+#app-lecture #bibliotheque-app .decouverte-auteur-fermer:focus-visible {outline:2px solid var(--accent);outline-offset:2px}
