@@ -188,7 +188,9 @@ const EbookReleases = (() => {
         if (!sameWriter(item.author, book.author)) return false;
         const itemSaga = plainKey(item.saga || item.series), bookSaga = plainKey(book.saga || book.series);
         const sameSaga = Boolean(itemSaga && itemSaga === bookSaga);
-        const itemVolume = volumeOf(item.position ?? item.volume), bookVolume = volumeOf(book.volume ?? book.tome);
+        // « Kings of sin - tome 03 » ou « The Royal Thorns T01 » : le numéro se lit aussi dans le titre.
+        const titleVolume = title => String(title || '').match(/\b(?:tome|t)\.?\s*(\d+(?:[.,]\d+)?)\b/i)?.[1];
+        const itemVolume = volumeOf(item.position ?? item.volume ?? titleVolume(item.title)), bookVolume = volumeOf(book.volume ?? book.tome ?? titleVolume(book.title));
         if (sameSaga && itemVolume != null && itemVolume === bookVolume) return true;
         const a = coreTitle(item.title, item.saga || book.saga), b = coreTitle(book.title, book.saga || item.saga);
         if (!a || !b) return false;
@@ -220,7 +222,10 @@ const EbookReleases = (() => {
         result.set(identity, book);
       }
       let revised=false;
-      for (const item of items) {
+      // La saga trouvée par la recherche d'une saga de la bibliothèque prime sur le rangement fait pour un auteur suivi.
+      const sagaOf=new Map(items.filter(item=>item.interest==='saga'&&item.saga).map(item=>[releaseKey(item),item.saga]));
+      for (const raw of items) {
+        const item=sagaOf.has(releaseKey(raw))&&raw.interest!=='saga'?{...raw,saga:sagaOf.get(releaseKey(raw))}:raw;
         if (!item.title || !item.author || !/^\d{4}-\d{2}-\d{2}$/.test(item.date)) continue;
         const identity=releaseKey(item);
         const saved=library.find(book=>matches(item,book));
