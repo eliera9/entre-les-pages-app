@@ -34,6 +34,7 @@ const EbookReleases = (() => {
       key:'elp-veille-ebook-'+compte.owner,
       feed:() => checked(compte.db.rpc('elp_ebook_releases')),
       discoveryArchive:(candidates,changes) => checked(compte.db.rpc('elp_discovery_archive',{candidates,changes})),
+      correct:(book_key,kind,saga) => checked(compte.db.rpc('elp_discovery_correct',{book_key,kind,saga})),
       syncStart:() => checked(compte.db.rpc('elp_release_sync_start').abortSignal(AbortSignal.timeout(12000))),
       syncStatus:() => checked(compte.db.rpc('elp_release_sync_status').abortSignal(AbortSignal.timeout(12000))),
       authors:async () => (await checked(compte.db.from('elp_auteurs_suivis').select('nom').order('nom'))).map(a=>a.nom),
@@ -328,6 +329,22 @@ const EbookReleases = (() => {
       cache();
       void syncArchive();
     }
+    // « Une erreur sur ce livre ? » : le serveur garde la correction, ce téléphone l'applique tout de suite.
+    async function correctDiscovery(book,kind){
+      const item=book.discoverySource;
+      const identity=releaseKey(item);
+      if(!api.correct)throw new Error('indisponible');
+      await api.correct(identity,kind,item.saga||'');
+      const saga=normalize(item.saga);
+      items=kind==='saga'
+        ?items.filter(raw=>!(releaseKey(raw)===identity&&raw.interest==='saga'&&normalize(raw.saga)===saga))
+          .map(raw=>releaseKey(raw)===identity&&normalize(raw.saga)===saga?{...raw,saga:''}:raw)
+        :items.filter(raw=>releaseKey(raw)!==identity);
+      archive.delete(identity);dismissals.delete(identity);
+      try{localStorage.removeItem(discoveryKey(item));}catch{}
+      cache();changed();
+      void refresh(true);
+    }
     function removedDiscoveries(){discoveries();return hiddenBooks;}
     function hideDiscovery(book){setDiscoveryRemoved(book,true);}
     function restoreDiscovery(book){setDiscoveryRemoved(book,false);}
@@ -340,7 +357,7 @@ const EbookReleases = (() => {
       void refresh(true);setInterval(tick,60000);document.addEventListener('visibilitychange',tick);
       window.addEventListener('online',()=>refresh(true));window.addEventListener('pageshow',tick);
     }
-    return {feed,ignore,discoveries,removedDiscoveries,hideDiscovery,restoreDiscovery,authorSettings,start,has,follow,refresh,
+    return {feed,ignore,discoveries,removedDiscoveries,correctDiscovery,hideDiscovery,restoreDiscovery,authorSettings,start,has,follow,refresh,
       syncStart:api.syncStart,syncStatus:api.syncStatus};
   }
   return {visible,today,accountApi,mount};

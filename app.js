@@ -1004,6 +1004,30 @@ async function activateLibrary(root) {
     list: releaseWatch.discoveries, hide: releaseWatch.hideDiscovery, undo: releaseWatch.restoreDiscovery,
     removedList: releaseWatch.removedDiscoveries, library: () => books,
     follow: releaseWatch.follow, following: releaseWatch.has,
+    correct: releaseWatch.correctDiscovery, authorSettings: releaseWatch.authorSettings,
+    seenKey: 'elp-decouverte-vu-' + compteLecture.owner,
+    storeSearch: async (q, signal) => {
+      // Même chemin que l'ajout d'un livre : le serveur d'abord, les catalogues publics depuis l'appareil sinon.
+      let found;
+      try {
+        const {data, error} = await compteLecture.db.functions.invoke('catalogue', {body: {action: 'catalogue', params: {q}}, signal});
+        if (!error && Array.isArray(data?.books) && data.books.length) found = data.books;
+      } catch (error) { if (signal.aborted) throw error; }
+      if (!found) {
+        const {createCatalogue} = await import('./catalogue-engine.js?v=edition-officielle-1');
+        found = (await createCatalogue([], signal).search(new URLSearchParams({q}))).books;
+      }
+      return found.map((book, index) => {
+        const parsed = BookMetadata.separateTitle({title: book.title, series: book.series || book.saga || '', volume: book.volume});
+        return {
+          ...book, id: 'librairie-' + index + '-' + (book.id || book.title), title: parsed.title || book.title,
+          saga: book.series || book.saga || '', volume: book.volume ?? parsed.volume,
+          coverData: book.coverData || BookMetadata.coverUrl(book.image) || '',
+          summary: BookMetadata.editorialText(book.summary) || '',
+          publicationDate: BookMetadata.publicationDate(book.publicationDate || book.publishedDate),
+        };
+      });
+    },
     sync: {start: releaseWatch.syncStart, status: releaseWatch.syncStatus, refresh: () => releaseWatch.refresh(true)},
     bindPress: bindPressGesture,
     add: source => openSecondary('add', null, source),
