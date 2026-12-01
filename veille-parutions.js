@@ -5,6 +5,16 @@ const EbookReleases = (() => {
   const today = () => paris.format(new Date());
   const stamp = iso => Date.parse(iso + 'T00:00:00Z');
   const normalize = name => String(name || '').trim().toLocaleLowerCase('fr');
+  function shifted(date, months) {
+    const year = Number(date.slice(0,4)), month = Number(date.slice(5,7)) - 1 + months, day = Number(date.slice(8,10));
+    const last = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+    return Date.UTC(year, month, Math.min(last, day));
+  }
+  // Découverte : une sortie apparaît 6 mois avant et reste un mois après.
+  function soon(date, now) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || isNaN(stamp(date))) return false;
+    return stamp(now) >= shifted(date, -6) && stamp(now) <= shifted(date, 1);
+  }
   function visible(date, now) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return false;
     const release = new Date(stamp(date));
@@ -36,7 +46,7 @@ const EbookReleases = (() => {
     };
   }
   function mount({root,storage,books,api,changed}) {
-    let names=[], items=[], loadedAt=0, pending, settings, currentDay=today(), lastOffer='';
+    let names=[], items=[], hiddenBooks=[], loadedAt=0, pending, settings, currentDay=today(), lastOffer='';
     const archive=new Map(), dismissals=new Map();
     const savedInArchive=new Set();
     let archiveRequest, archiveRevision=0;
@@ -157,7 +167,8 @@ const EbookReleases = (() => {
         const bookIsbn = BookMetadata.editionIsbn(book.isbn ?? book.editionIsbn);
         return Boolean(itemIsbn && itemIsbn === bookIsbn) || releaseKey(item) === releaseKey(book);
       };
-      function append(item, saved, categories) {
+      const hidden = new Map();
+      function append(item, saved, categories, result) {
         const saga = item.saga || '';
         const identity = releaseKey(item);
         const previous = result.get(identity);
@@ -184,9 +195,9 @@ const EbookReleases = (() => {
         const identity=releaseKey(item);
         const saved=library.find(book=>matches(item,book));
         const hasDocument=saved&&(saved.fileFingerprint||saved.document||saved.remoteDocument);
-        const isUpcoming=visible(item.date,now);
+        const isUpcoming=soon(item.date,now);
         const saga=item.saga||'';
-        const readSaga=saga&&library.some(book=>normalize(book.saga||book.series)===normalize(saga)&&finished(book));
+        const readSaga=saga&&library.some(book=>normalize(book.saga||book.series)===normalize(saga));
         const authorInterest=item.interest==='auteur'||(!item.interest&&names.some(name=>normalize(item.author)===normalize(name)));
         const categories=new Set();
         if (!hasDocument && isUpcoming) {
@@ -210,13 +221,17 @@ const EbookReleases = (() => {
             archive.set(identity,{item:updated,removed:retained?.removed||false});
             revised=true;
           }
-          if(!removed(identity,updated))append(updated,saved,categories);
+          if(categories.size||!hasDocument)append(updated,saved,categories,removed(identity,updated)?hidden:result);
         }
       }
       for(const [identity,{item}] of archive){
-        if(!result.has(identity)&&!removed(identity,item))append(item,library.find(book=>matches(item,book)),new Set());
+        if(result.has(identity)||hidden.has(identity))continue;
+        const saved=library.find(book=>matches(item,book));
+        if(saved&&(saved.fileFingerprint||saved.document||saved.remoteDocument))continue;
+        append(item,saved,new Set(),removed(identity,item)?hidden:result);
       }
       if(revised)cache();
+      hiddenBooks=[...hidden.values()];
       return [...result.values()];
     }
     function removed(identity,item){
@@ -271,6 +286,7 @@ const EbookReleases = (() => {
       cache();
       void syncArchive();
     }
+    function removedDiscoveries(){discoveries();return hiddenBooks;}
     function hideDiscovery(book){setDiscoveryRemoved(book,true);}
     function restoreDiscovery(book){setDiscoveryRemoved(book,false);}
     function tick(){
@@ -282,7 +298,7 @@ const EbookReleases = (() => {
       void refresh(true);setInterval(tick,60000);document.addEventListener('visibilitychange',tick);
       window.addEventListener('online',()=>refresh(true));window.addEventListener('pageshow',tick);
     }
-    return {feed,ignore,discoveries,hideDiscovery,restoreDiscovery,authorSettings,start,has,follow,refresh,
+    return {feed,ignore,discoveries,removedDiscoveries,hideDiscovery,restoreDiscovery,authorSettings,start,has,follow,refresh,
       syncStart:api.syncStart,syncStatus:api.syncStatus};
   }
   return {visible,today,accountApi,mount};

@@ -69,7 +69,6 @@
 #app-lecture #bibliotheque-app[data-decouverte-page] .toolbar :is([data-catalogue-back],[data-window-choice="organiser"],[data-create-folder]) {display:none}
 #app-lecture #bibliotheque-app [data-decouverte] .library-scope-tabs {grid-template-columns:repeat(4,minmax(0,1fr))}
 #app-lecture #bibliotheque-app [data-decouverte] .library-scope-tabs button {gap:clamp(3px,1.4vw,10px)}
-#app-lecture #bibliotheque-app [data-decouverte] .library-scope-tabs button > span:first-child {inline-size:clamp(17px,4.8vw,30px)}
 #app-lecture #bibliotheque-app [data-decouverte] .library-tab-copy > span:first-child {font-size:clamp(10.5px,3.1vw,17px)}
 #app-lecture #bibliotheque-app [data-decouverte] .search {flex:1;min-inline-size:0;margin:0}
 #app-lecture #bibliotheque-app [data-decouverte-books] {margin-block:11px 19px}
@@ -151,3 +150,87 @@
   min-block-size:42px;border:0;border-radius:22px;background:light-dark(#784b5b,#644e69);
   color:#f7e9ee;font:400 16px/1.1 var(--heading);cursor:pointer;
 }
+#app-lecture #bibliotheque-app[data-decouverte-page] .toolbar [data-view-choice="add"] {display:none}
+#app-lecture #bibliotheque-app[data-decouverte-page] .toolbar [data-decouverte-retires] {
+  position:absolute; inset-inline-end:var(--library-right);
+}
+#app-lecture #bibliotheque-app .library-sheet[data-decouverte] :is(.library-heart-line,[data-library-facet="status"],[data-library-facet="priority"]) {display:none}
+#app-lecture #bibliotheque-app .decouverte-section {
+  display:flex;align-items:center;gap:10px;margin:26px 0 2px;color:var(--title);
+  font:400 21px/1.1 "Cormorant Garamond",Georgia,serif;
+}
+#app-lecture #bibliotheque-app .decouverte-section::after {content:'';flex:1;border-block-start:1px solid var(--rule)}
+#app-lecture #bibliotheque-app .decouverte-section-note {margin:0 0 11px;color:var(--muted);font:400 13px/1.3 Baskervville,Georgia,serif}
+#app-lecture #bibliotheque-app .decouverte-fiche-outils {
+  position:absolute;inset:13px 13px auto auto;display:flex;gap:8px;z-index:2;
+}
+#app-lecture #bibliotheque-app .decouverte-fiche-outils .decouverte-fermer {position:static}
+#app-lecture #bibliotheque-app .decouverte-plus[aria-expanded="true"] {color:var(--title);border-color:var(--muted)}
+#app-lecture #bibliotheque-app .decouverte-fiche .decouverte-identite {padding-inline-end:72px}
+#app-lecture #bibliotheque-app .decouverte-menu {
+  position:absolute;z-index:3;inset:47px 13px auto auto;display:grid;min-inline-size:220px;padding:5px;
+  border:1px solid var(--rule);border-radius:12px;background:var(--paper);box-shadow:0 6px 18px rgb(36 24 34 / 20%);
+}
+#app-lecture #bibliotheque-app .decouverte-menu[hidden] {display:none}
+#app-lecture #bibliotheque-app .decouverte-menu button {
+  display:flex;align-items:center;gap:10px;min-block-size:42px;padding:8px 11px;border:0;border-radius:8px;
+  background:none;color:var(--title);font:400 15px/1.2 var(--heading);text-align:start;cursor:pointer;
+}
+#app-lecture #bibliotheque-app .decouverte-menu button:is(:hover,:focus-visible) {background:var(--tint);outline:none}
+#app-lecture #bibliotheque-app .decouverte-menu svg {inline-size:17px;block-size:17px;flex:none;color:var(--accent);stroke-width:1.5}
+#app-lecture #bibliotheque-app .decouverte-saga {font-style:italic}
+#app-lecture #bibliotheque-app .decouverte-fiche-statut {margin:10px 0 0;color:var(--muted);font:400 13px/1.3 Baskervville,Georgia,serif}
+#app-lecture #bibliotheque-app .decouverte-fiche-statut:empty {display:none}
+#app-lecture #bibliotheque-app .decouverte-onglets {
+  display:flex;gap:22px;margin-block:19px 0;border-block-end:1px solid var(--rule);
+}
+#app-lecture #bibliotheque-app .decouverte-onglets button {
+  margin-block-end:-1px;padding:7px 0 8px;border:0;border-block-end:1.5px solid transparent;background:none;
+  color:var(--muted);font:400 16px/1.1 var(--heading);cursor:pointer;
+}
+#app-lecture #bibliotheque-app .decouverte-onglets button[aria-selected="true"] {color:var(--title);border-block-end-color:var(--title)}
+#app-lecture #bibliotheque-app .decouverte-onglets button:focus-visible {outline:2px solid var(--accent);outline-offset:3px;border-radius:3px}
+#app-lecture #bibliotheque-app .decouverte-fiche .decouverte-resume {margin-block:14px 23px}
+#app-lecture #bibliotheque-app .decouverte-tomes {margin-block:10px 21px}
+#app-lecture #bibliotheque-app .decouverte-tomes-liste {list-style:none;margin:0;padding:0}
+#app-lecture #bibliotheque-app .decouverte-tomes-liste li + li {border-block-start:1px solid var(--rule)}
+#app-lecture #bibliotheque-app .decouverte-tome {
+  display:flex;align-items:center;gap:12px;inline-size:100%;padding:8px 2px;border:0;background:none;
+  color:var(--title);text-align:start;font:inherit;--elp-tint:var(--tint);--elp-accent:var(--accent);
+}
+#app-lecture #bibliotheque-app button.decouverte-tome {cursor:pointer}
+#app-lecture #bibliotheque-app button.decouverte-tome:focus-visible {outline:2px solid var(--accent);border-radius:8px}
+#app-lecture #bibliotheque-app .decouverte-tome .elp-cover {flex:none;inline-size:34px;block-size:50px;border-radius:3px;object-fit:cover}
+#app-lecture #bibliotheque-app .decouverte-tome-texte {display:grid;gap:2px;flex:1;min-inline-size:0}
+#app-lecture #bibliotheque-app .decouverte-tome-titre {font:400 17px/1.15 "Cormorant Garamond",Georgia,serif;overflow-wrap:anywhere}
+#app-lecture #bibliotheque-app .decouverte-tome-etat {color:var(--muted);font:400 12.5px/1.25 Baskervville,Georgia,serif}
+#app-lecture #bibliotheque-app .decouverte-tome[aria-current] .decouverte-tome-etat {color:var(--accent)}
+#app-lecture #bibliotheque-app .decouverte-retires-titre {margin:0 0 12px;font:400 25px/1.1 "Cormorant Garamond",Georgia,serif}
+#app-lecture #bibliotheque-app .decouverte-retires-vide {margin:4px 0 8px;color:var(--muted);font:400 16px/1.3 "Cormorant Garamond",Georgia,serif}
+#app-lecture #bibliotheque-app .decouverte-remettre {
+  flex:none;min-block-size:36px;padding:6px 13px;border:1px solid var(--rule);border-radius:18px;
+  background:none;color:var(--title);font:400 14px/1 var(--heading);cursor:pointer;
+}
+#app-lecture #bibliotheque-app .decouverte-remettre:focus-visible {outline:2px solid var(--accent);outline-offset:2px}
+#app-lecture #bibliotheque-app .icone-dessinee {
+  display:block;inline-size:27px;block-size:27px;background:currentColor;
+  -webkit-mask:var(--icone) center/contain no-repeat;mask:var(--icone) center/contain no-repeat;
+}
+#app-lecture #bibliotheque-app .icone-recherche-sorties {--icone:url("./icone-recherche-sorties.png")}
+#app-lecture #bibliotheque-app .icone-retires {--icone:url("./icone-retires.png")}
+#app-lecture #bibliotheque-app [data-decouverte] .icone-onglet {inline-size:100%;block-size:100%}
+/* Onglets de Découverte : l'icône à côté du libellé, le nombre centré sous l'ensemble. */
+#app-lecture #bibliotheque-app [data-decouverte] .library-scope-tabs button {
+  display:grid;grid-template-columns:auto auto;justify-content:center;align-items:center;
+  column-gap:clamp(4px,1.4vw,9px);row-gap:5px;
+}
+#app-lecture #bibliotheque-app [data-decouverte] .library-scope-tabs button > span:first-child {
+  inline-size:clamp(24px,7vw,38px);border:0;grid-row:1;grid-column:1;
+}
+#app-lecture #bibliotheque-app [data-decouverte] .library-tab-copy {display:contents}
+#app-lecture #bibliotheque-app [data-decouverte] .library-tab-copy > span:first-child {grid-row:1;grid-column:2;text-align:center}
+#app-lecture #bibliotheque-app [data-decouverte] .library-tab-total {grid-row:2;grid-column:1 / -1;justify-self:center}
+#app-lecture #bibliotheque-app .icone-onglet-all {--icone:url("./icone-onglet-tout.png")}
+#app-lecture #bibliotheque-app .icone-onglet-missing {--icone:url("./icone-onglet-manquants.png")}
+#app-lecture #bibliotheque-app .icone-onglet-upcoming {--icone:url("./icone-onglet-sorties.png")}
+#app-lecture #bibliotheque-app .icone-onglet-author {--icone:url("./icone-onglet-auteurs.png")}

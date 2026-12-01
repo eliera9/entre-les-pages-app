@@ -1,21 +1,21 @@
 /* La vue Couvertures de Découverte partage les composants de Ma bibliothèque. */
 const Decouverte = (() => {
   const tabs = [
-    ['all', 'Tout découvrir', 'library'],
-    ['missing', 'Tomes manquants', 'bookmark'],
-    ['upcoming', 'Prochaines sorties', 'calendar-days'],
-    ['author', 'Auteurs suivis', 'user-round'],
+    ['all', 'Tout découvrir'],
+    ['missing', 'Tomes manquants'],
+    ['upcoming', 'Prochaines sorties'],
+    ['author', 'Auteurs suivis'],
   ];
   const fields = {
     genre: book => book.genres ?? [], subgenre: book => book.subgenres ?? [],
-    trope: book => book.tropes ?? [], status: book => [book.status],
-    priority: book => [book.readingPriority],
+    trope: book => book.tropes ?? [],
   };
   const parisDate = new Intl.DateTimeFormat('en-CA', {timeZone: 'Europe/Paris', dateStyle: 'short'});
   const parisTime = new Intl.DateTimeFormat('fr-FR', {timeZone: 'Europe/Paris', hour: 'numeric', minute: '2-digit'});
   const frenchDate = new Intl.DateTimeFormat('fr-FR', {timeZone: 'Europe/Paris', dateStyle: 'long'});
 
-  function mount({root, el, button, icon, announce, refreshIcons, key, list, hide, undo,
+  function mount({root, el, button, icon, announce, refreshIcons, key, list, hide, undo, removedList,
+                  library, follow, following,
                   add, cover, makeTile, sortEntries, makeSaga, emptyFilters, sync, bindPress}) {
     const page = root.querySelector('[data-decouverte]');
     const tabBar = page.querySelector('nav');
@@ -23,6 +23,7 @@ const Decouverte = (() => {
     const undoBar = page.querySelector('[data-decouverte-undo]');
     const syncButton = root.querySelector('[data-decouverte-sync]');
     const syncText = page.querySelector('[data-decouverte-sync-status]');
+    const removedButton = root.querySelector('[data-decouverte-retires]');
     const history = el('div', 'decouverte-sync-history');
     const historyDate = el('time', 'decouverte-sync-date');
     const historyNote = el('span', 'decouverte-sync-date');
@@ -151,16 +152,17 @@ const Decouverte = (() => {
     const display = {output, render, tile: discoveryTile};
     let active = 'all';
     let filters = emptyFilters();
-    let favorites = false;
     let order = 'author';
     let removed;
 
-    const controls = tabs.map(([id, label, glyph]) => {
+    const controls = tabs.map(([id, label]) => {
       const tab = button('', '', () => { active = id; render(); });
       const disc = el('span');
       const copy = el('span', 'library-tab-copy');
       const total = el('span', 'library-tab-total');
-      disc.append(icon(glyph));
+      const drawn = el('span', 'icone-dessinee icone-onglet icone-onglet-' + id);
+      drawn.setAttribute('aria-hidden', 'true');
+      disc.append(drawn);
       copy.append(el('span', '', label), total);
       tab.append(disc, copy);
       tab.setAttribute('aria-controls', output.id);
@@ -168,35 +170,191 @@ const Decouverte = (() => {
       return {id, tab, total};
     });
 
+    const releaseFormat = date => new Intl.DateTimeFormat('fr-FR', {
+      timeZone: 'UTC', day: 'numeric', month: 'long',
+      year: date.slice(0, 4) !== EbookReleases.today().slice(0, 4) ? 'numeric' : undefined,
+    }).format(new Date(date + 'T00:00:00Z'));
+
+    function modal(className, labelId) {
+      const dialog = el('dialog', className);
+      dialog.setAttribute('aria-labelledby', labelId);
+      dialog.addEventListener('click', event => {
+        if (event.target !== dialog) return;
+        const bounds = dialog.getBoundingClientRect();
+        if (event.clientX < bounds.left || event.clientX > bounds.right ||
+            event.clientY < bounds.top || event.clientY > bounds.bottom) dialog.close();
+      });
+      return dialog;
+    }
+
+    function sagaVolumes(book) {
+      const saga = key(book.saga || '');
+      if (!saga) return [];
+      const rows = new Map();
+      for (const owned of library()) {
+        if (key(owned.saga || owned.series || '') !== saga) continue;
+        rows.set(key(owned.title) + '|' + key(owned.author || ''), {book: owned, owned: true});
+      }
+      for (const found of list()) {
+        if (key(found.saga || '') !== saga) continue;
+        const id = key(found.title) + '|' + key(found.author || '');
+        if (!rows.has(id)) rows.set(id, {book: found, owned: false});
+      }
+      const volume = entry => {
+        const value = Number(String(entry.book.volume ?? entry.book.tome ?? '').replace(',', '.'));
+        return Number.isFinite(value) && String(entry.book.volume ?? entry.book.tome ?? '') !== '' ? value : Infinity;
+      };
+      return [...rows.values()].sort((a, b) => volume(a) - volume(b) ||
+        String(a.book.publicationDate || '').localeCompare(String(b.book.publicationDate || '')));
+    }
+
     function openBook(book, trigger) {
-      const dialog = el('dialog', 'decouverte-fiche');
+      const dialog = modal('decouverte-fiche', 'decouverte-fiche-titre');
+      const tools = el('div', 'decouverte-fiche-outils');
       const close = button('', 'decouverte-fermer', () => dialog.close());
       close.setAttribute('aria-label', 'Fermer la fiche rapide');
       close.append(icon('x'));
+      const more = button('', 'decouverte-fermer decouverte-plus', () => toggleMenu());
+      more.setAttribute('aria-label', 'Plus d’actions');
+      more.setAttribute('aria-haspopup', 'menu');
+      more.setAttribute('aria-expanded', 'false');
+      more.append(icon('ellipsis'));
+      const menu = el('div', 'decouverte-menu');
+      menu.setAttribute('role', 'menu');
+      menu.hidden = true;
+      const feedback = el('p', 'decouverte-fiche-statut');
+      feedback.setAttribute('role', 'status');
+      const followItem = button('', '', async () => {
+        const yes = !following(book.author);
+        followItem.disabled = true;
+        try {
+          await follow(book.author, yes);
+          feedback.textContent = yes ? book.author + ' fait partie de tes auteurs suivis.' : book.author + ' ne fait plus partie de tes auteurs suivis.';
+        } catch {
+          feedback.textContent = 'Le suivi n’a pas pu être modifié. Vérifie ta connexion et réessaie.';
+        } finally {
+          followItem.disabled = false;
+          labelFollow();
+          toggleMenu(false);
+        }
+      });
+      followItem.setAttribute('role', 'menuitem');
+      const labelFollow = () => {
+        const yes = following(book.author);
+        followItem.replaceChildren(icon(yes ? 'user-round-minus' : 'user-round-plus'),
+          el('span', '', (yes ? 'Ne plus suivre ' : 'Suivre ') + book.author));
+        refreshIcons();
+      };
+      const hideItem = button('', '', () => {
+        dialog.close();
+        removeBook(book);
+      });
+      hideItem.setAttribute('role', 'menuitem');
+      hideItem.append(icon('eye-off'), el('span', '', 'Ne plus voir cette sortie'));
+      menu.append(followItem, hideItem);
+      labelFollow();
+      function toggleMenu(open = menu.hidden) {
+        menu.hidden = !open;
+        more.setAttribute('aria-expanded', String(open));
+        if (open) followItem.focus({preventScroll: true});
+      }
+      dialog.addEventListener('keydown', event => {
+        if (event.key === 'Escape' && !menu.hidden) { event.preventDefault(); toggleMenu(false); more.focus(); }
+      });
+      dialog.addEventListener('pointerdown', event => {
+        if (!menu.hidden && !menu.contains(event.target) && !more.contains(event.target)) toggleMenu(false);
+      });
+      tools.append(more, close);
+
       const head = el('div', 'decouverte-identite');
       const identity = el('div');
       const title = el('h2', '', book.title);
       title.id = 'decouverte-fiche-titre';
       identity.append(title, el('p', '', book.author));
+      if (book.saga) {
+        const saga = el('p', 'decouverte-saga', book.saga);
+        if (book.volume != null && book.volume !== '') saga.append(el('span', '', ' · tome ' + book.volume));
+        identity.append(saga);
+      }
       const date = BookMetadata.publicationDate(book.publicationDate);
       if (date.length === 10) {
-        const frenchRelease = new Intl.DateTimeFormat('fr-FR', {
-          timeZone: 'UTC', day: 'numeric', month: 'long',
-          year: date.slice(0, 4) !== EbookReleases.today().slice(0, 4) ? 'numeric' : undefined,
-        }).format(new Date(date + 'T00:00:00Z'));
         const release = el('div', 'decouverte-date-ebook');
         const label = el('span', '', 'Sortie ebook VF · ');
-        const day = el('time', '', frenchRelease);
+        const day = el('time', '', releaseFormat(date));
         day.dateTime = date;
         label.append(day);
         release.append(icon('calendar'), label);
         identity.append(release);
       }
       head.append(cover(book), identity);
+
+      const volumes = sagaVolumes(book);
+      const tabs = el('div', 'decouverte-onglets');
+      tabs.setAttribute('role', 'tablist');
       const summary = el('section', 'decouverte-resume');
+      summary.id = 'decouverte-fiche-resume';
+      summary.setAttribute('role', 'tabpanel');
       const summaryText = el('p', '', book.summary || 'Recherche du résumé officiel…');
+      summary.append(summaryText);
+      const series = el('section', 'decouverte-tomes');
+      series.id = 'decouverte-fiche-tomes';
+      series.setAttribute('role', 'tabpanel');
+      series.hidden = true;
+      const tabList = [['Résumé', summary]];
+      if (volumes.length) tabList.push(['Tomes de la saga', series]);
+      const tabButtons = tabList.map(([label, panel], index) => {
+        const tab = button(label, '', () => select(index));
+        tab.setAttribute('role', 'tab');
+        tab.setAttribute('aria-controls', panel.id);
+        tab.id = panel.id + '-onglet';
+        panel.setAttribute('aria-labelledby', tab.id);
+        return tab;
+      });
+      function select(index) {
+        tabButtons.forEach((tab, i) => {
+          tab.setAttribute('aria-selected', String(i === index));
+          tab.tabIndex = i === index ? 0 : -1;
+          tabList[i][1].hidden = i !== index;
+        });
+      }
+      tabs.addEventListener('keydown', event => {
+        if (!['ArrowLeft', 'ArrowRight'].includes(event.key) || tabButtons.length < 2) return;
+        const current = tabButtons.findIndex(tab => tab.getAttribute('aria-selected') === 'true');
+        const next = (current + (event.key === 'ArrowRight' ? 1 : -1) + tabButtons.length) % tabButtons.length;
+        select(next);
+        tabButtons[next].focus();
+      });
+      tabs.append(...tabButtons);
+      select(0);
+      const ownId = key(book.title) + '|' + key(book.author || '');
+      const rows = el('ul', 'decouverte-tomes-liste');
+      for (const entry of volumes) {
+        const item = entry.book;
+        const row = el('li');
+        const current = key(item.title) + '|' + key(item.author || '') === ownId;
+        const number = item.volume ?? item.tome;
+        const text = el('span', 'decouverte-tome-texte');
+        text.append(el('span', 'decouverte-tome-titre', (number != null && number !== '' ? 'Tome ' + number + ' · ' : '') + item.title));
+        const itemDate = BookMetadata.publicationDate(item.publicationDate);
+        const state = current ? 'Ce livre' : entry.owned ? 'Dans ta bibliothèque' + (item.status ? ' · ' + item.status : '')
+          : itemDate.length === 10 ? (itemDate > EbookReleases.today() ? 'Sortie le ' : 'Sorti le ') + releaseFormat(itemDate) : 'À découvrir';
+        text.append(el('span', 'decouverte-tome-etat', state));
+        const thumb = cover(item);
+        if (!entry.owned && !current) {
+          const open = button('', 'decouverte-tome', () => { dialog.close(); openBook(item, trigger); });
+          open.append(thumb, text);
+          row.append(open);
+        } else {
+          const still = el('div', 'decouverte-tome');
+          if (current) still.setAttribute('aria-current', 'true');
+          still.append(thumb, text);
+          row.append(still);
+        }
+        rows.append(row);
+      }
+      series.append(rows);
+
       const request = new AbortController();
-      summary.append(el('h3', '', 'Résumé officiel'), summaryText);
       const importBook = button('Ajouter en EPUB / PDF', 'decouverte-ajouter', () => {
         dialog.close();
         add(trigger);
@@ -204,24 +362,67 @@ const Decouverte = (() => {
       const reader = el('span', 'release-reader');
       reader.setAttribute('aria-hidden', 'true');
       importBook.prepend(reader);
-      dialog.setAttribute('aria-labelledby', title.id);
-      dialog.append(close, head, summary, importBook);
+      dialog.append(tools, menu, head, feedback, tabs, summary, series, importBook);
       dialog.addEventListener('close', () => {
         request.abort();
         dialog.remove();
-        if (trigger.getClientRects().length) trigger.focus({preventScroll: true});
+        if (trigger?.isConnected && trigger.getClientRects().length) trigger.focus({preventScroll: true});
       }, {once: true});
-      dialog.addEventListener('click', event => {
-        if (event.target !== dialog) return;
-        const bounds = dialog.getBoundingClientRect();
-        if (event.clientX < bounds.left || event.clientX > bounds.right ||
-            event.clientY < bounds.top || event.clientY > bounds.bottom) dialog.close();
-      });
       root.append(dialog);
       refreshIcons();
       dialog.showModal();
       if (!book.summary) void loadSummary(book, summaryText, request.signal);
     }
+
+    function openRemoved() {
+      const dialog = modal('decouverte-fiche decouverte-retires', 'decouverte-retires-titre');
+      const close = button('', 'decouverte-fermer', () => dialog.close());
+      close.setAttribute('aria-label', 'Fermer les livres retirés');
+      close.append(icon('x'));
+      const tools = el('div', 'decouverte-fiche-outils');
+      tools.append(close);
+      const title = el('h2', 'decouverte-retires-titre', 'Livres retirés');
+      title.id = 'decouverte-retires-titre';
+      const listing = el('ul', 'decouverte-tomes-liste');
+      const empty = el('p', 'decouverte-retires-vide', 'Aucun livre retiré. Les livres que tu retires de Découverte arrivent ici.');
+      function draw() {
+        const books = removedList().slice().sort((a, b) => key(a.author || '').localeCompare(key(b.author || '')) ||
+          key(a.saga || a.title).localeCompare(key(b.saga || b.title)) || (Number(a.volume) || 0) - (Number(b.volume) || 0));
+        listing.replaceChildren(...books.map(item => {
+          const row = el('li');
+          const line = el('div', 'decouverte-tome');
+          const text = el('span', 'decouverte-tome-texte');
+          const number = item.volume;
+          text.append(el('span', 'decouverte-tome-titre', item.title),
+            el('span', 'decouverte-tome-etat', [item.author, item.saga && (item.saga + (number != null && number !== '' ? ' · tome ' + number : ''))].filter(Boolean).join(' · ')));
+          const restore = button('Remettre', 'decouverte-remettre', () => {
+            try { undo(item); }
+            catch { announce('Impossible de remettre ce livre. Réessaie.'); return; }
+            if (removed?.id === item.id) { removed = null; undoBar.hidden = true; }
+            announce('« ' + item.title + ' » est de retour dans Découverte.');
+            const next = row.nextElementSibling?.querySelector('button') ?? row.previousElementSibling?.querySelector('button') ?? close;
+            draw();
+            render();
+            (next.isConnected ? next : close).focus({preventScroll: true});
+          });
+          restore.setAttribute('aria-label', 'Remettre « ' + item.title + ' » dans Découverte');
+          line.append(cover(item), text, restore);
+          row.append(line);
+          return row;
+        }));
+        empty.hidden = books.length > 0;
+      }
+      draw();
+      dialog.append(tools, title, empty, listing);
+      dialog.addEventListener('close', () => {
+        dialog.remove();
+        removedButton.focus({preventScroll: true});
+      }, {once: true});
+      root.append(dialog);
+      refreshIcons();
+      dialog.showModal();
+    }
+    removedButton.addEventListener('click', openRemoved);
 
     async function loadSummary(book, target, signal) {
       try {
@@ -238,20 +439,23 @@ const Decouverte = (() => {
       if (!signal.aborted) target.textContent = 'Résumé officiel indisponible.';
     }
 
+    function removeBook(book) {
+      try { hide(book); }
+      catch { announce('Impossible de mémoriser cette suppression. Réessaie.'); return false; }
+      removed = book;
+      undoBar.hidden = false;
+      render();
+      undoBar.querySelector('button').focus({preventScroll: true});
+      announce('Découverte retirée.');
+      return true;
+    }
+
     function discoveryTile(book, options) {
       const tile = makeTile(book, {...options, action: trigger => openBook(book, trigger)});
       const trigger = tile.querySelector('.elp-book-main');
       trigger.id = 'decouverte-livre-' + encodeURIComponent(book.id);
       trigger.setAttribute('aria-haspopup', 'dialog');
-      const remove = button('', 'decouverte-retirer', () => {
-        try { hide(book); }
-        catch { announce('Impossible de mémoriser cette suppression. Réessaie.'); return; }
-        removed = book;
-        undoBar.hidden = false;
-        render();
-        undoBar.querySelector('button').focus({preventScroll: true});
-        announce('Découverte retirée.');
-      });
+      const remove = button('', 'decouverte-retirer', () => removeBook(book));
       remove.setAttribute('aria-label', 'Retirer « ' + book.title + ' » de Découverte');
       remove.append(icon('x'));
       tile.append(remove);
@@ -263,7 +467,7 @@ const Decouverte = (() => {
       const words = key(field.value).split(/\s+/).filter(Boolean);
       const books = list().filter(book => {
         const searchable = key([book.title, book.author, book.saga].join(' '));
-        return words.every(word => searchable.includes(word)) && (!favorites || book.coupDeCoeur) &&
+        return words.every(word => searchable.includes(word)) &&
           Object.entries(fields).every(([kind, get]) => !filters[kind]?.length ||
             filters[kind].some(value => get(book).some(entry => entry && key(entry) === key(value))));
       });
@@ -272,18 +476,28 @@ const Decouverte = (() => {
         total.textContent = String(books.filter(book => id === 'all' || book.categories.has(id)).length);
       }
       const matching = books.filter(book => active === 'all' || book.categories.has(active));
-      const entries = sortEntries(matching, order, !words.length, matching);
-      const grid = el('ul', 'elp-mosaic');
-      for (const {first, volumes} of entries) {
-        if (first.saga && !words.length) grid.append(...makeSaga(volumes, first, expanded, display));
-        else grid.append(discoveryTile(first, {showSaga: true}));
+      const mosaic = group => {
+        const grid = el('ul', 'elp-mosaic');
+        for (const {first, volumes} of sortEntries(group, order, !words.length, group)) {
+          if (first.saga && !words.length) grid.append(...makeSaga(volumes, first, expanded, display));
+          else grid.append(discoveryTile(first, {showSaga: true}));
+        }
+        return grid;
+      };
+      // Les livres qui ne relèvent plus d’aucun onglet restent visibles, à part, sous « Plus suivis ».
+      const followed = matching.filter(book => book.categories.size);
+      const unfollowed = active === 'all' ? matching.filter(book => !book.categories.size) : [];
+      output.replaceChildren(mosaic(followed));
+      if (unfollowed.length) {
+        const heading = el('h2', 'decouverte-section', 'Plus suivis');
+        const note = el('p', 'decouverte-section-note', 'Ces livres ne correspondent plus à aucun onglet.');
+        output.append(heading, note, mosaic(unfollowed));
       }
-      output.replaceChildren(grid);
       if (!matching.length) output.append(el('p', 'catalogue-empty',
-        words.length || favorites || Object.values(filters).some(values => values.length)
+        words.length || Object.values(filters).some(values => values.length)
           ? 'Aucun livre ne correspond.' : 'Aucune découverte dans cet onglet.'));
       clear.hidden = !field.value;
-      const filtered = favorites || Object.values(filters).some(values => values.length);
+      const filtered = Object.values(filters).some(values => values.length);
       for (const trigger of searchRow.querySelectorAll('[data-library-open]:not([data-library-open="sort"])')) {
         trigger.classList.toggle('filter-active', filtered);
       }
@@ -312,10 +526,13 @@ const Decouverte = (() => {
         if (visible === next) return;
         visible = next;
         syncButton.hidden = !visible;
+        removedButton.hidden = !visible;
         if (visible) {
           showSyncResult = false;
           syncFeedback('');
           void checkSync();
+          // Récupère tout de suite les résultats des recherches lancées par un ajout de livre.
+          void Promise.resolve(sync.refresh()).catch(() => {});
         } else {
           toggleSyncHistory(false);
           ++syncTask;
@@ -333,9 +550,9 @@ const Decouverte = (() => {
         return [...new Set(list().flatMap(fields[kind] ?? (() => [])).filter(Boolean))];
       },
       get filters() { return filters; },
-      get favorites() { return favorites; },
+      get favorites() { return false; },
       get order() { return order; },
-      setFilters(value, heart) { filters = value; favorites = heart; render(); },
+      setFilters(value) { filters = value; render(); },
       setOrder(value) { order = value; render(); },
     };
   }

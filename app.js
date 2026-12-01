@@ -1002,6 +1002,8 @@ async function activateLibrary(root) {
   const discoveryPage = Decouverte.mount({
     root, el, button, icon, announce, refreshIcons, key, emptyFilters,
     list: releaseWatch.discoveries, hide: releaseWatch.hideDiscovery, undo: releaseWatch.restoreDiscovery,
+    removedList: releaseWatch.removedDiscoveries, library: () => books,
+    follow: releaseWatch.follow, following: releaseWatch.has,
     sync: {start: releaseWatch.syncStart, status: releaseWatch.syncStatus, refresh: () => releaseWatch.refresh(true)},
     bindPress: bindPressGesture,
     add: source => openSecondary('add', null, source),
@@ -1926,6 +1928,7 @@ async function activateLibrary(root) {
     if (name === 'filters') {
       libraryDraft = {...emptyFilters(), ...copy(scope === 'decouverte' ? discoveryPage.filters : applied)};
       libraryHeart.checked = scope === 'decouverte' ? discoveryPage.favorites : favoritesOnly;
+      dialog.toggleAttribute('data-decouverte', scope === 'decouverte');
       for (const details of all('details', librarySheet)) details.open = false;
       renderLibraryFilterChoices();
     }
