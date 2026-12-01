@@ -967,7 +967,7 @@ async function activateLibrary(root) {
     });
   }
   let sort = preferences.genreSort === 'alpha' ? 'alpha' : 'custom';
-  let bookSort = ['title', 'added', 'release', 'priority'].includes(preferences.bookSort) ? preferences.bookSort : 'author';
+  let bookSort = ['title', 'added', 'release', 'priority', 'read'].includes(preferences.bookSort) ? preferences.bookSort : 'author';
   const folderTrail = [];
   const libraryOrganise = find('[data-library-organise]');
   const libraryMoveBar = find('[data-library-move-bar]');
@@ -1924,7 +1924,12 @@ async function activateLibrary(root) {
       const values = libraryDraft[kind];
       const choices = find('.library-facet-options', details);
       choices.replaceChildren();
-      const offered = scope === 'decouverte' ? discoveryPage.filterOptions(kind) : options[kind];
+      // Genres et sous-genres : seulement ceux de ses livres, pour qu'aucun choix ne mène à une page vide.
+      const field = {genre: 'genres', subgenre: 'subgenres'}[kind];
+      const present = field ? books.flatMap(book => book[field] ?? []).filter(Boolean) : null;
+      const offered = scope === 'decouverte' ? discoveryPage.filterOptions(kind)
+        : present ? sorted(unique([...options[kind].filter(value => present.some(item => key(item) === key(value))), ...present]))
+        : options[kind];
       for (const value of unique([...offered, ...values])) {
         const row = el('label', 'library-facet-choice');
         const field = el('input');
@@ -1959,6 +1964,8 @@ async function activateLibrary(root) {
     }
     if (name === 'sort') {
       for (const order of libraryOrders) order.setAttribute('aria-pressed', String(order.dataset.libraryOrder === (scope === 'decouverte' ? discoveryPage.order : bookSort)));
+      // « Date de lecture » n'a de sens que pour les livres lus.
+      for (const order of libraryOrders) if (order.dataset.libraryOrder === 'read') order.hidden = scope !== 'finished';
     }
     if (scope === 'decouverte') root.append(dialog);
     dialog.showModal();
@@ -3089,8 +3096,12 @@ async function activateLibrary(root) {
     copy.append(el('span', 'elp-title', book.title));
     if (book.author) copy.append(el('span', 'elp-book-author', book.author));
     const label = [saga, book.title, book.author].filter(Boolean).join(', ');
-    const link = action ? button('', 'elp-book-main', () => action(link)) : catalogueBookLink(book, 'elp-book-main', label);
+    // En mode Modifier, toucher la couverture prend le livre pour le déplacer : il ne s'ouvre pas dans la liseuse.
+    const link = action ? button('', 'elp-book-main', () => action(link))
+      : movable ? button('', 'elp-book-main', () => queueLibraryMove(book, find('img', link) ?? link.firstElementChild))
+      : catalogueBookLink(book, 'elp-book-main', label);
     if (action) link.setAttribute('aria-label', label);
+    if (movable && !action) link.setAttribute('aria-label', `Déplacer « ${book.title} »`);
     link.append(catalogueCover(book), copy);
     if (linkId) link.id = linkId;
     tile.append(link);
@@ -3181,9 +3192,25 @@ async function activateLibrary(root) {
     const copy = el('span', 'elp-book-copy');
     copy.append(el('span', 'elp-title', first.saga));
     if (first.author) copy.append(el('span', 'elp-book-author', first.author));
+    // Progression de la saga : tomes lus sur tomes connus (dans la bibliothèque ou trouvés par la veille).
+    const progress = sagaReadProgress(first);
+    if (progress) copy.append(el('span', 'elp-saga-progress', progress));
     toggle.append(art, copy);
     tile.append(toggle);
     return [tile];
+  }
+
+  function sagaReadProgress(first) {
+    const id = sagaKey(first);
+    const owned = books.filter(book => book.saga && sagaKey(book) === id);
+    const read = owned.filter(book => book.status === 'Terminé').length;
+    const numbers = new Set(owned.map(book => Number(String(book.volume ?? '').replace(',', '.'))).filter(n => Number.isFinite(n) && n >= 1));
+    for (const found of releaseWatch.discoveries()) {
+      const n = Number(String(found.volume ?? '').replace(',', '.'));
+      if (found.saga && key(found.saga) === key(first.saga) && Number.isFinite(n) && n >= 1 && Number.isInteger(n)) numbers.add(n);
+    }
+    const total = Math.max(owned.length, numbers.size ? Math.max(...numbers) : 0);
+    return total > 1 ? `${read} / ${total} lus` : '';
   }
 
   function sortedCatalogueEntries(matching, sortBy, groupSagas = true, catalogueBooks = books) {
@@ -3204,6 +3231,12 @@ async function activateLibrary(root) {
         const date = book => sortBy === 'added' ? Number(book.addedAt ?? book.updatedAt ?? 0) :
           Date.parse(book.publicationDate || book.publishedDate || book.releaseDate || book.release_date || '') || 0;
         const difference = date(b.first) - date(a.first);
+        if (difference) return difference;
+      }
+      if (sortBy === 'read') {
+        // Date de lecture : la plus récente d'abord ; une saga prend la date de son dernier tome lu.
+        const latest = entry => Math.max(0, ...entry.volumes.map(book => book.status === 'Terminé' ? Number(accFinishedAt(book)) || 0 : 0));
+        const difference = latest(b) - latest(a);
         if (difference) return difference;
       }
       if (sortBy === 'priority') {
@@ -3292,8 +3325,9 @@ async function activateLibrary(root) {
         grid.append(...volumes.map(book => catalogueBookTile(book, {showSaga: false})));
         continue;
       }
-      if (!first.saga) {
-        grid.append(catalogueBookTile(first));
+      // Une saga dont un seul tome est là s'affiche comme un livre : un seul toucher pour l'ouvrir.
+      if (!first.saga || volumes.length === 1) {
+        grid.append(catalogueBookTile(volumes[0]));
         continue;
       }
       grid.append(...catalogueSaga(volumes, first, catalogue.expandedSagas));

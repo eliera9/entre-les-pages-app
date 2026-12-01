@@ -154,7 +154,7 @@
 #app-lecture #bibliotheque-app[data-decouverte-page] .toolbar [data-decouverte-retires] {
   position:absolute; inset-inline-end:var(--library-right);
 }
-#app-lecture #bibliotheque-app .library-sheet[data-decouverte] :is(.library-heart-line,[data-library-facet="status"],[data-library-facet="priority"]) {display:none}
+#app-lecture #bibliotheque-app .library-sheet[data-decouverte] :is(.library-heart-line,[data-library-facet="status"],[data-library-facet="priority"],[data-library-facet="author"]) {display:none}
 #app-lecture #bibliotheque-app .decouverte-section {
   display:flex;align-items:center;gap:10px;margin:26px 0 2px;color:var(--title);
   font:400 21px/1.1 "Cormorant Garamond",Georgia,serif;
