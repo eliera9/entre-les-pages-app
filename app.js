@@ -4612,7 +4612,13 @@ async function activateLibrary(root) {
     }
     if (view === 'balances') {
       mountReadingBalances(otherBody, {
-        books, goal: annualReadingGoal, cover: catalogueCover, discoveries: releaseWatch.discoveries,
+        books, goal: () => annualReadingGoal, cover: catalogueCover, discoveries: releaseWatch.discoveries,
+        saveGoal: async value => {
+          if (!validReadingGoal(value)) throw new Error('objectif invalide');
+          const previous = annualReadingGoal;
+          annualReadingGoal = value;
+          try { await savePreferences(); } catch (error) { annualReadingGoal = previous; throw error; }
+        },
         onBook: selected => openSecondary('book', selected, source),
       });
       window.scrollTo({top: 0, behavior: 'instant'});

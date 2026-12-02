@@ -1,5 +1,7 @@
 /* Reading balances use the library's stored completion dates and history. */
-function mountReadingBalances(host, {books, goal, onBook, cover, discoveries = () => [], now = new Date()}) {
+function mountReadingBalances(host, {books, goal, saveGoal, onBook, cover, discoveries = () => [], now = new Date()}) {
+  const goalValue = () => Number(typeof goal === 'function' ? goal() : goal);
+  let editingGoal = false;
   const monthNames = Array.from({length: 12}, (_, i) =>
     new Intl.DateTimeFormat('fr', {month: 'long'}).format(new Date(2020, i, 1)));
   const formatDate = new Intl.DateTimeFormat('fr', {day: 'numeric', month: 'short'});
@@ -202,6 +204,92 @@ function mountReadingBalances(host, {books, goal, onBook, cover, discoveries = (
     });
     return wrap;
   }
+  // Carte objectif : cercle complet (partie lue en couleur), objectif de l'année en cours modifiable sur place.
+  const svgNS = 'http://www.w3.org/2000/svg';
+  function ring(parent, total, target, label) {
+    const box = node(parent, 'span', 'rb-ring');
+    const svg = document.createElementNS(svgNS, 'svg');
+    svg.setAttribute('viewBox', '0 0 36 36');
+    svg.setAttribute('aria-hidden', 'true');
+    for (const [cls, dash] of [['rb-ring-track', null], ['rb-ring-value', Math.min(100, total / Math.max(1, target) * 100)]]) {
+      const circle = document.createElementNS(svgNS, 'circle');
+      for (const [k, v] of Object.entries({cx: 18, cy: 18, r: 16, class: cls})) circle.setAttribute(k, v);
+      if (dash !== null) {
+        circle.setAttribute('pathLength', '100');
+        circle.setAttribute('stroke-dasharray', `${dash} 100`);
+        circle.setAttribute('transform', 'rotate(-90 18 18)');
+        if (dash <= 0) circle.setAttribute('visibility', 'hidden');
+      }
+      svg.append(circle);
+    }
+    box.append(svg);
+    const value = node(box, 'span', 'rb-ring-value-text');
+    node(value, 'strong', '', String(total));
+    node(value, 'small', '', label);
+    return box;
+  }
+  function objectiveCard(total) {
+    const current = year === yearNow;
+    const target = goalValue();
+    const withGoal = current && target > 0;
+    const objective = node(container, 'section', 'rb-objective');
+    if (withGoal && editingGoal && saveGoal) return goalEditor(objective, target);
+    ring(objective, total, withGoal ? target : Math.max(1, total), withGoal ? `sur ${target}` : (total === 1 ? 'livre' : 'livres'));
+    const summary = node(objective, 'div', 'rb-objective-copy');
+    node(summary, 'p', 'rb-kicker', withGoal ? `Objectif ${year}` : String(year));
+    if (!withGoal) {
+      node(summary, 'h3', '', count(total, 'livre terminé', 'livres terminés'));
+      return;
+    }
+    const remaining = target - total;
+    node(summary, 'h3', '', remaining > 0 ? `Encore ${count(remaining, 'livre')}` : 'Objectif atteint');
+    node(summary, 'p', '', remaining > 0 ? 'pour atteindre ton objectif'
+      : remaining < 0 ? `${count(-remaining, 'livre')} de plus que prévu` : `${count(target, 'livre')} sur ${target}`);
+    if (saveGoal) {
+      const edit = button(objective, '', () => { editingGoal = true; render(); container.querySelector('.rb-goal-input')?.focus(); }, 'rb-goal-edit');
+      edit.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9a2.1 2.1 0 0 0-4-4L4 16v4"/><path d="M13.5 6.5l4 4"/></svg>';
+      edit.setAttribute('aria-label', `Modifier l'objectif ${year}`);
+    }
+  }
+  function goalEditor(objective, target) {
+    objective.classList.add('rb-objective-editing');
+    const form = node(objective, 'form', 'rb-goal-form');
+    node(form, 'p', 'rb-kicker', `Objectif ${year}`);
+    const row = node(form, 'div', 'rb-goal-stepper');
+    const input = document.createElement('input');
+    Object.assign(input, {type: 'number', min: '1', step: '1', required: true, value: String(target), className: 'rb-goal-input', inputMode: 'numeric'});
+    input.setAttribute('aria-label', `Nombre de livres pour ${year}`);
+    const step = delta => { const value = Math.max(1, (Number(input.value) || target) + delta); input.value = String(value); };
+    const minus = button(row, '−', () => step(-1), 'rb-goal-step');
+    minus.setAttribute('aria-label', 'Un livre de moins');
+    const field = node(row, 'label', 'rb-goal-field');
+    field.append(input);
+    node(field, 'span', '', 'livres');
+    const plus = button(row, '+', () => step(1), 'rb-goal-step');
+    plus.setAttribute('aria-label', 'Un livre de plus');
+    const actions = node(form, 'div', 'rb-goal-actions');
+    const status = node(form, 'p', 'rb-goal-status');
+    status.setAttribute('role', 'status');
+    button(actions, 'Annuler', () => { editingGoal = false; render(); container.querySelector('.rb-goal-edit')?.focus({preventScroll: true}); }, 'rb-goal-cancel');
+    const submit = button(actions, 'Enregistrer', () => {}, 'rb-goal-save');
+    submit.type = 'submit';
+    form.addEventListener('submit', async event => {
+      event.preventDefault();
+      const value = Number(input.value);
+      if (!Number.isSafeInteger(value) || value < 1) { status.textContent = 'Indique un nombre de livres.'; input.focus(); return; }
+      submit.disabled = true;
+      status.textContent = '';
+      try {
+        await saveGoal(value);
+        editingGoal = false;
+        render();
+        container.querySelector('.rb-goal-edit')?.focus({preventScroll: true});
+      } catch {
+        submit.disabled = false;
+        status.textContent = 'Impossible d’enregistrer l’objectif. Réessaie.';
+      }
+    });
+  }
   function render() {
     closeOpenPicker?.();
     container.replaceChildren();
@@ -226,19 +314,7 @@ function mountReadingBalances(host, {books, goal, onBook, cover, discoveries = (
       chronology(container,annual.filter(entry => inMonth(entry, month)));
       return;
     }
-    // L'objectif est celui de l'année en cours : les années passées montrent seulement le total.
-    const withGoal = year === yearNow && Number(goal) > 0;
-    const target = withGoal ? Number(goal) : Math.max(1,total);
-    const objective = node(container,'section','rb-objective');
-    const ring = node(objective,'span','rb-ring');
-    ring.style.setProperty('--completion',`${Math.min(100,total/target*100)}%`);
-    node(ring,'strong','',String(total));
-    node(ring,'small','',withGoal ? `sur ${target}` : (total === 1 ? 'livre' : 'livres'));
-    const summary=node(objective,'div');
-    node(summary,'h3','','Livres terminés');
-    const remaining = target-total;
-    if (withGoal) node(summary,'p','',remaining > 0 ? `Encore ${count(remaining,'livre')} pour atteindre mon objectif` : 'Objectif atteint !');
-    else node(summary,'p','',year === yearNow ? 'Aucun objectif fixé pour cette année' : `En ${year}`);
+    objectiveCard(total);
     const months=monthNames.map((_,i) => annual.filter(entry => inMonth(entry, i)).length);
     const peak=Math.max(0,...months);
     const chart=node(container,'section','rb-chart');

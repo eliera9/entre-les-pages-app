@@ -22,10 +22,6 @@
 .rb-year-display{display:block;font:400 55px/1 BalanceInstrument,Georgia,serif}
 .reading-balances .rb-return{position:absolute;inset:10px auto auto 0;border:1px solid var(--rb-line);border-radius:50%;background:var(--rb-card);width:44px;height:44px;font-size:24px}
 .rb-period{text-align:center;padding:8px;display:flex;justify-content:center;gap:12px}
-.rb-objective{display:flex;align-items:center;gap:14px;border:1px solid var(--rb-line);border-radius:12px;background:var(--rb-card);padding:10px 14px}
-.rb-objective p{margin-top:4px;font-size:13px}
-.rb-ring{display:grid;align-content:center;justify-items:center;flex:none;width:70px;height:70px;border-radius:50%;background:radial-gradient(var(--rb-card) 64%,transparent 66%),conic-gradient(var(--rb-accent) var(--completion),transparent 0);font-family:var(--rb-serif)}
-.rb-ring strong{font-size:25px;font-weight:400}.rb-ring small{font-size:12px}
 .rb-chart,.rb-recap,.rb-genres{padding-block:14px;border-bottom:1px solid var(--rb-line)}
 .rb-section-head{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}
 .rb-bars{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:3px}
@@ -104,3 +100,35 @@
 @media (hover:hover) and (pointer:fine){.reading-balances .rb-picker-option:hover{background:var(--rb-card)}}
 @keyframes rb-picker-in{from{opacity:0;transform:translateY(-4px) scale(.98)}}
 @media (prefers-reduced-motion:reduce){.reading-balances .rb-picker-list{animation:none}.reading-balances .rb-picker-trigger::after{transition:none}}
+
+.rb-objective{position:relative;display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:6px 16px;border:1px solid var(--rb-line);border-radius:12px;background:var(--rb-card);padding:12px 16px}
+.rb-objective-copy{min-inline-size:0}
+.rb-objective .rb-kicker{margin:0;font:13px/1.2 var(--rb-serif);font-variant:small-caps;letter-spacing:.08em;color:var(--rb-muted)}
+.rb-objective h3{margin:2px 0 0;font:400 21px/1.2 var(--rb-serif)}
+.rb-objective-copy>p:not(.rb-kicker){margin:2px 0 0;font-size:13px;color:var(--rb-muted)}
+.rb-ring{position:relative;display:grid;place-items:center;inline-size:74px;block-size:74px;flex:none;font-family:var(--rb-serif)}
+#app-lecture .reading-balances .rb-ring svg{position:absolute;inset:0;inline-size:100%;block-size:100%;max-inline-size:none}
+.rb-ring circle{fill:none;stroke-width:2.2}
+.rb-ring .rb-ring-track{stroke:color-mix(in srgb,var(--rb-accent) 22%,transparent)}
+.rb-ring .rb-ring-value{stroke:var(--rb-accent);stroke-linecap:round}
+.rb-ring-value-text{position:relative;display:grid;justify-items:center;line-height:1}
+.rb-ring strong{font-size:26px;font-weight:400}.rb-ring small{margin-top:3px;font-size:12px;color:var(--rb-muted)}
+.rb-objective-editing{display:block}
+.rb-goal-form{display:grid;gap:10px}
+.rb-goal-stepper{display:flex;align-items:center;justify-content:space-between;gap:12px}
+#app-lecture .reading-balances .rb-goal-step{inline-size:44px;block-size:44px;border:1px solid var(--rb-line);border-radius:50%;font:22px/1 var(--rb-serif);touch-action:manipulation}
+#app-lecture .reading-balances .rb-goal-step:active{background:var(--rb-surface)}
+.rb-goal-field{display:flex;align-items:baseline;gap:6px;font:15px var(--rb-serif);color:var(--rb-muted)}
+#app-lecture .reading-balances .rb-goal-input{inline-size:3.2ch;border:0;border-block-end:1px solid var(--rb-line);background:transparent;color:var(--rb-ink);text-align:center;font:30px/1.1 var(--rb-serif);-moz-appearance:textfield;appearance:textfield}
+.rb-goal-input::-webkit-inner-spin-button,.rb-goal-input::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
+.rb-goal-actions{display:flex;justify-content:flex-end;gap:8px}
+#app-lecture .reading-balances .rb-goal-cancel{min-block-size:40px;padding:0 12px;color:var(--rb-muted);font-size:14px}
+#app-lecture .reading-balances .rb-goal-save{min-block-size:40px;padding:0 16px;border-radius:8px;background:var(--rb-accent);color:var(--rb-surface);font-size:14px}
+.rb-goal-status{margin:0;font-size:13px;color:var(--rb-muted)}
+.rb-goal-status:empty{display:none}
+#app-lecture .reading-balances .rb-goal-input:focus-visible{outline:none;border-block-end-color:var(--rb-accent);box-shadow:0 1px 0 var(--rb-accent)}
+#app-lecture .reading-balances .rb-goal-edit{position:absolute;inset-block-start:2px;inset-inline-end:2px;display:grid;place-items:center;inline-size:44px;block-size:44px;color:var(--rb-muted);opacity:.75;touch-action:manipulation}
+#app-lecture .reading-balances .rb-goal-edit svg{inline-size:17px;block-size:17px}
+#app-lecture .reading-balances .rb-goal-edit:active{opacity:1}
+@media (hover:hover) and (pointer:fine){#app-lecture .reading-balances .rb-goal-edit:hover{opacity:1}}
+.rb-objective-copy{padding-inline-end:28px}
