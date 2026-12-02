@@ -51,7 +51,9 @@ html:has(#app-lecture[data-starting]):not(:has(#elp-connexion:not([hidden]))) bo
 <script defer src="./veille-parutions.js?v=decouverte-ensemble-1"></script>
 <link rel="stylesheet" href="./decouverte.css?v=decouverte-ensemble-1">
 <script defer src="./decouverte.js?v=decouverte-ensemble-1"></script>
-<script defer src="./app.js?v=decouverte-ensemble-1"></script>
+<link rel="stylesheet" href="./reading-balances.css?v=1">
+<script defer src="./reading-balances.js?v=1"></script>
+<script defer src="./app.js?v=bilans-1"></script>
 <link rel="stylesheet" href="./mobile-surface.css?v=1">
 <script defer src="./mobile-surface.js?v=1"></script>
 </head>
@@ -905,7 +907,7 @@ html:has(#app-lecture[data-starting]):not(:has(#elp-connexion:not([hidden]))) bo
       <button type="button" class="cursor-interaction" data-view-choice="all" data-bottom-page="library"><svg class="navigation-icon" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m16 6 4 14"/><path d="M12 6v14"/><path d="M8 8v12"/><path d="M4 4v16"/></svg><span>Bibliothèque</span></button>
       <button type="button" class="cursor-interaction" data-view-choice="reading" data-bottom-page="reading"><svg class="navigation-icon" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></svg><span>Lecture</span></button>
       <button type="button" class="cursor-interaction" data-view-choice="decouverte" data-bottom-page="decouverte"><svg class="navigation-icon" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2.1 4.9-4.9 2.1 2.1-4.9z"/></svg><span>Découverte</span></button>
-      <button type="button" class="cursor-interaction" data-view-choice="sheets" data-bottom-page="sheets"><svg class="navigation-icon" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg><span>Fiches</span></button>
+      <button type="button" class="cursor-interaction" data-view-choice="balances" data-bottom-page="balances"><svg class="navigation-icon" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 3v18h18M8 16v-3m5 3V8m5 8v-6"/></svg><span>Bilans de lecture</span></button>
     </nav>
     <button type="button" class="round library-scroll-top cursor-interaction" aria-label="Revenir en haut" data-library-scroll-top hidden>
       <i data-lucide="arrow-up" aria-hidden="true"></i>
