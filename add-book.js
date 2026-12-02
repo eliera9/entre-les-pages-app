@@ -1,4 +1,4 @@
-function mountAddBook(stage, {initialBook, engine, folderOptions, initialFolder, saveBook, close, home, openSidebar, bookTagOptions, refreshIcons}) {
+function mountAddBook(stage, {initialBook, engine, veille, folderOptions, initialFolder, saveBook, close, home, openSidebar, bookTagOptions, refreshIcons}) {
   const root=stage;
   const copy=selector=>root.querySelector(selector).content.cloneNode(true);
   const lifecycle=new AbortController();
@@ -444,6 +444,7 @@ function mountAddBook(stage, {initialBook, engine, folderOptions, initialFolder,
 
 
   const get=selector=>stage.querySelector(selector);
+  let unsaved=false;
   const form=get(".ep-form");
   const paper=get(".ep-paper");
   const digital=get(".ep-digital");
@@ -580,7 +581,7 @@ function mountAddBook(stage, {initialBook, engine, folderOptions, initialFolder,
     promesseForm.setVisible(pile);
     if (pile && currentBook) pendingPromesse=promesseForm.prefill(currentBook,prepareMetadata(currentBook));
   }
-  const analysisModule=import("./promesse-form.js?v=module-unique-1");
+  const analysisModule=import("./promesse-form.js?v=fiche-a-lire-1");
   const formReady=analysisModule.then(module=>{
     if (signal.aborted) return;
     promesseForm=module.mountPromesse(promesseSection,{signal,onPages(book,pages) {
@@ -632,6 +633,7 @@ function mountAddBook(stage, {initialBook, engine, folderOptions, initialFolder,
     coverOf:book=>drawBook(book,true).querySelector('.ep-cover'),
     editCover:startEditing,
     change(book,name,value){
+      if(stage.dataset.step==='next')unsaved=true;
       const edits=['genres','subgenres','tropes'].includes(name)?editedTags:editedFields;
       if(!edits.has(book))edits.set(book,new Set());
       edits.get(book).add(name);
@@ -722,7 +724,7 @@ function mountAddBook(stage, {initialBook, engine, folderOptions, initialFolder,
     if (!summaryFrame.hidden) updatePalSummary(currentBook);
     if(!useBookHeader){palIdentity.close();return}
     nav.hidden=false;legacyHeader.hidden=true;decoration.hidden=true;back.hidden=true;
-    paperBack.hidden=false;paperBack.setAttribute('aria-label',lastStep==='digital'?'Retour aux trois cartes de statut':'Revenir aux résultats de recherche');
+    paperBack.hidden=false;paperBack.setAttribute('aria-label',initialBook?'Revenir à la fiche du livre':lastStep==='digital'?'Retour aux trois cartes de statut':'Revenir aux résultats de recherche');
     actions.append(folderPicker.trigger,exit);exit.hidden=false;
     editToolbar.append(editButton);editToolbar.hidden=editForm.hidden;editButton.hidden=editForm.hidden;
     if(!palHost.hidden)palIdentity.update(currentBook);
@@ -923,6 +925,17 @@ function mountAddBook(stage, {initialBook, engine, folderOptions, initialFolder,
     if(initialBook) return Promise.resolve(book.summary);
     if (!pendingMetadata.has(book)) {
       classify(book,{});
+      // Ce que la veille de Découverte sait déjà du livre (7switch, Apple Books) : date, résumé, ISBN, saga, couverture.
+      const known=veille?.(book);
+      if (known) {
+        const changed=editedFields.get(book);
+        if (known.date && !changed?.has("publicationDate")) book.publicationDate=meta.refineDate(book.publicationDate,known.date);
+        if (known.summary && !book.summary && !editedSummaries.has(book)) {book.summary=known.summary;book.summarySource=known.summarySource || "7switch";}
+        if (known.isbn && !book.isbn && !changed?.has("isbn")) book.isbn=known.isbn;
+        if (known.saga && !book.series && !changed?.has("series")) book.series=known.saga;
+        if (known.position!=null && !book.volume && !changed?.has("volume")) book.volume=String(known.position);
+        if (known.image) book.coverCandidates=[known.image,...(book.coverCandidates || [])];
+      }
       const primary=started || analyse(book,ebookSamples.get(book));
       pendingMetadata.set(book,primary.then(result=>{
         if (signal.aborted) return book.summary;
@@ -1479,8 +1492,38 @@ function mountAddBook(stage, {initialBook, engine, folderOptions, initialFolder,
       following.querySelector('input[name="ep-statut-lecture"][value="'+button.dataset.startStatus+'"]').click();
     });
   }
+  // Quitter sans enregistrer : la fiche prévient avant de perdre des changements.
+  const markUnsaved=event=>{
+    if (stage.dataset.step!=="next" || event?.target?.name==="ep-statut-lecture") return;
+    unsaved=true;
+  };
+  stage.addEventListener("input",markUnsaved,true);
+  stage.addEventListener("change",markUnsaved,true);
+  const leaveDialog=document.createElement("dialog");
+  leaveDialog.className="finished-choice ep-quitter";
+  leaveDialog.setAttribute("aria-labelledby","ep-quitter-titre");
+  leaveDialog.innerHTML='<h2 id="ep-quitter-titre">Quitter ?</h2><p>Tes changements ne sont pas enregistrés.</p>'+
+    '<button type="button" data-leave="save">Enregistrer</button><button type="button" data-leave="quit" class="ep-quitter-perdre">Quitter sans enregistrer</button>'+
+    '<button type="button" data-leave="stay" class="ep-quitter-rester">Continuer</button>';
+  stage.append(leaveDialog);
+  let leaveThen=null;
+  leaveDialog.addEventListener("click",event=>{
+    const choice=event.target.closest("[data-leave]")?.dataset.leave;
+    if (!choice) return;
+    leaveDialog.close();
+    if (choice==="quit") {unsaved=false;leaveThen?.();}
+    else if (choice==="save") addButton.click();
+    leaveThen=null;
+  });
+  leaveDialog.addEventListener("keydown",event=>{if(event.key==="Escape")event.stopPropagation()});
+  function guardLeave(then) {
+    const touched=unsaved || promesseForm?.isTouched?.();
+    if (!touched || stage.dataset.step!=="next" || addButton.disabled) {then();return;}
+    leaveThen=then;
+    leaveDialog.showModal();
+  }
   function returnToResults() {
-    if(initialBook){close();return;}
+    if(initialBook){guardLeave(close);return;}
     if (addButton.disabled || !applyBookEdits()) return;
     showStep(lastStep);
     window.scrollTo({top:originScroll,behavior:"instant"});
@@ -1488,8 +1531,8 @@ function mountAddBook(stage, {initialBook, engine, folderOptions, initialFolder,
   }
   back.addEventListener("click",returnToResults);
   paperBack.addEventListener("click",returnToResults);
-  exit.addEventListener("click",close);
-  get("[data-add-home]").addEventListener("click",home);
+  exit.addEventListener("click",()=>guardLeave(close));
+  get("[data-add-home]").addEventListener("click",()=>guardLeave(home));
   const menu=get("[data-add-menu]");
   menu.addEventListener("click",()=>openSidebar(menu));
   stage.addEventListener("keydown",event=>{
@@ -1500,7 +1543,7 @@ function mountAddBook(stage, {initialBook, engine, folderOptions, initialFolder,
       editButton.focus({preventScroll:true});
       event.preventDefault();
     }
-    else close();
+    else guardLeave(close);
   });
   const choice=get('[data-finished-choice]');
   addButton.addEventListener('click',()=>{
@@ -1561,6 +1604,7 @@ function mountAddBook(stage, {initialBook, engine, folderOptions, initialFolder,
       following.querySelector('[name="ep-statut-lecture"][value="finished"]').click();
     }
   }else showStep("digital",false);
+  unsaved=false;
   refreshIcons();
   exit.focus({preventScroll:true});
 

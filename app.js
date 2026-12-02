@@ -3787,7 +3787,7 @@ async function activateLibrary(root) {
     root.setAttribute('data-adding-book', '');
     window.scrollTo({top: 0, behavior: 'auto'});
     closeImport = mountAddBook(stage, {
-      engine: coverReader,
+      engine: coverReader, veille: releaseWatch.lookup,
       folderOptions: bookFolderOptions(),
       initialFolder: existing ? folders.find(f => f.id === existing.folderIds?.[0]) : currentFolder(),
       initialBook: existing,

@@ -270,9 +270,27 @@ export function mountPromesse(section, {onPages, signal} = {}) {
     }
     const said = make("p", "ep-promesse-said");
     said.setAttribute("aria-live", "polite");
+    // Revenir à « Pas encore réglée », comme on peut éteindre les piments.
+    const reset = make("button", "ep-promesse-reset cursor-interaction", "Effacer");
+    reset.type = "button";
+    reset.setAttribute("aria-label", "Effacer le côté sombre");
+    reset.addEventListener("click", () => {
+      touched.add("noirceur");
+      state = {...state, noirceur: null};
+      wrap.classList.add("is-unset");
+      input.value = "3";
+      describe();
+      input.focus({preventScroll: true});
+    });
     const describe = () => {
       const level = state.noirceur;
-      if (level == null) { said.replaceChildren(make("b", "", "Pas encore réglée")); input.setAttribute("aria-valuetext", "Pas encore réglée"); return; }
+      reset.hidden = level == null;
+      if (level == null) {
+        said.replaceChildren(make("b", "", "Pas encore réglée"));
+        input.setAttribute("aria-valuetext", "Pas encore réglée");
+        for (const tick of ticks.children) tick.classList.remove("on");
+        return;
+      }
       const [, word, meaning] = NOIRCEUR[level - 1];
       const warnings = level >= 3 && state.avertissements?.length ? ` : ${state.avertissements.slice(0, 3).join(", ")}` : "";
       said.replaceChildren(make("b", "", word), ` · ${meaning}${warnings}`);
@@ -289,7 +307,9 @@ export function mountPromesse(section, {onPages, signal} = {}) {
     input.addEventListener("pointerdown", () => { if (state.noirceur == null) set(); });
     input.addEventListener("keydown", () => { if (state.noirceur == null) set(); });
     wrap.append(input, ticks);
-    node.append(wrap, said);
+    const saidRow = make("div", "ep-promesse-said-row");
+    saidRow.append(said, reset);
+    node.append(wrap, saidRow);
     describe();
   }
 
@@ -351,12 +371,8 @@ export function mountPromesse(section, {onPages, signal} = {}) {
       button.addEventListener("click", () => goTo(index));
       return button;
     }));
+    // La liste des sources consultées sert au diagnostic : elle n'est jamais montrée.
     trace.hidden = true;
-    const empty = !state.humeur.length && !state.emotions.length && !state.decor.length && state.noirceur == null && state.pages == null;
-    if (notFound && empty && sources) {
-      trace.textContent = "Ce que j'ai consulté : " + Object.entries(sources).map(([name, value]) => `${name} · ${value}`).join(" — ");
-      trace.hidden = false;
-    }
     observer.observe(track);
     for (const slide of track.children) observer.observe(slide,{box:'border-box'});
     track.scrollLeft = keep;
@@ -471,7 +487,8 @@ export function mountPromesse(section, {onPages, signal} = {}) {
   }
 
   render();
-  return {collect, prefill, retry, clear, values, setVisible};
+  const isTouched = () => touched.size > 0;
+  return {collect, prefill, retry, clear, values, setVisible, isTouched};
 }
 
 export function renderPalDetail(root,book,save,statusChange,favorite,sheetLink) {

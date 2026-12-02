@@ -79,7 +79,10 @@ function mountPalIdentity(root, {tagOptions, defaultTropes, change, coverOf, edi
   const niveau=niveaux.find(([cle,nom])=>cle===valeur||nom===valeur)||niveaux[1];
   const choix=[...menuPriorite.children];
   choix.forEach((option,i)=>option.setAttribute('aria-pressed',String(niveaux[i]===niveau)));
-  valeurPriorite.firstElementChild.replaceChildren(...Array.from(choix[niveaux.indexOf(niveau)].childNodes,n=>n.cloneNode(true)));
+  // Libellé court dans « Mes repères » pour tenir sur une ligne ; le menu garde les libellés complets.
+  const court={'Plus tard':'Plus tard','Bientôt':'Bientôt','En premier':'En priorité'}[niveau[0]];
+  valeurPriorite.firstElementChild.replaceChildren(choix[niveaux.indexOf(niveau)].querySelector('svg').cloneNode(true),document.createTextNode(court));
+  valeurPriorite.firstElementChild.setAttribute('aria-label',niveau[1]);
  }
  niveaux.forEach(([cle,nom,dessin])=>{
   const option=bouton('','option-priorite',()=>{

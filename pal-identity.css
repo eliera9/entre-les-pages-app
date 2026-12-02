@@ -841,3 +841,14 @@
 #bibliotheque-app #elp-add-book[data-finished] .ep-opinion-box:focus-within {
   outline: 1px solid var(--ep-menu-accent);
 }
+
+/* Mes repères : la priorité tient sur une ligne, et « JJ » se colle à la barre de la date. */
+#bibliotheque-app #elp-add-book .reperes .priorite-valeur span { white-space:nowrap; }
+#bibliotheque-app #elp-add-book .ep-pal-identity .reperes .partie-date[data-col="jour"] .declencheur { justify-content:flex-end; text-align:end; }
+
+/* Quitter sans enregistrer. */
+#bibliotheque-app .ep-quitter p { margin:10px 0 4px; text-align:center; color:var(--text); font:400 clamp(15px,4.3vw,17px)/1.4 Baskervville,Georgia,serif; }
+#bibliotheque-app .finished-choice.ep-quitter button.ep-quitter-perdre,
+#bibliotheque-app .finished-choice.ep-quitter button.ep-quitter-rester { background:transparent; color:var(--title); border:1px solid var(--rule); }
+#bibliotheque-app .finished-choice.ep-quitter button.ep-quitter-rester { border-color:transparent; text-decoration:underline; text-underline-offset:3px; }
+#bibliotheque-app #elp-add-book .ep-pal-identity .reperes .partie-date .declencheur { min-inline-size:0; padding-inline:1px; }
