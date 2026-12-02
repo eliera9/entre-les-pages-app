@@ -343,8 +343,7 @@ function mountReadingBalances(host, {books, goal, saveGoal, onBook, cover, disco
     });
     const rereadCount = annual.length - total;
     const undatedCount = annual.filter(entry => entry.precision === 'year').length;
-    const notes = [peak ? 'Touche une barre pour voir les livres du mois' : '',
-      rereadCount > 0 ? `dont ${count(rereadCount,'relecture')}` : '',
+    const notes = [rereadCount > 0 ? `dont ${count(rereadCount,'relecture')}` : '',
       undatedCount > 0 ? count(undatedCount,'livre sans mois','livres sans mois') : ''].filter(Boolean);
     if (notes.length) node(chart,'p','rb-chart-note',notes.join(' · '));
     const recap=node(container,'div','rb-recap');
