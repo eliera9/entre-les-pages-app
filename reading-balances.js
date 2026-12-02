@@ -6,7 +6,7 @@ function mountReadingBalances(host, {books, goal, saveGoal, onBook, onSaga, save
     new Intl.DateTimeFormat('fr', {month: 'long'}).format(new Date(2020, i, 1)));
   const formatDate = new Intl.DateTimeFormat('fr', {day: 'numeric', month: 'short'});
   const yearNow = now.getFullYear();
-  let year = yearNow, month = now.getMonth(), view = 'year', selectedGenre = null, genreField = 'genres', genreShowAll = false;
+  let year = yearNow, month = now.getMonth(), view = 'year', selectedGenre = null, genreField = 'genres', genreShown = 5;
   const shortMonths = ['janv','févr','mars','avr','mai','juin','juil','août','sept','oct','nov','déc'];
   // Onglets Mois / Année au même format que ceux de Ma bibliothèque, sur toute la largeur.
   const tabsBar = document.createElement('nav');
@@ -431,7 +431,7 @@ function mountReadingBalances(host, {books, goal, saveGoal, onBook, onSaga, save
     for (const [field,label] of fields) {
       const choice=button(segment,label,() => {
         if (genreField===field) return;
-        genreField=field; selectedGenre=null; genreShowAll=false; render();
+        genreField=field; selectedGenre=null; genreShown=5; render();
         container.querySelector(`.rb-segment [data-field="${field}"]`)?.focus({preventScroll:true});
       });
       choice.dataset.field=field;
@@ -439,6 +439,10 @@ function mountReadingBalances(host, {books, goal, saveGoal, onBook, onSaga, save
     }
     const tagKey = value => String(value || '').normalize('NFD').replace(/\p{M}/gu,'').toLocaleLowerCase('fr')
       .replace(/\s*(?:&|\bx\b|\/)\s*/g,' x ').replace(/[^\p{L}\p{N}x]+/gu,' ').trim();
+    // Évolution : nombre de livres du même genre l'année d'avant (seulement si l'année d'avant a des lectures).
+    const previous=uniqueBooks(all.filter(entry=>entry.end.getFullYear()===year-1));
+    const before=new Map();
+    for (const book of previous) for (const key of new Set((book[genreField] || []).map(tagKey).filter(Boolean))) before.set(key,(before.get(key)||0)+1);
     const byTag=new Map();
     for (const book of uniqueBooks(annual)) {
       const seen=new Set();
@@ -455,9 +459,9 @@ function mountReadingBalances(host, {books, goal, saveGoal, onBook, onSaga, save
     const ranked=[...byTag.entries()].map(([key,entry]) => ({key, label:[...entry.spellings].sort((x,y)=>y[1]-x[1])[0][0], books:entry.books}))
       .sort((x,y)=>y.books.length-x.books.length || x.label.localeCompare(y.label,'fr'));
     if (!ranked.length) node(genres,'p','rb-empty',genreField==='tropes' ? 'Aucun trope renseigné cette année.' : genreField==='subgenres' ? 'Aucun sous-genre renseigné cette année.' : 'Aucun genre renseigné cette année.');
-    const LIMIT=5;
-    const shown=genreShowAll ? ranked : ranked.slice(0,LIMIT);
-    const list=node(genres,'ul','rb-ranking');
+    // Beaucoup de sous-genres et de tropes : on en montre 5, puis 5 de plus à chaque fois.
+    const shown=ranked.slice(0,genreShown);
+    const list=node(genres,'ul',previous.length ? 'rb-ranking rb-ranking-trend' : 'rb-ranking');
     for (const item of shown) {
       const li=node(list,'li');
       const open=selectedGenre===item.key;
@@ -467,11 +471,16 @@ function mountReadingBalances(host, {books, goal, saveGoal, onBook, onSaga, save
       },'rb-rank-row');
       row.dataset.key=item.key;
       row.setAttribute('aria-expanded',String(open));
-      row.setAttribute('aria-label',`${item.label}, ${count(item.books.length,'livre')}`);
+      const last=before.get(item.key)||0, diff=item.books.length-last;
+      const trend=previous.length ? (last===0 ? 'nouveau' : diff>0 ? `▲ ${diff}` : diff<0 ? `▼ ${-diff}` : '=') : '';
+      const trendLabel=previous.length ? (last===0 ? `nouveau par rapport à ${year-1}` : diff ? `${diff>0?'plus':'moins'} ${count(Math.abs(diff),'livre')} qu'en ${year-1}` : `comme en ${year-1}`) : '';
+      row.setAttribute('aria-label',`${item.label}, ${count(item.books.length,'livre')}${trendLabel ? ', '+trendLabel : ''}`);
       node(row,'span','rb-rank-label',item.label);
+
       const track=node(row,'span','rb-genre-track');
       node(track,'span').style.setProperty('--width',`${item.books.length/ranked[0].books.length*100}%`);
       node(row,'span','rb-rank-count',String(item.books.length));
+      if (previous.length) node(row,'span',`rb-trend ${last===0?'rb-trend-new':diff>0?'rb-trend-up':diff<0?'rb-trend-down':''}`,trend).setAttribute('aria-hidden','true');
       if (open) {
         const rail=node(li,'div','rb-heart-covers rb-rank-covers');
         rail.setAttribute('aria-label',`Livres : ${item.label}`);
@@ -482,9 +491,13 @@ function mountReadingBalances(host, {books, goal, saveGoal, onBook, onSaga, save
         }
       }
     }
-    if (ranked.length > LIMIT) {
-      const more=button(genres,genreShowAll ? 'Afficher moins' : `Afficher les ${ranked.length-LIMIT} autres`,() => {genreShowAll=!genreShowAll; render(); container.querySelector('.rb-rank-more')?.focus({preventScroll:true});},'rb-rank-more');
-      more.setAttribute('aria-expanded',String(genreShowAll));
+    if (ranked.length > 5) {
+      const rest=ranked.length-genreShown;
+      const more=button(genres,rest>0 ? `Afficher ${Math.min(5,rest)} de plus · ${rest} restants` : 'Afficher moins',() => {
+        genreShown=rest>0 ? genreShown+5 : 5; render();
+        container.querySelector('.rb-rank-more')?.focus({preventScroll:true});
+      },'rb-rank-more');
+      more.setAttribute('aria-expanded',String(rest<=0));
     }
     const access=button(container,'',() => go('books'),'rb-access');
     node(access,'strong','','Bilans des livres');

@@ -181,3 +181,11 @@ button.rb-month-col:active .rb-bar{background:var(--rb-ink)}
 .rb-rank-covers{padding-block:2px 10px}
 #app-lecture .reading-balances .rb-rank-covers .rb-cover-button{flex:none;inline-size:clamp(56px,15vw,72px);block-size:auto;aspect-ratio:2/3;border-radius:4px;scroll-snap-align:start}
 #app-lecture .reading-balances .rb-rank-more{min-block-size:40px;margin-top:4px;font-size:13px;color:var(--rb-accent);touch-action:manipulation}
+
+
+.rb-trend-up{color:var(--rb-accent);border-color:var(--rb-accent)}
+.rb-trend-new{color:var(--rb-accent)}
+
+.rb-trend{font-size:11px;color:var(--rb-muted);white-space:nowrap;text-align:start}
+.rb-trend-up,.rb-trend-new{color:var(--rb-accent)}
+#app-lecture .reading-balances .rb-ranking-trend .rb-rank-row{grid-template-columns:minmax(90px,32%) minmax(0,1fr) 2ch 6ch}
