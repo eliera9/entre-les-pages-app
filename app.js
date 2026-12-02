@@ -4524,7 +4524,7 @@ async function activateLibrary(root) {
 
   const previewSpaces = {
     journal: {title: 'Journal', empty: 'Aucune note de lecture.'},
-    sheets: {title: 'Fiches', empty: 'Aucune fiche de fin de lecture.'},
+    balances: {title: 'Bilans de lecture'},
     settings: {title: 'Réglages'},
   };
 
@@ -4600,6 +4600,14 @@ async function activateLibrary(root) {
           if (root.hasAttribute('data-book-open') && bookHost.dataset.bookId === book.id) home();
         },
       });
+      return;
+    }
+    if (view === 'balances') {
+      mountReadingBalances(otherBody, {
+        books, goal: annualReadingGoal, cover: catalogueCover,
+        onBook: selected => openSecondary('book', selected, source),
+      });
+      window.scrollTo({top: 0, behavior: 'instant'});
       return;
     }
     const title = space?.title ?? (view === 'add' ? 'Ajouter un livre' : view === 'collections' ? 'Mes collections' : book?.title ?? 'Aucune lecture en cours');
