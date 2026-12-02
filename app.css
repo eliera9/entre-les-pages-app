@@ -744,7 +744,7 @@
 }
 
 #app-lecture .library-destinations button svg { width: 21px; height: 21px; }
-#app-lecture .library-destinations button:enabled:hover { background: var(--card); }
+@media (hover: hover) and (pointer: fine) { #app-lecture .library-destinations button:enabled:hover { background: var(--card); } }
 #app-lecture .library-destinations button:disabled { color: var(--muted); }
 #app-lecture .eli-bibliotheque .library-destinations button[aria-current="page"] { color: var(--accent); font-weight: 600; }
 
@@ -2769,3 +2769,13 @@ body { margin: 0; }
   outline: 2px solid var(--accent); outline-offset: -2px;
   background: var(--filter-tint, var(--card));
 }
+
+/* Bilans : même barre du haut que Ma bibliothèque (titre centré, boutons alignés), sans grand vide au-dessus. */
+#app-lecture #bibliotheque-app[data-bilans-page] .library-main { max-inline-size: none; }
+#app-lecture #bibliotheque-app[data-bilans-page]:not([data-book-open]) header.toolbar {
+  margin-inline: calc(0px - var(--library-left)) calc(0px - var(--library-right));
+  padding-inline: var(--library-left) var(--library-right);
+  align-items: center; margin-block-end: 0;
+}
+#app-lecture #bibliotheque-app[data-bilans-page] .other-view > div { padding-top: 0; }
+#app-lecture #bibliotheque-app[data-bilans-page] .toolbar [data-view-choice="add"] { display: none; }

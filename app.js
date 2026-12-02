@@ -1091,8 +1091,16 @@ async function activateLibrary(root) {
       title.textContent = 'Découverte';
       title.hidden = false;
     }
+    // Bilans : page principale de la barre du bas, avec son titre dans la barre du haut comme Ma bibliothèque.
+    const balances = !other.hidden && other.dataset.view === 'balances';
+    root.toggleAttribute('data-bilans-page', balances);
+    if (balances) {
+      const title = find('.library-toolbar-title');
+      title.textContent = 'Bilans de lecture';
+      title.hidden = false;
+    }
     libraryContent.hidden = discovering || Boolean(catalogue) || !other.hidden;
-    catalogueBack.hidden = other.hidden && (scope === 'home' || discovering);
+    catalogueBack.hidden = balances || (other.hidden && (scope === 'home' || discovering));
     const parentTitle = folderTrail.at(-1)?.title;
     const backTo = !other.hidden && catalogues.has(scope) ? catalogueTitleText() : parentTitle;
     catalogueBack.setAttribute('aria-label', backTo ? `Revenir à « ${backTo} »` : 'Revenir à la bibliothèque');

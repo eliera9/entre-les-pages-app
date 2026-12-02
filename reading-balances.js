@@ -6,9 +6,13 @@ function mountReadingBalances(host, {books, goal, onBook, cover, discoveries = (
   const yearNow = now.getFullYear();
   let year = yearNow, month = now.getMonth(), view = 'year', selectedGenre = null;
   const shortMonths = ['janv','févr','mars','avr','mai','juin','juil','août','sept','oct','nov','déc'];
+  // Onglets Mois / Année au même format que ceux de Ma bibliothèque, sur toute la largeur.
+  const tabsBar = document.createElement('nav');
+  tabsBar.className = 'library-scope-tabs rb-scope-tabs';
+  tabsBar.setAttribute('aria-label', 'Période du bilan');
   const container = document.createElement('section');
   container.className = 'reading-balances';
-  host.append(container);
+  host.append(tabsBar, container);
   function node(parent, tag, className = '', value = '') {
     const child = document.createElement(tag);
     child.className = className;
@@ -126,11 +130,31 @@ function mountReadingBalances(host, {books, goal, onBook, cover, discoveries = (
       }
     }
   }
+  const tabIcons = {
+    month: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4m6-4v4M8 14h2m3 0h2m-7 3h2"/></svg>',
+    year: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 20V10m5 10V6m5 14v-7m5 7V4M3 20h18"/></svg>',
+  };
+  function renderTabs(annual) {
+    tabsBar.hidden = view === 'books';
+    tabsBar.replaceChildren();
+    if (view === 'books') return;
+    for (const [mode, label, total] of [['month', 'Mois', annual.filter(entry => inMonth(entry, month)).length],
+      ['year', 'Année', uniqueBooks(annual).length]]) {
+      const tab = button(tabsBar, '', () => go(mode));
+      tab.setAttribute('aria-pressed', String(view === mode));
+      const art = node(tab, 'span');
+      art.innerHTML = tabIcons[mode];
+      const copy = node(tab, 'span', 'library-tab-copy');
+      node(copy, 'span', '', label);
+      node(copy, 'span', 'library-tab-total', String(total));
+    }
+  }
   function render() {
     container.replaceChildren();
     const annual = all.filter(item => item.end.getFullYear() === year);
     const total = uniqueBooks(annual).length;
-    const header = node(container,'header','rb-header');
+    renderTabs(annual);
+    const header = node(container,'header',view === 'books' ? 'rb-header' : 'rb-header rb-header-hidden');
     if (view === 'books') button(header,'‹',() => go('year'),'rb-return').setAttribute('aria-label','Revenir au bilan annuel');
     const title = node(header,'h2','',view === 'books' ? 'Bilans des livres' : 'Bilans de lecture');
     title.tabIndex = -1;
@@ -141,19 +165,16 @@ function mountReadingBalances(host, {books, goal, onBook, cover, discoveries = (
       chronology(container,annual);
       return;
     }
-    const tabs = node(container,'div','rb-tabs');
-    for (const [mode, label] of [['month','Mois'],['year','Année']]) {
-      button(tabs,label,() => go(mode)).setAttribute('aria-pressed',String(view === mode));
-    }
     const period = node(container,'div','rb-period');
+    const picker = parent => node(parent,'span','rb-picker');
     if (view === 'month') {
-      const select = node(period,'select');
+      const select = node(picker(period),'select');
       select.setAttribute('aria-label','Mois');
       monthNames.forEach((name,index) => {const option=node(select,'option','',name);option.value=index;});
       select.value=month;
       select.addEventListener('change',() => {month=+select.value;render();container.querySelector('[aria-label="Mois"]')?.focus();});
     }
-    const yearSelect = node(period,'select');
+    const yearSelect = node(picker(period),'select');
     yearSelect.setAttribute('aria-label','Année');
     years.forEach(value => {const option=node(yearSelect,'option','',`Année ${value}`);option.value=value;});
     yearSelect.value=year;
