@@ -22,8 +22,6 @@
 .rb-year-display{display:block;font:400 55px/1 BalanceInstrument,Georgia,serif}
 .reading-balances .rb-return{position:absolute;inset:10px auto auto 0;border:1px solid var(--rb-line);border-radius:50%;background:var(--rb-card);width:44px;height:44px;font-size:24px}
 .rb-period{text-align:center;padding:8px;display:flex;justify-content:center;gap:12px}
-.reading-balances .rb-period select{appearance:none;min-height:44px;text-align:center;font:26px BalanceInstrument,Georgia,serif}
-.rb-period option{background:var(--rb-surface)}
 .rb-objective{display:flex;align-items:center;gap:14px;border:1px solid var(--rb-line);border-radius:12px;background:var(--rb-card);padding:10px 14px}
 .rb-objective p{margin-top:4px;font-size:13px}
 .rb-ring{display:grid;align-content:center;justify-items:center;flex:none;width:70px;height:70px;border-radius:50%;background:radial-gradient(var(--rb-card) 64%,transparent 66%),conic-gradient(var(--rb-accent) var(--completion),transparent 0);font-family:var(--rb-serif)}
@@ -59,7 +57,7 @@
 .rb-access::before{grid-column:1;justify-self:end}.rb-access::after{grid-column:3;justify-self:start}
 .rb-month{margin-top:12px}
 .rb-month-heading{display:flex;align-items:baseline;justify-content:space-between;border-bottom:1px solid var(--rb-line);padding-bottom:7px}
-.rb-month-heading h3,.rb-period select{text-transform:capitalize}
+.rb-month-heading h3,.rb-picker-trigger,.rb-picker-option{text-transform:capitalize}
 .rb-month-heading span,.rb-empty{color:var(--rb-muted);font-size:13px}
 .rb-timeline{--dates:100px;list-style:none;padding:8px 0 0;position:relative;display:grid;gap:6px}
 .rb-timeline::before{content:'';position:absolute;inset:41px auto 34px var(--dates);width:1px;background:var(--rb-line)}
@@ -92,6 +90,17 @@
 #app-lecture #bibliotheque-app .rb-scope-tabs{grid-template-columns:repeat(2,minmax(0,1fr));margin-block-end:4px}
 #app-lecture #bibliotheque-app .rb-scope-tabs[hidden]{display:none}
 .reading-balances .rb-header-hidden{position:absolute;inline-size:1px;block-size:1px;overflow:hidden;clip-path:inset(50%);padding:0;white-space:nowrap}
-.reading-balances .rb-picker{position:relative;display:inline-flex;align-items:center}
-.reading-balances .rb-picker::after{content:'';position:absolute;inset-inline-end:2px;inline-size:7px;block-size:7px;border-inline-end:1.5px solid var(--rb-muted);border-block-end:1.5px solid var(--rb-muted);transform:translateY(-3px) rotate(45deg);pointer-events:none}
-.reading-balances .rb-period select{padding-inline:6px 22px}
+
+.reading-balances .rb-picker{position:relative;display:inline-flex}
+#app-lecture .reading-balances .rb-picker-trigger{display:inline-flex;align-items:center;gap:10px;min-height:44px;padding:2px 8px;border-radius:8px;font:26px BalanceInstrument,Georgia,serif;touch-action:manipulation;-webkit-user-select:none;user-select:none}
+.reading-balances .rb-picker-trigger::after{content:'';inline-size:7px;block-size:7px;border-inline-end:1.5px solid var(--rb-muted);border-block-end:1.5px solid var(--rb-muted);transform:translateY(-3px) rotate(45deg);transition:transform 160ms ease-out}
+.reading-balances .rb-picker-trigger[aria-expanded=true]{background:var(--rb-card)}
+.reading-balances .rb-picker-trigger[aria-expanded=true]::after{transform:translateY(2px) rotate(-135deg)}
+.reading-balances .rb-picker-list{position:absolute;z-index:6;inset-block-start:calc(100% + 4px);inset-inline-start:50%;translate:-50% 0;min-inline-size:100%;max-block-size:min(320px,55vh);overflow-y:auto;overscroll-behavior:contain;padding:5px;border:1px solid var(--rb-line);border-radius:10px;background:var(--rb-surface);box-shadow:0 8px 22px light-dark(#593c4530,#08050966);scrollbar-width:thin;scrollbar-color:var(--rb-line) transparent;transform-origin:top center;animation:rb-picker-in 160ms cubic-bezier(.2,.7,.3,1)}
+.reading-balances .rb-picker-list[hidden]{display:none}
+#app-lecture .reading-balances .rb-picker-option{display:block;inline-size:100%;min-block-size:42px;padding:8px 16px;border-radius:7px;text-align:center;white-space:nowrap;font:18px/1.2 var(--rb-serif);touch-action:manipulation;-webkit-user-select:none;user-select:none}
+.reading-balances .rb-picker-option[aria-selected=true]{background:var(--rb-card);color:var(--rb-accent);font-weight:600}
+.reading-balances .rb-picker-option:active{background:var(--rb-card)}
+@media (hover:hover) and (pointer:fine){.reading-balances .rb-picker-option:hover{background:var(--rb-card)}}
+@keyframes rb-picker-in{from{opacity:0;transform:translateY(-4px) scale(.98)}}
+@media (prefers-reduced-motion:reduce){.reading-balances .rb-picker-list{animation:none}.reading-balances .rb-picker-trigger::after{transition:none}}

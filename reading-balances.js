@@ -149,7 +149,61 @@ function mountReadingBalances(host, {books, goal, onBook, cover, discoveries = (
       node(copy, 'span', 'library-tab-total', String(total));
     }
   }
+  // Menu déroulant aux couleurs de l'app (pas la liste du système) : bouton, liste sous le bouton, choix surligné.
+  let closeOpenPicker = null;
+  function picker(parent, label, choices, current, choose) {
+    const wrap = node(parent, 'span', 'rb-picker');
+    const trigger = button(wrap, choices.find(([value]) => value === current)?.[1] ?? '', () => (list.hidden ? open() : close(true)), 'rb-picker-trigger');
+    trigger.setAttribute('aria-haspopup', 'listbox');
+    trigger.setAttribute('aria-expanded', 'false');
+    trigger.setAttribute('aria-label', `${label} : ${trigger.textContent}`);
+    trigger.dataset.picker = label;
+    const list = node(wrap, 'div', 'rb-picker-list');
+    list.setAttribute('role', 'listbox');
+    list.setAttribute('aria-label', label);
+    list.hidden = true;
+    for (const [value, text] of choices) {
+      const option = button(list, text, () => {
+        close(false);
+        if (value === current) { trigger.focus({preventScroll: true}); return; }
+        choose(value);
+        render();
+        container.querySelector(`[data-picker="${label}"]`)?.focus({preventScroll: true});
+      }, 'rb-picker-option');
+      option.setAttribute('role', 'option');
+      option.setAttribute('aria-selected', String(value === current));
+    }
+    const outside = event => { if (!wrap.contains(event.target)) close(false); };
+    function open() {
+      closeOpenPicker?.();
+      list.hidden = false;
+      trigger.setAttribute('aria-expanded', 'true');
+      closeOpenPicker = () => close(false);
+      document.addEventListener('pointerdown', outside, true);
+      const selected = list.querySelector('[aria-selected="true"]');
+      if (selected) list.scrollTop = selected.offsetTop - list.clientHeight / 2 + selected.offsetHeight / 2;
+      (selected || list.firstElementChild)?.focus({preventScroll: true});
+    }
+    function close(returnFocus) {
+      if (list.hidden) return;
+      list.hidden = true;
+      trigger.setAttribute('aria-expanded', 'false');
+      document.removeEventListener('pointerdown', outside, true);
+      if (closeOpenPicker) closeOpenPicker = null;
+      if (returnFocus) trigger.focus({preventScroll: true});
+    }
+    wrap.addEventListener('keydown', event => {
+      if (event.key === 'Escape' && !list.hidden) { event.preventDefault(); close(true); return; }
+      if (event.key === 'ArrowDown' && event.target === trigger && list.hidden) { event.preventDefault(); open(); return; }
+      const items = [...list.children], index = items.indexOf(event.target);
+      if (index < 0) return;
+      const next = {ArrowDown: Math.min(index + 1, items.length - 1), ArrowUp: Math.max(0, index - 1), Home: 0, End: items.length - 1}[event.key];
+      if (next !== undefined) { event.preventDefault(); items[next].focus(); }
+    });
+    return wrap;
+  }
   function render() {
+    closeOpenPicker?.();
     container.replaceChildren();
     const annual = all.filter(item => item.end.getFullYear() === year);
     const total = uniqueBooks(annual).length;
@@ -166,19 +220,8 @@ function mountReadingBalances(host, {books, goal, onBook, cover, discoveries = (
       return;
     }
     const period = node(container,'div','rb-period');
-    const picker = parent => node(parent,'span','rb-picker');
-    if (view === 'month') {
-      const select = node(picker(period),'select');
-      select.setAttribute('aria-label','Mois');
-      monthNames.forEach((name,index) => {const option=node(select,'option','',name);option.value=index;});
-      select.value=month;
-      select.addEventListener('change',() => {month=+select.value;render();container.querySelector('[aria-label="Mois"]')?.focus();});
-    }
-    const yearSelect = node(picker(period),'select');
-    yearSelect.setAttribute('aria-label','Année');
-    years.forEach(value => {const option=node(yearSelect,'option','',`Année ${value}`);option.value=value;});
-    yearSelect.value=year;
-    yearSelect.addEventListener('change',() => {year=+yearSelect.value;selectedGenre=null;month=lastMonth();render();container.querySelector('[aria-label="Année"]')?.focus();});
+    if (view === 'month') picker(period, 'Mois', monthNames.map((name, index) => [index, name]), month, value => {month = value;});
+    picker(period, 'Année', years.map(value => [value, `Année ${value}`]), year, value => {year = value; selectedGenre = null; month = lastMonth();});
     if (view === 'month') {
       chronology(container,annual.filter(entry => inMonth(entry, month)));
       return;
