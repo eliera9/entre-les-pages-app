@@ -175,3 +175,4 @@ button.rb-month-col:active .rb-bar{background:var(--rb-ink)}
 #app-lecture .reading-balances .rb-saga-state::before{content:'';position:absolute;inset:-6px -4px}
 #app-lecture .reading-balances .rb-saga-state[aria-pressed=true]{background:var(--rb-accent);border-color:var(--rb-accent);color:var(--rb-surface)}
 #app-lecture .reading-balances .rb-saga-state:active{opacity:.7}
+@media (min-width:621px){.rb-recap:not(.rb-recap-single){grid-template-columns:minmax(0,1.6fr) minmax(0,1fr)}}
