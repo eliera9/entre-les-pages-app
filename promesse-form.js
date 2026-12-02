@@ -18,11 +18,6 @@ const detailStatuses = [
   {value:'En cours',label:'En cours',art:svg('<path d="M5 8c4-1 7 0 11 3 4-3 7-4 11-3v17c-4-1-7 0-11 2-4-2-7-3-11-2zM16 11v16M8 14c2 0 4 .6 5 1.5m-5 3c2 0 4 .5 5 1.5m6-4.5c1-1 3-1.5 5-1.5"/><path d="M26 3v3m-1.5-1.5h3M3 15v2.5" opacity=".7"/>')},
   {value:'Terminé',label:'Lu',art:svg('<path d="M7 6h16a2 2 0 0 1 2 2v15H9a2 2 0 0 0 0 4h16M9 6a2 2 0 0 0-2 2v17m6-10 2.6 2.5 4.8-5.5"/><path d="M27.5 9v3m-1.5-1.5h3M6 3v3m-1.5-1.5h3" opacity=".7"/>')},
 ];
-const finishedDetailArt = {
-  dates: svg('<rect x="4.5" y="7.5" width="20" height="18.5" rx="3"/><path d="M9.5 5v5m10-5v5m-15 3h20M9 17.5h3m3.5 0h3M9 21.5h3"/><path d="M27.8 17.5v3.6m-1.8-1.8h3.6M25.5 25.8l1.8 1.8" opacity=".65"/>'),
-  evaluation: svg('<path d="M12 4.5l2.6 5.3 5.9.8-4.2 4.1 1 5.8-5.3-2.8-5.3 2.8 1-5.8-4.2-4.1 5.9-.8zM23.5 25.8l-4.7-4.3c-3.1-2.9 1.3-7.2 4.7-4.1 3.4-3.1 7.8 1.2 4.7 4.1z"/><path d="M26 6v4m-2-2h4M6 25l1.3 1.3" opacity=".65"/>'),
-  opinion: svg('<path d="M6 26 23 9M9 21C7 11 17 5 25.5 5 25 13 19 21 9 21Zm5-5h5.3M6 26h12"/><path d="M26.5 17v4m-2-2h4m-7.2 6.5h1.7" opacity=".65"/>'),
-};
 const SLIDES = [
   {key: "humeur", title: "Son humeur", list: HUMEURS, nothing: "Rien trouvé sur son humeur."},
   {key: "emotions", title: "En le refermant, je vais…", list: EMOTIONS, nothing: "Rien trouvé sur ce qu'il fait ressentir."},
@@ -560,7 +555,16 @@ export function renderPalDetail(root,book,save,statusChange,favorite,sheetLink) 
   }
   if(tags.childElementCount)root.append(tags);
   function heading(label,art){const h=node('h2');h.innerHTML=art;h.append(document.createTextNode(label));return h;}
-  if(book.summary?.trim())root.append(heading('Résumé',svg('<path d="M6 26 24 7M9 21C7 10 18 4 27 4c-1 10-7 19-18 17z"/>')),node('p','pal-detail-summary',book.summary));
+  function illustratedHeading(label, illustration) {
+    const heading = node('h2');
+    const group = node('span','ep-illustrated-heading');
+    const art = node('span','ep-heading-art ep-heading-art-'+illustration);
+    art.setAttribute('aria-hidden','true');
+    group.append(art,node('span','',label));
+    heading.append(group);
+    return heading;
+  }
+  if(book.summary?.trim())root.append(illustratedHeading('Résumé','resume'),node('p','pal-detail-summary',book.summary));
   if(ongoing){
     const progress = node('section','ongoing-progress');
     const title = heading('Ma progression',svg('<path d="M16 4l3 9 9 3-9 3-3 9-3-9-9-3 9-3z"/>'));
@@ -615,7 +619,7 @@ export function renderPalDetail(root,book,save,statusChange,favorite,sheetLink) 
         finishDate.firstElementChild.remove();
         dates.classList.add('pal-detail-finish-date');
       }
-      section.append(heading(finishOnly ? 'Fin de lecture' : 'Mes dates de lecture',finishedDetailArt.dates),dates);
+      section.append(illustratedHeading(finishOnly ? 'Fin de lecture' : 'Mes dates de lecture','dates'),dates);
       root.append(section);
     }
     const evaluation = node('section');
@@ -641,13 +645,13 @@ export function renderPalDetail(root,book,save,statusChange,favorite,sheetLink) 
     if (columns.childElementCount) {
       const label = columns.childElementCount === 2 ? 'Ma note et mon coup de cœur'
         : columns.firstElementChild.classList.contains('pal-detail-score') ? 'Ma note' : 'Mon coup de cœur';
-      evaluation.append(heading(label,finishedDetailArt.evaluation),columns);
+      evaluation.append(illustratedHeading(label,'note'),columns);
       root.append(evaluation);
     }
     const sheet = book.readingSheet;
     const opinion = (typeof sheet === 'string' ? sheet : sheet?.text) ?? book.readingOpinion;
     if (typeof opinion === 'string' && opinion.trim()) {
-      root.append(heading('Mon avis',finishedDetailArt.opinion),node('p','pal-detail-summary',opinion));
+      root.append(illustratedHeading('Mon avis','avis'),node('p','pal-detail-summary',opinion));
     }
     return;
   }

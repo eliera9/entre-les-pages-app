@@ -581,7 +581,7 @@ function mountAddBook(stage, {initialBook, engine, veille, folderOptions, initia
     promesseForm.setVisible(pile);
     if (pile && currentBook) pendingPromesse=promesseForm.prefill(currentBook,prepareMetadata(currentBook));
   }
-  const analysisModule=import("./promesse-form.js?v=analyse-fiable-1");
+  const analysisModule=import("./promesse-form.js?v=illustrations-lecture-1");
   // Vocabulaire de l'analyse : ses propres étiquettes (les plus utilisées d'abord), puis celles de l'app, sans doublons.
   {
     const id=value=>normTag(value).replace(/\s+(?:x|\/|&)\s+/g," x ");
@@ -710,7 +710,7 @@ function mountAddBook(stage, {initialBook, engine, veille, folderOptions, initia
     const finished=stage.dataset.step==='next' && selectedStatus==='finished';
     const useBookHeader=isPal||inProgress||finished;
     stage.toggleAttribute('data-finished',finished);
-    get('.ep-status-section > h3').textContent=finished?'Mes dates de lecture':'Statut de lecture';
+    get('[data-reading-section-title]').textContent=finished?'Mes dates de lecture':'Statut de lecture';
     stage.toggleAttribute('data-pal',useBookHeader);
     stage.toggleAttribute('data-in-progress',inProgress);
     journalHost.hidden=!inProgress||!editForm.hidden;

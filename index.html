@@ -31,13 +31,13 @@ html:has(#app-lecture[data-starting]):not(:has(#elp-connexion:not([hidden]))) bo
 <script defer src="./book-metadata.js?v=couvertures-decouverte-1"></script>
 <script defer src="./book-scan.js?v=pal-priorite-edition"></script>
 <script defer src="./book-tags.js?v=3"></script>
-<link rel="stylesheet" href="./pal-identity.css?v=fiche-a-lire-1">
+<link rel="stylesheet" href="./pal-identity.css?v=illustrations-lecture-1">
 <script defer src="./pal-identity.js?v=analyse-fiable-1"></script>
 <link rel="stylesheet" href="./reading-journal.css?v=ruban-satine-1">
 <script defer src="./reading-journal.js?v=ruban-satine-1"></script>
 <link rel="stylesheet" href="./book-folders.css?v=2">
 <script defer src="./book-folders.js?v=2"></script>
-<script defer src="./add-book.js?v=analyse-fiable-1"></script>
+<script defer src="./add-book.js?v=illustrations-lecture-1"></script>
 <link rel="stylesheet" href="./reading-sheet-tablet.css?v=plume-crayon-1">
 <script defer src="./reading-sheet-tablet.js?v=fiche-fluidite-1"></script>
 <link rel="stylesheet" href="./book-detail.css?v=fiche-saga-auteur-1">
@@ -46,11 +46,11 @@ html:has(#app-lecture[data-starting]):not(:has(#elp-connexion:not([hidden]))) bo
 <script defer src="./annotation-pdf.js?v=1"></script>
 <script defer src="./annotation-recap.js?v=liseuse-ensemble-1"></script>
 <script defer src="./reader.js?v=liseuse-ensemble-1"></script>
-<script defer src="./reader-edition.js?v=liseuse-ensemble-1"></script><script defer src="./reader-pagination.js?v=liseuse-marges-b-1"></script><script defer src="./book-detail.js?v=analyse-fiable-1"></script>
+<script defer src="./reader-edition.js?v=liseuse-ensemble-1"></script><script defer src="./reader-pagination.js?v=liseuse-marges-b-1"></script><script defer src="./book-detail.js?v=illustrations-lecture-1"></script>
 <script defer src="./reading-status.js"></script>
 <script defer src="./veille-parutions.js?v=fiche-a-lire-1"></script>
 <link rel="stylesheet" href="./decouverte.css?v=bibliotheque-audit-1">
-<script defer src="./decouverte.js?v=decouverte-ajouts-1"></script>
+<script defer src="./decouverte.js?v=illustrations-lecture-1"></script>
 <link rel="stylesheet" href="./reading-balances.css?v=bilans-genres-2">
 <script defer src="./reading-balances.js?v=bilans-genres-2"></script>
 <script defer src="./app.js?v=bilans-recap-1"></script>
@@ -566,7 +566,7 @@ html:has(#app-lecture[data-starting]):not(:has(#elp-connexion:not([hidden]))) bo
             </div>
           </section>
           <section class="ep-saved-summary" aria-labelledby="ep-summary-view-heading" data-summary-view>
-            <h2 class="ep-summary-heading" id="ep-summary-view-heading">Résumé</h2>
+            <h2 class="ep-summary-heading" id="ep-summary-view-heading"><span class="ep-illustrated-heading"><span class="ep-heading-art ep-heading-art-resume" aria-hidden="true"></span><span>Résumé</span></span></h2>
             <p class="ep-next-summary" data-summary-copy></p>
           </section>
           <div class="ep-saga-reading" data-saga-reading>
@@ -614,7 +614,7 @@ html:has(#app-lecture[data-starting]):not(:has(#elp-connexion:not([hidden]))) bo
         <div class="ep-tag-editor" data-book-tags></div>
         <p class="ep-message ep-edit-message" data-edit-cover-status role="status" hidden></p>
       </form>
-          <h3 class="ep-summary-heading" id="saved-summary-heading">Résumé</h3>
+          <h3 class="ep-summary-heading" id="saved-summary-heading"><span class="ep-illustrated-heading"><span class="ep-heading-art ep-heading-art-resume" aria-hidden="true"></span><span>Résumé</span></span></h3>
           <textarea id="saved-summary-editor" class="ep-summary-editor" aria-labelledby="saved-summary-heading" form="saved-book-editor" rows="5" hidden></textarea>
           <button type="submit" form="saved-book-editor" class="ep-access ep-access-primary cursor-interaction book-editor-actions">Enregistrer</button>
           </div>
@@ -1102,15 +1102,15 @@ html:has(#app-lecture[data-starting]):not(:has(#elp-connexion:not([hidden]))) bo
         <p class="ep-message ep-edit-message" data-edit-cover-status role="status" hidden></p>
       </form>
       <section class="ep-pal-summary" hidden>
-        <h3><button class="ep-summary-heading" id="ep-pal-summary-toggle" type="button" aria-controls="ep-pal-summary-panel" aria-expanded="true"><svg aria-hidden="true" viewBox="0 0 32 26" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M3 23 18 8m-12 12 1-7L17 3a5 5 0 0 1 7 7l-9 9-9 1Zm6-6h7m6-12 1 2.6L29 6l-2.7 1L25 10l-1-3-2.5-1L24 5Z"/></svg>Résumé</button></h3>
+        <h3><button class="ep-summary-heading" id="ep-pal-summary-toggle" type="button" aria-controls="ep-pal-summary-panel" aria-expanded="true"><span class="ep-illustrated-heading"><span class="ep-heading-art ep-heading-art-resume" aria-hidden="true"></span><span>Résumé</span></span></button></h3>
         <div id="ep-pal-summary-panel"><div class="ep-pal-summary-clip"><textarea id="ep-pal-summary-copy" rows="1" aria-label="Modifier le résumé" placeholder="Écrire le résumé…"></textarea></div></div>
       </section>
-      <h3 class="ep-summary-heading" id="ep-summary-heading">Résumé</h3>
+      <h3 class="ep-summary-heading" id="ep-summary-heading"><span class="ep-illustrated-heading"><span class="ep-heading-art ep-heading-art-resume" aria-hidden="true"></span><span>Résumé</span></span></h3>
       <p class="ep-message" data-book-lookup role="status" hidden></p>
       <p class="ep-next-summary"></p>
       <textarea id="ep-summary-editor" class="ep-summary-editor" aria-labelledby="ep-summary-heading" form="ep-book-editor" rows="5" hidden></textarea>
       <section class="ep-status-section" aria-label="Statut de lecture">
-        <h3 class="ep-summary-heading">Statut de lecture</h3>
+        <h3 class="ep-summary-heading"><span class="ep-dates-heading"><span class="ep-heading-art ep-heading-art-dates" aria-hidden="true"></span><span data-reading-section-title>Statut de lecture</span></span></h3>
         <div class="ep-status-options" role="radiogroup" aria-label="Choisir le statut de lecture">
           <label class="ep-status-option cursor-interaction">
             <input class="sr-only" type="radio" name="ep-statut-lecture" value="to-read" checked>
@@ -1158,7 +1158,7 @@ html:has(#app-lecture[data-starting]):not(:has(#elp-connexion:not([hidden]))) bo
             <div class="ep-date-parts" role="group" aria-labelledby="ep-finish-heading"></div>
             <span class="ep-date-feedback" data-date-feedback role="status" hidden></span>
           </div>
-          <h3 class="ep-summary-heading lu-note-heading">Ma note et mon coup de cœur</h3>
+          <h3 class="ep-summary-heading lu-note-heading"><span class="ep-illustrated-heading"><span class="ep-heading-art ep-heading-art-note" aria-hidden="true"></span><span>Ma note et mon coup de cœur</span></span></h3>
           <div class="ep-finished-evaluation" data-reading-for="finished">
             <div class="ep-rating-field">
               <span class="ep-field-label" id="ep-rating-label">Ma note<span data-rating-status role="status"></span></span>
@@ -1186,7 +1186,7 @@ html:has(#app-lecture[data-starting]):not(:has(#elp-connexion:not([hidden]))) bo
             </label>
           </div>
           <section class="ep-finished-opinion" data-reading-for="finished" hidden aria-labelledby="ep-opinion-heading">
-            <h3 class="ep-summary-heading" id="ep-opinion-heading"><span class="ep-opinion-title"><span class="ep-opinion-ink" aria-hidden="true"></span>Mon avis</span></h3>
+            <h3 class="ep-summary-heading" id="ep-opinion-heading"><span class="ep-illustrated-heading ep-opinion-title"><span class="ep-heading-art ep-heading-art-avis" aria-hidden="true"></span><span>Mon avis</span></span></h3>
             <div class="ep-opinion-box">
               <div class="ep-opinion-mirror" data-opinion-mirror aria-hidden="true"></div>
               <textarea rows="3" aria-labelledby="ep-opinion-heading" data-reading-opinion></textarea>

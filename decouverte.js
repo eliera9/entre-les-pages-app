@@ -322,6 +322,12 @@ const Decouverte = (() => {
       if (volumes.length) tabList.push(['Tomes de la saga', series]);
       const tabButtons = tabList.map(([label, panel], index) => {
         const tab = button(label, '', () => select(index));
+        if (panel === summary) {
+          tab.classList.add('ep-illustrated-heading');
+          const art = el('span', 'ep-heading-art ep-heading-art-resume');
+          art.setAttribute('aria-hidden', 'true');
+          tab.prepend(art);
+        }
         tab.setAttribute('role', 'tab');
         tab.setAttribute('aria-controls', panel.id);
         tab.id = panel.id + '-onglet';
