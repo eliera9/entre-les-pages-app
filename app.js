@@ -4604,7 +4604,7 @@ async function activateLibrary(root) {
     }
     if (view === 'balances') {
       mountReadingBalances(otherBody, {
-        books, goal: annualReadingGoal, cover: catalogueCover,
+        books, goal: annualReadingGoal, cover: catalogueCover, discoveries: releaseWatch.discoveries,
         onBook: selected => openSecondary('book', selected, source),
       });
       window.scrollTo({top: 0, behavior: 'instant'});

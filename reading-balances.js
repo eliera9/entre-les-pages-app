@@ -1,10 +1,11 @@
 /* Reading balances use the library's stored completion dates and history. */
-function mountReadingBalances(host, {books, goal, onBook, cover, now = new Date()}) {
+function mountReadingBalances(host, {books, goal, onBook, cover, discoveries = () => [], now = new Date()}) {
   const monthNames = Array.from({length: 12}, (_, i) =>
     new Intl.DateTimeFormat('fr', {month: 'long'}).format(new Date(2020, i, 1)));
   const formatDate = new Intl.DateTimeFormat('fr', {day: 'numeric', month: 'short'});
   const yearNow = now.getFullYear();
   let year = yearNow, month = now.getMonth(), view = 'year', selectedGenre = null;
+  const shortMonths = ['janv','févr','mars','avr','mai','juin','juil','août','sept','oct','nov','déc'];
   const container = document.createElement('section');
   container.className = 'reading-balances';
   host.append(container);
@@ -21,24 +22,48 @@ function mountReadingBalances(host, {books, goal, onBook, cover, now = new Date(
     control.addEventListener('click', takeAction);
     return control;
   }
+  // Une date peut être complète (jour), partielle (mois seul) ou réduite à l'année.
   function date(parts, fallback) {
-    if (parts?.year && parts.month && parts.day) {
-      const value = new Date(+parts.year, +parts.month - 1, +parts.day);
-      if (value.getMonth() === +parts.month - 1 && value.getDate() === +parts.day) return value;
+    const year = +parts?.year, month = +parts?.month, day = +parts?.day;
+    if (year && month >= 1 && month <= 12) {
+      if (day) {
+        const value = new Date(year, month - 1, day);
+        if (value.getMonth() === month - 1 && value.getDate() === day) return {value, precision: 'day'};
+      }
+      return {value: new Date(year, month, 0), precision: 'month'};
     }
-    const value = new Date(Number(fallback));
-    return fallback && !Number.isNaN(+value) ? value : null;
+    const value = fallback ? new Date(Number(fallback)) : null;
+    if (value && !Number.isNaN(+value)) return {value, precision: 'day'};
+    if (year) return {value: new Date(year, 11, 31), precision: 'year'};
+    return null;
   }
   function entries(book) {
-    const current = book.status === 'Terminé' && !book.finishDateUnknown ? [book] : [];
-    return [...(book.readingHistory || []), ...current].flatMap(record => {
-      const end = date(record.readingEnd, record.finishedAt || (record === book && book.updatedAt));
-      return end ? [{book, end, start: date(record.readingStart), rating: record.rating,
-        favorite: record.coupDeCoeur ?? book.coupDeCoeur}] : [];
+    const current = book.status === 'Terminé' ? [book] : [];
+    const seen = new Set();
+    return [...current, ...(book.readingHistory || [])].flatMap(record => {
+      // Livre terminé sans aucune date : il compte dans l'année de sa fiche, mais dans aucun mois.
+      const undated = record === book && !record.readingEnd?.year && !record.finishedAt;
+      const end = undated ? (book.updatedAt ? {value: new Date(new Date(Number(book.updatedAt)).getFullYear(), 11, 31), precision: 'year'} : null)
+        : date(record.readingEnd, record.finishedAt);
+      if (!end) return [];
+      // Une même lecture enregistrée deux fois (même fin) ne compte qu'une fois.
+      const id = end.precision + ':' + end.value.toDateString();
+      if (seen.has(id)) return [];
+      seen.add(id);
+      return [{book, end: end.value, precision: end.precision, start: date(record.readingStart)?.value || null,
+        startPrecision: date(record.readingStart)?.precision || '', rating: record === book ? book.rating : record.rating,
+        favorite: record.coupDeCoeur ?? book.coupDeCoeur}];
     });
   }
   const all = books.flatMap(entries).sort((a, b) => b.end - a.end);
+  const inMonth = (entry, m) => entry.precision !== 'year' && entry.end.getMonth() === m;
   const years = [...new Set([yearNow, ...all.map(entry => entry.end.getFullYear())])].sort((a,b) => b-a);
+  // L'onglet Mois s'ouvre sur le dernier mois où un livre a été terminé.
+  function lastMonth() {
+    const dated = all.filter(entry => entry.end.getFullYear() === year && entry.precision !== 'year' && entry.end <= now);
+    return dated.length ? dated[0].end.getMonth() : (year === yearNow ? now.getMonth() : 11);
+  }
+  month = lastMonth();
   const count = (n, name, plural = name + 's') => `${n} ${n === 1 ? name : plural}`;
   function uniqueBooks(list) {
     return [...new Map(list.map(item => [item.book.id, item.book])).values()];
@@ -61,19 +86,19 @@ function mountReadingBalances(host, {books, goal, onBook, cover, now = new Date(
   }
   function chronology(parent, list) {
     if (!list.length) node(parent,'p','rb-empty','Aucun livre terminé pour cette période.');
-    for (let m=11; m>=0; m--) {
-      const group = list.filter(entry => entry.end.getMonth() === m);
+    for (let m=11; m>=-1; m--) {
+      const group = m < 0 ? list.filter(entry => entry.precision === 'year') : list.filter(entry => inMonth(entry, m));
       if (!group.length) continue;
       const section = node(parent,'section','rb-month');
       const heading = node(section,'header','rb-month-heading');
-      node(heading,'h3','',monthNames[m]);
+      node(heading,'h3','',m < 0 ? 'Mois inconnu' : monthNames[m]);
       node(heading,'span','',count(group.length,'livre'));
       const timeline = node(section,'ul','rb-timeline');
       for (const item of group) {
         const {book,start,end,rating,favorite} = item;
         const row = node(timeline,'li','rb-row');
-        const endLabel = formatDate.format(end);
-        const dateLabel = start && +start !== +end ?
+        const endLabel = item.precision === 'day' ? formatDate.format(end) : item.precision === 'month' ? shortMonths[end.getMonth()] + '.' : '—';
+        const dateLabel = item.precision === 'day' && item.startPrecision === 'day' && start && +start !== +end ?
           (start.getMonth() === end.getMonth() && start.getFullYear() === end.getFullYear() ?
             `${start.getDate()}–${endLabel}` : `${formatDate.format(start)}–${endLabel}`) : endLabel;
         node(row,'span','rb-date',dateLabel);
@@ -92,7 +117,7 @@ function mountReadingBalances(host, {books, goal, onBook, cover, now = new Date(
         stars.setAttribute('aria-label',score ? `${score} sur 5` : 'Sans note');
         for (let value=1; value<=5; value++) {
           const star = node(stars,'span','',score >= value ? '★' : '☆');
-          if (score > value-1 && score < value) star.className = 'rb-half-star';
+          if (score > value-1 && score < value) { star.className = 'rb-half-star'; star.textContent = '★'; }
           star.setAttribute('aria-hidden','true');
         }
         const heart = node(marks,'span',`rb-heart${favorite ? ' rb-favorite' : ''}`,favorite ? '♥' : '♡');
@@ -111,7 +136,8 @@ function mountReadingBalances(host, {books, goal, onBook, cover, now = new Date(
     title.tabIndex = -1;
     if (view === 'books') {
       node(header,'strong','rb-year-display',String(year));
-      node(header,'p','rb-caption',count(annual.length,'livre terminé','livres terminés'));
+      const rereads = annual.length - total;
+      node(header,'p','rb-caption',count(total,'livre terminé','livres terminés') + (rereads > 0 ? ` · ${count(rereads,'relecture')}` : ''));
       chronology(container,annual);
       return;
     }
@@ -131,22 +157,25 @@ function mountReadingBalances(host, {books, goal, onBook, cover, now = new Date(
     yearSelect.setAttribute('aria-label','Année');
     years.forEach(value => {const option=node(yearSelect,'option','',`Année ${value}`);option.value=value;});
     yearSelect.value=year;
-    yearSelect.addEventListener('change',() => {year=+yearSelect.value;selectedGenre=null;render();container.querySelector('[aria-label="Année"]')?.focus();});
+    yearSelect.addEventListener('change',() => {year=+yearSelect.value;selectedGenre=null;month=lastMonth();render();container.querySelector('[aria-label="Année"]')?.focus();});
     if (view === 'month') {
-      chronology(container,annual.filter(entry => entry.end.getMonth() === month));
+      chronology(container,annual.filter(entry => inMonth(entry, month)));
       return;
     }
-    const target = Math.max(1,Number(goal) || 1);
+    // L'objectif est celui de l'année en cours : les années passées montrent seulement le total.
+    const withGoal = year === yearNow && Number(goal) > 0;
+    const target = withGoal ? Number(goal) : Math.max(1,total);
     const objective = node(container,'section','rb-objective');
     const ring = node(objective,'span','rb-ring');
     ring.style.setProperty('--completion',`${Math.min(100,total/target*100)}%`);
     node(ring,'strong','',String(total));
-    node(ring,'small','',`sur ${target}`);
+    node(ring,'small','',withGoal ? `sur ${target}` : (total === 1 ? 'livre' : 'livres'));
     const summary=node(objective,'div');
     node(summary,'h3','','Livres terminés');
     const remaining = target-total;
-    node(summary,'p','',remaining > 0 ? `Encore ${count(remaining,'livre')} pour atteindre mon objectif` : 'Objectif atteint !');
-    const months=monthNames.map((_,i) => annual.filter(entry => entry.end.getMonth()===i).length);
+    if (withGoal) node(summary,'p','',remaining > 0 ? `Encore ${count(remaining,'livre')} pour atteindre mon objectif` : 'Objectif atteint !');
+    else node(summary,'p','',year === yearNow ? 'Aucun objectif fixé pour cette année' : `En ${year}`);
+    const months=monthNames.map((_,i) => annual.filter(entry => inMonth(entry, i)).length);
     const peak=Math.max(0,...months);
     const chart=node(container,'section','rb-chart');
     const chartHeader=node(chart,'header','rb-section-head');
@@ -160,7 +189,7 @@ function mountReadingBalances(host, {books, goal, onBook, cover, now = new Date(
       const bar=node(field,'span','rb-bar');
       bar.style.setProperty('--height',`${Math.max(3,months[i]/(peak || 1)*75)}%`);
       node(bar,'span','',String(months[i]));
-      node(control,'span','',name.slice(0,name==='juin'||name==='juillet'?4:3)+'.');
+      node(control,'span','rb-month-label',['jan','fév','mar','avr','mai','jun','jul','aoû','sep','oct','nov','déc'][i]);
     });
     const recap=node(container,'div','rb-recap');
     const hearts=node(recap,'section');
@@ -168,24 +197,32 @@ function mountReadingBalances(host, {books, goal, onBook, cover, now = new Date(
     node(hearts,'h3','',count(favorites.length,'coup de cœur','coups de cœur'));
     if (favorites.length) covers(hearts,favorites);
     const sagas=node(recap,'section');
+    // Saga terminée : tous les tomes connus (dans la bibliothèque ou trouvés par la veille) sont lus,
+    // et le dernier l'a été cette année.
+    const sagaKey = value => String(value || '').normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase('fr').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+    const number = value => Number(String(value ?? '').replace(',', '.'));
     const series = new Map();
     books.filter(book=>book.saga).forEach(book=>{
-      const key=book.saga.trim().toLocaleLowerCase('fr');
+      const key=sagaKey(book.saga);
       if(!series.has(key)) series.set(key,[]);
       series.get(key).push(book);
     });
-    const completed=[...series.values()].filter(group=>{
-      const target=Math.max(0,...group.map(book=>Number(book.seriesTotal)||0));
-      if (!Number.isInteger(target) || target < 1 || target > group.length) return false;
-      const completionYears=new Map();
-      for (const book of group) {
-        const volume=Number(String(book.volume).replace(',','.'));
-        const first=all.findLast(item=>item.book===book);
-        if(first && Number.isInteger(volume) && volume>=1 && volume<=target) {
-          completionYears.set(volume,Math.min(first.end.getFullYear(),completionYears.get(volume)??Infinity));
-        }
+    let found = [];
+    try { found = discoveries() || []; } catch { found = []; }
+    const completed=[...series.entries()].map(([key, group])=>group).filter(group=>{
+      const key=sagaKey(group[0].saga);
+      const known=new Set();
+      for (const book of group) { const n=number(book.volume); if (Number.isInteger(n) && n>=1) known.add(n); }
+      for (const item of found) { const n=number(item.volume); if (item.saga && sagaKey(item.saga)===key && Number.isInteger(n) && n>=1) known.add(n); }
+      const total=Math.max(0,...known,...group.map(book=>Number(book.seriesTotal)||0));
+      if (total < 2) return false;
+      let lastYear=0;
+      for (let n=1; n<=total; n++) {
+        const readings=all.filter(item=>item.book.saga && sagaKey(item.book.saga)===key && number(item.book.volume)===n);
+        if (!readings.length) return false;
+        lastYear=Math.max(lastYear, Math.min(...readings.map(item=>item.end.getFullYear())));
       }
-      return completionYears.size===target && Math.max(...completionYears.values())===year;
+      return lastYear===year;
     });
     node(sagas,'h3','',count(completed.length,'saga terminée','sagas terminées'));
     const list=node(sagas,'ul','rb-sagas');

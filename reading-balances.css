@@ -74,7 +74,7 @@
 .rb-series{border:1px solid var(--rb-line);background:var(--rb-card);border-radius:12px;padding:1px 8px;font-size:12px;color:var(--rb-ink)}
 .rb-marks{display:flex;align-items:center;gap:17px}
 .rb-stars{display:flex;gap:2px;font-size:17px;white-space:nowrap;line-height:1}
-.rb-half-star{background:linear-gradient(to right,var(--rb-ink) 50%,var(--rb-muted) 50%);background-clip:text;color:transparent}
+.rb-half-star{background:linear-gradient(to right,var(--rb-ink) 50%,color-mix(in srgb,var(--rb-ink) 22%,transparent) 50%);-webkit-background-clip:text;background-clip:text;color:transparent;-webkit-text-fill-color:transparent}
 .rb-heart{display:grid;place-items:center;height:32px;width:40px;border-radius:20px;border:1px solid var(--rb-line);background:var(--rb-card);font-size:21px;color:var(--rb-muted)}
 .rb-favorite{color:light-dark(#8a385a,#edadc6)}
 @media(max-width:620px){
@@ -88,3 +88,5 @@
   .rb-date{padding-inline-end:8px;font-size:11px}
 }
 .rb-genre-caption{margin-top:7px!important;font-size:12px;color:var(--rb-muted)}
+
+.reading-balances .rb-month-label{font-size:10.5px;letter-spacing:-.01em;white-space:nowrap}
