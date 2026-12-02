@@ -132,3 +132,13 @@
 #app-lecture .reading-balances .rb-goal-edit:active{opacity:1}
 @media (hover:hover) and (pointer:fine){#app-lecture .reading-balances .rb-goal-edit:hover{opacity:1}}
 .rb-objective-copy{padding-inline-end:28px}
+@media (min-width:520px){
+.rb-objective{grid-template-columns:auto auto;justify-content:center;column-gap:clamp(28px,5vw,56px);padding:22px 56px}
+.rb-ring{inline-size:112px;block-size:112px}
+.rb-ring strong{font-size:38px}.rb-ring small{font-size:15px}
+.rb-objective .rb-kicker{font-size:16px}
+.rb-objective h3{font-size:clamp(28px,3.6vw,36px)}
+.rb-objective-copy>p:not(.rb-kicker){font-size:16px;margin-top:4px}
+.rb-objective-copy{padding-inline-end:0}
+#app-lecture .reading-balances .rb-goal-edit{inset-block-start:8px;inset-inline-end:8px}
+}
