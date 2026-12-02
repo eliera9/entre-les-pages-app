@@ -3176,6 +3176,9 @@ async function activateLibrary(root) {
     const id = sagaKey(first);
     const expanded = expandedSagas.get(id) ?? false;
     const toggle = button('', expanded ? 'elp-saga-close' : 'elp-book-main', () => {
+      // Safari (sans ancrage du défilement) remonte tout en haut quand la mosaïque est redessinée : on garde la même zone.
+      const scroller = document.scrollingElement || document.documentElement;
+      const top = scroller.scrollTop;
       const before = !sectionMotion.matches && typeof toggle.animate === 'function' ? catalogueTilePositions(output) : null;
       expandedSagas.set(id, !expanded);
       render();
@@ -3191,6 +3194,7 @@ async function activateLibrary(root) {
         }
       }
       next?.focus({preventScroll: true});
+      if (scroller.scrollTop !== top) scroller.scrollTop = top;
       if (expanded) next?.scrollIntoView({block: 'nearest'});
     });
     toggle.dataset.sagaFolder = id;
