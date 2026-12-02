@@ -315,22 +315,38 @@ function mountReadingBalances(host, {books, goal, saveGoal, onBook, cover, disco
       return;
     }
     objectiveCard(total);
+    // Une relecture compte dans le mois où elle a eu lieu ; un livre sans mois n'a pas de barre mais il est signalé.
     const months=monthNames.map((_,i) => annual.filter(entry => inMonth(entry, i)).length);
     const peak=Math.max(0,...months);
+    const peaks=months.flatMap((value,i) => value===peak && peak ? [i] : []);
     const chart=node(container,'section','rb-chart');
     const chartHeader=node(chart,'header','rb-section-head');
     node(chartHeader,'h3','','Livres terminés par mois');
-    if (peak) node(chartHeader,'span','rb-series',`Record · ${monthNames[months.indexOf(peak)]} · ${peak}`);
+    if (peak) node(chartHeader,'span','rb-series',`Record · ${peaks.length > 2 ? count(peaks.length,'mois') : peaks.map(i=>monthNames[i]).join(' et ')} · ${peak}`);
     const bars=node(chart,'div','rb-bars');
+    const current = year === yearNow ? now.getMonth() : -1;
     monthNames.forEach((name,i) => {
-      const control=button(bars,'',() => {month=i;go('month');},months[i]===peak && peak ? 'rb-peak' : '');
-      control.setAttribute('aria-label',`${name} : ${count(months[i],'livre terminé','livres terminés')}`);
+      const future = year > yearNow || (year === yearNow && i > now.getMonth());
+      const value = months[i];
+      const classes = ['rb-month-col', value && value===peak ? 'rb-peak' : '', future ? 'rb-future' : '', i===current ? 'rb-current' : ''].filter(Boolean).join(' ');
+      // Seuls les mois avec des livres s'ouvrent : un mois vide ou à venir n'est pas un bouton.
+      const control = value ? button(bars,'',() => {month=i;go('month');},classes) : node(bars,'div',classes);
+      control.setAttribute('aria-label',`${name} : ${future && !value ? 'à venir' : count(value,'livre terminé','livres terminés')}`);
+      if (!value) control.setAttribute('role','img');
       const field=node(control,'span','rb-bar-field');
-      const bar=node(field,'span','rb-bar');
-      bar.style.setProperty('--height',`${Math.max(3,months[i]/(peak || 1)*75)}%`);
-      node(bar,'span','',String(months[i]));
+      if (value) {
+        const bar=node(field,'span','rb-bar');
+        bar.style.setProperty('--height',`${value/peak*100}%`);
+        node(bar,'span','rb-bar-count',String(value));
+      } else node(field,'span','rb-bar-empty');
       node(control,'span','rb-month-label',['jan','fév','mar','avr','mai','jun','jul','aoû','sep','oct','nov','déc'][i]);
     });
+    const rereadCount = annual.length - total;
+    const undatedCount = annual.filter(entry => entry.precision === 'year').length;
+    const notes = [peak ? 'Touche une barre pour voir les livres du mois' : '',
+      rereadCount > 0 ? `dont ${count(rereadCount,'relecture')}` : '',
+      undatedCount > 0 ? count(undatedCount,'livre sans mois','livres sans mois') : ''].filter(Boolean);
+    if (notes.length) node(chart,'p','rb-chart-note',notes.join(' · '));
     const recap=node(container,'div','rb-recap');
     const hearts=node(recap,'section');
     const favorites=uniqueBooks(annual.filter(item=>item.favorite));
