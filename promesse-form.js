@@ -1,5 +1,5 @@
 // Partie « Ce qu'il me promet » du formulaire d'ajout : carrousel de quatre slides.
-import {HUMEURS, EMOTIONS, DECORS, NOIRCEUR, SPICE, emptyPromesse, normalizeHumeurs, guessPromesse, fillGaps, readingPresentation, inferReadingFeelings, inferPreciseDecors} from "./promesse.js?v=promesse-litteraire-1";
+import {HUMEURS, EMOTIONS, DECORS, NOIRCEUR, SPICE, emptyPromesse, normalizeHumeurs, fillGaps, readingPresentation, inferReadingFeelings, inferPreciseDecors} from "./promesse.js?v=promesse-litteraire-1";
 
 const svg = (body, box = "0 0 32 32") => `<svg viewBox="${box}" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
 const ICONS = {
@@ -46,13 +46,16 @@ export function makeReadingArt(group, id, className = "") {
 }
 
 const analyses=new WeakMap();
+// Ses genres, sous-genres et tropes : l'analyse choisit uniquement dans ce vocabulaire.
+let vocabulary=null;
+export function setVocabulary(value) { vocabulary=value; }
 
 async function askServer(book, context, signal, phase) {
   const params={title:book.title || "",author:book.author || "",isbn:book.isbn || (book.isbns?.length===1 ? book.isbns[0] : "") || "",
     series:book.series || book.saga || "",volume:book.volume || "",publicationDate:book.publicationDate || "",
     publisher:book.publisher || "",language:book.language || "",format:book.format || book.type || "",
     genres:[...(book.genres || []),...(book.subgenres || []),...(book.subjects || [])].slice(0,20).join("|"),
-    summary:(book.summary || "").slice(0,4000),phase,rechercheWeb:context?.rechercheWeb,toc:context?.toc,opening:context?.opening,ending:context?.ending};
+    summary:(book.summary || "").slice(0,4000),phase,vocabulaire:vocabulary,rechercheWeb:context?.rechercheWeb,toc:context?.toc,opening:context?.opening,ending:context?.ending};
   const {data,error}=await compteLecture.db.functions.invoke("catalogue",{body:{action:"promesse",params},signal});
   return error ? null : data;
 }
@@ -89,27 +92,12 @@ export async function findPromesse(book, signal) {
   }
   if (signal?.aborted) return null;
   const fromServer = server ? fillGaps(emptyPromesse(), server.promesse) : emptyPromesse();
+  // Les émotions et décors proposés par l'analyse sont gardés ; les mots-clés de la présentation ne servent qu'en secours.
   const presentation = readingPresentation(book);
-  fromServer.emotions = inferReadingFeelings(presentation);
-  const preciseDecors = inferPreciseDecors(presentation);
-  const bookDecors = decors => [...new Set([...preciseDecors, ...(decors || [])])]
-    .filter(id => id !== "ville-nuit" || preciseDecors.includes(id))
-    .slice(0, 2);
-  fromServer.decor = bookDecors(fromServer.decor);
-  const full = Boolean(fromServer.humeur.length && fromServer.decor.length) && fromServer.noirceur != null && fromServer.pages != null && fromServer.spice != null;
-  if (full) return {promesse: fromServer, romance: Boolean(server.romance), sources};
-  // Ce qui manque encore : l'appareil cherche aussi de son côté (Google Books + Open Library)
-  try {
-    const guess = await guessPromesse(book, signal);
-    for (const [name, value] of Object.entries(guess.sources || {})) sources[`${name} (téléphone)`] = value;
-    const promesse = fillGaps(fromServer, guess.promesse);
-    promesse.emotions = fromServer.emotions;
-    promesse.decor = bookDecors(promesse.decor);
-    return {promesse, romance: Boolean(server?.romance) || guess.romance, sources};
-  } catch (error) {
-    sources.telephone = `erreur ${String(error?.message || "").slice(0, 40)}`;
-    return {promesse: fromServer, romance: Boolean(server?.romance), sources};
-  }
+  if (!fromServer.emotions.length) fromServer.emotions = inferReadingFeelings(presentation).slice(0, 3);
+  if (!fromServer.decor.length) fromServer.decor = inferPreciseDecors(presentation).slice(0, 2);
+  fromServer.humeur = fromServer.humeur.slice(0, 2);
+  return {promesse: fromServer, romance: Boolean(server?.romance), sources};
 }
 
 export function mountPromesse(section, {onPages, signal} = {}) {

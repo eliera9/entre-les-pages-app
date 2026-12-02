@@ -581,7 +581,19 @@ function mountAddBook(stage, {initialBook, engine, veille, folderOptions, initia
     promesseForm.setVisible(pile);
     if (pile && currentBook) pendingPromesse=promesseForm.prefill(currentBook,prepareMetadata(currentBook));
   }
-  const analysisModule=import("./promesse-form.js?v=fiche-a-lire-1");
+  const analysisModule=import("./promesse-form.js?v=analyse-fiable-1");
+  // Vocabulaire de l'analyse : ses propres étiquettes (les plus utilisées d'abord), puis celles de l'app, sans doublons.
+  {
+    const id=value=>normTag(value).replace(/\s+(?:x|\/|&)\s+/g," x ");
+    const merge=(...lists)=>{const seen=new Map();for(const value of lists.flat())if(typeof value==="string"&&value.trim()&&!seen.has(id(value)))seen.set(id(value),value.trim());return [...seen.values()];};
+    const ranked=field=>bookTagOptions.ranked?.(field) || bookTagOptions.used?.(field) || [];
+    analysisModule.then(module=>module.setVocabulary?.({
+      genres:merge(ranked("genres"),bookTagOptions.genres),
+      subgenres:merge(ranked("subgenres"),bookTagOptions.subgenres),
+      tropes:merge(ranked("tropes"),tropeNames),
+      exemples:bookTagOptions.examples?.() || [],
+    })).catch(()=>{});
+  }
   const formReady=analysisModule.then(module=>{
     if (signal.aborted) return;
     promesseForm=module.mountPromesse(promesseSection,{signal,onPages(book,pages) {

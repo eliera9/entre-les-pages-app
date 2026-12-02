@@ -280,7 +280,7 @@ function mountPalIdentity(root, {tagOptions, defaultTropes, change, coverOf, edi
    .sort((a,b)=>Number(cleGenre(b).startsWith(terme))-Number(cleGenre(a).startsWith(terme))):recents;
   const codesRecents=new Set(recents.map(cleGenre));
   afficherPastilles(groupeSelection,terme?[]:choisis.filter(n=>!codesRecents.has(cleGenre(n))),actifs);
-  groupeResultats.querySelector('p').textContent=terme?'Résultats':'Récemment utilisés';
+  groupeResultats.querySelector('p').textContent=terme?'Résultats':'Tes plus utilisés';
   afficherPastilles(groupeResultats,resultats,actifs);
   creer.hidden=!terme||options.some(n=>cleGenre(n)===terme);
   creer.textContent='+ Ajouter « '+canon(saisie.value)+' »';

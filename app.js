@@ -853,10 +853,40 @@ async function activateLibrary(root) {
     field, recentTagLabels(Array.isArray(preferences.recentTags?.[field])
       ? preferences.recentTags[field] : initialTagBooks.flatMap(book=>book[field] ?? []))
   ]));
+  // Ses étiquettes classées par usage : les plus présentes dans sa bibliothèque d'abord, un léger bonus pour les plus récentes.
+  // Une étiquette qu'aucun livre ne porte plus disparaît des suggestions.
+  function rankedTags(field) {
+    const counts = new Map(), spellings = new Map();
+    for (const book of books) for (const value of book[field] ?? []) {
+      if (typeof value !== 'string' || !value.trim()) continue;
+      const id = tagKey(value).replace(/\s+(?:x|\/|&)\s+/g, ' x ');
+      counts.set(id, (counts.get(id) || 0) + 1);
+      const variants = spellings.get(id) || new Map();
+      variants.set(value, (variants.get(value) || 0) + 1);
+      spellings.set(id, variants);
+    }
+    const order = new Map((recentTags[field] || []).map((value, index) => [tagKey(value).replace(/\s+(?:x|\/|&)\s+/g, ' x '), index]));
+    const score = id => counts.get(id) + (order.has(id) ? (TAG_RECENT_LIMIT - order.get(id)) / 4 : 0);
+    return [...counts.keys()].sort((a, b) => score(b) - score(a))
+      .map(id => [...spellings.get(id)].sort((a, b) => b[1] - a[1])[0][0]);
+  }
   const bookTagOptions = {
     genres: options.genre, subgenres: options.subgenre, get tropes() { return options.trope; },
-    recent: field=>recentTags[field],
+    recent: field=>{ const ranked = rankedTags(field); return ranked.length ? ranked.slice(0, TAG_RECENT_LIMIT) : recentTags[field]; },
+    ranked: rankedTags,
     used: field=>unique(books.flatMap(book=>book[field] ?? [])),
+    // Ses propres notes sur d'autres livres : l'analyse s'en sert pour noter comme elle (noirceur, piment, humeurs).
+    examples: ()=>{
+      const rated = books.filter(book=>Number.isInteger(book.promesse?.noirceur) && book.title && (book.promesse?.humeur?.length || 0) > 0)
+        .sort((a, b)=>Number(b.updatedAt ?? b.addedAt ?? 0)-Number(a.updatedAt ?? a.addedAt ?? 0));
+      const groups = new Map();
+      for (const book of rated) { const key = tagKey(book.genres?.[0] || ''); groups.set(key, [...(groups.get(key) || []), book]); }
+      const picked = [];
+      while (picked.length < 15 && [...groups.values()].some(list=>list.length)) for (const list of groups.values()) if (list.length && picked.length < 15) picked.push(list.shift());
+      return picked.map(book=>({titre: book.title, autrice: book.author || '', genre: book.genres?.[0] || '', sousGenres: (book.subgenres || []).slice(0, 3),
+        noirceur: book.promesse.noirceur, piment: Number.isInteger(book.promesse.spice) ? book.promesse.spice : null,
+        humeur: book.promesse.humeur || [], emotions: book.promesse.emotions || []}));
+    },
   };
   function rememberBookTags(book, previous) {
     let changed = false;
