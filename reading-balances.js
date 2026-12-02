@@ -1,5 +1,5 @@
 /* Reading balances use the library's stored completion dates and history. */
-function mountReadingBalances(host, {books, goal, saveGoal, onBook, cover, discoveries = () => [], now = new Date()}) {
+function mountReadingBalances(host, {books, goal, saveGoal, onBook, onSaga, saveSagaTotal, cover, discoveries = () => [], now = new Date()}) {
   const goalValue = () => Number(typeof goal === 'function' ? goal() : goal);
   let editingGoal = false;
   const monthNames = Array.from({length: 12}, (_, i) =>
@@ -346,14 +346,10 @@ function mountReadingBalances(host, {books, goal, saveGoal, onBook, cover, disco
     const notes = [rereadCount > 0 ? `dont ${count(rereadCount,'relecture')}` : '',
       undatedCount > 0 ? count(undatedCount,'livre sans mois','livres sans mois') : ''].filter(Boolean);
     if (notes.length) node(chart,'p','rb-chart-note',notes.join(' · '));
-    const recap=node(container,'div','rb-recap');
-    const hearts=node(recap,'section');
+    // Coups de cœur et sagas : deux cartes, chacune cachée quand elle est vide.
     const favorites=uniqueBooks(annual.filter(item=>item.favorite));
-    node(hearts,'h3','',count(favorites.length,'coup de cœur','coups de cœur'));
-    if (favorites.length) covers(hearts,favorites);
-    const sagas=node(recap,'section');
-    // Saga terminée : tous les tomes connus (dans la bibliothèque ou trouvés par la veille) sont lus,
-    // et le dernier l'a été cette année.
+    // Saga lue jusqu'au bout cette année : tous les tomes connus (bibliothèque + veille) sont lus et le dernier l'a été cette année.
+    // « terminée » si le nombre total de tomes est connu, sinon « à jour » (la série continue peut-être).
     const sagaKey = value => String(value || '').normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase('fr').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
     const number = value => Number(String(value ?? '').replace(',', '.'));
     const series = new Map();
@@ -364,24 +360,67 @@ function mountReadingBalances(host, {books, goal, saveGoal, onBook, cover, disco
     });
     let found = [];
     try { found = discoveries() || []; } catch { found = []; }
-    const completed=[...series.entries()].map(([key, group])=>group).filter(group=>{
-      const key=sagaKey(group[0].saga);
+    const sagaList=[...series.entries()].flatMap(([key, group])=>{
       const known=new Set();
       for (const book of group) { const n=number(book.volume); if (Number.isInteger(n) && n>=1) known.add(n); }
       for (const item of found) { const n=number(item.volume); if (item.saga && sagaKey(item.saga)===key && Number.isInteger(n) && n>=1) known.add(n); }
-      const total=Math.max(0,...known,...group.map(book=>Number(book.seriesTotal)||0));
-      if (total < 2) return false;
+      const declared=Math.max(0,...group.map(book=>Number(book.seriesTotal)||0));
+      const total=Math.max(0,...known,declared);
+      if (total < 2) return [];
       let lastYear=0;
+      const volumes=[];
       for (let n=1; n<=total; n++) {
         const readings=all.filter(item=>item.book.saga && sagaKey(item.book.saga)===key && number(item.book.volume)===n);
-        if (!readings.length) return false;
+        if (!readings.length) return [];
         lastYear=Math.max(lastYear, Math.min(...readings.map(item=>item.end.getFullYear())));
+        volumes.push(readings[0].book);
       }
-      return lastYear===year;
+      const sagaBooks=books.filter(book=>book.saga && sagaKey(book.saga)===key);
+      return lastYear===year ? [{name: group[0].saga, volumes, sagaBooks, total, finished: declared > 0 && declared === total}] : [];
     });
-    node(sagas,'h3','',count(completed.length,'saga terminée','sagas terminées'));
-    const list=node(sagas,'ul','rb-sagas');
-    completed.forEach(group=>node(list,'li','',group[0].saga));
+    if (favorites.length || sagaList.length) {
+      const recap=node(container,'div',favorites.length && sagaList.length ? 'rb-recap' : 'rb-recap rb-recap-single');
+      if (favorites.length) {
+        const hearts=node(recap,'section','rb-recap-card');
+        node(hearts,'h3','',count(favorites.length,'coup de cœur','coups de cœur'));
+        const grid=node(hearts,'div','rb-heart-covers');
+        grid.setAttribute('aria-label','Couvertures des coups de cœur');
+        for (const book of favorites) {
+          const tile=button(grid,'',() => onBook?.(book),'rb-cover-button');
+          tile.setAttribute('aria-label',book.title);
+          tile.append(cover(book));
+        }
+      }
+      if (sagaList.length) {
+        const sagas=node(recap,'section','rb-recap-card');
+        node(sagas,'h3','',count(sagaList.length,'saga lue jusqu’au bout','sagas lues jusqu’au bout'));
+        const list=node(sagas,'ul','rb-sagas');
+        for (const saga of sagaList) {
+          const item=node(list,'li');
+          const last=saga.volumes[saga.volumes.length-1];
+          const row=button(item,'',() => (onSaga ? onSaga(saga.volumes[0]) : onBook?.(last)),'rb-saga-row');
+          row.setAttribute('aria-label',`${saga.name}, ${count(saga.volumes.length,'tome lu','tomes lus')}, ${saga.finished ? 'terminée' : 'à jour'}`);
+          const stack=node(row,'span','rb-saga-stack');
+          for (const book of saga.volumes.slice(-4)) { const mini=node(stack,'span','rb-saga-cover'); mini.append(cover(book)); }
+          const text=node(row,'span','rb-saga-text');
+          node(text,'span','rb-saga-name',saga.name);
+          node(text,'span','rb-saga-count',count(saga.volumes.length,'tome lu','tomes lus'));
+          // L'étiquette se touche pour dire que la saga est terminée (ou la remettre « à jour »).
+          const state=button(item,saga.finished ? 'terminée' : 'à jour',async () => {
+            if (!saveSagaTotal || state.disabled) return;
+            state.disabled=true;
+            try {
+              await saveSagaTotal(saga.sagaBooks, saga.finished ? null : saga.total);
+              render();
+              container.querySelector(`[data-saga-state="${CSS.escape(saga.name)}"]`)?.focus({preventScroll: true});
+            } catch { state.disabled=false; }
+          },'rb-saga-state');
+          state.dataset.sagaState=saga.name;
+          state.setAttribute('aria-pressed',String(saga.finished));
+          state.setAttribute('aria-label',saga.finished ? `${saga.name} : terminée. Toucher pour la remettre à jour` : `${saga.name} : à jour. Toucher pour la marquer terminée`);
+        }
+      }
+    }
     const genres=node(container,'section','rb-genres');
     node(genres,'h3','','Genres en tête');
     const byGenre=new Map();

@@ -4620,6 +4620,27 @@ async function activateLibrary(root) {
           try { await savePreferences(); } catch (error) { annualReadingGoal = previous; throw error; }
         },
         onBook: selected => openSecondary('book', selected, source),
+        // Ouvre la saga dépliée dans Ma bibliothèque (onglet Tous mes livres), à sa place dans la mosaïque.
+        onSaga: first => {
+          const id = sagaKey(first);
+          catalogues.get('all').expandedSagas.set(id, true);
+          openCatalogue('all');
+          requestAnimationFrame(() => {
+            const folder = all('[data-saga-folder]').find(item => item.dataset.sagaFolder === id);
+            folder?.scrollIntoView({block: 'center', behavior: 'instant'});
+            folder?.focus({preventScroll: true});
+          });
+        },
+        // « Terminée » : retient le nombre total de tomes sur chaque tome de la saga (ou l'efface).
+        saveSagaTotal: async (volumes, total) => {
+          const updates = volumes.map(book => {
+            const updated = {...book};
+            if (total) updated.seriesTotal = total; else delete updated.seriesTotal;
+            return [book, updated];
+          });
+          for (const [, updated] of updates) await storage.putBook(updated);
+          for (const [book, updated] of updates) { if (!total) delete book.seriesTotal; Object.assign(book, updated); }
+        },
       });
       window.scrollTo({top: 0, behavior: 'instant'});
       return;

@@ -23,12 +23,11 @@
 .reading-balances .rb-return{position:absolute;inset:10px auto auto 0;border:1px solid var(--rb-line);border-radius:50%;background:var(--rb-card);width:44px;height:44px;font-size:24px}
 .rb-period{text-align:center;padding:8px;display:flex;justify-content:center;gap:12px}
 .rb-chart,.rb-recap,.rb-genres{padding-block:14px;border-bottom:1px solid var(--rb-line)}
+.rb-recap{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:start}
+.rb-recap-single{grid-template-columns:1fr}
 .rb-section-head{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}
 .rb-bars{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:3px}
 .rb-peak .rb-bar{background:var(--rb-accent)}
-.rb-recap{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
-.rb-sagas{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;list-style:none;padding:10px 0 0}
-.rb-sagas li{border-inline-start:2px solid var(--rb-accent);padding-inline-start:6px;overflow-wrap:anywhere}
 .rb-covers{display:flex;gap:8px;overflow-x:auto;padding:8px 2px;overscroll-behavior-inline:contain}
 .reading-balances .rb-cover-button{display:grid;place-items:center;flex:none;width:44px;height:64px;padding:0;overflow:hidden;border-radius:3px;background:var(--rb-card);border:1px solid var(--rb-line)}
 .rb-cover-button img,.rb-cover-button .elp-cover{width:100%;height:100%;object-fit:contain}
@@ -152,3 +151,27 @@
 button.rb-month-col:active .rb-bar{background:var(--rb-ink)}
 @media (hover:hover) and (pointer:fine){button.rb-month-col:hover .rb-bar{background:var(--rb-ink)}}
 .rb-chart-note{margin:8px 0 0;font-size:12px;color:var(--rb-muted)}
+
+.rb-recap-card{border:1px solid var(--rb-line);border-radius:12px;background:var(--rb-card);padding:12px 14px}
+.rb-recap-card h3{margin:0 0 10px}
+.rb-heart-covers{display:flex;gap:10px;overflow-x:auto;overscroll-behavior-inline:contain;scroll-snap-type:x mandatory;scroll-padding-inline:2px;padding:2px 2px 6px;margin-inline:-2px;scrollbar-width:none;-webkit-overflow-scrolling:touch;touch-action:pan-x pan-y}
+.rb-heart-covers::-webkit-scrollbar{display:none}
+#app-lecture .reading-balances .rb-heart-covers .rb-cover-button{flex:none;inline-size:clamp(72px,21vw,96px);block-size:auto;aspect-ratio:2/3;border-radius:4px;scroll-snap-align:start;touch-action:manipulation}
+#app-lecture .reading-balances .rb-heart-covers .rb-cover-button :is(img,.elp-cover){object-fit:cover}
+#app-lecture .reading-balances .rb-cover-button:active{opacity:.8}
+.rb-sagas{display:grid;list-style:none;margin:0;padding:0}
+.rb-sagas li+li{border-block-start:1px solid color-mix(in srgb,var(--rb-line) 60%,transparent)}
+#app-lecture .reading-balances .rb-saga-row{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:12px;inline-size:100%;min-block-size:56px;padding:8px 0;text-align:start;touch-action:manipulation}
+#app-lecture .reading-balances .rb-saga-row:active{opacity:.75}
+.rb-saga-stack{display:flex}
+.rb-saga-cover{display:block;inline-size:24px;block-size:36px;margin-inline-start:-9px;overflow:hidden;border-radius:2px;border:1px solid var(--rb-line);background:var(--rb-surface)}
+.rb-saga-cover:first-child{margin-inline-start:0}
+.rb-saga-cover :is(img,.elp-cover){inline-size:100%;block-size:100%;object-fit:cover}
+.rb-saga-text{display:grid;min-inline-size:0}
+.rb-saga-name{font-size:14px;line-height:1.25;overflow-wrap:anywhere}
+.rb-saga-count{font-size:12px;color:var(--rb-muted)}
+.rb-sagas li{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px}
+#app-lecture .reading-balances .rb-saga-state{min-block-size:32px;border:1px solid var(--rb-line);border-radius:16px;padding:0 10px;font-size:12px;color:var(--rb-muted);white-space:nowrap;touch-action:manipulation;position:relative}
+#app-lecture .reading-balances .rb-saga-state::before{content:'';position:absolute;inset:-6px -4px}
+#app-lecture .reading-balances .rb-saga-state[aria-pressed=true]{background:var(--rb-accent);border-color:var(--rb-accent);color:var(--rb-surface)}
+#app-lecture .reading-balances .rb-saga-state:active{opacity:.7}
