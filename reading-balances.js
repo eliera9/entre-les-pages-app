@@ -6,7 +6,7 @@ function mountReadingBalances(host, {books, goal, saveGoal, onBook, onSaga, save
     new Intl.DateTimeFormat('fr', {month: 'long'}).format(new Date(2020, i, 1)));
   const formatDate = new Intl.DateTimeFormat('fr', {day: 'numeric', month: 'short'});
   const yearNow = now.getFullYear();
-  let year = yearNow, month = now.getMonth(), view = 'year', selectedGenre = null;
+  let year = yearNow, month = now.getMonth(), view = 'year', selectedGenre = null, genreField = 'genres', genreShowAll = false;
   const shortMonths = ['janv','févr','mars','avr','mai','juin','juil','août','sept','oct','nov','déc'];
   // Onglets Mois / Année au même format que ceux de Ma bibliothèque, sur toute la largeur.
   const tabsBar = document.createElement('nav');
@@ -421,43 +421,71 @@ function mountReadingBalances(host, {books, goal, saveGoal, onBook, onSaga, save
         }
       }
     }
+    // Classement : une seule liste (genres, sous-genres ou tropes), une ligne se déplie sur ses couvertures.
     const genres=node(container,'section','rb-genres');
-    node(genres,'h3','','Genres en tête');
-    const byGenre=new Map();
-    for(const book of uniqueBooks(annual)) for(const genre of new Set(book.genres || [])) {
-      if(!byGenre.has(genre)) byGenre.set(genre,[]);
-      byGenre.get(genre).push(book);
-    }
-    const ranked=[...byGenre].sort((a,b)=>b[1].length-a[1].length || a[0].localeCompare(b[0],'fr'));
-    if (!ranked.length) node(genres,'p','rb-empty','Aucun genre à afficher.');
-    const rail = node(genres,'div','rb-genre-rail');
-    ranked.forEach(([genre,list],index)=>{
-      const control=button(rail,'',() => {
-        selectedGenre=selectedGenre===genre?null:genre;
-        render();
-        [...container.querySelectorAll('.rb-genre-rail button')].find(item=>item.dataset.genre===genre)?.focus();
+    const fields=[['genres','Genres'],['subgenres','Sous-genres'],['tropes','Tropes']];
+    node(genres,'h3','',`${fields.find(([field])=>field===genreField)[1]} en tête`);
+    const segment=node(genres,'div','rb-segment');
+    segment.setAttribute('role','group');
+    segment.setAttribute('aria-label','Classer par');
+    for (const [field,label] of fields) {
+      const choice=button(segment,label,() => {
+        if (genreField===field) return;
+        genreField=field; selectedGenre=null; genreShowAll=false; render();
+        container.querySelector(`.rb-segment [data-field="${field}"]`)?.focus({preventScroll:true});
       });
-      control.dataset.genre=genre;
-      control.dataset.tint=index%4;
-      control.setAttribute('aria-expanded',String(selectedGenre===genre));
-      control.setAttribute('aria-label',`${genre}, ${count(list.length,'livre')}`);
-      node(control,'span','rb-genre-mark',['✧','☾','♧','◇'][index%4]).setAttribute('aria-hidden','true');
-      node(control,'span','',genre);
-    });
-    const selection=ranked.find(([genre])=>genre===selectedGenre);
-    if(selection) {
-      node(genres,'h4','',selection[0]);
-      covers(genres,selection[1]);
+      choice.dataset.field=field;
+      choice.setAttribute('aria-pressed',String(genreField===field));
     }
-    ranked.slice(0,3).forEach(([genre,list])=>{
-      const row=node(genres,'div','rb-genre-summary');
-      node(row,'span','',genre);
+    const tagKey = value => String(value || '').normalize('NFD').replace(/\p{M}/gu,'').toLocaleLowerCase('fr')
+      .replace(/\s*(?:&|\bx\b|\/)\s*/g,' x ').replace(/[^\p{L}\p{N}x]+/gu,' ').trim();
+    const byTag=new Map();
+    for (const book of uniqueBooks(annual)) {
+      const seen=new Set();
+      for (const raw of book[genreField] || []) {
+        const key=tagKey(raw);
+        if (!key || seen.has(key)) continue;
+        seen.add(key);
+        if (!byTag.has(key)) byTag.set(key,{spellings:new Map(),books:[]});
+        const entry=byTag.get(key);
+        entry.books.push(book);
+        entry.spellings.set(raw,(entry.spellings.get(raw)||0)+1);
+      }
+    }
+    const ranked=[...byTag.entries()].map(([key,entry]) => ({key, label:[...entry.spellings].sort((x,y)=>y[1]-x[1])[0][0], books:entry.books}))
+      .sort((x,y)=>y.books.length-x.books.length || x.label.localeCompare(y.label,'fr'));
+    if (!ranked.length) node(genres,'p','rb-empty',genreField==='tropes' ? 'Aucun trope renseigné cette année.' : genreField==='subgenres' ? 'Aucun sous-genre renseigné cette année.' : 'Aucun genre renseigné cette année.');
+    const LIMIT=5;
+    const shown=genreShowAll ? ranked : ranked.slice(0,LIMIT);
+    const list=node(genres,'ul','rb-ranking');
+    for (const item of shown) {
+      const li=node(list,'li');
+      const open=selectedGenre===item.key;
+      const row=button(li,'',() => {
+        selectedGenre=open?null:item.key; render();
+        container.querySelector(`.rb-ranking [data-key="${CSS.escape(item.key)}"]`)?.focus({preventScroll:true});
+      },'rb-rank-row');
+      row.dataset.key=item.key;
+      row.setAttribute('aria-expanded',String(open));
+      row.setAttribute('aria-label',`${item.label}, ${count(item.books.length,'livre')}`);
+      node(row,'span','rb-rank-label',item.label);
       const track=node(row,'span','rb-genre-track');
-      node(track,'span').style.setProperty('--width',`${list.length/ranked[0][1].length*100}%`);
-      node(row,'span','',String(list.length));
-    });
-    if (ranked.length) node(genres,'p','rb-genre-caption',
-      `${ranked[0][0]} · ${count(ranked[0][1].length,'livre')} sur ${total}`);
+      node(track,'span').style.setProperty('--width',`${item.books.length/ranked[0].books.length*100}%`);
+      node(row,'span','rb-rank-count',String(item.books.length));
+      if (open) {
+        const rail=node(li,'div','rb-heart-covers rb-rank-covers');
+        rail.setAttribute('aria-label',`Livres : ${item.label}`);
+        for (const book of item.books) {
+          const tile=button(rail,'',() => onBook?.(book),'rb-cover-button');
+          tile.setAttribute('aria-label',book.title);
+          tile.append(cover(book));
+        }
+      }
+    }
+    if (ranked.length > LIMIT) {
+      const more=button(genres,genreShowAll ? 'Afficher moins' : `Afficher les ${ranked.length-LIMIT} autres`,() => {genreShowAll=!genreShowAll; render(); container.querySelector('.rb-rank-more')?.focus({preventScroll:true});},'rb-rank-more');
+      more.setAttribute('aria-expanded',String(genreShowAll));
+    }
     const access=button(container,'',() => go('books'),'rb-access');
     node(access,'strong','','Bilans des livres');
     node(access,'small','','Livres lus de l’année');
