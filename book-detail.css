@@ -572,7 +572,7 @@
     margin:18px 0 8px;
     font:400 clamp(26px, calc(19px + 1.8 * var(--fiche-vw)), 37px)/1.13 var(--heading);
   }
-  #bibliotheque-app .ep-note-preview p {
+  #bibliotheque-app .ep-note-preview > p {
     text-align:center;
     color:var(--muted);
     margin:0;
