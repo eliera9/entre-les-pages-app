@@ -743,6 +743,7 @@ function mountAddBook(stage, {initialBook, engine, veille, folderOptions, initia
   }
 
   function showStep(step,animate=true) {
+    const wasFinished=stage.hasAttribute("data-finished");
     pickers.closeMenu();
     const pane={digital,paper,next:following}[step];
     const changed=pane?.hidden;
@@ -767,6 +768,7 @@ function mountAddBook(stage, {initialBook, engine, veille, folderOptions, initia
     if (changed && animate && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
       pane.animate?.([{opacity:0,transform:"translateY(4px)"},{opacity:1,transform:"translateY(0)"}],{duration:260,easing:"ease"});
     }
+    if (!initialBook && !wasFinished && stage.hasAttribute("data-finished")) folderPicker.trigger.click();
   }
 
   function renderBook(book) {
