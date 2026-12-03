@@ -1,4 +1,4 @@
-function mountPalIdentity(root, {tagOptions, defaultTropes, change, coverOf, editCover, signal}) {
+function mountPalIdentity(root, {tagOptions, change, coverOf, editCover, signal}) {
  root.classList.add('ep-pal-identity');
  const etoile = '<svg class="repere-etoile" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round" aria-hidden="true"><path d="m8 1 1.8 5.2L15 8l-5.2 1.8L8 15 6.2 9.8 1 8l5.2-1.8Z"/></svg>';
  root.innerHTML=`<div class="livre">
@@ -203,7 +203,6 @@ function mountPalIdentity(root, {tagOptions, defaultTropes, change, coverOf, edi
   btn.addEventListener('keydown',e=>{if(e.key==='ArrowDown'){e.preventDefault();if(listeOuverte!==k)ouvrirListe(k,true);else liste.querySelector('[aria-selected=true]')?.focus()}});
   liste.addEventListener('keydown',e=>{const items=[...liste.querySelectorAll('button')],pos=items.indexOf(e.target);if(pos<0)return;const idx={ArrowDown:Math.min(pos+1,items.length-1),ArrowUp:Math.max(0,pos-1),Home:0,End:items.length-1}[e.key];if(idx!==undefined){e.preventDefault();items[idx].focus()}});
  }
- const cleGenre=t=>t.trim().toLocaleLowerCase('fr').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/œ/g,'oe').replace(/[-’']/g,' ').replace(/\s+/g,' ');
  const palette=root.querySelector('.palette'),saisie=palette.querySelector('.saisie-genre');
  const titreVolet=palette.querySelector('h3');
  const fermerVolet=palette.querySelector('.ep-tag-sheet-close');
@@ -212,24 +211,14 @@ function mountPalIdentity(root, {tagOptions, defaultTropes, change, coverOf, edi
  const groupeSelection=palette.querySelector('[data-tags-selected]');
  const groupeResultats=palette.querySelector('[data-tags-results]');
  const rubriquesTags={
-  genre:{nom:'genre',titre:'Genre',champ:'genres',source:()=>tagOptions.genres},
-  subgenres:{nom:'sous-genre',titre:'Sous-genres',champ:'subgenres',source:()=>tagOptions.subgenres},
-  tropes:{nom:'trope',titre:'Tropes',champ:'tropes',source:()=>[...tagOptions.tropes,...defaultTropes,...["D’ennemis à amants", "Proximité forcée", "Amour interdit", "Slow burn", "Seconde chance", "Faux couple", "Âmes sœurs", "Famille choisie", "Rivaux", "Amis d’enfance", "Bal masqué", "Quête", "Double identité", "Garde du corps", "Pacte secret", "Mariage arrangé", "Un seul lit", "Amour secret", "Triangle amoureux", "Deuil", "Grincheux et solaire", "Coup de foudre", "Différence d’âge", "Mémoire perdue", "Héros malgré lui", "Alliance fragile", "Course contre la montre", "Retour au pays", "Lettre perdue", "Amis puis amants", "Voyage dans le temps", "Identité cachée", "Rédemption", "Échange de lettres", "Dernière chance", "Rivalité familiale"]]}
+  genre:{nom:'genre',titre:'Genre',champ:'genres'},
+  subgenres:{nom:'sous-genre',titre:'Sous-genres',champ:'subgenres'},
+  tropes:{nom:'trope',titre:'Tropes',champ:'tropes'}
  };
  let rubrique='genre';
- let catalogue=[];
  let resultats=[];
  const mesures=document.createElement('canvas').getContext('2d');
  const canon=s=>s.trim().replace(/\s+/g,' ');
- function uniques(items){
-  const vus=new Set();
-  return items.filter(n=>{
-   const k=cleGenre(n);
-   if(!k||vus.has(k))return false;
-   vus.add(k);
-   return true;
-  });
- }
  function selection(){return rubrique==='genre'?[donnees.genre].filter(Boolean):donnees[rubrique]}
  function effacerOuverture(){
   if(!palette.open)return;
@@ -253,7 +242,6 @@ function mountPalIdentity(root, {tagOptions, defaultTropes, change, coverOf, edi
   palette.dataset.rubrique=k;
   saisie.placeholder='Chercher ou écrire un '+cfg.nom+'…';
   saisie.setAttribute('aria-label',saisie.placeholder.slice(0,-1));
-  catalogue=uniques([...cfg.source(),...tagOptions.used(cfg.champ)]);
   rafraichir();
   boutons[k].setAttribute('aria-expanded','true');
   palette.showModal();
@@ -265,32 +253,39 @@ function mountPalIdentity(root, {tagOptions, defaultTropes, change, coverOf, edi
   groupe.querySelector('.ep-tag-sheet-chips').replaceChildren(...noms.map(nom=>{
    const b=bouton('','option-genre',()=>choisirValeur(nom,true));
    b.append(el('span','etiquette',nom));
-   b.setAttribute('aria-pressed',String(actifs.has(cleGenre(nom))));
+   b.setAttribute('aria-pressed',String(actifs.has(bookTagKey(nom))));
    return b;
   }));
  }
  function rafraichir(){
   const cfg=rubriquesTags[rubrique];
-  const terme=cleGenre(saisie.value);
+  const terme=bookTagKey(saisie.value);
   const choisis=selection();
-  const actifs=new Set(choisis.map(cleGenre));
-  const recents=tagOptions.recent(cfg.champ);
-  const options=uniques([...recents,...choisis,...catalogue]);
-  resultats=terme?options.filter(n=>cleGenre(n).includes(terme))
-   .sort((a,b)=>Number(cleGenre(b).startsWith(terme))-Number(cleGenre(a).startsWith(terme))):recents;
-  const codesRecents=new Set(recents.map(cleGenre));
-  afficherPastilles(groupeSelection,terme?[]:choisis.filter(n=>!codesRecents.has(cleGenre(n))),actifs);
-  groupeResultats.querySelector('p').textContent=terme?'Résultats':'Tes plus utilisés';
+  const actifs=new Set(choisis.map(bookTagKey));
+  const suggestions=tagOptions.suggestions(cfg.champ,donnees.genre);
+  resultats=terme
+   ? uniqueBookTags([...suggestions,...choisis,...tagOptions.used(cfg.champ)])
+    .filter(n=>bookTagKey(n).includes(terme))
+    .sort((a,b)=>Number(bookTagKey(b).startsWith(terme))-Number(bookTagKey(a).startsWith(terme)))
+   : suggestions;
+  const codesSuggestions=new Set(suggestions.map(bookTagKey));
+  afficherPastilles(groupeSelection,terme?[]:choisis.filter(n=>!codesSuggestions.has(bookTagKey(n))),actifs);
+  const sansGenre=!terme && rubrique!=='genre' && !donnees.genre;
+  const titre=groupeResultats.querySelector('p');
+  if(terme) titre.textContent='Résultats';
+  else if(rubrique==='genre') titre.textContent='Dans tes livres lus';
+  else titre.textContent=sansGenre?'Choisis le genre du livre pour voir tes suggestions.':'Parmi tes livres lus · '+donnees.genre;
   afficherPastilles(groupeResultats,resultats,actifs);
-  creer.hidden=!terme||options.some(n=>cleGenre(n)===terme);
+  if(sansGenre) groupeResultats.hidden=false;
+  creer.hidden=!terme||resultats.some(n=>bookTagKey(n)===terme);
   creer.textContent='+ Ajouter « '+canon(saisie.value)+' »';
   annonce.textContent=terme&&!resultats.length?'Aucun terme correspondant.':'';
  }
  function choisirValeur(texte,basculer){
   const propre=canon(texte);
   if(!propre)return;
-  const cle=cleGenre(propre);
-  const nom=resultats.find(n=>cleGenre(n)===cle)||propre;
+  const cle=bookTagKey(propre);
+  const nom=resultats.find(n=>bookTagKey(n)===cle)||propre;
   if(rubrique==='genre'){
    change(book,'genres',[nom]);
    donnees.genre=nom;
@@ -300,14 +295,14 @@ function mountPalIdentity(root, {tagOptions, defaultTropes, change, coverOf, edi
    return;
   }
   const valeurs=donnees[rubrique];
-  const pos=valeurs.findIndex(n=>cleGenre(n)===cle);
+  const pos=valeurs.findIndex(n=>bookTagKey(n)===cle);
   if(pos>=0&&basculer)valeurs.splice(pos,1);
   else if(pos<0)valeurs.push(nom);
   change(book,rubrique,[...valeurs]);
   afficher(rubrique);
   if(basculer&&!saisie.value.trim()){
    rafraichir();
-   const suivant=[...palette.querySelectorAll('.option-genre')].find(b=>cleGenre(b.textContent)===cle);
+   const suivant=[...palette.querySelectorAll('.option-genre')].find(b=>bookTagKey(b.textContent)===cle);
    (suivant||titreVolet).focus({preventScroll:true});
   }else{
    saisie.value='';
@@ -357,8 +352,8 @@ function mountPalIdentity(root, {tagOptions, defaultTropes, change, coverOf, edi
   if(e.isComposing)return;
   if(e.key==='Enter'){
    e.preventDefault();
-   const terme=cleGenre(saisie.value);
-   const existant=resultats.find(n=>cleGenre(n)===terme);
+   const terme=bookTagKey(saisie.value);
+   const existant=resultats.find(n=>bookTagKey(n)===terme);
    if(existant||!creer.hidden)choisirValeur(existant||saisie.value,false);
   }
   if(e.key==='ArrowDown'){

@@ -872,9 +872,9 @@ async function activateLibrary(root) {
   }
   const bookTagOptions = {
     genres: options.genre, subgenres: options.subgenre, get tropes() { return options.trope; },
-    recent: field=>{ const ranked = rankedTags(field); return ranked.length ? ranked.slice(0, TAG_RECENT_LIMIT) : recentTags[field]; },
     ranked: rankedTags,
-    used: field=>unique(books.flatMap(book=>book[field] ?? [])),
+    suggestions: (field, genre) => suggestBookTags(books, field, genre),
+    used: field => uniqueBookTags(books.flatMap(book => book[field] ?? [])),
     // Ses propres notes sur d'autres livres : l'analyse s'en sert pour noter comme elle (noirceur, piment, humeurs).
     examples: ()=>{
       const rated = books.filter(book=>Number.isInteger(book.promesse?.noirceur) && book.title && (book.promesse?.humeur?.length || 0) > 0)

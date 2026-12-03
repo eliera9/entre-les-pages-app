@@ -641,7 +641,7 @@ function mountAddBook(stage, {initialBook, engine, veille, folderOptions, initia
   palTitle.textContent='AJOUTER DANS MA PAL';
   actions.before(palTitle);
   const palIdentity=mountPalIdentity(palHost,{
-    tagOptions:bookTagOptions,defaultTropes:tropeNames,signal,
+    tagOptions:bookTagOptions,signal,
     coverOf:book=>drawBook(book,true).querySelector('.ep-cover'),
     editCover:startEditing,
     change(book,name,value){

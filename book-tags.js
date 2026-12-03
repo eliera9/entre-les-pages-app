@@ -1,8 +1,51 @@
+const bookTagSuggestionLimits = {genres: 3, subgenres: 4, tropes: 5};
+
+function bookTagKey(value) {
+  return typeof value === 'string'
+    ? value.toLocaleLowerCase('fr').normalize('NFD').replace(/\p{M}/gu, '')
+      .replace(/œ/g, 'oe').replace(/[-’']/g, ' ').replace(/\s+/g, ' ').trim()
+    : '';
+}
+
+function uniqueBookTags(values) {
+  const seen = new Set();
+  return values.filter(value => {
+    const key = bookTagKey(value);
+    if (!key || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+function suggestBookTags(books, field, genre) {
+  const withinGenre = field !== 'genres';
+  const genreKey = bookTagKey(genre);
+  if (withinGenre && !genreKey) return [];
+
+  const counts = new Map();
+  for (const book of books) {
+    if (book.status !== 'Terminé' && book.status !== 'Lu') continue;
+    if (withinGenre && bookTagKey(book.genres?.[0]) !== genreKey) continue;
+
+    const values = Array.isArray(book[field]) ? book[field] : [];
+    for (const value of uniqueBookTags(withinGenre ? values : values.slice(0, 1))) {
+      const key = bookTagKey(value);
+      const entry = counts.get(key);
+      if (entry) entry.count++;
+      else counts.set(key, {label: value.trim(), count: 1});
+    }
+  }
+  return [...counts.values()]
+    .filter(entry => entry.count >= 2)
+    .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label, 'fr'))
+    .slice(0, bookTagSuggestionLimits[field])
+    .map(entry => entry.label);
+}
+
 // The same tabbed picker edits the classification before and after a book is added.
 function mountBookTags(container, options, refreshIcons) {
-  const key = value => value.normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase('fr').replaceAll('œ', 'oe').trim();
   const names = {genres: 'Genres', subgenres: 'Sous-genres', tropes: 'Tropes'};
-  const placeholders = {genres: 'Rechercher un genre', subgenres: 'Rechercher un sous-genre', tropes: 'Rechercher ou saisir un trope'};
+  const placeholders = {genres: 'Chercher ou écrire un genre', subgenres: 'Chercher ou écrire un sous-genre', tropes: 'Chercher ou écrire un trope'};
   const element = (tag, className, text) => {
     const node = document.createElement(tag);
     node.className = className;
@@ -33,10 +76,11 @@ function mountBookTags(container, options, refreshIcons) {
   let active = 'genres';
   let values;
   let matches;
+  let newTag;
 
   function select(value, remove) {
     changed.add(active);
-    if (remove) values[active] = values[active].filter(item => key(item) !== key(value));
+    if (remove) values[active] = values[active].filter(item => bookTagKey(item) !== bookTagKey(value));
     else {
       values[active].push(value);
       input.value = '';
@@ -46,8 +90,8 @@ function mountBookTags(container, options, refreshIcons) {
     input.focus({preventScroll: true});
   }
 
-  function chip(value, remove) {
-    const button = element('button', 'ep-tag cursor-interaction', value);
+  function chip(value, remove, create = false) {
+    const button = element('button', 'ep-tag cursor-interaction', create ? '+ Ajouter « ' + value + ' »' : value);
     button.type = 'button';
     button.setAttribute('aria-label', (remove ? 'Retirer ' : 'Ajouter ') + value);
     if (remove) {
@@ -60,18 +104,26 @@ function mountBookTags(container, options, refreshIcons) {
   }
 
   function render() {
-    const term = key(input.value);
+    const term = bookTagKey(input.value);
     const selected = values[active];
-    const chosen = new Set(selected.map(key));
+    const chosen = new Set(selected.map(bookTagKey));
     picked.hidden = !selected.length;
     picked.replaceChildren(...selected.map(value => chip(value, true)));
-    matches = term ? options[active].filter(value => !chosen.has(key(value)) && key(value).includes(term))
-      .sort((a, b) => Number(key(b).startsWith(term)) - Number(key(a).startsWith(term))) : [];
-    if (active === 'tropes' && term && !chosen.has(term) && !matches.some(item => key(item) === term))
-      matches = [input.value.trim().slice(0,120), ...matches];
-    suggestions.hidden = !term;
-    suggestions.replaceChildren(...(matches.length ? matches.slice(0, 8).map(value => chip(value, false))
-      : term ? [element('p', '', 'Aucune suggestion.')] : []));
+
+    const candidates = term ? options.used(active) : options.suggestions(active, values.genres[0]);
+    matches = candidates.filter(value => !chosen.has(bookTagKey(value)) && bookTagKey(value).includes(term));
+    if (term) matches.sort((a, b) => Number(bookTagKey(b).startsWith(term)) - Number(bookTagKey(a).startsWith(term)));
+    newTag = term && !chosen.has(term) && !matches.some(value => bookTagKey(value) === term)
+      ? input.value.trim().slice(0, 120)
+      : '';
+    suggestions.replaceChildren(...matches.slice(0, 8).map(value => chip(value, false)));
+    if (newTag) suggestions.append(chip(newTag, false, true));
+    if (!term && active !== 'genres' && !values.genres.length) {
+      suggestions.append(element('p', '', 'Choisis le genre du livre pour voir tes suggestions.'));
+    } else if (term && !suggestions.childElementCount) {
+      suggestions.append(element('p', '', 'Aucune suggestion.'));
+    }
+    suggestions.hidden = !suggestions.childElementCount;
   }
 
   function chooseTab(name) {
@@ -113,7 +165,8 @@ function mountBookTags(container, options, refreshIcons) {
   input.addEventListener('keydown', event => {
     if (event.key === 'Enter') {
       event.preventDefault();
-      const choice = matches.find(value => key(value) === key(input.value)) || (matches.length === 1 ? matches[0] : '');
+      const term = bookTagKey(input.value);
+      const choice = matches.find(value => bookTagKey(value) === term) || newTag;
       if (choice) select(choice, false);
     } else if (event.key === 'Escape' && input.value) {
       event.preventDefault();
@@ -125,9 +178,7 @@ function mountBookTags(container, options, refreshIcons) {
   function set(book) {
     values = Object.fromEntries(Object.keys(names).map(name => {
       const initial = Array.isArray(book[name]) ? book[name] : String(book[name] ?? '').split(';');
-      const unique = new Map(initial.filter(value => typeof value === 'string' && value.trim())
-        .map(value => [key(value), value.trim()]));
-      return [name, [...unique.values()]];
+      return [name, uniqueBookTags(initial).map(value => value.trim())];
     }));
     changed.clear();
     live.textContent = '';
