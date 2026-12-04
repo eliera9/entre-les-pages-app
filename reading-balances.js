@@ -1,13 +1,20 @@
 /* Reading balances use the library's stored completion dates and history. */
-function mountReadingBalances(host, {books, goal, onBook, cover, now = new Date()}) {
+function mountReadingBalances(host, {books, goal, saveGoal, onBook, onSaga, saveSagaTotal, cover, discoveries = () => [], now = new Date()}) {
+  const goalValue = () => Number(typeof goal === 'function' ? goal() : goal);
+  let editingGoal = false;
   const monthNames = Array.from({length: 12}, (_, i) =>
     new Intl.DateTimeFormat('fr', {month: 'long'}).format(new Date(2020, i, 1)));
   const formatDate = new Intl.DateTimeFormat('fr', {day: 'numeric', month: 'short'});
   const yearNow = now.getFullYear();
-  let year = yearNow, month = now.getMonth(), view = 'year', selectedGenre = null;
+  let year = yearNow, month = now.getMonth(), view = 'year', selectedGenre = null, genreField = 'genres', genreShown = 5;
+  const shortMonths = ['janv','févr','mars','avr','mai','juin','juil','août','sept','oct','nov','déc'];
+  // Onglets Mois / Année au même format que ceux de Ma bibliothèque, sur toute la largeur.
+  const tabsBar = document.createElement('nav');
+  tabsBar.className = 'library-scope-tabs rb-scope-tabs';
+  tabsBar.setAttribute('aria-label', 'Période du bilan');
   const container = document.createElement('section');
   container.className = 'reading-balances';
-  host.append(container);
+  host.append(tabsBar, container);
   function node(parent, tag, className = '', value = '') {
     const child = document.createElement(tag);
     child.className = className;
@@ -21,24 +28,48 @@ function mountReadingBalances(host, {books, goal, onBook, cover, now = new Date(
     control.addEventListener('click', takeAction);
     return control;
   }
+  // Une date peut être complète (jour), partielle (mois seul) ou réduite à l'année.
   function date(parts, fallback) {
-    if (parts?.year && parts.month && parts.day) {
-      const value = new Date(+parts.year, +parts.month - 1, +parts.day);
-      if (value.getMonth() === +parts.month - 1 && value.getDate() === +parts.day) return value;
+    const year = +parts?.year, month = +parts?.month, day = +parts?.day;
+    if (year && month >= 1 && month <= 12) {
+      if (day) {
+        const value = new Date(year, month - 1, day);
+        if (value.getMonth() === month - 1 && value.getDate() === day) return {value, precision: 'day'};
+      }
+      return {value: new Date(year, month, 0), precision: 'month'};
     }
-    const value = new Date(Number(fallback));
-    return fallback && !Number.isNaN(+value) ? value : null;
+    const value = fallback ? new Date(Number(fallback)) : null;
+    if (value && !Number.isNaN(+value)) return {value, precision: 'day'};
+    if (year) return {value: new Date(year, 11, 31), precision: 'year'};
+    return null;
   }
   function entries(book) {
-    const current = book.status === 'Terminé' && !book.finishDateUnknown ? [book] : [];
-    return [...(book.readingHistory || []), ...current].flatMap(record => {
-      const end = date(record.readingEnd, record.finishedAt || (record === book && book.updatedAt));
-      return end ? [{book, end, start: date(record.readingStart), rating: record.rating,
-        favorite: record.coupDeCoeur ?? book.coupDeCoeur}] : [];
+    const current = book.status === 'Terminé' ? [book] : [];
+    const seen = new Set();
+    return [...current, ...(book.readingHistory || [])].flatMap(record => {
+      // Livre terminé sans aucune date : il compte dans l'année de sa fiche, mais dans aucun mois.
+      const undated = record === book && !record.readingEnd?.year && !record.finishedAt;
+      const end = undated ? (book.updatedAt ? {value: new Date(new Date(Number(book.updatedAt)).getFullYear(), 11, 31), precision: 'year'} : null)
+        : date(record.readingEnd, record.finishedAt);
+      if (!end) return [];
+      // Une même lecture enregistrée deux fois (même fin) ne compte qu'une fois.
+      const id = end.precision + ':' + end.value.toDateString();
+      if (seen.has(id)) return [];
+      seen.add(id);
+      return [{book, end: end.value, precision: end.precision, start: date(record.readingStart)?.value || null,
+        startPrecision: date(record.readingStart)?.precision || '', rating: record === book ? book.rating : record.rating,
+        favorite: record.coupDeCoeur ?? book.coupDeCoeur}];
     });
   }
   const all = books.flatMap(entries).sort((a, b) => b.end - a.end);
+  const inMonth = (entry, m) => entry.precision !== 'year' && entry.end.getMonth() === m;
   const years = [...new Set([yearNow, ...all.map(entry => entry.end.getFullYear())])].sort((a,b) => b-a);
+  // L'onglet Mois s'ouvre sur le dernier mois où un livre a été terminé.
+  function lastMonth() {
+    const dated = all.filter(entry => entry.end.getFullYear() === year && entry.precision !== 'year' && entry.end <= now);
+    return dated.length ? dated[0].end.getMonth() : (year === yearNow ? now.getMonth() : 11);
+  }
+  month = lastMonth();
   const count = (n, name, plural = name + 's') => `${n} ${n === 1 ? name : plural}`;
   function uniqueBooks(list) {
     return [...new Map(list.map(item => [item.book.id, item.book])).values()];
@@ -61,19 +92,19 @@ function mountReadingBalances(host, {books, goal, onBook, cover, now = new Date(
   }
   function chronology(parent, list) {
     if (!list.length) node(parent,'p','rb-empty','Aucun livre terminé pour cette période.');
-    for (let m=11; m>=0; m--) {
-      const group = list.filter(entry => entry.end.getMonth() === m);
+    for (let m=11; m>=-1; m--) {
+      const group = m < 0 ? list.filter(entry => entry.precision === 'year') : list.filter(entry => inMonth(entry, m));
       if (!group.length) continue;
       const section = node(parent,'section','rb-month');
       const heading = node(section,'header','rb-month-heading');
-      node(heading,'h3','',monthNames[m]);
+      node(heading,'h3','',m < 0 ? 'Mois inconnu' : monthNames[m]);
       node(heading,'span','',count(group.length,'livre'));
       const timeline = node(section,'ul','rb-timeline');
       for (const item of group) {
         const {book,start,end,rating,favorite} = item;
         const row = node(timeline,'li','rb-row');
-        const endLabel = formatDate.format(end);
-        const dateLabel = start && +start !== +end ?
+        const endLabel = item.precision === 'day' ? formatDate.format(end) : item.precision === 'month' ? shortMonths[end.getMonth()] + '.' : '—';
+        const dateLabel = item.precision === 'day' && item.startPrecision === 'day' && start && +start !== +end ?
           (start.getMonth() === end.getMonth() && start.getFullYear() === end.getFullYear() ?
             `${start.getDate()}–${endLabel}` : `${formatDate.format(start)}–${endLabel}`) : endLabel;
         node(row,'span','rb-date',dateLabel);
@@ -92,7 +123,7 @@ function mountReadingBalances(host, {books, goal, onBook, cover, now = new Date(
         stars.setAttribute('aria-label',score ? `${score} sur 5` : 'Sans note');
         for (let value=1; value<=5; value++) {
           const star = node(stars,'span','',score >= value ? '★' : '☆');
-          if (score > value-1 && score < value) star.className = 'rb-half-star';
+          if (score > value-1 && score < value) { star.className = 'rb-half-star'; star.textContent = '★'; }
           star.setAttribute('aria-hidden','true');
         }
         const heart = node(marks,'span',`rb-heart${favorite ? ' rb-favorite' : ''}`,favorite ? '♥' : '♡');
@@ -101,132 +132,373 @@ function mountReadingBalances(host, {books, goal, onBook, cover, now = new Date(
       }
     }
   }
+  const tabIcons = {
+    month: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4m6-4v4M8 14h2m3 0h2m-7 3h2"/></svg>',
+    year: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 20V10m5 10V6m5 14v-7m5 7V4M3 20h18"/></svg>',
+  };
+  function renderTabs(annual) {
+    tabsBar.hidden = view === 'books';
+    tabsBar.replaceChildren();
+    if (view === 'books') return;
+    for (const [mode, label, total] of [['month', 'Mois', annual.filter(entry => inMonth(entry, month)).length],
+      ['year', 'Année', uniqueBooks(annual).length]]) {
+      const tab = button(tabsBar, '', () => go(mode));
+      tab.setAttribute('aria-pressed', String(view === mode));
+      const art = node(tab, 'span');
+      art.innerHTML = tabIcons[mode];
+      const copy = node(tab, 'span', 'library-tab-copy');
+      node(copy, 'span', '', label);
+      node(copy, 'span', 'library-tab-total', String(total));
+    }
+  }
+  // Menu déroulant aux couleurs de l'app (pas la liste du système) : bouton, liste sous le bouton, choix surligné.
+  let closeOpenPicker = null;
+  function picker(parent, label, choices, current, choose) {
+    const wrap = node(parent, 'span', 'rb-picker');
+    const trigger = button(wrap, choices.find(([value]) => value === current)?.[1] ?? '', () => (list.hidden ? open() : close(true)), 'rb-picker-trigger');
+    trigger.setAttribute('aria-haspopup', 'listbox');
+    trigger.setAttribute('aria-expanded', 'false');
+    trigger.setAttribute('aria-label', `${label} : ${trigger.textContent}`);
+    trigger.dataset.picker = label;
+    const list = node(wrap, 'div', 'rb-picker-list');
+    list.setAttribute('role', 'listbox');
+    list.setAttribute('aria-label', label);
+    list.hidden = true;
+    for (const [value, text] of choices) {
+      const option = button(list, text, () => {
+        close(false);
+        if (value === current) { trigger.focus({preventScroll: true}); return; }
+        choose(value);
+        render();
+        container.querySelector(`[data-picker="${label}"]`)?.focus({preventScroll: true});
+      }, 'rb-picker-option');
+      option.setAttribute('role', 'option');
+      option.setAttribute('aria-selected', String(value === current));
+    }
+    const outside = event => { if (!wrap.contains(event.target)) close(false); };
+    function open() {
+      closeOpenPicker?.();
+      list.hidden = false;
+      trigger.setAttribute('aria-expanded', 'true');
+      closeOpenPicker = () => close(false);
+      document.addEventListener('pointerdown', outside, true);
+      const selected = list.querySelector('[aria-selected="true"]');
+      if (selected) list.scrollTop = selected.offsetTop - list.clientHeight / 2 + selected.offsetHeight / 2;
+      (selected || list.firstElementChild)?.focus({preventScroll: true});
+    }
+    function close(returnFocus) {
+      if (list.hidden) return;
+      list.hidden = true;
+      trigger.setAttribute('aria-expanded', 'false');
+      document.removeEventListener('pointerdown', outside, true);
+      if (closeOpenPicker) closeOpenPicker = null;
+      if (returnFocus) trigger.focus({preventScroll: true});
+    }
+    wrap.addEventListener('keydown', event => {
+      if (event.key === 'Escape' && !list.hidden) { event.preventDefault(); close(true); return; }
+      if (event.key === 'ArrowDown' && event.target === trigger && list.hidden) { event.preventDefault(); open(); return; }
+      const items = [...list.children], index = items.indexOf(event.target);
+      if (index < 0) return;
+      const next = {ArrowDown: Math.min(index + 1, items.length - 1), ArrowUp: Math.max(0, index - 1), Home: 0, End: items.length - 1}[event.key];
+      if (next !== undefined) { event.preventDefault(); items[next].focus(); }
+    });
+    return wrap;
+  }
+  // Carte objectif : cercle complet (partie lue en couleur), objectif de l'année en cours modifiable sur place.
+  const svgNS = 'http://www.w3.org/2000/svg';
+  function ring(parent, total, target, label) {
+    const box = node(parent, 'span', 'rb-ring');
+    const svg = document.createElementNS(svgNS, 'svg');
+    svg.setAttribute('viewBox', '0 0 36 36');
+    svg.setAttribute('aria-hidden', 'true');
+    for (const [cls, dash] of [['rb-ring-track', null], ['rb-ring-value', Math.min(100, total / Math.max(1, target) * 100)]]) {
+      const circle = document.createElementNS(svgNS, 'circle');
+      for (const [k, v] of Object.entries({cx: 18, cy: 18, r: 16, class: cls})) circle.setAttribute(k, v);
+      if (dash !== null) {
+        circle.setAttribute('pathLength', '100');
+        circle.setAttribute('stroke-dasharray', `${dash} 100`);
+        circle.setAttribute('transform', 'rotate(-90 18 18)');
+        if (dash <= 0) circle.setAttribute('visibility', 'hidden');
+      }
+      svg.append(circle);
+    }
+    box.append(svg);
+    const value = node(box, 'span', 'rb-ring-value-text');
+    node(value, 'strong', '', String(total));
+    node(value, 'small', '', label);
+    return box;
+  }
+  function objectiveCard(total) {
+    const current = year === yearNow;
+    const target = goalValue();
+    const withGoal = current && target > 0;
+    const objective = node(container, 'section', 'rb-objective');
+    if (withGoal && editingGoal && saveGoal) return goalEditor(objective, target);
+    ring(objective, total, withGoal ? target : Math.max(1, total), withGoal ? `sur ${target}` : (total === 1 ? 'livre' : 'livres'));
+    const summary = node(objective, 'div', 'rb-objective-copy');
+    node(summary, 'p', 'rb-kicker', withGoal ? `Objectif ${year}` : String(year));
+    if (!withGoal) {
+      node(summary, 'h3', '', count(total, 'livre terminé', 'livres terminés'));
+      return;
+    }
+    const remaining = target - total;
+    node(summary, 'h3', '', remaining > 0 ? `Encore ${count(remaining, 'livre')}` : 'Objectif atteint');
+    node(summary, 'p', '', remaining > 0 ? 'pour atteindre ton objectif'
+      : remaining < 0 ? `${count(-remaining, 'livre')} de plus que prévu` : `${count(target, 'livre')} sur ${target}`);
+    if (saveGoal) {
+      const edit = button(objective, '', () => { editingGoal = true; render(); container.querySelector('.rb-goal-input')?.focus(); }, 'rb-goal-edit');
+      edit.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9a2.1 2.1 0 0 0-4-4L4 16v4"/><path d="M13.5 6.5l4 4"/></svg>';
+      edit.setAttribute('aria-label', `Modifier l'objectif ${year}`);
+    }
+  }
+  function goalEditor(objective, target) {
+    objective.classList.add('rb-objective-editing');
+    const form = node(objective, 'form', 'rb-goal-form');
+    node(form, 'p', 'rb-kicker', `Objectif ${year}`);
+    const row = node(form, 'div', 'rb-goal-stepper');
+    const input = document.createElement('input');
+    Object.assign(input, {type: 'number', min: '1', step: '1', required: true, value: String(target), className: 'rb-goal-input', inputMode: 'numeric'});
+    input.setAttribute('aria-label', `Nombre de livres pour ${year}`);
+    const step = delta => { const value = Math.max(1, (Number(input.value) || target) + delta); input.value = String(value); };
+    const minus = button(row, '−', () => step(-1), 'rb-goal-step');
+    minus.setAttribute('aria-label', 'Un livre de moins');
+    const field = node(row, 'label', 'rb-goal-field');
+    field.append(input);
+    node(field, 'span', '', 'livres');
+    const plus = button(row, '+', () => step(1), 'rb-goal-step');
+    plus.setAttribute('aria-label', 'Un livre de plus');
+    const actions = node(form, 'div', 'rb-goal-actions');
+    const status = node(form, 'p', 'rb-goal-status');
+    status.setAttribute('role', 'status');
+    button(actions, 'Annuler', () => { editingGoal = false; render(); container.querySelector('.rb-goal-edit')?.focus({preventScroll: true}); }, 'rb-goal-cancel');
+    const submit = button(actions, 'Enregistrer', () => {}, 'rb-goal-save');
+    submit.type = 'submit';
+    form.addEventListener('submit', async event => {
+      event.preventDefault();
+      const value = Number(input.value);
+      if (!Number.isSafeInteger(value) || value < 1) { status.textContent = 'Indique un nombre de livres.'; input.focus(); return; }
+      submit.disabled = true;
+      status.textContent = '';
+      try {
+        await saveGoal(value);
+        editingGoal = false;
+        render();
+        container.querySelector('.rb-goal-edit')?.focus({preventScroll: true});
+      } catch {
+        submit.disabled = false;
+        status.textContent = 'Impossible d’enregistrer l’objectif. Réessaie.';
+      }
+    });
+  }
   function render() {
+    closeOpenPicker?.();
     container.replaceChildren();
     const annual = all.filter(item => item.end.getFullYear() === year);
     const total = uniqueBooks(annual).length;
-    const header = node(container,'header','rb-header');
+    renderTabs(annual);
+    const header = node(container,'header',view === 'books' ? 'rb-header' : 'rb-header rb-header-hidden');
     if (view === 'books') button(header,'‹',() => go('year'),'rb-return').setAttribute('aria-label','Revenir au bilan annuel');
     const title = node(header,'h2','',view === 'books' ? 'Bilans des livres' : 'Bilans de lecture');
     title.tabIndex = -1;
     if (view === 'books') {
       node(header,'strong','rb-year-display',String(year));
-      node(header,'p','rb-caption',count(annual.length,'livre terminé','livres terminés'));
+      const rereads = annual.length - total;
+      node(header,'p','rb-caption',count(total,'livre terminé','livres terminés') + (rereads > 0 ? ` · ${count(rereads,'relecture')}` : ''));
       chronology(container,annual);
       return;
     }
-    const tabs = node(container,'div','rb-tabs');
-    for (const [mode, label] of [['month','Mois'],['year','Année']]) {
-      button(tabs,label,() => go(mode)).setAttribute('aria-pressed',String(view === mode));
-    }
     const period = node(container,'div','rb-period');
+    if (view === 'month') picker(period, 'Mois', monthNames.map((name, index) => [index, name]), month, value => {month = value;});
+    picker(period, 'Année', years.map(value => [value, `Année ${value}`]), year, value => {year = value; selectedGenre = null; month = lastMonth();});
     if (view === 'month') {
-      const select = node(period,'select');
-      select.setAttribute('aria-label','Mois');
-      monthNames.forEach((name,index) => {const option=node(select,'option','',name);option.value=index;});
-      select.value=month;
-      select.addEventListener('change',() => {month=+select.value;render();container.querySelector('[aria-label="Mois"]')?.focus();});
-    }
-    const yearSelect = node(period,'select');
-    yearSelect.setAttribute('aria-label','Année');
-    years.forEach(value => {const option=node(yearSelect,'option','',`Année ${value}`);option.value=value;});
-    yearSelect.value=year;
-    yearSelect.addEventListener('change',() => {year=+yearSelect.value;selectedGenre=null;render();container.querySelector('[aria-label="Année"]')?.focus();});
-    if (view === 'month') {
-      chronology(container,annual.filter(entry => entry.end.getMonth() === month));
+      chronology(container,annual.filter(entry => inMonth(entry, month)));
       return;
     }
-    const target = Math.max(1,Number(goal) || 1);
-    const objective = node(container,'section','rb-objective');
-    const ring = node(objective,'span','rb-ring');
-    ring.style.setProperty('--completion',`${Math.min(100,total/target*100)}%`);
-    node(ring,'strong','',String(total));
-    node(ring,'small','',`sur ${target}`);
-    const summary=node(objective,'div');
-    node(summary,'h3','','Livres terminés');
-    const remaining = target-total;
-    node(summary,'p','',remaining > 0 ? `Encore ${count(remaining,'livre')} pour atteindre mon objectif` : 'Objectif atteint !');
-    const months=monthNames.map((_,i) => annual.filter(entry => entry.end.getMonth()===i).length);
+    objectiveCard(total);
+    // Une relecture compte dans le mois où elle a eu lieu ; un livre sans mois n'a pas de barre mais il est signalé.
+    const months=monthNames.map((_,i) => annual.filter(entry => inMonth(entry, i)).length);
     const peak=Math.max(0,...months);
+    const peaks=months.flatMap((value,i) => value===peak && peak ? [i] : []);
     const chart=node(container,'section','rb-chart');
     const chartHeader=node(chart,'header','rb-section-head');
     node(chartHeader,'h3','','Livres terminés par mois');
-    if (peak) node(chartHeader,'span','rb-series',`Record · ${monthNames[months.indexOf(peak)]} · ${peak}`);
+    if (peak) node(chartHeader,'span','rb-series',`Record · ${peaks.length > 2 ? count(peaks.length,'mois') : peaks.map(i=>monthNames[i]).join(' et ')} · ${peak}`);
     const bars=node(chart,'div','rb-bars');
+    const current = year === yearNow ? now.getMonth() : -1;
     monthNames.forEach((name,i) => {
-      const control=button(bars,'',() => {month=i;go('month');},months[i]===peak && peak ? 'rb-peak' : '');
-      control.setAttribute('aria-label',`${name} : ${count(months[i],'livre terminé','livres terminés')}`);
+      const future = year > yearNow || (year === yearNow && i > now.getMonth());
+      const value = months[i];
+      const classes = ['rb-month-col', value && value===peak ? 'rb-peak' : '', future ? 'rb-future' : '', i===current ? 'rb-current' : ''].filter(Boolean).join(' ');
+      // Seuls les mois avec des livres s'ouvrent : un mois vide ou à venir n'est pas un bouton.
+      const control = value ? button(bars,'',() => {month=i;go('month');},classes) : node(bars,'div',classes);
+      control.setAttribute('aria-label',`${name} : ${future && !value ? 'à venir' : count(value,'livre terminé','livres terminés')}`);
+      if (!value) control.setAttribute('role','img');
       const field=node(control,'span','rb-bar-field');
-      const bar=node(field,'span','rb-bar');
-      bar.style.setProperty('--height',`${Math.max(3,months[i]/(peak || 1)*75)}%`);
-      node(bar,'span','',String(months[i]));
-      node(control,'span','',name.slice(0,name==='juin'||name==='juillet'?4:3)+'.');
+      if (value) {
+        const bar=node(field,'span','rb-bar');
+        bar.style.setProperty('--height',`${value/peak*100}%`);
+        node(bar,'span','rb-bar-count',String(value));
+      } else node(field,'span','rb-bar-empty');
+      node(control,'span','rb-month-label',['jan','fév','mar','avr','mai','jun','jul','aoû','sep','oct','nov','déc'][i]);
     });
-    const recap=node(container,'div','rb-recap');
-    const hearts=node(recap,'section');
+    const rereadCount = annual.length - total;
+    const undatedCount = annual.filter(entry => entry.precision === 'year').length;
+    const notes = [rereadCount > 0 ? `dont ${count(rereadCount,'relecture')}` : '',
+      undatedCount > 0 ? count(undatedCount,'livre sans mois','livres sans mois') : ''].filter(Boolean);
+    if (notes.length) node(chart,'p','rb-chart-note',notes.join(' · '));
+    // Coups de cœur et sagas : deux cartes, chacune cachée quand elle est vide.
     const favorites=uniqueBooks(annual.filter(item=>item.favorite));
-    node(hearts,'h3','',count(favorites.length,'coup de cœur','coups de cœur'));
-    if (favorites.length) covers(hearts,favorites);
-    const sagas=node(recap,'section');
+    // Saga lue jusqu'au bout cette année : tous les tomes connus (bibliothèque + veille) sont lus et le dernier l'a été cette année.
+    // « terminée » si le nombre total de tomes est connu, sinon « à jour » (la série continue peut-être).
+    const sagaKey = value => String(value || '').normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase('fr').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+    const number = value => Number(String(value ?? '').replace(',', '.'));
     const series = new Map();
     books.filter(book=>book.saga).forEach(book=>{
-      const key=book.saga.trim().toLocaleLowerCase('fr');
+      const key=sagaKey(book.saga);
       if(!series.has(key)) series.set(key,[]);
       series.get(key).push(book);
     });
-    const completed=[...series.values()].filter(group=>{
-      const target=Math.max(0,...group.map(book=>Number(book.seriesTotal)||0));
-      if (!Number.isInteger(target) || target < 1 || target > group.length) return false;
-      const completionYears=new Map();
-      for (const book of group) {
-        const volume=Number(String(book.volume).replace(',','.'));
-        const first=all.findLast(item=>item.book===book);
-        if(first && Number.isInteger(volume) && volume>=1 && volume<=target) {
-          completionYears.set(volume,Math.min(first.end.getFullYear(),completionYears.get(volume)??Infinity));
+    let found = [];
+    try { found = discoveries() || []; } catch { found = []; }
+    const sagaList=[...series.entries()].flatMap(([key, group])=>{
+      const known=new Set();
+      for (const book of group) { const n=number(book.volume); if (Number.isInteger(n) && n>=1) known.add(n); }
+      for (const item of found) { const n=number(item.volume); if (item.saga && sagaKey(item.saga)===key && Number.isInteger(n) && n>=1) known.add(n); }
+      const declared=Math.max(0,...group.map(book=>Number(book.seriesTotal)||0));
+      const total=Math.max(0,...known,declared);
+      if (total < 2) return [];
+      let lastYear=0;
+      const volumes=[];
+      for (let n=1; n<=total; n++) {
+        const readings=all.filter(item=>item.book.saga && sagaKey(item.book.saga)===key && number(item.book.volume)===n);
+        if (!readings.length) return [];
+        lastYear=Math.max(lastYear, Math.min(...readings.map(item=>item.end.getFullYear())));
+        volumes.push(readings[0].book);
+      }
+      const sagaBooks=books.filter(book=>book.saga && sagaKey(book.saga)===key);
+      return lastYear===year ? [{name: group[0].saga, volumes, sagaBooks, total, finished: declared > 0 && declared === total}] : [];
+    });
+    if (favorites.length || sagaList.length) {
+      const recap=node(container,'div',favorites.length && sagaList.length ? 'rb-recap' : 'rb-recap rb-recap-single');
+      if (favorites.length) {
+        const hearts=node(recap,'section','rb-recap-card');
+        node(hearts,'h3','',count(favorites.length,'coup de cœur','coups de cœur'));
+        const grid=node(hearts,'div','rb-heart-covers');
+        grid.setAttribute('aria-label','Couvertures des coups de cœur');
+        for (const book of favorites) {
+          const tile=button(grid,'',() => onBook?.(book),'rb-cover-button');
+          tile.setAttribute('aria-label',book.title);
+          tile.append(cover(book));
         }
       }
-      return completionYears.size===target && Math.max(...completionYears.values())===year;
-    });
-    node(sagas,'h3','',count(completed.length,'saga terminée','sagas terminées'));
-    const list=node(sagas,'ul','rb-sagas');
-    completed.forEach(group=>node(list,'li','',group[0].saga));
+      if (sagaList.length) {
+        const sagas=node(recap,'section','rb-recap-card');
+        node(sagas,'h3','',count(sagaList.length,'saga lue jusqu’au bout','sagas lues jusqu’au bout'));
+        const list=node(sagas,'ul','rb-sagas');
+        for (const saga of sagaList) {
+          const item=node(list,'li');
+          const last=saga.volumes[saga.volumes.length-1];
+          const row=button(item,'',() => (onSaga ? onSaga(saga.volumes[0]) : onBook?.(last)),'rb-saga-row');
+          row.setAttribute('aria-label',`${saga.name}, ${count(saga.volumes.length,'tome lu','tomes lus')}, ${saga.finished ? 'terminée' : 'à jour'}`);
+          const stack=node(row,'span','rb-saga-stack');
+          for (const book of saga.volumes.slice(-4)) { const mini=node(stack,'span','rb-saga-cover'); mini.append(cover(book)); }
+          const text=node(row,'span','rb-saga-text');
+          node(text,'span','rb-saga-name',saga.name);
+          node(text,'span','rb-saga-count',count(saga.volumes.length,'tome lu','tomes lus'));
+          // L'étiquette se touche pour dire que la saga est terminée (ou la remettre « à jour »).
+          const state=button(item,saga.finished ? 'terminée' : 'à jour',async () => {
+            if (!saveSagaTotal || state.disabled) return;
+            state.disabled=true;
+            try {
+              await saveSagaTotal(saga.sagaBooks, saga.finished ? null : saga.total);
+              render();
+              container.querySelector(`[data-saga-state="${CSS.escape(saga.name)}"]`)?.focus({preventScroll: true});
+            } catch { state.disabled=false; }
+          },'rb-saga-state');
+          state.dataset.sagaState=saga.name;
+          state.setAttribute('aria-pressed',String(saga.finished));
+          state.setAttribute('aria-label',saga.finished ? `${saga.name} : terminée. Toucher pour la remettre à jour` : `${saga.name} : à jour. Toucher pour la marquer terminée`);
+        }
+      }
+    }
+    // Classement : une seule liste (genres, sous-genres ou tropes), une ligne se déplie sur ses couvertures.
     const genres=node(container,'section','rb-genres');
-    node(genres,'h3','','Genres en tête');
-    const byGenre=new Map();
-    for(const book of uniqueBooks(annual)) for(const genre of new Set(book.genres || [])) {
-      if(!byGenre.has(genre)) byGenre.set(genre,[]);
-      byGenre.get(genre).push(book);
-    }
-    const ranked=[...byGenre].sort((a,b)=>b[1].length-a[1].length || a[0].localeCompare(b[0],'fr'));
-    if (!ranked.length) node(genres,'p','rb-empty','Aucun genre à afficher.');
-    const rail = node(genres,'div','rb-genre-rail');
-    ranked.forEach(([genre,list],index)=>{
-      const control=button(rail,'',() => {
-        selectedGenre=selectedGenre===genre?null:genre;
-        render();
-        [...container.querySelectorAll('.rb-genre-rail button')].find(item=>item.dataset.genre===genre)?.focus();
+    const fields=[['genres','Genres'],['subgenres','Sous-genres'],['tropes','Tropes']];
+    node(genres,'h3','',`${fields.find(([field])=>field===genreField)[1]} en tête`);
+    const segment=node(genres,'div','rb-segment');
+    segment.setAttribute('role','group');
+    segment.setAttribute('aria-label','Classer par');
+    for (const [field,label] of fields) {
+      const choice=button(segment,label,() => {
+        if (genreField===field) return;
+        genreField=field; selectedGenre=null; genreShown=5; render();
+        container.querySelector(`.rb-segment [data-field="${field}"]`)?.focus({preventScroll:true});
       });
-      control.dataset.genre=genre;
-      control.dataset.tint=index%4;
-      control.setAttribute('aria-expanded',String(selectedGenre===genre));
-      control.setAttribute('aria-label',`${genre}, ${count(list.length,'livre')}`);
-      node(control,'span','rb-genre-mark',['✧','☾','♧','◇'][index%4]).setAttribute('aria-hidden','true');
-      node(control,'span','',genre);
-    });
-    const selection=ranked.find(([genre])=>genre===selectedGenre);
-    if(selection) {
-      node(genres,'h4','',selection[0]);
-      covers(genres,selection[1]);
+      choice.dataset.field=field;
+      choice.setAttribute('aria-pressed',String(genreField===field));
     }
-    ranked.slice(0,3).forEach(([genre,list])=>{
-      const row=node(genres,'div','rb-genre-summary');
-      node(row,'span','',genre);
+    const tagKey = value => String(value || '').normalize('NFD').replace(/\p{M}/gu,'').toLocaleLowerCase('fr')
+      .replace(/\s*(?:&|\bx\b|\/)\s*/g,' x ').replace(/[^\p{L}\p{N}x]+/gu,' ').trim();
+    // Évolution : nombre de livres du même genre l'année d'avant (seulement si l'année d'avant a des lectures).
+    const previous=uniqueBooks(all.filter(entry=>entry.end.getFullYear()===year-1));
+    const before=new Map();
+    for (const book of previous) for (const key of new Set((book[genreField] || []).map(tagKey).filter(Boolean))) before.set(key,(before.get(key)||0)+1);
+    const byTag=new Map();
+    for (const book of uniqueBooks(annual)) {
+      const seen=new Set();
+      for (const raw of book[genreField] || []) {
+        const key=tagKey(raw);
+        if (!key || seen.has(key)) continue;
+        seen.add(key);
+        if (!byTag.has(key)) byTag.set(key,{spellings:new Map(),books:[]});
+        const entry=byTag.get(key);
+        entry.books.push(book);
+        entry.spellings.set(raw,(entry.spellings.get(raw)||0)+1);
+      }
+    }
+    const ranked=[...byTag.entries()].map(([key,entry]) => ({key, label:[...entry.spellings].sort((x,y)=>y[1]-x[1])[0][0], books:entry.books}))
+      .sort((x,y)=>y.books.length-x.books.length || x.label.localeCompare(y.label,'fr'));
+    if (!ranked.length) node(genres,'p','rb-empty',genreField==='tropes' ? 'Aucun trope renseigné cette année.' : genreField==='subgenres' ? 'Aucun sous-genre renseigné cette année.' : 'Aucun genre renseigné cette année.');
+    // Beaucoup de sous-genres et de tropes : on en montre 5, puis 5 de plus à chaque fois.
+    const shown=ranked.slice(0,genreShown);
+    const list=node(genres,'ul',previous.length ? 'rb-ranking rb-ranking-trend' : 'rb-ranking');
+    for (const item of shown) {
+      const li=node(list,'li');
+      const open=selectedGenre===item.key;
+      const row=button(li,'',() => {
+        selectedGenre=open?null:item.key; render();
+        container.querySelector(`.rb-ranking [data-key="${CSS.escape(item.key)}"]`)?.focus({preventScroll:true});
+      },'rb-rank-row');
+      row.dataset.key=item.key;
+      row.setAttribute('aria-expanded',String(open));
+      const last=before.get(item.key)||0, diff=item.books.length-last;
+      const trend=previous.length ? (last===0 ? 'nouveau' : diff>0 ? `▲ ${diff}` : diff<0 ? `▼ ${-diff}` : '=') : '';
+      const trendLabel=previous.length ? (last===0 ? `nouveau par rapport à ${year-1}` : diff ? `${diff>0?'plus':'moins'} ${count(Math.abs(diff),'livre')} qu'en ${year-1}` : `comme en ${year-1}`) : '';
+      row.setAttribute('aria-label',`${item.label}, ${count(item.books.length,'livre')}${trendLabel ? ', '+trendLabel : ''}`);
+      node(row,'span','rb-rank-label',item.label);
+
       const track=node(row,'span','rb-genre-track');
-      node(track,'span').style.setProperty('--width',`${list.length/ranked[0][1].length*100}%`);
-      node(row,'span','',String(list.length));
-    });
-    if (ranked.length) node(genres,'p','rb-genre-caption',
-      `${ranked[0][0]} · ${count(ranked[0][1].length,'livre')} sur ${total}`);
+      node(track,'span').style.setProperty('--width',`${item.books.length/ranked[0].books.length*100}%`);
+      node(row,'span','rb-rank-count',String(item.books.length));
+      if (previous.length) node(row,'span',`rb-trend ${last===0?'rb-trend-new':diff>0?'rb-trend-up':diff<0?'rb-trend-down':''}`,trend).setAttribute('aria-hidden','true');
+      if (open) {
+        const rail=node(li,'div','rb-heart-covers rb-rank-covers');
+        rail.setAttribute('aria-label',`Livres : ${item.label}`);
+        for (const book of item.books) {
+          const tile=button(rail,'',() => onBook?.(book),'rb-cover-button');
+          tile.setAttribute('aria-label',book.title);
+          tile.append(cover(book));
+        }
+      }
+    }
+    if (ranked.length > 5) {
+      const rest=ranked.length-genreShown;
+      const more=button(genres,rest>0 ? `Afficher ${Math.min(5,rest)} de plus · ${rest} restants` : 'Afficher moins',() => {
+        genreShown=rest>0 ? genreShown+5 : 5; render();
+        container.querySelector('.rb-rank-more')?.focus({preventScroll:true});
+      },'rb-rank-more');
+      more.setAttribute('aria-expanded',String(rest<=0));
+    }
     const access=button(container,'',() => go('books'),'rb-access');
     node(access,'strong','','Bilans des livres');
     node(access,'small','','Livres lus de l’année');

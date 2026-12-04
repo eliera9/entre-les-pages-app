@@ -785,7 +785,8 @@ async function activateLibrary(root) {
   const releaseWatch=EbookReleases.mount({
     root, storage, books:()=>books, api:EbookReleases.accountApi(compteLecture),
     changed:()=>{
-      if(!accueil.hidden) accFill('bientot',accSoon(),releaseWatch.feed().length,null,()=> '');
+      // Les tomes en français et les sorties viennent de la veille : l'Accueil se redessine quand elle change.
+      if(!accueil.hidden) renderAccueil(true);
       discoveryPage.render();
     }
   });
@@ -852,10 +853,40 @@ async function activateLibrary(root) {
     field, recentTagLabels(Array.isArray(preferences.recentTags?.[field])
       ? preferences.recentTags[field] : initialTagBooks.flatMap(book=>book[field] ?? []))
   ]));
+  // Ses étiquettes classées par usage : les plus présentes dans sa bibliothèque d'abord, un léger bonus pour les plus récentes.
+  // Une étiquette qu'aucun livre ne porte plus disparaît des suggestions.
+  function rankedTags(field) {
+    const counts = new Map(), spellings = new Map();
+    for (const book of books) for (const value of book[field] ?? []) {
+      if (typeof value !== 'string' || !value.trim()) continue;
+      const id = tagKey(value).replace(/\s+(?:x|\/|&)\s+/g, ' x ');
+      counts.set(id, (counts.get(id) || 0) + 1);
+      const variants = spellings.get(id) || new Map();
+      variants.set(value, (variants.get(value) || 0) + 1);
+      spellings.set(id, variants);
+    }
+    const order = new Map((recentTags[field] || []).map((value, index) => [tagKey(value).replace(/\s+(?:x|\/|&)\s+/g, ' x '), index]));
+    const score = id => counts.get(id) + (order.has(id) ? (TAG_RECENT_LIMIT - order.get(id)) / 4 : 0);
+    return [...counts.keys()].sort((a, b) => score(b) - score(a))
+      .map(id => [...spellings.get(id)].sort((a, b) => b[1] - a[1])[0][0]);
+  }
   const bookTagOptions = {
     genres: options.genre, subgenres: options.subgenre, get tropes() { return options.trope; },
-    recent: field=>recentTags[field],
-    used: field=>unique(books.flatMap(book=>book[field] ?? [])),
+    ranked: rankedTags,
+    suggestions: (field, genre) => suggestBookTags(books, field, genre),
+    used: field => uniqueBookTags(books.flatMap(book => book[field] ?? [])),
+    // Ses propres notes sur d'autres livres : l'analyse s'en sert pour noter comme elle (noirceur, piment, humeurs).
+    examples: ()=>{
+      const rated = books.filter(book=>Number.isInteger(book.promesse?.noirceur) && book.title && (book.promesse?.humeur?.length || 0) > 0)
+        .sort((a, b)=>Number(b.updatedAt ?? b.addedAt ?? 0)-Number(a.updatedAt ?? a.addedAt ?? 0));
+      const groups = new Map();
+      for (const book of rated) { const key = tagKey(book.genres?.[0] || ''); groups.set(key, [...(groups.get(key) || []), book]); }
+      const picked = [];
+      while (picked.length < 15 && [...groups.values()].some(list=>list.length)) for (const list of groups.values()) if (list.length && picked.length < 15) picked.push(list.shift());
+      return picked.map(book=>({titre: book.title, autrice: book.author || '', genre: book.genres?.[0] || '', sousGenres: (book.subgenres || []).slice(0, 3),
+        noirceur: book.promesse.noirceur, piment: Number.isInteger(book.promesse.spice) ? book.promesse.spice : null,
+        humeur: book.promesse.humeur || [], emotions: book.promesse.emotions || []}));
+    },
   };
   function rememberBookTags(book, previous) {
     let changed = false;
@@ -966,7 +997,7 @@ async function activateLibrary(root) {
     });
   }
   let sort = preferences.genreSort === 'alpha' ? 'alpha' : 'custom';
-  let bookSort = ['title', 'added', 'release', 'priority'].includes(preferences.bookSort) ? preferences.bookSort : 'author';
+  let bookSort = ['title', 'added', 'release', 'priority', 'read'].includes(preferences.bookSort) ? preferences.bookSort : 'author';
   const folderTrail = [];
   const libraryOrganise = find('[data-library-organise]');
   const libraryMoveBar = find('[data-library-move-bar]');
@@ -1004,6 +1035,30 @@ async function activateLibrary(root) {
     list: releaseWatch.discoveries, hide: releaseWatch.hideDiscovery, undo: releaseWatch.restoreDiscovery,
     removedList: releaseWatch.removedDiscoveries, library: () => books,
     follow: releaseWatch.follow, following: releaseWatch.has,
+    correct: releaseWatch.correctDiscovery, authorSettings: releaseWatch.authorSettings,
+    seenKey: 'elp-decouverte-vu-' + compteLecture.owner,
+    storeSearch: async (q, signal) => {
+      // Même chemin que l'ajout d'un livre : le serveur d'abord, les catalogues publics depuis l'appareil sinon.
+      let found;
+      try {
+        const {data, error} = await compteLecture.db.functions.invoke('catalogue', {body: {action: 'catalogue', params: {q}}, signal});
+        if (!error && Array.isArray(data?.books) && data.books.length) found = data.books;
+      } catch (error) { if (signal.aborted) throw error; }
+      if (!found) {
+        const {createCatalogue} = await import('./catalogue-engine.js?v=edition-officielle-1');
+        found = (await createCatalogue([], signal).search(new URLSearchParams({q}))).books;
+      }
+      return found.map((book, index) => {
+        const parsed = BookMetadata.separateTitle({title: book.title, series: book.series || book.saga || '', volume: book.volume});
+        return {
+          ...book, id: 'librairie-' + index + '-' + (book.id || book.title), title: parsed.title || book.title,
+          saga: book.series || book.saga || '', volume: book.volume ?? parsed.volume,
+          coverData: book.coverData || BookMetadata.coverUrl(book.image) || '',
+          summary: BookMetadata.editorialText(book.summary) || '',
+          publicationDate: BookMetadata.publicationDate(book.publicationDate || book.publishedDate),
+        };
+      });
+    },
     sync: {start: releaseWatch.syncStart, status: releaseWatch.syncStatus, refresh: () => releaseWatch.refresh(true)},
     bindPress: bindPressGesture,
     add: source => openSecondary('add', null, source),
@@ -1036,8 +1091,16 @@ async function activateLibrary(root) {
       title.textContent = 'Découverte';
       title.hidden = false;
     }
+    // Bilans : page principale de la barre du bas, avec son titre dans la barre du haut comme Ma bibliothèque.
+    const balances = !other.hidden && other.dataset.view === 'balances';
+    root.toggleAttribute('data-bilans-page', balances);
+    if (balances) {
+      const title = find('.library-toolbar-title');
+      title.textContent = 'Bilans de lecture';
+      title.hidden = false;
+    }
     libraryContent.hidden = discovering || Boolean(catalogue) || !other.hidden;
-    catalogueBack.hidden = other.hidden && (scope === 'home' || discovering);
+    catalogueBack.hidden = balances || (other.hidden && (scope === 'home' || discovering));
     const parentTitle = folderTrail.at(-1)?.title;
     const backTo = !other.hidden && catalogues.has(scope) ? catalogueTitleText() : parentTitle;
     catalogueBack.setAttribute('aria-label', backTo ? `Revenir à « ${backTo} »` : 'Revenir à la bibliothèque');
@@ -1899,7 +1962,12 @@ async function activateLibrary(root) {
       const values = libraryDraft[kind];
       const choices = find('.library-facet-options', details);
       choices.replaceChildren();
-      const offered = scope === 'decouverte' ? discoveryPage.filterOptions(kind) : options[kind];
+      // Genres et sous-genres : seulement ceux de ses livres, pour qu'aucun choix ne mène à une page vide.
+      const field = {genre: 'genres', subgenre: 'subgenres'}[kind];
+      const present = field ? books.flatMap(book => book[field] ?? []).filter(Boolean) : null;
+      const offered = scope === 'decouverte' ? discoveryPage.filterOptions(kind)
+        : present ? sorted(unique([...options[kind].filter(value => present.some(item => key(item) === key(value))), ...present]))
+        : options[kind];
       for (const value of unique([...offered, ...values])) {
         const row = el('label', 'library-facet-choice');
         const field = el('input');
@@ -1934,6 +2002,8 @@ async function activateLibrary(root) {
     }
     if (name === 'sort') {
       for (const order of libraryOrders) order.setAttribute('aria-pressed', String(order.dataset.libraryOrder === (scope === 'decouverte' ? discoveryPage.order : bookSort)));
+      // « Date de lecture » n'a de sens que pour les livres lus.
+      for (const order of libraryOrders) if (order.dataset.libraryOrder === 'read') order.hidden = scope !== 'finished';
     }
     if (scope === 'decouverte') root.append(dialog);
     dialog.showModal();
@@ -2858,7 +2928,7 @@ async function activateLibrary(root) {
   }
 
   function volumeLabel(book) {
-    return book.volume ? `Tome ${String(book.volume).replace('.', ',')}` : '';
+    return sagaPlaceLabel(book) || '';
   }
 
   function sagaGroups(matches) {
@@ -2868,7 +2938,8 @@ async function activateLibrary(root) {
       if (!groups.has(id)) groups.set(id, []);
       groups.get(id).push(book);
     }
-    return [...groups.values()].map(group => group.sort((a, b) => volumeNumber(a) - volumeNumber(b)));
+    // Chaque saga suit le meilleur ordre de lecture (veille, numéros, dates de parution).
+    return [...groups.values()].map(group => group.length > 1 ? sagaReadingOrder(group, releaseWatch?.lookup).sorted() : group);
   }
 
   function catalogueCover(book) {
@@ -2947,6 +3018,12 @@ async function activateLibrary(root) {
           try {
             const updated = await storage.patchBook(book.id,readingStatusChange(book,next));
             Object.assign(book,updated);
+            if (next === 'Terminé') {
+              renderAnnualGoal(new Date());
+              const anchor = anchorBook(); dismissBookmark();
+              openSecondary('add', book, anchor, {fromLibrary: true, finishing: true});
+              return;
+            }
             if (bookmarkId === book.id && statusView) showBookmark(book,true);
             renderAnnualGoal(new Date());
             announce(book.title + ' · ' + label(next));
@@ -3064,8 +3141,12 @@ async function activateLibrary(root) {
     copy.append(el('span', 'elp-title', book.title));
     if (book.author) copy.append(el('span', 'elp-book-author', book.author));
     const label = [saga, book.title, book.author].filter(Boolean).join(', ');
-    const link = action ? button('', 'elp-book-main', () => action(link)) : catalogueBookLink(book, 'elp-book-main', label);
+    // En mode Modifier, toucher la couverture prend le livre pour le déplacer : il ne s'ouvre pas dans la liseuse.
+    const link = action ? button('', 'elp-book-main', () => action(link))
+      : movable ? button('', 'elp-book-main', () => queueLibraryMove(book, find('img', link) ?? link.firstElementChild))
+      : catalogueBookLink(book, 'elp-book-main', label);
     if (action) link.setAttribute('aria-label', label);
+    if (movable && !action) link.setAttribute('aria-label', `Déplacer « ${book.title} »`);
     link.append(catalogueCover(book), copy);
     if (linkId) link.id = linkId;
     tile.append(link);
@@ -3110,6 +3191,9 @@ async function activateLibrary(root) {
     const id = sagaKey(first);
     const expanded = expandedSagas.get(id) ?? false;
     const toggle = button('', expanded ? 'elp-saga-close' : 'elp-book-main', () => {
+      // Safari (sans ancrage du défilement) remonte tout en haut quand la mosaïque est redessinée : on garde la même zone.
+      const scroller = document.scrollingElement || document.documentElement;
+      const top = scroller.scrollTop;
       const before = !sectionMotion.matches && typeof toggle.animate === 'function' ? catalogueTilePositions(output) : null;
       expandedSagas.set(id, !expanded);
       render();
@@ -3125,12 +3209,13 @@ async function activateLibrary(root) {
         }
       }
       next?.focus({preventScroll: true});
+      if (scroller.scrollTop !== top) scroller.scrollTop = top;
       if (expanded) next?.scrollIntoView({block: 'nearest'});
     });
     toggle.dataset.sagaFolder = id;
     toggle.setAttribute('aria-label', expanded
       ? `Fermer la saga ${first.saga}`
-      : `Déplier ${first.saga}, ${volumes.length} ${volumes.length === 1 ? 'tome' : 'tomes'}`);
+      : `Déplier ${first.saga}, ${volumes.length} ${(volumes.every(book => ['tome','intermediaire'].includes(sagaPlace(book))) ? (volumes.length === 1 ? 'tome' : 'tomes') : (volumes.length === 1 ? 'livre' : 'livres'))}`);
     toggle.setAttribute('aria-expanded', String(expanded));
     if (expanded) {
       const tiles = volumes.map(book => {
@@ -3139,7 +3224,7 @@ async function activateLibrary(root) {
         return volume;
       });
       toggle.setAttribute('aria-controls', tiles.map(tile => tile.firstElementChild.id).join(' '));
-      const count = `${volumes.length} ${volumes.length === 1 ? 'tome' : 'tomes'}`;
+      const count = `${volumes.length} ${(volumes.every(book => ['tome','intermediaire'].includes(sagaPlace(book))) ? (volumes.length === 1 ? 'tome' : 'tomes') : (volumes.length === 1 ? 'livre' : 'livres'))}`;
       toggle.append(el('span', '', count), icon('minus'));
       tiles[0].append(toggle);
       return tiles;
@@ -3156,9 +3241,25 @@ async function activateLibrary(root) {
     const copy = el('span', 'elp-book-copy');
     copy.append(el('span', 'elp-title', first.saga));
     if (first.author) copy.append(el('span', 'elp-book-author', first.author));
+    // Progression de la saga : tomes lus sur tomes connus (dans la bibliothèque ou trouvés par la veille).
+    const progress = sagaReadProgress(first);
+    if (progress) copy.append(el('span', 'elp-saga-progress', progress));
     toggle.append(art, copy);
     tile.append(toggle);
     return [tile];
+  }
+
+  function sagaReadProgress(first) {
+    const id = sagaKey(first);
+    const owned = books.filter(book => book.saga && sagaKey(book) === id);
+    const read = owned.filter(book => book.status === 'Terminé').length;
+    const numbers = new Set(owned.map(book => Number(String(book.volume ?? '').replace(',', '.'))).filter(n => Number.isFinite(n) && n >= 1));
+    for (const found of releaseWatch.discoveries()) {
+      const n = Number(String(found.volume ?? '').replace(',', '.'));
+      if (found.saga && key(found.saga) === key(first.saga) && Number.isFinite(n) && n >= 1 && Number.isInteger(n)) numbers.add(n);
+    }
+    const total = Math.max(owned.length, numbers.size ? Math.max(...numbers) : 0);
+    return total > 1 ? `${read} / ${total} lus` : '';
   }
 
   function sortedCatalogueEntries(matching, sortBy, groupSagas = true, catalogueBooks = books) {
@@ -3179,6 +3280,12 @@ async function activateLibrary(root) {
         const date = book => sortBy === 'added' ? Number(book.addedAt ?? book.updatedAt ?? 0) :
           Date.parse(book.publicationDate || book.publishedDate || book.releaseDate || book.release_date || '') || 0;
         const difference = date(b.first) - date(a.first);
+        if (difference) return difference;
+      }
+      if (sortBy === 'read') {
+        // Date de lecture : la plus récente d'abord ; une saga prend la date de son dernier tome lu.
+        const latest = entry => Math.max(0, ...entry.volumes.map(book => book.status === 'Terminé' ? Number(accFinishedAt(book)) || 0 : 0));
+        const difference = latest(b) - latest(a);
         if (difference) return difference;
       }
       if (sortBy === 'priority') {
@@ -3267,8 +3374,9 @@ async function activateLibrary(root) {
         grid.append(...volumes.map(book => catalogueBookTile(book, {showSaga: false})));
         continue;
       }
-      if (!first.saga) {
-        grid.append(catalogueBookTile(first));
+      // Une saga dont un seul tome est là s'affiche comme un livre : un seul toucher pour l'ouvrir.
+      if (!first.saga || volumes.length === 1) {
+        grid.append(catalogueBookTile(volumes[0]));
         continue;
       }
       grid.append(...catalogueSaga(volumes, first, catalogue.expandedSagas));
@@ -3644,7 +3752,7 @@ async function activateLibrary(root) {
     root.removeAttribute('data-adding-book');
   }
 
-  async function saveAddedBook(data, reading, folderId, isCurrent, openSheet) {
+  async function saveAddedBook(data, reading, folderId, isCurrent) {
     const {file, id: catalogueId, isbns, ...details} = data;
     const {statusChosen, promesse, pagesEdited, ...readingFields} = reading;
     let fingerprint;
@@ -3698,10 +3806,6 @@ async function activateLibrary(root) {
     options.author = sorted(unique(books.map(item => item.author).filter(Boolean)));
     options.trope = sorted(unique(books.flatMap(item => item.tropes)));
     if (isCurrent()) {
-      if (openSheet) {
-        openSecondary('book',book,restoreFocus,{fromLibrary:true,openReadingSheet:true});
-        return;
-      }
       returnFromSecondary();
       if (!catalogues.has(scope)) renderContent();
     } else if (other.hidden) {
@@ -3719,7 +3823,7 @@ async function activateLibrary(root) {
     };
   }
 
-  function showAddBook(existing, returnToBook) {
+  function showAddBook(existing, returnToBook, {finishing = false} = {}) {
     const template = find('template[data-add-book-template]');
     addBookPage.append(template.content.cloneNode(true));
     addBookPage.hidden = false;
@@ -3728,18 +3832,21 @@ async function activateLibrary(root) {
     root.setAttribute('data-adding-book', '');
     window.scrollTo({top: 0, behavior: 'auto'});
     closeImport = mountAddBook(stage, {
-      engine: coverReader,
+      engine: coverReader, veille: releaseWatch.lookup,
       folderOptions: bookFolderOptions(),
       initialFolder: existing ? folders.find(f => f.id === existing.folderIds?.[0]) : currentFolder(),
-      initialBook: existing,
+      initialBook: existing, finishing,
       saveBook: existing ? async (draft, reading, folderId, current) => {
         const changes = {};
-        for (const field of ['title','author','series','volume','spinOffOf','genres','subgenres','tropes','summary','summarySource','publicationDate','pageCount','readingPriority','coverData']) {
+        for (const field of ['title','author','series','volume','spinOffOf','sagaRelation','genres','subgenres','tropes','summary','summarySource','publicationDate','pageCount','readingPriority','coverData']) {
           if (field in draft) changes[field] = draft[field];
         }
+        // La couverture n’est renvoyée que si elle a changé : sinon chaque modification en déposait une copie de plus.
+        if (changes.coverData === existing.coverData) delete changes.coverData;
         if(reading.readingJournal){for(const key of ["readingJournal","readingPosition","chapter","progress"])if(key in reading)changes[key]=reading[key]}
         if (existing.status === 'Terminé' && reading.status === 'Terminé') {
           for (const field of ['readingStart','readingEnd','rating','coupDeCoeur','readingOpinion']) changes[field]=reading[field];
+          if (reading.tomeRecap) changes.tomeRecap = reading.tomeRecap;
           if (existing.readingSheet) changes.readingSheet=typeof existing.readingSheet === 'string' ? reading.readingOpinion
             : {...existing.readingSheet,text:reading.readingOpinion};
         }
@@ -3858,22 +3965,26 @@ async function activateLibrary(root) {
     const groups = new Map();
     for (const book of books) {
       const saga = (book.saga || '').trim();
-      if (!saga || !Number.isFinite(accVolume(book))) continue;
-      const key = saga.toLocaleLowerCase('fr');
-      if (!groups.has(key)) groups.set(key, []);
-      groups.get(key).push(book);
+      if (!saga || (!Number.isFinite(accVolume(book)) && sagaPlace(book) === 'tome')) continue;
+      // « Éphémère » et « Ephémère » sont la même saga.
+      const id = key(saga);
+      if (!groups.has(id)) groups.set(id, []);
+      groups.get(id).push(book);
     }
     const next = [];
     for (const group of groups.values()) {
-      group.sort((a, b) => accVolume(a) - accVolume(b));
-      const read = group.filter(book => book.status === 'Terminé');
+      // Le livre suivant dans le meilleur ordre de lecture (préquelles, tomes intermédiaires et nouvelles compris).
+      const order = sagaReadingOrder(group, releaseWatch.lookup);
+      const sorted = order.sorted();
+      const read = sorted.filter(book => book.status === 'Terminé');
       const decision=accSagaDecision(read);
       if (!read.length || decision==='Non' || group.some(book => book.status === 'En cours')) continue;
-      const lastRead = Math.max(...read.map(accVolume));
-      const candidate = group.find(book => accVolume(book) > lastRead && book.status !== 'Terminé');
+      const lastRead = Math.max(...read.map(order.key));
+      const candidate = sorted.find(book => order.key(book) > lastRead && book.status !== 'Terminé');
       if (!candidate) continue;
-      const total = Math.ceil(Math.max(...group.map(accVolume), ...group.map(book => Number(book.seriesTotal) || 0), ...(parutions?.series?.[candidate.saga] || []).map(item => Number(item.position) || 0)));
-      next.push({book: candidate, preferred: decision==='Oui', readVolumes:new Set(read.map(accVolume)), total, readAt: Math.max(...read.map(accFinishedAt))});
+      const tomes = group.map(accVolume).filter(Number.isFinite);
+      const total = Math.ceil(Math.max(0, ...tomes, ...group.map(book => Number(book.seriesTotal) || 0), ...sagaFound(candidate.saga).map(accVolume).filter(Number.isFinite)));
+      next.push({book: candidate, preferred: decision==='Oui', readVolumes:new Set(read.map(accVolume).filter(Number.isFinite)), total, readAt: Math.max(...read.map(accFinishedAt))});
     }
     return next.sort((a, b) => b.readAt - a.readAt);
   }
@@ -3958,8 +4069,7 @@ async function activateLibrary(root) {
     return card;
   }
   function publicationRank(book) {
-    const volume = parutions?.series?.[book.saga]?.find(v => Number(v.position) === Number(book.volume) && book.volume);
-    const date = book.publicationDate || book.publishedDate || book.releaseDate || book.release_date || volume?.date;
+    const date = book.publicationDate || book.publishedDate || book.releaseDate || book.release_date;
     return date ? Date.parse(date) || 0 : 0;
   }
   function enableCarousel(track) {
@@ -4130,59 +4240,24 @@ async function activateLibrary(root) {
     return status;
   }
 
-  /* ---------- Parutions (Hardcover) : tomes à acheter et « Bientôt en librairie » ---------- */
-  const PARU_KEY = 'elp-parutions';
-  let parutions = null;
-  let parutionsRequestKey = '';
-  try {
-    const cached = JSON.parse(localStorage.getItem(PARU_KEY) || 'null');
-    if (cached?.data) { parutions = cached.data; parutionsRequestKey = cached.key || ''; }
-  } catch {}
+  /* ---------- Tomes à découvrir : la veille de Découverte (ebooks en français) remplace Hardcover ---------- */
+  try { localStorage.removeItem('elp-parutions'); } catch {}
+  function sagaFound(saga) {
+    const id = key(String(saga || ''));
+    if (!id) return [];
+    return releaseWatch.discoveries().filter(book => book.saga && key(book.saga) === id);
+  }
   function accSagaGroups() {
     const groups = new Map();
     for (const book of books) {
       const saga = (book.saga || '').trim();
       if (!saga) continue;
-      const key = saga.toLocaleLowerCase('fr');
-      if (!groups.has(key)) groups.set(key, {name: saga, author: book.author || '', books: []});
-      groups.get(key).books.push(book);
+      const id = key(saga);
+      if (!groups.has(id)) groups.set(id, {name: saga, author: book.author || '', books: []});
+      groups.get(id).books.push(book);
     }
     return [...groups.values()];
   }
-  function parutionsQuery() {
-    const sagas = accSagaGroups()
-      .map(group => ({name: group.name, author: group.author, last: Math.max(0, ...group.books.map(book => book.status === 'Terminé' ? Number(accFinishedAt(book)) || 0 : 0))}))
-      .sort((a, b) => b.last - a.last).slice(0, 10).map(({name, author}) => ({name, author}));
-    return {sagas, authors:[]};
-  }
-  let parutionsLoading = false;
-  async function loadParutions() {
-    if (parutionsLoading || typeof compteLecture === 'undefined' || !compteLecture?.db?.functions) return;
-    const query = parutionsQuery();
-    if (!query.sagas.length && !query.authors.length) return;
-    const key = JSON.stringify(query);
-    let fresh = false;
-    try { fresh = Date.now() - (JSON.parse(localStorage.getItem(PARU_KEY) || 'null')?.at || 0) < 12 * 3600000; } catch {}
-    if (fresh && key === parutionsRequestKey) return;
-    parutionsLoading = true;
-    try {
-      const {data, error} = await compteLecture.db.functions.invoke('catalogue', {body: {action: 'parutions', params: query}});
-      if (!error && data?.series) {
-        // Une saga en échec garde ses tomes déjà connus, et la recherche est relancée dans 30 minutes au lieu de 12 heures.
-        const failed = Array.isArray(data.errors) && data.errors.length > 0;
-        if (failed && parutions?.series) {
-          for (const {name} of query.sagas) if (!(name in data.series) && parutions.series[name]) data.series[name] = parutions.series[name];
-        }
-        parutions = data;
-        parutionsRequestKey = key;
-        const at = failed ? Date.now() - 12 * 3600000 + 30 * 60000 : Date.now();
-        try { localStorage.setItem(PARU_KEY, JSON.stringify({at, key, data})); } catch {}
-        if (!accueil.hidden) renderContent();
-      }
-    } catch {} finally { parutionsLoading = false; }
-  }
-  const dayStart = date => { const d = new Date(date); d.setHours(0, 0, 0, 0); return d.getTime(); };
-  const parseDay = value => { const match = String(value || '').match(/^(\d{4})-(\d{2})-(\d{2})/); return match ? new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3])).getTime() : null; };
   function remoteCard({label, sub, volumeLabel, image, extra, onAdd, onOpen, releaseDays}) {
     const card = el('div', 'acc-card acc-remote');
     card.setAttribute('role', 'listitem');
@@ -4221,36 +4296,9 @@ async function activateLibrary(root) {
     if (extra) card.append(extra);
     return card;
   }
-  async function imageAsData(url) {
-    try {
-      const response = await fetch(url, {referrerPolicy: 'no-referrer'});
-      if (!response.ok) return '';
-      const blob = await response.blob();
-      if (!/^image\//.test(blob.type) || blob.size > 3_000_000) return '';
-      return await new Promise(resolve => { const reader = new FileReader(); reader.onload = () => resolve(String(reader.result)); reader.onerror = () => resolve(''); reader.readAsDataURL(blob); });
-    } catch { return ''; }
-  }
-  async function addToPile(source) {
-    const meta=globalThis.BookMetadata;
-    const {title,author,series,volume}=meta.separateTitle({title:source.title,author:source.author,series:source.saga || source.series,volume:source.volume});
-    const code=coverReader.findIsbn(String(source.isbn || ''));
-    const publicationDate=meta.publicationDate(source.publicationDate || source.date);
-    const image=meta.coverUrl(source.image || source.coverData);
-    const tags=name=>Array.isArray(source[name]) ? [...new Set(source[name].filter(value=>typeof value==='string' && value.trim()))] : [];
-    const now = Date.now();
-    const book = {id: 'paper:' + crypto.randomUUID(), title, author: author || '', saga: series || '', publicationDate, volume: volume ? String(volume) : '',
-      isbn:code || '', status:'À lire',readingPriority:'Bientôt',format:'Papier',genres:tags('genres'),subgenres:tags('subgenres'),tropes:tags('tropes'),addedAt:now,updatedAt:now};
-    const cover = image ? await imageAsData(image) : '';
-    if (cover || image) book.coverData=cover || image;
-    try { await storage.putBook(book); } catch { showStorageError(); return; }
-    books.push(book);
-    renderContent();
-    announce(`${title} ajouté à ta pile.`);
-  }
-  // Tomes déjà sortis des sagas commencées, qu'elle n'a pas encore
+  // Tomes déjà sortis en ebook français des sagas commencées, qu'elle n'a pas encore (trouvés par la veille).
   function accToBuy() {
-    if (!parutions?.series) return [];
-    const today = dayStart(Date.now());
+    const today = EbookReleases.today();
     const out = [];
     for (const group of accSagaGroups()) {
       const read = group.books.filter(book => book.status === 'Terminé');
@@ -4259,65 +4307,29 @@ async function activateLibrary(root) {
       const lastRead = Math.max(...read.map(accVolume).filter(Number.isFinite), 0);
       const owned = new Set(group.books.map(accVolume).filter(Number.isFinite));
       if ([...owned].some(volume => volume > lastRead)) continue; // le tome suivant est déjà chez elle
-      const volumes = parutions.series[group.name] || [];
-      const next = volumes.find(item => item.position > lastRead);
+      const found = sagaFound(group.name).filter(book => Number.isFinite(accVolume(book)) && String(book.volume ?? '') !== '');
+      const next = found.filter(book => accVolume(book) > lastRead).sort((a, b) => accVolume(a) - accVolume(b))[0];
       if (!next) continue;
-      const date = parseDay(next.date);
-      if (date == null || date > today) continue; // pas encore sorti : il ira dans « Bientôt »
-      const number = Number(next.position);
-      const total = Math.ceil(Math.max(number, ...volumes.map(v => Number(v.position) || 0), ...group.books.map(b => Number(b.seriesTotal) || 0)));
+      const date = BookMetadata.publicationDate(next.publicationDate);
+      if (date.length !== 10 || date > today) continue; // pas encore sorti : il ira dans « Les prochaines sorties »
+      const total = Math.ceil(Math.max(accVolume(next), ...found.map(accVolume), ...group.books.map(b => Number(b.seriesTotal) || 0)));
       const status = sagaProgress(new Set(read.map(accVolume)), total);
-      const sub = 'Tome ' + String(next.position).replace('.', ',');
+      const sub = 'Tome ' + String(next.volume).replace('.', ',');
       out.push({readAt: Math.max(...read.map(accFinishedAt)), preferred: decision==='Oui', card: remoteCard({
-        label:group.name, volumeLabel:sub, image:next.image, extra:status,
-        onOpen(read, anchor) {
-          const dialog = find('[data-saga-details]');
-          find('h2', dialog).textContent = next.title || group.name;
-          find('p', dialog).textContent = read ? 'Aucun fichier numérique pour ce tome.' : [group.name, sub, group.author].filter(Boolean).join(' · ');
-          find('small', dialog).textContent = read ? '' : 'Fiche du livre';
-          dialog.showModal();
-          dialog.addEventListener('close', () => anchor.focus({preventScroll:true}), {once:true});
-        },
-        onAdd: () => addToPile({...next,title: next.title || group.name+', '+sub, author: group.author, saga: group.name, volume: next.position, publicationDate: next.date, image: next.image}),
+        label:group.name, volumeLabel:sub, image:next.coverData, extra:status,
+        onOpen(read, anchor) { discoveryPage.openBook(next, anchor); },
       })});
     }
     return out;
   }
-  function showRelease(item, trigger) {
-    const panel = el('dialog', 'release-panel');
-    panel.setAttribute('aria-labelledby', 'release-choice-title');
-    const cover = trigger.closest('.acc-card').querySelector('.elp-cover').cloneNode(true);
-    const body = el('div', 'release-actions');
-    const title = el('h2', '', item.title);
-    title.id = 'release-choice-title';
-    const add = button('Ajouter un EPUB', 'release-add', () => {
-      panel.close();
-      openSecondary('add');
-    });
-    const reader = el('span', 'release-reader');
-    reader.setAttribute('aria-hidden', 'true');
-    add.prepend(reader);
-    const ignore = button('Ignorer la proposition', 'release-ignore', () => {
-      try { releaseWatch.ignore(item); }
-      catch { announce('Impossible de mémoriser ce choix sur cet appareil.'); return; }
-      panel.close();
-      announce('Proposition ignorée.');
-    });
-    body.append(title, add, ignore);
-    panel.append(cover, body);
-    panel.addEventListener('close', () => panel.remove(), {once:true});
-    panel.addEventListener('click', event => {
-      if (event.target !== panel) return;
-      const box = panel.getBoundingClientRect();
-      if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) panel.close();
-    });
-    root.append(panel);
-    panel.showModal();
-  }
   function accSoon() {
+    // Même fiche rapide que dans Découverte : résumé, tomes, suivre l'auteur, ajouter l'EPUB.
+    const found = new Map(releaseWatch.discoveries().map(book => [book.id, book]));
+    const releaseKey = item => [item.title, item.author].map(value => String(value || '').trim().toLocaleLowerCase('fr')).join('|');
     return releaseWatch.feed().map(item => {
       const card = remoteCard({label:item.title, sub:item.author, image:item.image, releaseDays:item.days});
-      const trigger = button('', 'release-trigger', () => showRelease(item, trigger));
+      const book = found.get(releaseKey(item));
+      const trigger = button('', 'release-trigger', () => { if (book) discoveryPage.openBook(book, trigger); });
       trigger.setAttribute('aria-label', item.title);
       trigger.setAttribute('aria-haspopup', 'dialog');
       card.classList.add('release-card');
@@ -4330,15 +4342,16 @@ async function activateLibrary(root) {
     accDice.hidden = !show;
     accueil.hidden = !show;
     if (!show) return;
-    loadParutions();
     const nextVolumes = accNextVolumes();
+    // « En premier » d'abord, puis « Bientôt », puis le reste ; ensuite les parutions les plus récentes.
+    const priority = book => ({'En premier': 0, 'Bientôt': 1})[book.readingPriority] ?? 2;
     const pile = books.filter(book => book.status === 'À lire').sort((a,b) =>
-      publicationRank(b) - publicationRank(a) || accAddedRank(b) - accAddedRank(a));
+      priority(a) - priority(b) || publicationRank(b) - publicationRank(a) || accAddedRank(b) - accAddedRank(a));
     accFill('pile', pile.slice(0,10).map(book => accCard(book, {homeCover:true})), pile.length);
     const sagaCards = nextVolumes.map(({book, readVolumes, total, readAt, preferred}) => ({
       readAt, preferred,
       card: accCard(book, {
-        homeCover:true, label:book.saga, volumeLabel:'Tome ' + String(book.volume).replace('.', ','),
+        homeCover:true, label:book.saga, volumeLabel:sagaPlaceLabel(book).replace(' ', ' '),
         extra:sagaProgress(readVolumes, total)
       })
     }));
@@ -4347,9 +4360,9 @@ async function activateLibrary(root) {
     accFill('sagas', sagaCards.map(item => item.card), sagaCards.length);
     const soonCards = accSoon();
     accFill('bientot', soonCards, soonCards.length, null, () => '');
-    const now = new Date();
-    const monthStart = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
-    const lus = books.filter(book => book.status === 'Terminé' && accFinishedAt(book) >= monthStart)
+    // Lus récemment : les 30 derniers jours, pour que la rangée ne se vide pas en début de mois.
+    const since = Date.now() - 30 * 86400000;
+    const lus = books.filter(book => book.status === 'Terminé' && accFinishedAt(book) >= since)
       .sort((a, b) => accFinishedAt(b) - accFinishedAt(a));
     accFill('lus', lus.map(book => accCard(book, {sub: accAgo(accFinishedAt(book)), heart: book.coupDeCoeur === true})),
       lus.length, {label: 'Tout voir', open: accOpenList('finished')}, n => n === 1 ? 'autre livre' : 'autres livres');
@@ -4532,7 +4545,7 @@ async function activateLibrary(root) {
     settings: {title: 'Réglages'},
   };
 
-  function openSecondary(view, book = null, source = document.activeElement, {read = false, fromLibrary = false, openReadingSheet = false} = {}) {
+  function openSecondary(view, book = null, source = document.activeElement, {read = false, fromLibrary = false, finishing = false} = {}) {
     if (libraryMove) cancelLibraryMove();
     libraryOrganising = false;
     root.removeAttribute('data-library-organising');
@@ -4569,7 +4582,7 @@ async function activateLibrary(root) {
         sidebarToggle.focus({preventScroll:true});
       }
       disposeBook = mountSavedBook({
-        editPal: () => openSecondary('add', book, source, {fromLibrary}),
+        editPal: ({finishing = false} = {}) => openSecondary('add', book, source, {fromLibrary, finishing}),
         relations: {
           books, key, cover: catalogueCover,
           discover: releaseWatch.discoveries, openDiscovery: discoveryPage.openBook,
@@ -4585,7 +4598,6 @@ async function activateLibrary(root) {
         releaseWatch, folderChoices: () => folders.map(folder => ({id:folder.id,name:folderPath(folder)})),
         root, host: bookHost, book, storage, engine: coverReader, bookTagOptions, refreshIcons, home: fromLibrary ? returnFromSecondary : home,
         startInReader: (read || view === 'reading') && canOpenBookReader(book),
-        startInNote: openReadingSheet,
         returnToLibrary: fromLibrary ? returnFromSecondary : null,
         openSidebar: opener => setSidebarOpen(true, opener),
         setReaderTheme(theme) {setTheme(theme);savePreferences().catch(showStorageError);},
@@ -4608,8 +4620,35 @@ async function activateLibrary(root) {
     }
     if (view === 'balances') {
       mountReadingBalances(otherBody, {
-        books, goal: annualReadingGoal, cover: catalogueCover,
+        books, goal: () => annualReadingGoal, cover: catalogueCover, discoveries: releaseWatch.discoveries,
+        saveGoal: async value => {
+          if (!validReadingGoal(value)) throw new Error('objectif invalide');
+          const previous = annualReadingGoal;
+          annualReadingGoal = value;
+          try { await savePreferences(); } catch (error) { annualReadingGoal = previous; throw error; }
+        },
         onBook: selected => openSecondary('book', selected, source),
+        // Ouvre la saga dépliée dans Ma bibliothèque (onglet Tous mes livres), à sa place dans la mosaïque.
+        onSaga: first => {
+          const id = sagaKey(first);
+          catalogues.get('all').expandedSagas.set(id, true);
+          openCatalogue('all');
+          requestAnimationFrame(() => {
+            const folder = all('[data-saga-folder]').find(item => item.dataset.sagaFolder === id);
+            folder?.scrollIntoView({block: 'center', behavior: 'instant'});
+            folder?.focus({preventScroll: true});
+          });
+        },
+        // « Terminée » : retient le nombre total de tomes sur chaque tome de la saga (ou l'efface).
+        saveSagaTotal: async (volumes, total) => {
+          const updates = volumes.map(book => {
+            const updated = {...book};
+            if (total) updated.seriesTotal = total; else delete updated.seriesTotal;
+            return [book, updated];
+          });
+          for (const [, updated] of updates) await storage.putBook(updated);
+          for (const [book, updated] of updates) { if (!total) delete book.seriesTotal; Object.assign(book, updated); }
+        },
       });
       window.scrollTo({top: 0, behavior: 'instant'});
       return;
@@ -4636,7 +4675,7 @@ async function activateLibrary(root) {
       otherBody.append(settings);
     }
     if (view === 'add') {
-      showAddBook(book, () => openSecondary('book',book,source,{fromLibrary}));
+      showAddBook(book, () => openSecondary('book',book,source,{fromLibrary}), {finishing});
       return;
     }
     if (view === 'collections') for (const entry of collections) otherBody.append(button(entry.name,'menu-row',() => setScope('collection',entry)));

@@ -991,3 +991,15 @@
   font-size:15px; font-weight:400;
 }
 #bibliotheque-app #elp-add-book .ep-drop-error .ep-retry svg { width:23px; height:23px }
+
+/* Côté sombre : on peut revenir à « Pas encore réglée ». */
+#bibliotheque-app #elp-add-book .ep-promesse-said-row { display:flex; align-items:baseline; justify-content:center; gap:10px; flex-wrap:wrap; }
+#bibliotheque-app #elp-add-book .ep-promesse-reset { border:0; background:none; padding:6px 4px; min-block-size:32px; color:var(--ep-prune); font:500 14px "Source Sans 3 Formulaire",Arial,sans-serif; text-decoration:underline; text-underline-offset:3px; cursor:pointer; }
+#bibliotheque-app #elp-add-book .ep-promesse-reset[hidden] { display:none; }
+
+/* Le bouton d'enregistrement reste visible en bas de l'écran pendant qu'on remplit la fiche. */
+#bibliotheque-app #elp-add-book[data-pal]:not([data-finished]) .ep-confirm-zone {
+  position:sticky; bottom:0; z-index:3;
+  margin-inline:calc(-1 * clamp(12px,4vw,24px)); padding:14px clamp(12px,4vw,24px) calc(12px + env(safe-area-inset-bottom));
+  background:linear-gradient(to bottom, transparent, var(--paper, #f6ecea) 38%);
+}

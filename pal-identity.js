@@ -1,4 +1,4 @@
-function mountPalIdentity(root, {tagOptions, defaultTropes, change, coverOf, editCover, signal}) {
+function mountPalIdentity(root, {tagOptions, change, coverOf, editCover, signal}) {
  root.classList.add('ep-pal-identity');
  const etoile = '<svg class="repere-etoile" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round" aria-hidden="true"><path d="m8 1 1.8 5.2L15 8l-5.2 1.8L8 15 6.2 9.8 1 8l5.2-1.8Z"/></svg>';
  root.innerHTML=`<div class="livre">
@@ -7,8 +7,8 @@ function mountPalIdentity(root, {tagOptions, defaultTropes, change, coverOf, edi
   <div class="texte-infos">
    <span class="titre-livre" data-texte="title" data-vide="Ajouter un titre" role="textbox" contenteditable="plaintext-only" aria-label="Titre du livre"></span>
    <div class="autrice"><span class="prefixe-autrice">par </span><span data-texte="author" data-vide="Ajouter un nom" role="textbox" contenteditable="plaintext-only" aria-label="Autrice ou auteur"></span></div>
-   <div class="saga"><span data-texte="series" data-vide="Ajouter une saga" role="textbox" contenteditable="plaintext-only" aria-label="Saga"></span><span aria-hidden="true"> · </span><span class="prefixe-tome">Tome </span><span data-texte="volume" data-vide="n°" role="textbox" contenteditable="plaintext-only" aria-label="Tome"></span></div>
-   <div class="saga spin" hidden>Spin-Off de <span data-texte="spinOffOf" role="textbox" contenteditable="plaintext-only" aria-label="Livre ou saga d’origine"></span></div>
+   <div class="saga place-saga"><button type="button" class="place-valeur" aria-haspopup="true" aria-expanded="false" aria-controls="ep-choix-place"><span>Tome</span></button><span class="place-numero"> <span data-texte="volume" data-vide="n°" role="textbox" contenteditable="plaintext-only" aria-label="Numéro du tome"></span></span><span class="place-lien"> de </span><span data-texte="series" data-vide="Ajouter une saga" role="textbox" contenteditable="plaintext-only" aria-label="Saga"></span>
+    <div class="place-menu" id="ep-choix-place" role="group" aria-label="Place dans la saga" hidden></div></div>
   </div>
   <div class="rangee-genre-date">
    <div class="recherche-genre"><button type="button" class="jeton" data-champ="genre" aria-label="Modifier le genre"></button></div>
@@ -79,7 +79,10 @@ function mountPalIdentity(root, {tagOptions, defaultTropes, change, coverOf, edi
   const niveau=niveaux.find(([cle,nom])=>cle===valeur||nom===valeur)||niveaux[1];
   const choix=[...menuPriorite.children];
   choix.forEach((option,i)=>option.setAttribute('aria-pressed',String(niveaux[i]===niveau)));
-  valeurPriorite.firstElementChild.replaceChildren(...Array.from(choix[niveaux.indexOf(niveau)].childNodes,n=>n.cloneNode(true)));
+  // Libellé court dans « Mes repères » pour tenir sur une ligne ; le menu garde les libellés complets.
+  const court={'Plus tard':'Plus tard','Bientôt':'Bientôt','En premier':'En priorité'}[niveau[0]];
+  valeurPriorite.firstElementChild.replaceChildren(choix[niveaux.indexOf(niveau)].querySelector('svg').cloneNode(true),document.createTextNode(court));
+  valeurPriorite.firstElementChild.setAttribute('aria-label',niveau[1]);
  }
  niveaux.forEach(([cle,nom,dessin])=>{
   const option=bouton('','option-priorite',()=>{
@@ -200,7 +203,6 @@ function mountPalIdentity(root, {tagOptions, defaultTropes, change, coverOf, edi
   btn.addEventListener('keydown',e=>{if(e.key==='ArrowDown'){e.preventDefault();if(listeOuverte!==k)ouvrirListe(k,true);else liste.querySelector('[aria-selected=true]')?.focus()}});
   liste.addEventListener('keydown',e=>{const items=[...liste.querySelectorAll('button')],pos=items.indexOf(e.target);if(pos<0)return;const idx={ArrowDown:Math.min(pos+1,items.length-1),ArrowUp:Math.max(0,pos-1),Home:0,End:items.length-1}[e.key];if(idx!==undefined){e.preventDefault();items[idx].focus()}});
  }
- const cleGenre=t=>t.trim().toLocaleLowerCase('fr').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/œ/g,'oe').replace(/[-’']/g,' ').replace(/\s+/g,' ');
  const palette=root.querySelector('.palette'),saisie=palette.querySelector('.saisie-genre');
  const titreVolet=palette.querySelector('h3');
  const fermerVolet=palette.querySelector('.ep-tag-sheet-close');
@@ -209,24 +211,14 @@ function mountPalIdentity(root, {tagOptions, defaultTropes, change, coverOf, edi
  const groupeSelection=palette.querySelector('[data-tags-selected]');
  const groupeResultats=palette.querySelector('[data-tags-results]');
  const rubriquesTags={
-  genre:{nom:'genre',titre:'Genre',champ:'genres',source:()=>tagOptions.genres},
-  subgenres:{nom:'sous-genre',titre:'Sous-genres',champ:'subgenres',source:()=>tagOptions.subgenres},
-  tropes:{nom:'trope',titre:'Tropes',champ:'tropes',source:()=>[...tagOptions.tropes,...defaultTropes,...["D’ennemis à amants", "Proximité forcée", "Amour interdit", "Slow burn", "Seconde chance", "Faux couple", "Âmes sœurs", "Famille choisie", "Rivaux", "Amis d’enfance", "Bal masqué", "Quête", "Double identité", "Garde du corps", "Pacte secret", "Mariage arrangé", "Un seul lit", "Amour secret", "Triangle amoureux", "Deuil", "Grincheux et solaire", "Coup de foudre", "Différence d’âge", "Mémoire perdue", "Héros malgré lui", "Alliance fragile", "Course contre la montre", "Retour au pays", "Lettre perdue", "Amis puis amants", "Voyage dans le temps", "Identité cachée", "Rédemption", "Échange de lettres", "Dernière chance", "Rivalité familiale"]]}
+  genre:{nom:'genre',titre:'Genre',champ:'genres'},
+  subgenres:{nom:'sous-genre',titre:'Sous-genres',champ:'subgenres'},
+  tropes:{nom:'trope',titre:'Tropes',champ:'tropes'}
  };
  let rubrique='genre';
- let catalogue=[];
  let resultats=[];
  const mesures=document.createElement('canvas').getContext('2d');
  const canon=s=>s.trim().replace(/\s+/g,' ');
- function uniques(items){
-  const vus=new Set();
-  return items.filter(n=>{
-   const k=cleGenre(n);
-   if(!k||vus.has(k))return false;
-   vus.add(k);
-   return true;
-  });
- }
  function selection(){return rubrique==='genre'?[donnees.genre].filter(Boolean):donnees[rubrique]}
  function effacerOuverture(){
   if(!palette.open)return;
@@ -250,7 +242,6 @@ function mountPalIdentity(root, {tagOptions, defaultTropes, change, coverOf, edi
   palette.dataset.rubrique=k;
   saisie.placeholder='Chercher ou écrire un '+cfg.nom+'…';
   saisie.setAttribute('aria-label',saisie.placeholder.slice(0,-1));
-  catalogue=uniques([...cfg.source(),...tagOptions.used(cfg.champ)]);
   rafraichir();
   boutons[k].setAttribute('aria-expanded','true');
   palette.showModal();
@@ -262,32 +253,39 @@ function mountPalIdentity(root, {tagOptions, defaultTropes, change, coverOf, edi
   groupe.querySelector('.ep-tag-sheet-chips').replaceChildren(...noms.map(nom=>{
    const b=bouton('','option-genre',()=>choisirValeur(nom,true));
    b.append(el('span','etiquette',nom));
-   b.setAttribute('aria-pressed',String(actifs.has(cleGenre(nom))));
+   b.setAttribute('aria-pressed',String(actifs.has(bookTagKey(nom))));
    return b;
   }));
  }
  function rafraichir(){
   const cfg=rubriquesTags[rubrique];
-  const terme=cleGenre(saisie.value);
+  const terme=bookTagKey(saisie.value);
   const choisis=selection();
-  const actifs=new Set(choisis.map(cleGenre));
-  const recents=tagOptions.recent(cfg.champ);
-  const options=uniques([...recents,...choisis,...catalogue]);
-  resultats=terme?options.filter(n=>cleGenre(n).includes(terme))
-   .sort((a,b)=>Number(cleGenre(b).startsWith(terme))-Number(cleGenre(a).startsWith(terme))):recents;
-  const codesRecents=new Set(recents.map(cleGenre));
-  afficherPastilles(groupeSelection,terme?[]:choisis.filter(n=>!codesRecents.has(cleGenre(n))),actifs);
-  groupeResultats.querySelector('p').textContent=terme?'Résultats':'Récemment utilisés';
+  const actifs=new Set(choisis.map(bookTagKey));
+  const suggestions=tagOptions.suggestions(cfg.champ,donnees.genre);
+  resultats=terme
+   ? uniqueBookTags([...suggestions,...choisis,...tagOptions.used(cfg.champ)])
+    .filter(n=>bookTagKey(n).includes(terme))
+    .sort((a,b)=>Number(bookTagKey(b).startsWith(terme))-Number(bookTagKey(a).startsWith(terme)))
+   : suggestions;
+  const codesSuggestions=new Set(suggestions.map(bookTagKey));
+  afficherPastilles(groupeSelection,terme?[]:choisis.filter(n=>!codesSuggestions.has(bookTagKey(n))),actifs);
+  const sansGenre=!terme && rubrique!=='genre' && !donnees.genre;
+  const titre=groupeResultats.querySelector('p');
+  if(terme) titre.textContent='Résultats';
+  else if(rubrique==='genre') titre.textContent='Dans tes livres lus';
+  else titre.textContent=sansGenre?'Choisis le genre du livre pour voir tes suggestions.':'Parmi tes livres lus · '+donnees.genre;
   afficherPastilles(groupeResultats,resultats,actifs);
-  creer.hidden=!terme||options.some(n=>cleGenre(n)===terme);
+  if(sansGenre) groupeResultats.hidden=false;
+  creer.hidden=!terme||resultats.some(n=>bookTagKey(n)===terme);
   creer.textContent='+ Ajouter « '+canon(saisie.value)+' »';
   annonce.textContent=terme&&!resultats.length?'Aucun terme correspondant.':'';
  }
  function choisirValeur(texte,basculer){
   const propre=canon(texte);
   if(!propre)return;
-  const cle=cleGenre(propre);
-  const nom=resultats.find(n=>cleGenre(n)===cle)||propre;
+  const cle=bookTagKey(propre);
+  const nom=resultats.find(n=>bookTagKey(n)===cle)||propre;
   if(rubrique==='genre'){
    change(book,'genres',[nom]);
    donnees.genre=nom;
@@ -297,14 +295,14 @@ function mountPalIdentity(root, {tagOptions, defaultTropes, change, coverOf, edi
    return;
   }
   const valeurs=donnees[rubrique];
-  const pos=valeurs.findIndex(n=>cleGenre(n)===cle);
+  const pos=valeurs.findIndex(n=>bookTagKey(n)===cle);
   if(pos>=0&&basculer)valeurs.splice(pos,1);
   else if(pos<0)valeurs.push(nom);
   change(book,rubrique,[...valeurs]);
   afficher(rubrique);
   if(basculer&&!saisie.value.trim()){
    rafraichir();
-   const suivant=[...palette.querySelectorAll('.option-genre')].find(b=>cleGenre(b.textContent)===cle);
+   const suivant=[...palette.querySelectorAll('.option-genre')].find(b=>bookTagKey(b.textContent)===cle);
    (suivant||titreVolet).focus({preventScroll:true});
   }else{
    saisie.value='';
@@ -354,8 +352,8 @@ function mountPalIdentity(root, {tagOptions, defaultTropes, change, coverOf, edi
   if(e.isComposing)return;
   if(e.key==='Enter'){
    e.preventDefault();
-   const terme=cleGenre(saisie.value);
-   const existant=resultats.find(n=>cleGenre(n)===terme);
+   const terme=bookTagKey(saisie.value);
+   const existant=resultats.find(n=>bookTagKey(n)===terme);
    if(existant||!creer.hidden)choisirValeur(existant||saisie.value,false);
   }
   if(e.key==='ArrowDown'){
@@ -370,34 +368,63 @@ function mountPalIdentity(root, {tagOptions, defaultTropes, change, coverOf, edi
  palette.addEventListener('keydown',e=>{if(e.key==='Escape')e.stopPropagation()});
  window.visualViewport?.addEventListener('resize',ajusterVolet,{signal});
  window.visualViewport?.addEventListener('scroll',ajusterVolet,{signal});
+ // Place dans la saga : menu sur le mot « Tome ».
+ const place=livre.querySelector('.place-saga'), valeurPlace=place.querySelector('.place-valeur'), menuPlace=place.querySelector('.place-menu');
+ const places=[['tome','Tome'],['prequelle','Préquelle'],['intermediaire','Tome intermédiaire'],['spin','Spin-off'],['nouvelle','Nouvelle liée'],['hors','Hors-série']];
+ const motPlace={tome:'Tome',intermediaire:'Tome',prequelle:'Préquelle',spin:'Spin-off',nouvelle:'Nouvelle',hors:'Hors-série'};
+ function afficherPlace(){
+  const actuelle=sagaPlace(book);
+  valeurPlace.firstElementChild.textContent=motPlace[actuelle];
+  valeurPlace.setAttribute('aria-label','Place dans la saga : '+places.find(([cle])=>cle===actuelle)[1]);
+  [...menuPlace.children].forEach((option,i)=>option.setAttribute('aria-pressed',String(places[i][0]===actuelle)));
+  place.dataset.place=actuelle;
+  place.querySelector('.place-lien').textContent=actuelle==='nouvelle'?' liée à ':' de ';
+ }
+ function fermerPlace(retour=false){
+  if(menuPlace.hidden)return;
+  menuPlace.hidden=true;valeurPlace.setAttribute('aria-expanded','false');
+  if(retour)valeurPlace.focus({preventScroll:true});
+ }
+ places.forEach(([cle,nom])=>{
+  const option=bouton(nom,'option-place',()=>{
+   const avant=sagaPlace(book);
+   change(book,'sagaRelation',cle);
+   // Un spin-off garde le nom de sa saga d’origine ; les autres places l’effacent.
+   change(book,'spinOffOf',cle==='spin'?sagaName({...book,sagaRelation:'tome'})||String(book.spinOffOf||''):'');
+   if(['tome','intermediaire'].includes(avant)!==['tome','intermediaire'].includes(cle)&&!['tome','intermediaire'].includes(cle))change(book,'volume','');
+   update(book,true);fermerPlace(true);
+  });
+  menuPlace.append(option);
+ });
+ valeurPlace.addEventListener('click',()=>{if(menuPlace.hidden){fermerPriorite();replier();effacerOuverture();menuPlace.hidden=false;valeurPlace.setAttribute('aria-expanded','true')}else fermerPlace()});
+ place.addEventListener('keydown',e=>{if(e.key==='Escape'&&!menuPlace.hidden){e.preventDefault();e.stopPropagation();fermerPlace(true)}});
+ document.addEventListener('pointerdown',e=>{if(!place.contains(e.target))fermerPlace()},{signal});
  const champsTexte=[...root.querySelectorAll('[data-texte]')];
  for(const field of champsTexte){
   const key=field.dataset.texte;
   if(key==='series'||key==='volume')field.setAttribute('aria-placeholder',field.dataset.vide);
-  field.addEventListener('input',()=>{if(book)change(book,key,field.textContent.trim())});
+  field.addEventListener('input',()=>{if(!book)return;const valeur=field.textContent.trim();change(book,key,valeur);if(key==='series'&&sagaPlace(book)==='spin')change(book,'spinOffOf',valeur)});
   field.addEventListener('focus',()=>{field.dataset.avant=String(book?.[key]||'');effacerOuverture();replier()});
   field.addEventListener('keydown',e=>{
    if(e.isComposing)return;
    if(e.key==='Escape'){e.preventDefault();e.stopPropagation();field.textContent=field.dataset.avant;change(book,key,field.textContent);field.blur()}
    if(e.key==='Enter'){e.preventDefault();field.blur()}
   });
-  field.addEventListener('blur',()=>{if(book)field.textContent=String(book[key]||'')});
+  field.addEventListener('blur',()=>{if(book)field.textContent=key==='series'?sagaName(book):String(book[key]||'')});
  }
  const cover=livre.querySelector('.couverture');cover.addEventListener('click',editCover);
  document.addEventListener('pointerdown',e=>{if(!priorite.contains(e.target))fermerPriorite();if(!blocDate.contains(e.target))replier()},{signal});
  blocDate.addEventListener('keydown',e=>{if(e.key==='Escape'&&listeOuverte){e.preventDefault();e.stopPropagation();replier(true)}});
  blocDate.addEventListener('focusout',e=>{if(e.relatedTarget&&!blocDate.contains(e.relatedTarget))replier()});
  signal.addEventListener('abort',()=>{effacerOuverture();suivreGenre.disconnect()},{once:true});
- function update(next){
+ function update(next,force=false){
   if(!next)return;
-  if(book!==next){fermerPriorite();effacerOuverture();replier();coverKey=''}
+  if(book!==next){fermerPriorite();fermerPlace();effacerOuverture();replier();coverKey=''}
   book=next;
   afficherPriorite(book.readingPriority);
   if(document.activeElement!==pages)pages.value=book.pageCount??'';
-  for(const field of champsTexte)if(document.activeElement!==field)field.textContent=String(book[field.dataset.texte]??'');
-  const spin=livre.querySelector('.spin');
-  spin.hidden=!String(book.spinOffOf || '').trim();
-  livre.querySelector('.saga:not(.spin)').hidden=!spin.hidden;
+  for(const field of champsTexte)if(force||document.activeElement!==field)field.textContent=field.dataset.texte==='series'?sagaName(book):String(book[field.dataset.texte]??'');
+  afficherPlace();
   const currentKey=JSON.stringify([book.title,book.coverData]);
   if(coverKey!==currentKey){cover.replaceChildren(coverOf(book));coverKey=currentKey}
   donnees.genre=book.genres?.[0]||'';
@@ -405,5 +432,5 @@ function mountPalIdentity(root, {tagOptions, defaultTropes, change, coverOf, edi
   Object.keys(boutons).forEach(afficher);ajusterGenreFerme();peindre();
   if(palette.open)rafraichir()
  }
- return {update,close(){fermerPriorite();effacerOuverture();replier()},focusTitle(){champsTexte[0].focus()}};
+ return {update,close(){fermerPriorite();fermerPlace();effacerOuverture();replier()},focusTitle(){champsTexte[0].focus()}};
 }

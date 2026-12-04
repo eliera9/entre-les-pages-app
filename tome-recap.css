@@ -1,0 +1,221 @@
+/* Édition de l’histoire du tome. */
+#app-lecture #bibliotheque-app .library-main:has(.tome-page:not([hidden])) {padding-inline:0}
+.tome-page {
+  --form-button:#40303d;
+  --form-button-ink:#f2e4ef;
+  --tome-serif:"Baskervville Formulaire",Georgia,serif;
+  --title-serif:"Instrument Serif Formulaire",Georgia,serif;
+  --story-gutter:clamp(16px,3vw,30px);
+  --control-surface:var(--tint);
+  --tome-outer:light-dark(#b99aa6,#88728c);
+  --tome-inner:light-dark(#cbadb7,#786282);
+  background:var(--paper);min-block-size:100vh;min-block-size:100dvh;color:var(--text);font:400 16px/1.5 var(--tome-serif);
+}
+.tome-page-inner {max-inline-size:1060px;margin-inline:auto}
+.tome-nav {
+  min-block-size:clamp(70px,12vw,93px);
+  display:grid;grid-template-columns:42px minmax(0,1fr) 42px;gap:clamp(3px,1vw,12px);align-items:center;
+  padding:clamp(10px,2vw,16px) var(--story-gutter);border-block-end:1px solid var(--rule)
+}
+.tome-back {
+  display:grid;place-items:center;inline-size:42px;block-size:42px;padding:0;border:0;border-radius:50%;
+  color:var(--title);background:var(--control-surface,var(--tint));cursor:pointer;font:400 22px/1 sans-serif
+}
+.tome-back svg {inline-size:21px;block-size:21px}
+.tome-nav h1 {
+  display:flex;align-items:center;justify-content:center;gap:clamp(6px,2vw,13px);
+  margin:0;color:var(--title);font:400 clamp(24px,6.25vw,32px)/1.1 var(--title-serif)
+}
+.tome-footer {padding:24px var(--story-gutter) max(18px,env(safe-area-inset-bottom))}
+.tome-primary {
+  min-height:48px;display:flex;align-items:center;justify-content:center;gap:9px;inline-size:100%;border:0;
+  border-radius:10px;background:var(--form-button);color:var(--form-button-ink);padding:7px 10px;
+  font:400 19px/1.25 var(--tome-serif);cursor:pointer
+}
+.tome-primary img {width:27px;height:27px;object-fit:contain;filter:brightness(0) invert(.9)}
+.tome-message {margin:7px 0 0;text-align:center;color:var(--muted)}
+.tome-message:empty {display:none}
+.tome-content {padding-inline:var(--story-gutter)}
+.tome-identity {
+  --art-width:clamp(54px,18vw,77px);
+  display:grid;grid-template-columns:var(--art-width) minmax(0,1fr) var(--art-width);
+  align-items:center;gap:clamp(8px,2.4vw,16px);
+  max-inline-size:780px;margin:0 auto;padding-block:20px 19px;
+}
+.tome-book {min-inline-size:0;text-align:center}
+.tome-book h2 {
+  margin:0;color:var(--title);overflow-wrap:anywhere;
+  font:500 clamp(26px,7vw,34px)/.99 "Cormorant Garamond",Georgia,serif
+}
+.tome-book p {
+  margin:5px 0 0;color:var(--muted);
+  font:400 clamp(15px,3.8vw,19px)/1.28 var(--tome-serif)
+}
+.tome-side-art {
+  display:block;position:relative;inline-size:100%;aspect-ratio:1 / 1.05;
+  padding:0;border:0;border-radius:10px;background:transparent;cursor:pointer
+}
+.tome-side-art > * {block-size:100%;inline-size:100%;display:block;object-fit:contain}
+.tome-side-art[data-tome-side=left] {transform:rotate(var(--tome-angle,-7deg))}
+.tome-side-art[data-tome-side=right] {transform:rotate(var(--tome-angle,7deg))}
+.tome-side-art[data-filled] :is(img,.tome-ink) {
+  transform:scale(var(--tome-scale,1));pointer-events:none;user-select:none;-webkit-user-drag:none
+}
+.tome-side-art[data-active] {z-index:1}
+.tome-side-art[data-active] :is(img,.tome-ink) {outline:1px dashed var(--accent);outline-offset:3px;border-radius:8px}
+.tome-side-art .tome-art-empty,.tome-arch-empty {
+  display:grid;place-items:center;
+  --slot-line:color-mix(in srgb,var(--accent) 63%,var(--rule));
+  border:1px dashed var(--slot-line);color:var(--title);background:transparent;
+  font:400 27px/1 "Source Sans 3 Formulaire",sans-serif;cursor:pointer
+}
+.tome-art-empty {border-radius:11px}
+.tome-side-art:hover .tome-art-empty,.tome-arch-empty:hover {background:var(--card)}
+.tome-writing {
+  display:block;inline-size:100%;min-block-size:clamp(156px,24vh,219px);block-size:auto;field-sizing:content;
+  resize:none;padding:clamp(13px,3vw,24px);border:1px solid var(--tome-outer);border-radius:9px;
+  box-shadow:inset 0 0 0 4px var(--paper),inset 0 0 0 5px var(--tome-inner);
+  color:var(--text);background:transparent;font:400 clamp(16px,3vw,18px)/1.6 var(--tome-serif);
+  white-space:pre-wrap;overflow-wrap:anywhere
+}
+.tome-writing:focus-visible {outline:1px solid var(--accent);outline-offset:0}
+.tome-people {margin-block-start:17px}
+.tome-people-head {
+  display:grid;grid-template-columns:42px minmax(0,1fr) 42px;align-items:center;min-block-size:44px;
+}
+.tome-people-head h2 {
+  grid-column:2;margin:0;text-align:center;color:var(--title);font:400 clamp(24px,5.6vw,29px)/1.1 var(--title-serif)
+}
+.tome-add,.tome-remove {
+  display:grid;place-items:center;inline-size:42px;block-size:42px;padding:0;
+  border:1px solid var(--rule);border-radius:50%;background:var(--card);color:var(--title);
+  font:400 23px/1 "Source Sans 3 Formulaire",sans-serif;cursor:pointer
+}
+.tome-images {
+  --portrait-slide:clamp(153px,46vw,183px);
+  inline-size:calc(100% + 2 * var(--story-gutter));
+  display:flex;overflow-x:auto;gap:11px;scroll-snap-type:x mandatory;overscroll-behavior-x:contain;
+  min-block-size:133px;margin:6px calc(-1 * var(--story-gutter)) 0;
+  padding:2px 3px 4px;list-style:none;scrollbar-width:none
+}
+.tome-images::-webkit-scrollbar {display:none}
+@media(max-width:699px) {
+  .tome-identity {padding-inline:13px;padding-block:22px 23px}
+  .tome-images {padding-inline:max(3px,calc((100% - var(--portrait-slide))/2))}
+}
+.tome-image {
+  position:relative;flex:0 0 var(--portrait-slide);scroll-snap-align:center;text-align:center;min-inline-size:0
+}
+.tome-arch {
+  display:grid;place-items:center;position:relative;overflow:hidden;
+  inline-size:clamp(94px,29vw,124px);aspect-ratio:9/10;
+  margin:0 auto;border:1px solid var(--rule);border-radius:50% 50% 7px 7px / 39% 39% 7px 7px;
+  color:var(--muted);background:var(--card);font:400 32px/1 "Cormorant Garamond",Georgia,serif
+}
+button.tome-arch {padding:0;cursor:pointer}
+.tome-arch img {display:block;inline-size:100%;block-size:100%;object-fit:cover}
+.tome-images .tome-arch-empty {border-style:dashed;border-color:var(--slot-line,var(--rule));background:transparent;color:var(--title)}
+.tome-images .tome-arch-empty:hover {background:var(--card)}
+.tome-remove {
+  position:absolute;z-index:1;inset-block-start:2px;inset-inline-end:max(1px,calc(50% - 77px));
+  inline-size:32px;block-size:32px;font-size:20px;background:var(--paper)
+}
+.tome-character-name {
+  display:block;box-sizing:border-box;inline-size:min(100%,144px);min-block-size:38px;margin:6px auto 0;
+  padding:4px 8px;border:1px solid var(--rule);border-radius:8px;
+  background:transparent;color:var(--text);font:400 16px/1.26 var(--tome-serif);text-align:center
+}
+.tome-character-name::placeholder {color:var(--muted);opacity:1;font-size:14px}
+.tome-character-name:not(:placeholder-shown):not(:focus) {border-color:transparent}
+.tome-character-name:focus {outline:1px solid var(--accent);outline-offset:0}
+.tome-page :is(button,input):focus-visible,.tome-images:focus-visible {outline:2px solid var(--accent);outline-offset:2px}
+.tome-art-controls:not([hidden]) {
+  display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:8px 18px;
+  width:max-content;max-width:100%;margin:1px auto 14px;padding:4px 6px 4px 12px;
+  border:1px solid var(--rule);border-radius:11px;
+  background:var(--card);color:var(--title);font:500 15px/1.2 "Source Sans 3 Formulaire",sans-serif
+}
+.tome-art-control {display:flex;align-items:center;gap:8px;white-space:nowrap}
+.tome-art-controls input {
+  width:clamp(74px,14vw,126px);height:34px;margin:0;accent-color:var(--accent);cursor:pointer
+}
+.tome-art-controls output {min-inline-size:4ch;text-align:end;font-variant-numeric:tabular-nums}
+.tome-art-replace {
+  min-block-size:42px;padding:0 10px;border:1px solid var(--rule);border-radius:7px;
+  background:var(--paper);color:var(--title);font:inherit;cursor:pointer
+}
+@media(max-width:699px) {
+  .tome-art-rotation {display:none}
+}
+@media(min-width:700px) {
+  .tome-identity {
+    --art-width:clamp(105px,17vw,160px);gap:clamp(26px,4.2vw,36px);
+    max-inline-size:min(660px,calc(100% - 110px));
+    padding-block:calc(15px + var(--tome-art-space,0px)) calc(20px + var(--tome-art-space,0px))
+  }
+  .tome-side-art[data-tome-side=left] {transform:translateX(var(--tome-offset,0px)) rotate(var(--tome-angle,-7deg))}
+  .tome-side-art[data-tome-side=right] {transform:translateX(var(--tome-offset,0px)) rotate(var(--tome-angle,7deg))}
+  .tome-side-art[data-filled] {touch-action:pan-y;cursor:grab}
+  .tome-side-art[data-dragging] {cursor:grabbing;z-index:2}
+  .tome-book h2 {font-size:clamp(39px,5.3vw,53px)}
+  .tome-images {
+    --portrait-slide:132px;
+    justify-content:safe center;padding-inline:var(--story-gutter);scroll-padding-inline:var(--story-gutter)
+  }
+  .tome-image {scroll-snap-align:start}
+  .tome-arch {aspect-ratio:4/5}
+}
+@media(max-width:370px) {
+  .tome-identity {--art-width:clamp(48px,16vw,62px)}
+  .tome-book h2 {font-size:clamp(24px,7vw,30px)}
+}
+
+
+.tome-page *, .tome-page *::before, .tome-page *::after {box-sizing:border-box}
+.tome-page [hidden], .tome-page[hidden] {display:none!important}
+.tome-page button:disabled {opacity:.55;cursor:default}
+.tome-page button[data-pick-portrait] img {pointer-events:none}
+@supports not (field-sizing:content) {
+  .tome-page .tome-writing {overflow-y:hidden}
+}
+
+/* Couleurs des boutons : la règle générale des boutons de la bibliothèque (color:inherit) ne doit pas les écraser. */
+#app-lecture .tome-page .tome-primary {color:var(--form-button-ink)}
+#app-lecture .tome-page :is(.tome-back,.tome-add,.tome-remove,.tome-art-replace,.tome-arch-empty) {color:var(--title)}
+#app-lecture .tome-page .tome-arch:not(.tome-arch-empty) {color:var(--muted)}
+
+/* En-tête identique à la lecture de l’histoire du tome. */
+#app-lecture #bibliotheque-app .library-main:has(.tome-page:not([hidden])) {padding-block-start:0}
+.tome-page .tome-nav {
+  min-block-size:0;gap:8px;
+  padding:calc(clamp(12px,2.6vw,22px) + env(safe-area-inset-top,0px)) clamp(13px,3vw,24px) clamp(12px,2.6vw,22px)
+}
+.tome-page .tome-nav h1 {font:400 clamp(23px,5vw,32px)/1.16 var(--title-serif)}
+.tome-page .tome-back {border:1px solid var(--rule);background:var(--tint)}
+.tome-page .tome-back svg {inline-size:18px;block-size:18px}
+
+/* Personnages sur téléphone : cartes plus étroites, centrées tant qu’elles tiennent, sans bord coupé. */
+@media(max-width:699px) {
+  .tome-page .tome-images {
+    --portrait-slide:clamp(128px,38vw,150px);
+    justify-content:safe center;padding-inline:var(--story-gutter);scroll-padding-inline:var(--story-gutter)
+  }
+  .tome-page .tome-image {scroll-snap-align:start}
+}
+
+/* Aide pour écrire : légendes sous les emplacements vides. */
+.tome-side-slot {display:grid;justify-items:center;gap:7px;min-inline-size:0}
+.tome-art-legend {color:var(--muted);font:400 12.5px/1.2 var(--tome-serif);white-space:nowrap}
+.tome-side-slot:has(.tome-side-art[data-filled]) .tome-art-legend {visibility:hidden}
+.tome-arch-legend {display:block;margin-block-start:-6px;color:var(--muted);font:400 12.5px/1.2 var(--tome-serif)}
+.tome-arch-empty:has(.tome-arch-legend:not([hidden])) {grid-template-rows:auto auto;align-content:center;gap:0}
+.tome-writing::placeholder {color:var(--muted);opacity:1;font-style:italic}
+
+/* Line art en encre : l’image sert de masque, la couleur suit le thème (prune en Clair, lilas en Nuit). */
+.tome-ink {
+  display:block;
+  background-color:var(--medallion-ink,var(--title,currentColor));
+  -webkit-mask:var(--ink-src) center / contain no-repeat;
+  mask:var(--ink-src) center / contain no-repeat
+}
+.tome-ink[hidden] {display:none}

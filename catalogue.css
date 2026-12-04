@@ -794,3 +794,8 @@
 #app-lecture #bibliotheque-app .catalogue-folder-destination-grid { gap: 6px; padding: 2px; margin: 0; }
 #app-lecture #bibliotheque-app .catalogue-folder-destination-grid .genre { padding: 6px; }
 #app-lecture #bibliotheque-app .catalogue-folder-destination-grid .genre-title { font-size: clamp(13px, 4cqi, 17px); }
+/* Progression d'une saga sous sa pile : « 2 / 5 lus ». */
+#bibliotheque-app .elp-saga-progress {
+  color: light-dark(#784b5b, #c0a8be);
+  font: 400 clamp(11px, 3.1cqi, 13px)/1.2 var(--elp-serif);
+}

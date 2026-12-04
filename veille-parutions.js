@@ -34,6 +34,7 @@ const EbookReleases = (() => {
       key:'elp-veille-ebook-'+compte.owner,
       feed:() => checked(compte.db.rpc('elp_ebook_releases')),
       discoveryArchive:(candidates,changes) => checked(compte.db.rpc('elp_discovery_archive',{candidates,changes})),
+      correct:(book_key,kind,saga) => checked(compte.db.rpc('elp_discovery_correct',{book_key,kind,saga})),
       syncStart:() => checked(compte.db.rpc('elp_release_sync_start').abortSignal(AbortSignal.timeout(12000))),
       syncStatus:() => checked(compte.db.rpc('elp_release_sync_status').abortSignal(AbortSignal.timeout(12000))),
       authors:async () => (await checked(compte.db.from('elp_auteurs_suivis').select('nom').order('nom'))).map(a=>a.nom),
@@ -147,7 +148,10 @@ const EbookReleases = (() => {
     }
     function feed(){
       const now=today(), seen=new Set(), output=[];
+      // Mêmes règles que Découverte : jamais un livre de la bibliothèque, ni une sortie retirée ou signalée.
+      const proposed=new Set(discoveries().map(book=>book.id));
       for(const item of items){
+        if(!proposed.has(releaseKey(item)))continue;
         if(!visible(item.date,now))continue;
         const key=releaseKey(item);
         try { if (localStorage.getItem(ignoredKey(key))) continue; } catch {}
@@ -157,16 +161,55 @@ const EbookReleases = (() => {
       return output.sort((a,b)=>a.date.localeCompare(b.date)||a.title.localeCompare(b.title,'fr'));
     }
     const discoveryKey = item => api.key + '-decouverte-retiree-' + releaseKey(item);
+    // Un livre déjà présent dans la bibliothèque n'est jamais proposé, même si la librairie l'écrit autrement :
+    // « Les Couronnes de Nyaxia, T1 : Le Serpent… » ou « Onyx Storm - Version française ».
+    const plainKey = value => String(value || '').normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase('fr').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+    const coreTitle = (title, saga) => {
+      let text = plainKey(title).replace(/\b(?:version|edition|traduction) francaise\b|\bvf\b/g, ' ');
+      const series = plainKey(saga);
+      if (series.length > 2) text = text.split(series).join(' ');
+      return text.replace(/\b(?:tome|t|vol|volume|livre|partie)\s*\d+(?:[.,]\d+)?\b/g, ' ')
+        .replace(/\b(?:roman|ebook|integrale)\b/g, ' ').replace(/\s+/g, ' ').trim();
+    };
+    const volumeOf = value => {
+      const number = Number(String(value ?? '').replace(',', '.'));
+      return String(value ?? '').trim() !== '' && Number.isFinite(number) ? number : null;
+    };
+    const sameWriter = (a, b) => {
+      const left = plainKey(a), right = plainKey(b);
+      return Boolean(left && right) && (left === right || (' ' + left + ' ').includes(' ' + right + ' ') || (' ' + right + ' ').includes(' ' + left + ' '));
+    };
+    const matches = (item, book) => {
+      const itemIsbn = BookMetadata.editionIsbn(item.isbn);
+      const bookIsbn = BookMetadata.editionIsbn(book.isbn ?? book.editionIsbn);
+      if (itemIsbn && itemIsbn === bookIsbn) return true;
+      if (releaseKey(item) === releaseKey(book)) return true;
+      if (!sameWriter(item.author, book.author)) return false;
+      const itemSaga = plainKey(item.saga || item.series), bookSaga = plainKey(book.saga || book.series);
+      const sameSaga = Boolean(itemSaga && itemSaga === bookSaga);
+      // « Kings of sin - tome 03 » ou « The Royal Thorns T01 » : le numéro se lit aussi dans le titre.
+      const titleVolume = title => String(title || '').match(/\b(?:tome|t)\.?\s*(\d+(?:[.,]\d+)?)\b/i)?.[1];
+      const itemVolume = volumeOf(item.position ?? item.volume ?? titleVolume(item.title)), bookVolume = volumeOf(book.volume ?? book.tome ?? titleVolume(book.title));
+      if (sameSaga && itemVolume != null && itemVolume === bookVolume) return true;
+      const a = coreTitle(item.title, item.saga || book.saga), b = coreTitle(book.title, book.saga || item.saga);
+      if (!a || !b) return false;
+      if (a === b) return true;
+      const [shorter, longer] = a.length <= b.length ? [a, b] : [b, a];
+      return shorter.length >= 8 && (' ' + longer + ' ').includes(' ' + shorter + ' ');
+    };
+    // Ajout d'un livre : ce que la veille sait déjà de lui (date, résumé, couverture, ISBN, saga), venu de 7switch ou d'Apple Books.
+    function lookup(book){
+      if(!book?.title)return null;
+      const found=items.find(item=>item.title&&item.author&&matches(item,{...book,saga:book.saga||book.series}));
+      if(!found)return null;
+      return {date:found.date||'',summary:BookMetadata.editorialText(found.summary)||'',summarySource:found.summarySource||'',
+        image:BookMetadata.coverUrl(found.image)||'',isbn:found.isbn||'',saga:found.saga||found.series||'',position:found.position??null};
+    }
     function discoveries() {
       const now = today();
       const result = new Map();
       const library = books();
       const finished = book => book.status === 'Terminé' || book.status === 'Lu';
-      const matches = (item, book) => {
-        const itemIsbn = BookMetadata.editionIsbn(item.isbn);
-        const bookIsbn = BookMetadata.editionIsbn(book.isbn ?? book.editionIsbn);
-        return Boolean(itemIsbn && itemIsbn === bookIsbn) || releaseKey(item) === releaseKey(book);
-      };
       const hidden = new Map();
       function append(item, saved, categories, result) {
         const saga = item.saga || '';
@@ -181,8 +224,9 @@ const EbookReleases = (() => {
           coverData: saved?.coverData || BookMetadata.coverUrl(item.image) || previous?.coverData,
           summary: BookMetadata.editorialText(item.summary) || previous?.summary || '',
           readingOrderNote: [
+            ({'spin-off': 'Spin-off', 'préquelle': 'Préquelle', 'nouvelle': 'Nouvelle liée', 'intermédiaire': 'Tome intermédiaire'})[item.relation],
             item.optional && 'Facultatif',
-            saga && item.position == null && !parsed.volume && 'Ordre à confirmer',
+            saga && item.position == null && !parsed.volume && !['spin-off', 'préquelle', 'nouvelle'].includes(item.relation) && 'Ordre à confirmer',
           ].filter(Boolean).join(' · ') || previous?.readingOrderNote || '',
           categories: new Set([...(previous?.categories ?? []), ...categories]),
           discoverySource: item,
@@ -190,11 +234,14 @@ const EbookReleases = (() => {
         result.set(identity, book);
       }
       let revised=false;
-      for (const item of items) {
+      // La saga trouvée par la recherche d'une saga de la bibliothèque prime sur le rangement fait pour un auteur suivi.
+      const sagaOf=new Map(items.filter(item=>item.interest==='saga'&&item.saga).map(item=>[releaseKey(item),item.saga]));
+      for (const raw of items) {
+        const item=sagaOf.has(releaseKey(raw))&&raw.interest!=='saga'?{...raw,saga:sagaOf.get(releaseKey(raw))}:raw;
         if (!item.title || !item.author || !/^\d{4}-\d{2}-\d{2}$/.test(item.date)) continue;
         const identity=releaseKey(item);
         const saved=library.find(book=>matches(item,book));
-        const hasDocument=saved&&(saved.fileFingerprint||saved.document||saved.remoteDocument);
+        const hasDocument=Boolean(saved);
         const isUpcoming=soon(item.date,now);
         const saga=item.saga||'';
         const readSaga=saga&&library.some(book=>normalize(book.saga||book.series)===normalize(saga));
@@ -227,7 +274,7 @@ const EbookReleases = (() => {
       for(const [identity,{item}] of archive){
         if(result.has(identity)||hidden.has(identity))continue;
         const saved=library.find(book=>matches(item,book));
-        if(saved&&(saved.fileFingerprint||saved.document||saved.remoteDocument))continue;
+        if(saved)continue;
         append(item,saved,new Set(),removed(identity,item)?hidden:result);
       }
       if(revised)cache();
@@ -254,6 +301,13 @@ const EbookReleases = (() => {
       archiveRequest=api.discoveryArchive(candidates,Object.fromEntries(changes)).then(rows=>{
         let revised=false;
         const activeKeys=new Set(items.map(releaseKey));
+        // Le serveur fait foi : une découverte qu'il ne garde plus disparaît aussi de ce téléphone.
+        if(Array.isArray(rows)){
+          const kept=new Set(rows.map(row=>row?.key).filter(Boolean));
+          for(const key of [...archive.keys()]){
+            if(!kept.has(key)&&!activeKeys.has(key)&&!dismissals.has(key)){archive.delete(key);revised=true;}
+          }
+        }
         for(const row of rows||[]){
           if(!row.key||!row.item)continue;
           savedInArchive.add(row.key);
@@ -284,7 +338,24 @@ const EbookReleases = (() => {
       dismissals.set(identity,hidden);
       archiveRevision++;
       cache();
+      changed();
       void syncArchive();
+    }
+    // « Une erreur sur ce livre ? » : le serveur garde la correction, ce téléphone l'applique tout de suite.
+    async function correctDiscovery(book,kind){
+      const item=book.discoverySource;
+      const identity=releaseKey(item);
+      if(!api.correct)throw new Error('indisponible');
+      await api.correct(identity,kind,item.saga||'');
+      const saga=normalize(item.saga);
+      items=kind==='saga'
+        ?items.filter(raw=>!(releaseKey(raw)===identity&&raw.interest==='saga'&&normalize(raw.saga)===saga))
+          .map(raw=>releaseKey(raw)===identity&&normalize(raw.saga)===saga?{...raw,saga:''}:raw)
+        :items.filter(raw=>releaseKey(raw)!==identity);
+      archive.delete(identity);dismissals.delete(identity);
+      try{localStorage.removeItem(discoveryKey(item));}catch{}
+      cache();changed();
+      void refresh(true);
     }
     function removedDiscoveries(){discoveries();return hiddenBooks;}
     function hideDiscovery(book){setDiscoveryRemoved(book,true);}
@@ -298,7 +369,7 @@ const EbookReleases = (() => {
       void refresh(true);setInterval(tick,60000);document.addEventListener('visibilitychange',tick);
       window.addEventListener('online',()=>refresh(true));window.addEventListener('pageshow',tick);
     }
-    return {feed,ignore,discoveries,removedDiscoveries,hideDiscovery,restoreDiscovery,authorSettings,start,has,follow,refresh,
+    return {feed,ignore,lookup,discoveries,removedDiscoveries,correctDiscovery,hideDiscovery,restoreDiscovery,authorSettings,start,has,follow,refresh,
       syncStart:api.syncStart,syncStatus:api.syncStatus};
   }
   return {visible,today,accountApi,mount};

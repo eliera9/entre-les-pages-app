@@ -1,5 +1,5 @@
 // Partie « Ce qu'il me promet » du formulaire d'ajout : carrousel de quatre slides.
-import {HUMEURS, EMOTIONS, DECORS, NOIRCEUR, SPICE, emptyPromesse, normalizeHumeurs, guessPromesse, fillGaps, readingPresentation, inferReadingFeelings, inferPreciseDecors} from "./promesse.js?v=promesse-litteraire-1";
+import {HUMEURS, EMOTIONS, DECORS, NOIRCEUR, SPICE, emptyPromesse, normalizeHumeurs, fillGaps, readingPresentation, inferReadingFeelings, inferPreciseDecors} from "./promesse.js?v=promesse-litteraire-1";
 
 const svg = (body, box = "0 0 32 32") => `<svg viewBox="${box}" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
 const ICONS = {
@@ -18,11 +18,6 @@ const detailStatuses = [
   {value:'En cours',label:'En cours',art:svg('<path d="M5 8c4-1 7 0 11 3 4-3 7-4 11-3v17c-4-1-7 0-11 2-4-2-7-3-11-2zM16 11v16M8 14c2 0 4 .6 5 1.5m-5 3c2 0 4 .5 5 1.5m6-4.5c1-1 3-1.5 5-1.5"/><path d="M26 3v3m-1.5-1.5h3M3 15v2.5" opacity=".7"/>')},
   {value:'Terminé',label:'Lu',art:svg('<path d="M7 6h16a2 2 0 0 1 2 2v15H9a2 2 0 0 0 0 4h16M9 6a2 2 0 0 0-2 2v17m6-10 2.6 2.5 4.8-5.5"/><path d="M27.5 9v3m-1.5-1.5h3M6 3v3m-1.5-1.5h3" opacity=".7"/>')},
 ];
-const finishedDetailArt = {
-  dates: svg('<rect x="4.5" y="7.5" width="20" height="18.5" rx="3"/><path d="M9.5 5v5m10-5v5m-15 3h20M9 17.5h3m3.5 0h3M9 21.5h3"/><path d="M27.8 17.5v3.6m-1.8-1.8h3.6M25.5 25.8l1.8 1.8" opacity=".65"/>'),
-  evaluation: svg('<path d="M12 4.5l2.6 5.3 5.9.8-4.2 4.1 1 5.8-5.3-2.8-5.3 2.8 1-5.8-4.2-4.1 5.9-.8zM23.5 25.8l-4.7-4.3c-3.1-2.9 1.3-7.2 4.7-4.1 3.4-3.1 7.8 1.2 4.7 4.1z"/><path d="M26 6v4m-2-2h4M6 25l1.3 1.3" opacity=".65"/>'),
-  opinion: svg('<path d="M6 26 23 9M9 21C7 11 17 5 25.5 5 25 13 19 21 9 21Zm5-5h5.3M6 26h12"/><path d="M26.5 17v4m-2-2h4m-7.2 6.5h1.7" opacity=".65"/>'),
-};
 const SLIDES = [
   {key: "humeur", title: "Son humeur", list: HUMEURS, nothing: "Rien trouvé sur son humeur."},
   {key: "emotions", title: "En le refermant, je vais…", list: EMOTIONS, nothing: "Rien trouvé sur ce qu'il fait ressentir."},
@@ -46,13 +41,16 @@ export function makeReadingArt(group, id, className = "") {
 }
 
 const analyses=new WeakMap();
+// Ses genres, sous-genres et tropes : l'analyse choisit uniquement dans ce vocabulaire.
+let vocabulary=null;
+export function setVocabulary(value) { vocabulary=value; }
 
 async function askServer(book, context, signal, phase) {
   const params={title:book.title || "",author:book.author || "",isbn:book.isbn || (book.isbns?.length===1 ? book.isbns[0] : "") || "",
     series:book.series || book.saga || "",volume:book.volume || "",publicationDate:book.publicationDate || "",
     publisher:book.publisher || "",language:book.language || "",format:book.format || book.type || "",
     genres:[...(book.genres || []),...(book.subgenres || []),...(book.subjects || [])].slice(0,20).join("|"),
-    summary:(book.summary || "").slice(0,4000),phase,rechercheWeb:context?.rechercheWeb,toc:context?.toc,opening:context?.opening,ending:context?.ending};
+    summary:(book.summary || "").slice(0,4000),phase,vocabulaire:vocabulary,rechercheWeb:context?.rechercheWeb,toc:context?.toc,opening:context?.opening,ending:context?.ending};
   const {data,error}=await compteLecture.db.functions.invoke("catalogue",{body:{action:"promesse",params},signal});
   return error ? null : data;
 }
@@ -89,27 +87,12 @@ export async function findPromesse(book, signal) {
   }
   if (signal?.aborted) return null;
   const fromServer = server ? fillGaps(emptyPromesse(), server.promesse) : emptyPromesse();
+  // Les émotions et décors proposés par l'analyse sont gardés ; les mots-clés de la présentation ne servent qu'en secours.
   const presentation = readingPresentation(book);
-  fromServer.emotions = inferReadingFeelings(presentation);
-  const preciseDecors = inferPreciseDecors(presentation);
-  const bookDecors = decors => [...new Set([...preciseDecors, ...(decors || [])])]
-    .filter(id => id !== "ville-nuit" || preciseDecors.includes(id))
-    .slice(0, 2);
-  fromServer.decor = bookDecors(fromServer.decor);
-  const full = Boolean(fromServer.humeur.length && fromServer.decor.length) && fromServer.noirceur != null && fromServer.pages != null && fromServer.spice != null;
-  if (full) return {promesse: fromServer, romance: Boolean(server.romance), sources};
-  // Ce qui manque encore : l'appareil cherche aussi de son côté (Google Books + Open Library)
-  try {
-    const guess = await guessPromesse(book, signal);
-    for (const [name, value] of Object.entries(guess.sources || {})) sources[`${name} (téléphone)`] = value;
-    const promesse = fillGaps(fromServer, guess.promesse);
-    promesse.emotions = fromServer.emotions;
-    promesse.decor = bookDecors(promesse.decor);
-    return {promesse, romance: Boolean(server?.romance) || guess.romance, sources};
-  } catch (error) {
-    sources.telephone = `erreur ${String(error?.message || "").slice(0, 40)}`;
-    return {promesse: fromServer, romance: Boolean(server?.romance), sources};
-  }
+  if (!fromServer.emotions.length) fromServer.emotions = inferReadingFeelings(presentation).slice(0, 3);
+  if (!fromServer.decor.length) fromServer.decor = inferPreciseDecors(presentation).slice(0, 2);
+  fromServer.humeur = fromServer.humeur.slice(0, 2);
+  return {promesse: fromServer, romance: Boolean(server?.romance), sources};
 }
 
 export function mountPromesse(section, {onPages, signal} = {}) {
@@ -270,9 +253,27 @@ export function mountPromesse(section, {onPages, signal} = {}) {
     }
     const said = make("p", "ep-promesse-said");
     said.setAttribute("aria-live", "polite");
+    // Revenir à « Pas encore réglée », comme on peut éteindre les piments.
+    const reset = make("button", "ep-promesse-reset cursor-interaction", "Effacer");
+    reset.type = "button";
+    reset.setAttribute("aria-label", "Effacer le côté sombre");
+    reset.addEventListener("click", () => {
+      touched.add("noirceur");
+      state = {...state, noirceur: null};
+      wrap.classList.add("is-unset");
+      input.value = "3";
+      describe();
+      input.focus({preventScroll: true});
+    });
     const describe = () => {
       const level = state.noirceur;
-      if (level == null) { said.replaceChildren(make("b", "", "Pas encore réglée")); input.setAttribute("aria-valuetext", "Pas encore réglée"); return; }
+      reset.hidden = level == null;
+      if (level == null) {
+        said.replaceChildren(make("b", "", "Pas encore réglée"));
+        input.setAttribute("aria-valuetext", "Pas encore réglée");
+        for (const tick of ticks.children) tick.classList.remove("on");
+        return;
+      }
       const [, word, meaning] = NOIRCEUR[level - 1];
       const warnings = level >= 3 && state.avertissements?.length ? ` : ${state.avertissements.slice(0, 3).join(", ")}` : "";
       said.replaceChildren(make("b", "", word), ` · ${meaning}${warnings}`);
@@ -289,7 +290,9 @@ export function mountPromesse(section, {onPages, signal} = {}) {
     input.addEventListener("pointerdown", () => { if (state.noirceur == null) set(); });
     input.addEventListener("keydown", () => { if (state.noirceur == null) set(); });
     wrap.append(input, ticks);
-    node.append(wrap, said);
+    const saidRow = make("div", "ep-promesse-said-row");
+    saidRow.append(said, reset);
+    node.append(wrap, saidRow);
     describe();
   }
 
@@ -351,12 +354,8 @@ export function mountPromesse(section, {onPages, signal} = {}) {
       button.addEventListener("click", () => goTo(index));
       return button;
     }));
+    // La liste des sources consultées sert au diagnostic : elle n'est jamais montrée.
     trace.hidden = true;
-    const empty = !state.humeur.length && !state.emotions.length && !state.decor.length && state.noirceur == null && state.pages == null;
-    if (notFound && empty && sources) {
-      trace.textContent = "Ce que j'ai consulté : " + Object.entries(sources).map(([name, value]) => `${name} · ${value}`).join(" — ");
-      trace.hidden = false;
-    }
     observer.observe(track);
     for (const slide of track.children) observer.observe(slide,{box:'border-box'});
     track.scrollLeft = keep;
@@ -471,7 +470,8 @@ export function mountPromesse(section, {onPages, signal} = {}) {
   }
 
   render();
-  return {collect, prefill, retry, clear, values, setVisible};
+  const isTouched = () => touched.size > 0;
+  return {collect, prefill, retry, clear, values, setVisible, isTouched};
 }
 
 export function renderPalDetail(root,book,save,statusChange,favorite,sheetLink) {
@@ -491,7 +491,7 @@ export function renderPalDetail(root,book,save,statusChange,favorite,sheetLink) 
     title.append(info);
   }
   meta.append(title);
-  const series=book.spinOffOf ? 'Spin-Off de '+book.spinOffOf : [book.series || book.saga,book.volume && (/^tome/i.test(book.volume)?book.volume:'Tome '+book.volume)].filter(Boolean).join(' · ');
+  const series=sagaLine(book);
   for(const [cls,text] of [['pal-detail-author',book.author],['pal-detail-series',series],['pal-detail-genre',(book.genres || []).join(' · ')]])if(text)meta.append(node('div',cls,text));
   const controls=node('div','pal-detail-controls');
   function select(label,choices,value,change){
@@ -555,7 +555,16 @@ export function renderPalDetail(root,book,save,statusChange,favorite,sheetLink) 
   }
   if(tags.childElementCount)root.append(tags);
   function heading(label,art){const h=node('h2');h.innerHTML=art;h.append(document.createTextNode(label));return h;}
-  if(book.summary?.trim())root.append(heading('Résumé',svg('<path d="M6 26 24 7M9 21C7 10 18 4 27 4c-1 10-7 19-18 17z"/>')),node('p','pal-detail-summary',book.summary));
+  function illustratedHeading(label, illustration) {
+    const heading = node('h2');
+    const group = node('span','ep-illustrated-heading');
+    const art = node('span','ep-heading-art ep-heading-art-'+illustration);
+    art.setAttribute('aria-hidden','true');
+    group.append(art,node('span','',label));
+    heading.append(group);
+    return heading;
+  }
+  if(book.summary?.trim())root.append(illustratedHeading('Résumé','resume'),node('p','pal-detail-summary',book.summary));
   if(ongoing){
     const progress = node('section','ongoing-progress');
     const title = heading('Ma progression',svg('<path d="M16 4l3 9 9 3-9 3-3 9-3-9-9-3 9-3z"/>'));
@@ -610,7 +619,7 @@ export function renderPalDetail(root,book,save,statusChange,favorite,sheetLink) 
         finishDate.firstElementChild.remove();
         dates.classList.add('pal-detail-finish-date');
       }
-      section.append(heading(finishOnly ? 'Fin de lecture' : 'Mes dates de lecture',finishedDetailArt.dates),dates);
+      section.append(illustratedHeading(finishOnly ? 'Fin de lecture' : 'Mes dates de lecture','dates'),dates);
       root.append(section);
     }
     const evaluation = node('section');
@@ -636,13 +645,13 @@ export function renderPalDetail(root,book,save,statusChange,favorite,sheetLink) 
     if (columns.childElementCount) {
       const label = columns.childElementCount === 2 ? 'Ma note et mon coup de cœur'
         : columns.firstElementChild.classList.contains('pal-detail-score') ? 'Ma note' : 'Mon coup de cœur';
-      evaluation.append(heading(label,finishedDetailArt.evaluation),columns);
+      evaluation.append(illustratedHeading(label,'note'),columns);
       root.append(evaluation);
     }
     const sheet = book.readingSheet;
     const opinion = (typeof sheet === 'string' ? sheet : sheet?.text) ?? book.readingOpinion;
     if (typeof opinion === 'string' && opinion.trim()) {
-      root.append(heading('Mon avis',finishedDetailArt.opinion),node('p','pal-detail-summary',opinion));
+      root.append(illustratedHeading('Mon avis','avis'),node('p','pal-detail-summary',opinion));
     }
     return;
   }
