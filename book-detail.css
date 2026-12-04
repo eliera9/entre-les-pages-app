@@ -1384,3 +1384,10 @@ html[data-reading-sheet-fade]::view-transition-new(root) {
   cursor: pointer;
 }
 #bibliotheque-app :is(.tome-in-book-edit,.tome-in-book-back) svg {width: 18px;height: 18px}
+
+/* « Précédemment… avant le tome N » */
+#bibliotheque-app .tome-reader-reminder-before {
+  margin: 1px 0 0;
+  color: var(--muted);
+  font: 400 15px/1.3 "Baskervville Formulaire", Georgia, serif;
+}

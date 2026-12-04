@@ -175,6 +175,18 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
   sheetLink.className = 'pal-detail-sheet-link cursor-interaction';
   sheetLink.innerHTML = '<svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 5h11a2 2 0 0 1 2 2v18H11a3 3 0 0 1-3-3V8a3 3 0 0 1 3-3Zm-3 16h16M13 5v16m3-10h4m-4 4h3"/><path d="M26.5 5v5m-2.5-2.5h5M5 22c-2.6 0-3.5 1.3-3.5 3.2 1.9.2 3.6-.6 4.3-2.4m19.5 3.3c.5-2 2.2-3 4-2.8-.4 2.1-2 3.6-4 3.7" opacity=".72"/></svg><span><span>L’histoire</span> <span>du tome</span></span>';
   sheetLink.title = 'L’histoire du tome';
+  // Un livre hors saga parle de « L’histoire du livre ».
+  const inSaga = () => Boolean(String(book.saga ?? book.series ?? '').trim());
+  const storyLabel = () => inSaga() ? 'L’histoire du tome' : 'L’histoire du livre';
+  function labelSheetLink() {
+    sheetLink.querySelector('span > span:last-child').textContent = inSaga() ? 'du tome' : 'du livre';
+    sheetLink.title = storyLabel();
+  }
+  // Rappel du tome précédent : bouton sur la fiche, à côté du statut.
+  const recapLink = document.createElement('button');
+  recapLink.type = 'button';
+  recapLink.className = 'pal-detail-sheet-link pal-detail-recap-link cursor-interaction';
+  recapLink.innerHTML = '<svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 9.5A10 10 0 1 1 6 16"/><path d="M7 4.5v5h5"/><path d="M16 10.5V16l3.5 2.5"/></svg><span><span>Rappel</span> <span></span></span>';
   const detailModule = import('./promesse-form.js?v=illustrations-lecture-1');
   function renderStatus() {
     const key = Object.keys(statuses).find(id => statuses[id][0] === book.status);
@@ -344,6 +356,7 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
     carnet.hidden = !viewing || !ongoing || access.hidden;
     setText('[data-reader-label]', ongoing ? 'Reprendre ma lecture' : 'Lire le livre');
     const pal = viewing && (ongoing || finishedBook || book.status === 'À lire');
+    labelSheetLink();
     if (!finishedBook && favorite.parentElement !== favoriteHome) favoriteHome.append(favorite);
     detail.hidden = !pal;
     if (pal) {
@@ -351,7 +364,9 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
       detailModule.then(module => {
         if (scope.signal.aborted || detail.hidden) return;
         module.renderPalDetail(detail,book,async (changes,{focusStatus=false}={}) => {
+          const wasFinished = book.status === 'Terminé';
           if (!await save(changes)) return;
+          if (!wasFinished && book.status === 'Terminé') {editPal({finishing:true});return;}
           render();
           if (focusStatus) {
             await detailModule;
@@ -359,6 +374,13 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
             if (mode === 'book' && statusTrigger) focus(statusTrigger);
           }
         },readingStatusChange,finishedBook ? favorite : null,finishedBook ? sheetLink : null);
+        const previous = previousRecap();
+        recapLink.hidden = !previous;
+        if (previous) {
+          recapLink.querySelector('span > span:last-child').textContent = 'du ' + previous.label.toLowerCase();
+          recapLink.setAttribute('aria-label', 'Rappel du ' + previous.label.toLowerCase());
+          detail.querySelector('.pal-detail-controls')?.append(recapLink);
+        }
       });
     }
     favorite.setAttribute('aria-pressed', String(book.coupDeCoeur === true));
@@ -416,7 +438,11 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
     if (!choice) return;
     const status = statuses[choice.dataset.pickStatus][0];
     const changes = readingStatusChange(book,status);
-    if (await save(changes)) { render(); setPopup(false, true); }
+    const wasFinished = book.status === 'Terminé';
+    if (await save(changes)) {
+      if (!wasFinished && book.status === 'Terminé') {setPopup(false);editPal({finishing:true});return;}
+      render(); setPopup(false, true);
+    }
   });
   on(q('[data-status-disclosure]'), 'focusout', event => {
     if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setPopup(false);
@@ -658,7 +684,7 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
   }
 
   function leaveTomeEditor() {
-    if (tomeEditor?.dirty() && !window.confirm('Quitter sans enregistrer l’histoire du tome ?')) return;
+    if (tomeEditor?.dirty() && !window.confirm('Quitter sans enregistrer ' + storyLabel().replace('L’','l’') + ' ?')) return;
     backFromTomeEditor();
   }
 
@@ -722,8 +748,8 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
     dialog.setAttribute('aria-labelledby', 'book-tome-preview-title');
     dialog.innerHTML = `
       <header class="tome-reader-reminder-top"><button class="tome-in-book-back" type="button" aria-label="Revenir à la fiche du livre"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m14 6-6 6 6 6"/></svg></button>
-        <h2 id="book-tome-preview-title" tabindex="-1">L’histoire du tome</h2>
-        <button class="tome-in-book-edit" type="button" aria-label="Modifier l’histoire du tome"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m13.5 6.5 4 4M5 19l1-5L16 4a2.8 2.8 0 0 1 4 4L10 18z"/></svg></button>
+        <h2 id="book-tome-preview-title" tabindex="-1">${storyLabel()}</h2>
+        <button class="tome-in-book-edit" type="button" aria-label="Modifier ${storyLabel().replace('L’','l’')}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m13.5 6.5 4 4M5 19l1-5L16 4a2.8 2.8 0 0 1 4 4L10 18z"/></svg></button>
       </header>
       <div class="tome-reader-reminder-content"><header class="tome-reader-reminder-identity">
         <div><h3></h3><p></p></div>
@@ -740,6 +766,14 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
     focus(dialog.querySelector('h2'));
   }
   on(sheetLink, 'click', showBookRecapSlide);
+  on(recapLink, 'click', () => {setPopup(false);openTomeReminder(recapLink);});
+  const reminderButton = q('[data-reader-recap]');
+  on(reminderButton, 'click', () => openTomeReminder(reminderButton));
+  function labelReminderButton() {
+    const previous = previousRecap();
+    reminderButton.hidden = !previous;
+    if (previous) reminderButton.setAttribute('aria-label', 'Rappel du ' + previous.label.toLowerCase());
+  }
   on(create, 'click', showNote);
   on(switcher, 'click', () => {
     if (mode === 'book') changeSheet(showNote, note);
@@ -1147,6 +1181,19 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
   q('[data-fiche]').addEventListener('click',closeExplorer,{capture:true,signal:scope.signal});
 
   const endPage = q('[data-reader-end]');
+  const endActions = q('[data-reader-end-actions]');
+  on(q('[data-reader-fill]'), 'click', async event => {
+    const button = event.currentTarget;
+    button.disabled = true;
+    try {
+      await readerPositionSaves.get(book);
+      if (book.status !== 'Terminé' && !await save(readingStatusChange(book,'Terminé'))) return;
+      if (scope.signal.aborted) return;
+      showBookDetails();
+      editPal({finishing:true});
+    } finally { button.disabled = false; }
+  });
+  on(q('[data-reader-later]'), 'click', () => closeReader());
   function finishBook() {
     if (finished) return;
     finished = true;
@@ -1156,6 +1203,8 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
     cover.hidden = !book.coverData;
     if (book.coverData) cover.src = book.coverData;
     setText('[data-reader-end-title]',[book.title,book.author].filter(Boolean).join(' · '));
+    // Proposer la fin de lecture tant que la note ou l’histoire du tome manque.
+    endActions.hidden = Boolean(book.rating && hasTomeRecap(window.readTomeRecap?.(book)));
     const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
     reader.setAttribute('data-finished','');
     endPage.hidden = false;
@@ -1464,30 +1513,51 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
     tomeReminder = undefined;
     dialog.close();
     dialog.remove();
-    if (restoreFocus && mode === 'reader' && !scope.signal.aborted) focus(reader);
+    if (!restoreFocus || scope.signal.aborted) return;
+    if (mode === 'reader') focus(reminderOpener?.isConnected && !reminderOpener.hidden ? reminderOpener : reader);
+    else if (mode === 'book' && recapLink.isConnected) focus(recapLink);
   }
 
-  function showPreviousTome() {
-    if (book.tomeReminderSeen === true || typeof window.readTomeRecap !== 'function') return;
+  // Le tome lu juste avant dans la saga, s’il a une histoire du tome.
+  function previousRecap() {
+    if (typeof window.readTomeRecap !== 'function') return null;
     const {number, volumes} = sagaVolumes();
     const previousNumber = volumes.findLast(volume => volume.number < number)?.number;
-    if (previousNumber == null) return;
+    if (previousNumber == null) return null;
     const previous = volumes.filter(volume => volume.number === previousNumber && volume.book.status === 'Terminé')
       .map(volume => ({...volume, recap:window.readTomeRecap(volume.book)}))
       .find(({recap}) => hasTomeRecap(recap));
-    if (!previous) return;
+    if (!previous) return null;
+    const label = 'Tome ' + String(previous.number).replace('.', ',');
+    return {...previous, label, current:'tome ' + String(number).replace('.', ',')};
+  }
+
+  let reminderOpener;
+  function openTomeReminder(opener) {
+    const previous = previousRecap();
+    if (!previous || tomeReminder) return false;
+    reminderOpener = opener;
     const {book:source, recap} = previous;
+    const inReader = mode === 'reader';
     const dialog = document.createElement('dialog');
     dialog.className = 'tome-reader-reminder';
     dialog.setAttribute('aria-labelledby', 'tome-reader-reminder-title');
-    dialog.innerHTML = '<header class="tome-reader-reminder-top"><h2 id="tome-reader-reminder-title" tabindex="-1" autofocus>Avant de lire le tome</h2></header><div class="tome-reader-reminder-content"><header class="tome-reader-reminder-identity"><div><h3></h3><p></p></div></header></div><footer><button type="button">Continuer la lecture</button></footer>';
-    renderTomeRecapContent(dialog, source, recap, 'Tome ' + String(previous.number).replace('.', ','));
+    dialog.innerHTML = '<header class="tome-reader-reminder-top"><h2 id="tome-reader-reminder-title" tabindex="-1" autofocus>Précédemment…</h2><p class="tome-reader-reminder-before"></p></header><div class="tome-reader-reminder-content"><header class="tome-reader-reminder-identity"><div><h3></h3><p></p></div></header></div><footer><button type="button"></button></footer>';
+    dialog.querySelector('.tome-reader-reminder-before').textContent = 'avant le ' + previous.current;
+    dialog.querySelector('footer button').textContent = inReader ? 'Continuer la lecture' : 'Fermer';
+    renderTomeRecapContent(dialog, source, recap, previous.label);
     dialog.addEventListener('cancel', event => {event.preventDefault();closeTomeReminder();});
     dialog.addEventListener('click', event => event.stopPropagation());
-    dialog.querySelector('button').addEventListener('click', () => closeTomeReminder());
-    reader.append(dialog);
+    dialog.querySelector('footer button').addEventListener('click', () => closeTomeReminder());
+    (inReader ? reader : root).append(dialog);
     tomeReminder = dialog;
     dialog.showModal();
+    return true;
+  }
+
+  function showPreviousTome() {
+    if (book.tomeReminderSeen === true) return;
+    if (!openTomeReminder()) return;
     book.tomeReminderSeen = true;
     void save({tomeReminderSeen: true});
   }
@@ -1507,6 +1577,7 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
     setText('[data-reader-content]', 'Ouverture du livre…');
     window.scrollTo({top:0, behavior:'instant'});
     labelReaderExit();
+    labelReminderButton();
     reader.tabIndex = -1;
     focus(reader);
     try {

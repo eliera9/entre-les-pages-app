@@ -1184,3 +1184,16 @@ html:has(#bibliotheque-app .reading-edp:not([hidden])) {scrollbar-gutter:auto; o
 #bibliotheque-app .reading-edp .livre .pastille-livre-titre { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 #bibliotheque-app .reading-edp .livre .pastille-livre:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
 @media (min-width:600px) and (min-height:500px) { #bibliotheque-app .reading-edp .livre .pastille-livre { max-width:280px; font-size:14px; } }
+
+/* Fin du livre : proposer la fin de lecture et l’histoire du tome. */
+#bibliotheque-app .reading-edp .livre .fin-du-livre .fin-actions {display:grid;gap:4px;justify-items:center;inline-size:min(100%,330px);margin-block-start:16px}
+#bibliotheque-app .reading-edp .livre .fin-du-livre .fin-remplir {
+  inline-size:100%;min-block-size:46px;padding:6px 14px;border:0;border-radius:10px;
+  background:var(--title);color:var(--paper);font:400 18px/1.25 var(--serif);cursor:pointer
+}
+#bibliotheque-app .reading-edp .livre .fin-du-livre .fin-remplir:disabled {opacity:.6}
+#bibliotheque-app .reading-edp .livre .fin-du-livre .fin-plus-tard {
+  min-block-size:44px;padding:4px 14px;border:0;background:transparent;color:var(--color-meta);
+  font:400 16px/1.2 var(--serif);text-decoration:underline;text-underline-offset:3px;cursor:pointer
+}
+#bibliotheque-app .reading-edp .livre .fin-du-livre :is(.fin-remplir,.fin-plus-tard):focus-visible {outline:2px solid var(--accent);outline-offset:2px}

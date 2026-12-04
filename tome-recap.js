@@ -85,13 +85,19 @@
         </nav>
         <div class="tome-content">
           <header class="tome-identity">
-            <button type="button" class="tome-side-art" data-tome-side="left">
-              <span class="tome-art-empty" aria-hidden="true">+</span><img alt="" draggable="false" hidden>
-            </button>
+            <div class="tome-side-slot">
+              <button type="button" class="tome-side-art" data-tome-side="left">
+                <span class="tome-art-empty" aria-hidden="true">+</span><img alt="" draggable="false" hidden>
+              </button>
+              <span class="tome-art-legend" aria-hidden="true">Illustration</span>
+            </div>
             <div class="tome-book"><h2></h2><p></p></div>
-            <button type="button" class="tome-side-art" data-tome-side="right">
-              <span class="tome-art-empty" aria-hidden="true">+</span><img alt="" draggable="false" hidden>
-            </button>
+            <div class="tome-side-slot">
+              <button type="button" class="tome-side-art" data-tome-side="right">
+                <span class="tome-art-empty" aria-hidden="true">+</span><img alt="" draggable="false" hidden>
+              </button>
+              <span class="tome-art-legend" aria-hidden="true">Illustration</span>
+            </div>
           </header>
           <div class="tome-art-controls" role="group" aria-label="Réglages de l’illustration" hidden>
             <div class="tome-art-control">
@@ -124,7 +130,7 @@
       <input type="file" accept="image/*" aria-label="Choisir un portrait" data-tome-portrait-file hidden>
       <template data-tome-character-template>
         <li class="tome-image">
-          <button type="button" class="tome-arch tome-arch-empty" aria-label="Ajouter un portrait"><span aria-hidden="true">+</span><img alt="" hidden></button>
+          <button type="button" class="tome-arch tome-arch-empty" aria-label="Ajouter un portrait"><span aria-hidden="true">+</span><small class="tome-arch-legend" aria-hidden="true">Portrait</small><img alt="" hidden></button>
           <button type="button" class="tome-remove" aria-label="Retirer le personnage" hidden>×</button>
           <input type="text" class="tome-character-name" placeholder="Nom du personnage" aria-label="Nom du personnage" autocomplete="off">
         </li>
@@ -165,6 +171,10 @@
       node.remove();
     }
 
+    // Hors saga, on parle de « L’histoire du livre ».
+    const inSaga = Boolean(string(book?.saga ?? book?.series).trim());
+    q('.tome-nav h1').textContent = inSaga ? 'L’histoire du tome' : 'L’histoire du livre';
+    q('.tome-writing').placeholder = 'Ce qui s’est passé, comment ça se termine, ce que tu veux te rappeler' + (inSaga ? ' avant la suite…' : '…');
     back.setAttribute('aria-label', backLabel);
     q('.tome-book h2').textContent = string(book?.title);
     const volume = String(book?.volume ?? '').trim();
@@ -362,6 +372,7 @@
       const image = card.portrait.querySelector('img');
       if (card.src) image.src = card.src;
       card.portrait.querySelector('span').hidden = Boolean(card.src);
+      card.portrait.querySelector('.tome-arch-legend').hidden = Boolean(card.src);
       image.hidden = !card.src;
       card.portrait.classList.toggle('tome-arch-empty', !card.src);
       card.portrait.setAttribute('aria-label', (card.src ? 'Remplacer' : 'Ajouter') + ' un portrait');

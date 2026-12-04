@@ -202,3 +202,11 @@ button.tome-arch {padding:0;cursor:pointer}
   }
   .tome-page .tome-image {scroll-snap-align:start}
 }
+
+/* Aide pour écrire : légendes sous les emplacements vides. */
+.tome-side-slot {display:grid;justify-items:center;gap:7px;min-inline-size:0}
+.tome-art-legend {color:var(--muted);font:400 12.5px/1.2 var(--tome-serif);white-space:nowrap}
+.tome-side-slot:has(.tome-side-art[data-filled]) .tome-art-legend {visibility:hidden}
+.tome-arch-legend {display:block;margin-block-start:-6px;color:var(--muted);font:400 12.5px/1.2 var(--tome-serif)}
+.tome-arch-empty:has(.tome-arch-legend:not([hidden])) {grid-template-rows:auto auto;align-content:center;gap:0}
+.tome-writing::placeholder {color:var(--muted);opacity:1;font-style:italic}

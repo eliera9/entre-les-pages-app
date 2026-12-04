@@ -1,4 +1,4 @@
-function mountAddBook(stage, {initialBook, engine, veille, folderOptions, initialFolder, saveBook, close, home, openSidebar, bookTagOptions, refreshIcons}) {
+function mountAddBook(stage, {initialBook, finishing=false, engine, veille, folderOptions, initialFolder, saveBook, close, home, openSidebar, bookTagOptions, refreshIcons}) {
   const root=stage;
   const copy=selector=>root.querySelector(selector).content.cloneNode(true);
   const lifecycle=new AbortController();
@@ -716,10 +716,12 @@ function mountAddBook(stage, {initialBook, engine, veille, folderOptions, initia
     stage.toggleAttribute('data-in-progress',inProgress);
     journalHost.hidden=!inProgress||!editForm.hidden;
     if(!journalHost.hidden && currentBook)journal.open(currentBook);
-    palTitle.textContent=initialBook?'MODIFIER MA FICHE':inProgress?'MA LECTURE EN COURS':finished?'FIN DE LECTURE':'AJOUTER DANS MA PAL';
+    // « Remplir ma fin de lecture » : un livre déjà lu reprend le parcours Fin de lecture puis l’histoire du tome.
+    const editing=initialBook && !finishing;
+    palTitle.textContent=editing?'MODIFIER MA FICHE':inProgress?'MA LECTURE EN COURS':finished?'FIN DE LECTURE':'AJOUTER DANS MA PAL';
     const caption=addButton.querySelector('.collection-submit');
-    caption.lastChild.textContent=initialBook?'Enregistrer les modifications':inProgress?'Ajouter à mes lectures en cours':finished?'Suivant':'Ajouter à ma PAL';
-    caption.querySelector('img').hidden=finished && !initialBook;
+    caption.lastChild.textContent=editing?'Enregistrer les modifications':inProgress?'Ajouter à mes lectures en cours':finished?'Suivant':'Ajouter à ma PAL';
+    caption.querySelector('img').hidden=finished && !editing;
     if(finished){
       get('.ep-status-section').after(addButton.closest('.ep-confirm-zone'));
       caption.querySelector('img').src='./art/add-book/lu.png';
@@ -1591,7 +1593,7 @@ function mountAddBook(stage, {initialBook, engine, veille, folderOptions, initia
     tomeEditor.node.querySelector('h2, h1')?.focus({preventScroll:true});
   }
   addButton.addEventListener('click',()=>{
-    if (!initialBook && selectedStatus==='finished') writeTomeRecap();
+    if ((!initialBook || finishing) && selectedStatus==='finished') writeTomeRecap();
     else void submitBook();
   });
   async function submitBook(tomeRecap){
@@ -1635,9 +1637,9 @@ function mountAddBook(stage, {initialBook, engine, veille, folderOptions, initia
     draft.series=draft.saga ?? draft.series ?? "";
     draft.promesse ??= {};
     draft.pageCount ??= draft.promesse.pages || draft.pages;
-    palTitle.textContent="MODIFIER MA FICHE";
+    palTitle.textContent=finishing?"FIN DE LECTURE":"MODIFIER MA FICHE";
     const caption=addButton.querySelector(".collection-submit");
-    caption.lastChild.textContent="Enregistrer les modifications";
+    caption.lastChild.textContent=finishing?"Suivant":"Enregistrer les modifications";
     completedMetadata.add(draft);
     openBook(draft,"digital",null);
     if(draft.status==='En cours')following.querySelector('[name="ep-statut-lecture"][value="reading"]').click();

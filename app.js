@@ -3017,6 +3017,12 @@ async function activateLibrary(root) {
           try {
             const updated = await storage.patchBook(book.id,readingStatusChange(book,next));
             Object.assign(book,updated);
+            if (next === 'Terminé') {
+              renderAnnualGoal(new Date());
+              const anchor = anchorBook(); dismissBookmark();
+              openSecondary('add', book, anchor, {fromLibrary: true, finishing: true});
+              return;
+            }
             if (bookmarkId === book.id && statusView) showBookmark(book,true);
             renderAnnualGoal(new Date());
             announce(book.title + ' · ' + label(next));
@@ -3816,7 +3822,7 @@ async function activateLibrary(root) {
     };
   }
 
-  function showAddBook(existing, returnToBook) {
+  function showAddBook(existing, returnToBook, {finishing = false} = {}) {
     const template = find('template[data-add-book-template]');
     addBookPage.append(template.content.cloneNode(true));
     addBookPage.hidden = false;
@@ -3828,7 +3834,7 @@ async function activateLibrary(root) {
       engine: coverReader, veille: releaseWatch.lookup,
       folderOptions: bookFolderOptions(),
       initialFolder: existing ? folders.find(f => f.id === existing.folderIds?.[0]) : currentFolder(),
-      initialBook: existing,
+      initialBook: existing, finishing,
       saveBook: existing ? async (draft, reading, folderId, current) => {
         const changes = {};
         for (const field of ['title','author','series','volume','spinOffOf','genres','subgenres','tropes','summary','summarySource','publicationDate','pageCount','readingPriority','coverData']) {
@@ -3839,6 +3845,7 @@ async function activateLibrary(root) {
         if(reading.readingJournal){for(const key of ["readingJournal","readingPosition","chapter","progress"])if(key in reading)changes[key]=reading[key]}
         if (existing.status === 'Terminé' && reading.status === 'Terminé') {
           for (const field of ['readingStart','readingEnd','rating','coupDeCoeur','readingOpinion']) changes[field]=reading[field];
+          if (reading.tomeRecap) changes.tomeRecap = reading.tomeRecap;
           if (existing.readingSheet) changes.readingSheet=typeof existing.readingSheet === 'string' ? reading.readingOpinion
             : {...existing.readingSheet,text:reading.readingOpinion};
         }
@@ -4534,7 +4541,7 @@ async function activateLibrary(root) {
     settings: {title: 'Réglages'},
   };
 
-  function openSecondary(view, book = null, source = document.activeElement, {read = false, fromLibrary = false} = {}) {
+  function openSecondary(view, book = null, source = document.activeElement, {read = false, fromLibrary = false, finishing = false} = {}) {
     if (libraryMove) cancelLibraryMove();
     libraryOrganising = false;
     root.removeAttribute('data-library-organising');
@@ -4571,7 +4578,7 @@ async function activateLibrary(root) {
         sidebarToggle.focus({preventScroll:true});
       }
       disposeBook = mountSavedBook({
-        editPal: () => openSecondary('add', book, source, {fromLibrary}),
+        editPal: ({finishing = false} = {}) => openSecondary('add', book, source, {fromLibrary, finishing}),
         relations: {
           books, key, cover: catalogueCover,
           discover: releaseWatch.discoveries, openDiscovery: discoveryPage.openBook,
@@ -4664,7 +4671,7 @@ async function activateLibrary(root) {
       otherBody.append(settings);
     }
     if (view === 'add') {
-      showAddBook(book, () => openSecondary('book',book,source,{fromLibrary}));
+      showAddBook(book, () => openSecondary('book',book,source,{fromLibrary}), {finishing});
       return;
     }
     if (view === 'collections') for (const entry of collections) otherBody.append(button(entry.name,'menu-row',() => setScope('collection',entry)));
