@@ -22,6 +22,8 @@
         angle: clamp(art?.angle, -35, 35, defaultAngle[side]),
         size: clamp(art?.size, 100, 145, 100),
       };
+      // Line art changé en encre : l’app lui donne la couleur du thème (prune en Clair, lilas en Nuit).
+      if (art?.ink === true) illustrations[side].ink = true;
     }
     const characters = (Array.isArray(source?.characters) ? source.characters : [])
       .map(person => ({name: string(person?.name).trim(), src: safeImage(person?.src ?? person?.image)}))
@@ -66,6 +68,59 @@
     });
   }
 
+  // Un line art sur fond clair ou transparent devient une encre : le trait garde sa finesse,
+  // le fond disparaît, et la couleur vient du thème. Une image sur fond sombre reste telle quelle.
+  function inkFromLineArt(src) {
+    return new Promise(resolve => {
+      const image = new Image();
+      image.onload = () => {
+        try {
+          const canvas = document.createElement('canvas');
+          canvas.width = image.naturalWidth;
+          canvas.height = image.naturalHeight;
+          const context = canvas.getContext('2d', {willReadFrequently: true});
+          context.drawImage(image, 0, 0);
+          const pixels = context.getImageData(0, 0, canvas.width, canvas.height);
+          const data = pixels.data;
+          const total = data.length / 4;
+          let light = 0, dark = 0;
+          const lightness = new Float32Array(total);
+          for (let i = 0, p = 0; i < data.length; i += 4, p++) {
+            const alpha = data[i + 3] / 255;
+            const r = data[i] * alpha + 255 * (1 - alpha);
+            const g = data[i + 1] * alpha + 255 * (1 - alpha);
+            const b = data[i + 2] * alpha + 255 * (1 - alpha);
+            const value = (.2126 * r + .7152 * g + .0722 * b) / 255;
+            lightness[p] = value;
+            if (value > .82) light++;
+            else if (value < .55) dark++;
+          }
+          if (light / total < .55 || dark / total < .005) {
+            resolve({src, ink: false});
+            return;
+          }
+          for (let i = 0, p = 0; i < data.length; i += 4, p++) {
+            const ink = Math.max(0, Math.min(1, (.9 - lightness[p]) / .7));
+            data[i] = data[i + 1] = data[i + 2] = 0;
+            data[i + 3] = Math.round(ink * 255);
+          }
+          context.putImageData(pixels, 0, 0);
+          const inked = safeImage(canvas.toDataURL('image/webp', .9));
+          resolve(inked ? {src: inked, ink: true} : {src, ink: false});
+        } catch {
+          resolve({src, ink: false});
+        }
+      };
+      image.onerror = () => resolve({src, ink: false});
+      image.src = src;
+    });
+  }
+
+  // Affiche une illustration en encre : l’image sert de masque, la couleur vient de --medallion-ink.
+  function paintInk(element, src) {
+    element.style.setProperty('--ink-src', 'url("' + src + '")');
+  }
+
   function mountTomeRecap({host, book, signal, onBack, onSave, saveLabel = 'Ajouter à mes livres lus',
     backLabel = 'Revenir à Fin de lecture'}) {
     const id = 'tome-recap-' + ++nextEditorId;
@@ -87,14 +142,14 @@
           <header class="tome-identity">
             <div class="tome-side-slot">
               <button type="button" class="tome-side-art" data-tome-side="left">
-                <span class="tome-art-empty" aria-hidden="true">+</span><img alt="" draggable="false" hidden>
+                <span class="tome-art-empty" aria-hidden="true">+</span><img alt="" draggable="false" hidden><span class="tome-ink" aria-hidden="true" hidden></span>
               </button>
               <span class="tome-art-legend" aria-hidden="true">Illustration</span>
             </div>
             <div class="tome-book"><h2></h2><p></p></div>
             <div class="tome-side-slot">
               <button type="button" class="tome-side-art" data-tome-side="right">
-                <span class="tome-art-empty" aria-hidden="true">+</span><img alt="" draggable="false" hidden>
+                <span class="tome-art-empty" aria-hidden="true">+</span><img alt="" draggable="false" hidden><span class="tome-ink" aria-hidden="true" hidden></span>
               </button>
               <span class="tome-art-legend" aria-hidden="true">Illustration</span>
             </div>
@@ -219,7 +274,7 @@
       message.textContent = '';
       try {
         const src = await decodeImage(file, maximum);
-        if (!lifetime.signal.aborted && target.ticket === ticket) apply(src);
+        if (!lifetime.signal.aborted && target.ticket === ticket) await apply(src);
       } catch {
         if (!lifetime.signal.aborted && target.ticket === ticket) {
           message.textContent = 'Cette image ne peut pas être ouverte. Choisis une autre image.';
@@ -237,7 +292,11 @@
       const image = button.querySelector('img');
       if (current.src && image.getAttribute('src') !== current.src) image.src = current.src;
       else if (!current.src) image.removeAttribute('src');
-      image.hidden = !current.src;
+      const ink = button.querySelector('.tome-ink');
+      image.hidden = !current.src || Boolean(current.ink);
+      ink.hidden = !current.src || !current.ink;
+      if (current.src && current.ink) paintInk(ink, current.src);
+      else ink.style.removeProperty('--ink-src');
       button.querySelector('.tome-art-empty').hidden = Boolean(current.src);
       button.style.setProperty('--tome-offset', current.offset + 'px');
       button.style.setProperty('--tome-angle', current.angle + 'deg');
@@ -312,8 +371,12 @@
     on(artPicker, 'change', () => {
       const side = artTarget;
       if (!side) return;
-      void importImage(artPicker, art[side], 560, src => {
-        art[side].src = src;
+      void importImage(artPicker, art[side], 560, async src => {
+        const result = await inkFromLineArt(src);
+        if (lifetime.signal.aborted) return;
+        art[side].src = result.src;
+        if (result.ink) art[side].ink = true;
+        else delete art[side].ink;
         selectArt(side);
       });
     });

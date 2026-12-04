@@ -58,11 +58,11 @@
 .tome-side-art > * {block-size:100%;inline-size:100%;display:block;object-fit:contain}
 .tome-side-art[data-tome-side=left] {transform:rotate(var(--tome-angle,-7deg))}
 .tome-side-art[data-tome-side=right] {transform:rotate(var(--tome-angle,7deg))}
-.tome-side-art[data-filled] img {
+.tome-side-art[data-filled] :is(img,.tome-ink) {
   transform:scale(var(--tome-scale,1));pointer-events:none;user-select:none;-webkit-user-drag:none
 }
 .tome-side-art[data-active] {z-index:1}
-.tome-side-art[data-active] img {outline:1px dashed var(--accent);outline-offset:3px;border-radius:8px}
+.tome-side-art[data-active] :is(img,.tome-ink) {outline:1px dashed var(--accent);outline-offset:3px;border-radius:8px}
 .tome-side-art .tome-art-empty,.tome-arch-empty {
   display:grid;place-items:center;
   --slot-line:color-mix(in srgb,var(--accent) 63%,var(--rule));
@@ -210,3 +210,12 @@ button.tome-arch {padding:0;cursor:pointer}
 .tome-arch-legend {display:block;margin-block-start:-6px;color:var(--muted);font:400 12.5px/1.2 var(--tome-serif)}
 .tome-arch-empty:has(.tome-arch-legend:not([hidden])) {grid-template-rows:auto auto;align-content:center;gap:0}
 .tome-writing::placeholder {color:var(--muted);opacity:1;font-style:italic}
+
+/* Line art en encre : l’image sert de masque, la couleur suit le thème (prune en Clair, lilas en Nuit). */
+.tome-ink {
+  display:block;
+  background-color:var(--medallion-ink,var(--title,currentColor));
+  -webkit-mask:var(--ink-src) center / contain no-repeat;
+  mask:var(--ink-src) center / contain no-repeat
+}
+.tome-ink[hidden] {display:none}

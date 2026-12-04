@@ -17,11 +17,18 @@ function renderTomeRecapContent(container, source, recap, volumeLabel) {
   for (const side of ['left', 'right']) {
     const art = recap.illustrations[side];
     if (!art) continue;
-    const image = document.createElement('img');
+    // Un line art en encre prend la couleur du thème ; les autres images restent telles quelles.
+    const image = document.createElement(art.ink ? 'span' : 'img');
     image.className = 'tome-reader-reminder-art';
     image.dataset.side = side;
-    image.alt = '';
-    image.src = art.src;
+    if (art.ink) {
+      image.classList.add('tome-ink');
+      image.setAttribute('aria-hidden', 'true');
+      image.style.setProperty('--ink-src', 'url("' + art.src + '")');
+    } else {
+      image.alt = '';
+      image.src = art.src;
+    }
     image.style.setProperty('--art-offset', art.offset + 'px');
     image.style.setProperty('--art-angle', art.angle + 'deg');
     image.style.setProperty('--art-size', (art.size || 100) / 100);
