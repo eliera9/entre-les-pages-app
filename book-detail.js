@@ -1468,7 +1468,7 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
   }
 
   function showPreviousTome() {
-    if (typeof window.readTomeRecap !== 'function') return;
+    if (book.tomeReminderSeen === true || typeof window.readTomeRecap !== 'function') return;
     const {number, volumes} = sagaVolumes();
     const previousNumber = volumes.findLast(volume => volume.number < number)?.number;
     if (previousNumber == null) return;
@@ -1488,6 +1488,8 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
     reader.append(dialog);
     tomeReminder = dialog;
     dialog.showModal();
+    book.tomeReminderSeen = true;
+    void save({tomeReminderSeen: true});
   }
 
   async function openReader(forReading = true) {
