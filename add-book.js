@@ -1573,6 +1573,12 @@ function mountAddBook(stage, {initialBook, finishing=false, engine, veille, fold
         host:stage.parentElement,
         book:currentBook,
         signal,
+        mode:'write',
+        canRead:false,
+        confirmLeave:false,
+        // La couverture du petit livre reprend la note, le coup de cœur et la date de fin du formulaire.
+        details:()=>readingFields.values() || {},
+        onSidebar:opener=>openSidebar(opener),
         onBack() {
           if (addButton.disabled) return;
           tomeEditor.node.hidden=true;
@@ -1590,7 +1596,7 @@ function mountAddBook(stage, {initialBook, finishing=false, engine, veille, fold
     if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
       tomeEditor.node.animate?.([{opacity:0,transform:'translateX(9px)'},{opacity:1,transform:'translateX(0)'}],{duration:165,easing:'ease-out'});
     }
-    tomeEditor.node.querySelector('h2, h1')?.focus({preventScroll:true});
+    tomeEditor.focus();
   }
   addButton.addEventListener('click',()=>{
     if ((!initialBook || finishing) && selectedStatus==='finished') writeTomeRecap();

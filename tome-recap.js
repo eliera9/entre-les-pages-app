@@ -1,34 +1,62 @@
+// Le petit livre de « L’histoire du tome » : cinq pages à feuilleter (couverture, précédemment,
+// qui est qui, le moment qui m’a marquée, ma citation), en lecture et en écriture,
+// et le rappel « Précédemment… » qui monte du bas par-dessus la liseuse.
 (function () {
   const sides = ['left', 'right'];
-  const sideLabels = {left: 'gauche', right: 'droite'};
-  const defaultAngle = {left: -7, right: 7};
-  const limits = {left: [-47, 24], right: [-24, 47]};
-  let nextEditorId = 0;
+  // Dessins de la couverture : en haut à gauche contre la couverture, en bas de la page.
+  const sideDefaults = {left: {angle: -35}, right: {angle: 10}};
+  const months = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
+  let nextId = 0;
 
   const string = value => typeof value === 'string' ? value : '';
   const safeImage = value => /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+=*$/.test(string(value)) ? value : '';
   const clamp = (value, min, max, fallback = 0) =>
     Number.isFinite(value) ? Math.round(Math.max(min, Math.min(max, value))) : fallback;
+  const clean = (value, max = 4000) => string(value).replace(/\r\n?/g, '\n').trim().slice(0, max);
+  const line = (value, max = 120) => string(value).replace(/\s+/g, ' ').trim().slice(0, max);
+
+  function normalizeArt(art) {
+    const src = safeImage(typeof art === 'string' ? art : art?.src);
+    if (!src) return null;
+    const result = {src};
+    // Line art changé en encre : l’app lui donne la couleur du thème (prune en Clair, lilas en Nuit).
+    if (art?.ink === true) result.ink = true;
+    return result;
+  }
 
   function normalizeRecap(source) {
+    // Avant le petit livre, les dessins étaient penchés de ±7° : ils prennent les places du livre.
+    const current = source?.v === 2;
     const illustrations = {};
     for (const side of sides) {
-      const art = source?.illustrations?.[side];
-      const src = safeImage(typeof art === 'string' ? art : art?.src);
-      if (!src) continue;
+      const raw = source?.illustrations?.[side];
+      const art = normalizeArt(raw);
+      if (!art) continue;
       illustrations[side] = {
-        src,
-        offset: clamp(art?.offset, ...limits[side]),
-        angle: clamp(art?.angle, -35, 35, defaultAngle[side]),
-        size: clamp(art?.size, 100, 145, 100),
+        ...art,
+        angle: current ? clamp(raw?.angle, -60, 60, sideDefaults[side].angle) : sideDefaults[side].angle,
+        size: clamp(raw?.size, 60, 170, 100),
       };
-      // Line art changé en encre : l’app lui donne la couleur du thème (prune en Clair, lilas en Nuit).
-      if (art?.ink === true) illustrations[side].ink = true;
     }
     const characters = (Array.isArray(source?.characters) ? source.characters : [])
-      .map(person => ({name: string(person?.name).trim(), src: safeImage(person?.src ?? person?.image)}))
-      .filter(person => person.name || person.src);
-    return {text: string(source?.text).trim(), illustrations, characters};
+      .map(person => {
+        const entry = {name: line(person?.name, 80), role: line(person?.role, 120), src: safeImage(person?.src ?? person?.image)};
+        if (entry.src && person?.ink === true) entry.ink = true;
+        return entry;
+      })
+      .filter(person => person.name || person.role || person.src);
+    const moment = {chapter: line(source?.moment?.chapter, 12), text: clean(source?.moment?.text)};
+    const momentArt = normalizeArt(source?.moment?.art);
+    if (momentArt) moment.art = momentArt;
+    const quote = {text: clean(source?.quote?.text, 1200), who: line(source?.quote?.who, 80), chapter: line(source?.quote?.chapter, 12)};
+    const quoteArt = normalizeArt(source?.quote?.art);
+    if (quoteArt) quote.art = quoteArt;
+    return {v: 2, text: clean(source?.text, 12000), illustrations, characters, moment, quote};
+  }
+
+  function recapHasContent(recap) {
+    return Boolean(recap && (recap.text || recap.characters?.length || Object.keys(recap.illustrations || {}).length
+      || recap.moment?.text || recap.moment?.art || recap.quote?.text || recap.quote?.art));
   }
 
   function readTomeRecap(book) {
@@ -116,384 +144,865 @@
     });
   }
 
-  // Affiche une illustration en encre : l’image sert de masque, la couleur vient de --medallion-ink.
-  function paintInk(element, src) {
-    element.style.setProperty('--ink-src', 'url("' + src + '")');
+  const icons = {
+    menu: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M4 5h16M4 12h16M4 19h16"/></svg>',
+    back: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m14 6-6 6 6 6"/></svg>',
+    edit: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m13.5 6.5 4 4M5 19l1-5L16 4a2.8 2.8 0 0 1 4 4L10 18z"/></svg>',
+    done: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>',
+    heart: '<svg viewBox="0 0 24 24" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path class="pl-heart-fill" stroke="none" d="M10.9 11.7C10.1 7.9 7.8 3.1 5.2 3.1 2.6 3.1 2 5.5 2.5 8.9c.7 5 3.4 10.5 7.4 13.2l.7-.6c2.4-2.1 9.3-8.1 10.9-13.1 1.1-3.3-.6-5.1-3-5.1-3.5 0-6.9 4.6-7.6 8.4Z"/><path d="M10.7 14.4c.5-1.4.4-2.4 0-3.8C9.8 7.1 7.7 3.1 5.2 3.1 2.6 3.1 2 5.5 2.5 8.9c.7 5 3.4 10.5 7.4 13.2m.7-.6c2.4-2.1 9.3-8.1 10.9-13.1 1.1-3.3-.6-5.1-3-5.1-3.7 0-7.6 5.2-7.7 8.5"/><path stroke-width="1.42" d="M10.9 12.8c0 .6-.1 1.1-.2 1.6m-2.3 6.4c.5.5 1 .9 1.5 1.3"/></svg>',
+  };
+
+  function element(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text != null) node.textContent = text;
+    return node;
   }
 
-  function mountTomeRecap({host, book, signal, onBack, onSave, saveLabel = 'Ajouter à mes livres lus',
-    backLabel = 'Revenir à Fin de lecture'}) {
-    const id = 'tome-recap-' + ++nextEditorId;
+  // Un dessin : en encre (masque coloré par le thème) ou image telle quelle.
+  function artNode(art, className) {
+    const node = element(art.ink ? 'span' : 'img', className);
+    if (art.ink) {
+      node.classList.add('tome-ink', 'pl-ink');
+      node.style.setProperty('--ink-src', 'url("' + art.src + '")');
+      node.setAttribute('aria-hidden', 'true');
+    } else {
+      node.alt = '';
+      node.src = art.src;
+      node.draggable = false;
+    }
+    return node;
+  }
+
+  function coverNode(book, className) {
+    const cover = element('div', className);
+    if (book?.coverData) {
+      const image = element('img');
+      image.alt = '';
+      image.src = book.coverData;
+      cover.append(image);
+    } else {
+      cover.classList.add('pl-cover-blank');
+      cover.append(element('span', 'pl-cover-blank-title', string(book?.title)));
+    }
+    return cover;
+  }
+
+  function finishLabel(book) {
+    const end = book?.readingEnd;
+    if (end?.year) {
+      const month = months[Number(end.month) - 1];
+      return [month && end.day ? String(Number(end.day)) : '', month || '', end.year].filter(Boolean).join(' ');
+    }
+    if (book?.finishDateUnknown || !book?.finishedAt) return '';
+    const date = new Date(book.finishedAt);
+    return Number.isNaN(date.getTime()) ? '' : date.getDate() + ' ' + months[date.getMonth()] + ' ' + date.getFullYear();
+  }
+
+  function sagaLabel(book) {
+    if (typeof sagaPlaceLabel === 'function') return sagaPlaceLabel(book) || '';
+    const volume = String(book?.volume ?? '').trim();
+    return volume ? 'Tome ' + volume : '';
+  }
+
+  function inSaga(book) {
+    if (typeof sagaName === 'function') return Boolean(sagaName(book));
+    return Boolean(string(book?.saga ?? book?.series).trim() || string(book?.spinOffOf).trim());
+  }
+
+  // Un texte modifiable directement sur la page, avec sa phrase pâle.
+  const plainEditing = (() => {
+    const probe = document.createElement('div');
+    try { probe.contentEditable = 'plaintext-only'; } catch { return false; }
+    return probe.contentEditable === 'plaintext-only';
+  })();
+
+  function editable(tag, className, value, placeholder, {single = false, label} = {}) {
+    const node = element(tag, 'pl-ed ' + (className || ''));
+    node.contentEditable = plainEditing ? 'plaintext-only' : 'true';
+    node.dataset.ph = placeholder;
+    node.setAttribute('role', 'textbox');
+    node.setAttribute('aria-label', label || placeholder.replace(/…$/, ''));
+    if (!single) node.setAttribute('aria-multiline', 'true');
+    node.spellcheck = true;
+    node.textContent = value || '';
+    node.addEventListener('keydown', event => {
+      if (single && event.key === 'Enter') event.preventDefault();
+    });
+    node.addEventListener('paste', event => {
+      if (plainEditing) return;
+      event.preventDefault();
+      const text = event.clipboardData?.getData('text/plain') || '';
+      document.execCommand('insertText', false, single ? text.replace(/\s+/g, ' ') : text);
+    });
+    node.addEventListener('input', () => {
+      if (!node.innerText.trim()) node.textContent = '';
+    });
+    return node;
+  }
+  const readEditable = (node, single) => single ? node.innerText.replace(/\s+/g, ' ').trim() : node.innerText.replace(/\n{3,}/g, '\n\n').trim();
+
+  function mountTomeRecap({host, book, signal, details, mode: startMode, readOnly = false, canRead = true, confirmLeave = true,
+    onBack, onSave, onSidebar, saveLabel = 'Ajouter à mes livres lus', backLabel = 'Revenir à Fin de lecture'}) {
+    const id = 'petit-livre-' + ++nextId;
     const lifetime = new AbortController();
     const options = {signal: lifetime.signal};
-    const node = document.createElement('section');
-    node.className = 'tome-page';
+    const on = (target, type, listener, extra) => target.addEventListener(type, listener, {...options, ...extra});
+    const saga = inSaga(book);
+    const story = saga ? 'L’histoire du tome' : 'L’histoire du livre';
+    const node = element('section', 'tome-page petit-livre');
     node.dataset.tomePage = '';
     node.setAttribute('aria-labelledby', id + '-title');
     node.innerHTML = `
-      <div class="tome-page-inner">
-        <nav class="tome-nav" aria-label="Retour au formulaire">
-          <button type="button" class="tome-back" data-tome-back>
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg>
-          </button>
-          <h1 id="${id}-title" tabindex="-1">L’histoire du tome</h1>
-        </nav>
-        <div class="tome-content">
-          <header class="tome-identity">
-            <div class="tome-side-slot">
-              <button type="button" class="tome-side-art" data-tome-side="left">
-                <span class="tome-art-empty" aria-hidden="true">+</span><img alt="" draggable="false" hidden><span class="tome-ink" aria-hidden="true" hidden></span>
-              </button>
-              <span class="tome-art-legend" aria-hidden="true">Illustration</span>
-            </div>
-            <div class="tome-book"><h2></h2><p></p></div>
-            <div class="tome-side-slot">
-              <button type="button" class="tome-side-art" data-tome-side="right">
-                <span class="tome-art-empty" aria-hidden="true">+</span><img alt="" draggable="false" hidden><span class="tome-ink" aria-hidden="true" hidden></span>
-              </button>
-              <span class="tome-art-legend" aria-hidden="true">Illustration</span>
-            </div>
-          </header>
-          <div class="tome-art-controls" role="group" aria-label="Réglages de l’illustration" hidden>
-            <div class="tome-art-control">
-              <label for="${id}-size">Taille</label>
-              <input id="${id}-size" type="range" min="100" max="145" step="5" value="100">
-              <output data-tome-size-value for="${id}-size"></output>
-            </div>
-            <div class="tome-art-control tome-art-rotation">
-              <label for="${id}-rotation">Rotation</label>
-              <input id="${id}-rotation" type="range" min="-35" max="35" step="1">
-              <output data-tome-angle-value for="${id}-rotation"></output>
-            </div>
-            <button type="button" class="tome-art-replace" data-art-replace>Remplacer</button>
-          </div>
-          <textarea class="tome-writing" rows="7" aria-labelledby="${id}-title"></textarea>
-          <section class="tome-people" aria-labelledby="${id}-people">
-            <header class="tome-people-head">
-              <h2 id="${id}-people">Personnages</h2>
-              <button type="button" class="tome-add" aria-label="Ajouter un personnage" hidden>+</button>
-            </header>
-            <ul class="tome-images" aria-label="Carrousel des personnages" tabindex="0"></ul>
-          </section>
-        </div>
-        <footer class="tome-footer">
-          <button type="button" class="tome-primary" data-tome-save><img src="./art/add-book/lu.png" alt=""><span></span></button>
-          <p class="tome-message" role="status" aria-live="polite"></p>
-        </footer>
-      </div>
-      <input type="file" accept="image/*" aria-label="Choisir le line art" data-tome-art-file hidden>
-      <input type="file" accept="image/*" aria-label="Choisir un portrait" data-tome-portrait-file hidden>
-      <template data-tome-character-template>
-        <li class="tome-image">
-          <button type="button" class="tome-arch tome-arch-empty" aria-label="Ajouter un portrait"><span aria-hidden="true">+</span><small class="tome-arch-legend" aria-hidden="true">Portrait</small><img alt="" hidden></button>
-          <button type="button" class="tome-remove" aria-label="Retirer le personnage" hidden>×</button>
-          <input type="text" class="tome-character-name" placeholder="Nom du personnage" aria-label="Nom du personnage" autocomplete="off">
-        </li>
-      </template>`;
-
+      <h1 class="pl-sr" id="${id}-title" tabindex="-1"></h1>
+      <nav class="pl-nav" aria-label="Navigation du petit livre">
+        <button type="button" class="pl-round" data-pl-menu aria-label="Ouvrir la barre latérale" aria-haspopup="dialog">${icons.menu}</button>
+        <button type="button" class="pl-round" data-pl-back>${icons.back}</button>
+        <span class="pl-nav-space"></span>
+        <button type="button" class="pl-round" data-pl-edit></button>
+      </nav>
+      <div class="pl-pages" tabindex="-1"></div>
+      <div class="pl-dots" role="group" aria-label="Pages du petit livre"></div>
+      <p class="pl-message" role="status" aria-live="polite"></p>
+      <input type="file" accept="image/*" aria-label="Choisir une image" data-pl-file hidden>`;
     const q = selector => node.querySelector(selector);
-    const on = (target, type, listener) => target.addEventListener(type, listener, options);
-    const initial = readTomeRecap(book);
-    const initialValue = JSON.stringify(initial);
-    const text = q('.tome-writing');
-    const pictures = q('.tome-images');
-    const back = q('[data-tome-back]');
-    const save = q('[data-tome-save]');
-    const message = q('.tome-message');
-    const content = q('.tome-content');
-    const size = q('#' + id + '-size');
-    const rotate = q('#' + id + '-rotation');
-    const artControls = q('.tome-art-controls');
-    const identity = q('.tome-identity');
-    const artPicker = q('[data-tome-art-file]');
-    const portraitPicker = q('[data-tome-portrait-file]');
-    const addCharacter = q('.tome-add');
-    const template = q('[data-tome-character-template]');
-    const tablet = matchMedia('(min-width: 700px)');
-    const art = Object.fromEntries(sides.map(side => [side, initial.illustrations[side] || {src: '', offset: 0, angle: defaultAngle[side], size: 100}]));
-    const artButtons = Object.fromEntries(sides.map(side => [side, q('[data-tome-side="' + side + '"]')]));
-    const cards = [];
-    let selectedSide;
-    let artTarget;
-    let portraitTarget;
-    let drag;
+    const pages = q('.pl-pages');
+    const dots = q('.pl-dots');
+    const message = q('.pl-message');
+    const editButton = q('[data-pl-edit]');
+    const backButton = q('[data-pl-back]');
+    const menuButton = q('[data-pl-menu]');
+    const picker = q('[data-pl-file]');
+    q('h1').textContent = story + ' · ' + string(book?.title);
+    menuButton.hidden = readOnly || typeof onSidebar !== 'function';
+    editButton.hidden = readOnly;
+
+    let saved = readTomeRecap(book);
+    let draft = structuredClone(saved);
+    let initialValue = JSON.stringify(draft);
+    let mode = readOnly ? 'read' : startMode === 'write' || !canRead || !recapHasContent(saved) ? 'write' : 'read';
+    let current = 0;
+    let shown = 'cover';
     let pending = 0;
     let saving = false;
+    let pickTarget;
+    let sheet;
+    const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const facts = () => ({...book, ...(typeof details === 'function' ? details() || {} : {})});
+    const writing = () => mode === 'write';
+    const pageNames = {
+      cover: 'Couverture', story: saga ? 'Précédemment' : 'L’histoire', people: 'Qui est qui',
+      moment: 'Le moment qui m’a marquée', quote: 'Ma citation',
+    };
 
     function destroy() {
       lifetime.abort();
-      resizeObserver?.disconnect();
+      closeSheet(true);
       node.remove();
     }
 
-    // Hors saga, on parle de « L’histoire du livre ».
-    const inSaga = Boolean(string(book?.saga ?? book?.series).trim() || string(book?.spinOffOf).trim());
-    q('.tome-nav h1').textContent = inSaga ? 'L’histoire du tome' : 'L’histoire du livre';
-    q('.tome-writing').placeholder = 'Ce qui s’est passé, comment ça se termine, ce que tu veux te rappeler' + (inSaga ? ' avant la suite…' : '…');
-    back.setAttribute('aria-label', backLabel);
-    q('.tome-book h2').textContent = string(book?.title);
-    const volume = String(book?.volume ?? '').trim();
-    const volumeLabel = typeof sagaPlaceLabel === 'function' ? sagaPlaceLabel(book) : volume && 'Tome ' + volume;
-    q('.tome-book p').textContent = [string(book?.author), volumeLabel].filter(Boolean).join(' · ');
-    save.querySelector('span').textContent = saveLabel;
-    text.value = initial.text;
-    host.append(node);
-
-    const automaticHeight = CSS.supports('field-sizing', 'content');
-    function resizeText() {
-      if (automaticHeight || node.hidden || !text.clientWidth) return;
-      text.style.height = 'auto';
-      text.style.height = (text.scrollHeight + 2) + 'px';
-    }
-    const resizeObserver = automaticHeight || typeof ResizeObserver !== 'function' ? null : new ResizeObserver(resizeText);
-    resizeObserver?.observe(content);
-    if (!automaticHeight && !resizeObserver) on(window, 'resize', resizeText);
-    on(text, 'input', resizeText);
-    resizeText();
-
-    function snapshot() {
-      return normalizeRecap({text: text.value, illustrations: art, characters: cards.map(card => ({
-        name: card.name.value, src: card.src,
-      }))});
+    function visiblePages() {
+      const all = ['cover', 'story', 'people', 'moment', 'quote'];
+      if (writing()) return all;
+      return all.filter(key => key === 'cover'
+        || key === 'story' && draft.text
+        || key === 'people' && draft.characters.length
+        || key === 'moment' && (draft.moment.text || draft.moment.art)
+        || key === 'quote' && draft.quote.text);
     }
 
-    function syncBusy() {
-      save.disabled = Boolean(pending || saving);
-      back.disabled = saving;
-      content.inert = saving;
+    // ---- Pages ----
+    function page(key) {
+      const section = element('section', 'pl-page pl-page-' + key);
+      section.dataset.page = key;
+      section.setAttribute('aria-label', pageNames[key]);
+      const column = element('div', 'pl-col');
+      section.append(column);
+      ({cover: coverPage, story: storyPage, people: peoplePage, moment: momentPage, quote: quotePage})[key](column);
+      return section;
     }
 
-    async function importImage(input, target, maximum, apply) {
-      const file = input.files[0];
-      input.value = '';
+    function slotButton(label, text, className) {
+      const button = element('button', 'pl-slot ' + (className || ''));
+      button.append(element('span', 'pl-slot-label', text));
+      button.type = 'button';
+      button.setAttribute('aria-label', label);
+      return button;
+    }
+
+    function sideArt(side) {
+      const art = draft.illustrations[side];
+      const className = 'pl-side pl-side-' + side;
+      let item;
+      if (art) {
+        item = writing() ? element('button', className) : element('span', className);
+        item.append(artNode(art));
+        item.style.setProperty('--pl-s', art.size / 100);
+        item.style.setProperty('--pl-a', art.angle + 'deg');
+        if (writing()) {
+          item.type = 'button';
+          item.setAttribute('aria-label', 'Modifier le dessin ' + (side === 'left' ? 'du haut' : 'du bas'));
+        } else item.setAttribute('aria-hidden', 'true');
+      } else if (writing()) {
+        item = slotButton('Ajouter un dessin ' + (side === 'left' ? 'en haut' : 'en bas'), side === 'left' ? '+' : '+ Illustration', className);
+        item.style.setProperty('--pl-a', sideDefaults[side].angle + 'deg');
+      } else return element('span', className + ' pl-side-none');
+      item.dataset.side = side;
+      on(item, 'click', () => sideMenu(side));
+      return item;
+    }
+
+    function coverPage(column) {
+      const info = facts();
+      const wrap = element('div', 'pl-cover-wrap');
+      const cover = coverNode(info, 'pl-cover');
+      const date = finishLabel(info);
+      if (date) cover.append(element('span', 'pl-band', 'Lu · ' + date));
+      wrap.append(sideArt('left'), cover);
+      const head = element('header', 'pl-cover-head');
+      head.append(element('p', 'pl-small', [sagaLabel(info), string(info.author)].filter(Boolean).join(' · ')),
+        element('h2', 'pl-cover-title', string(info.title)));
+      const score = Number(info.rating) || 0;
+      if (score || info.coupDeCoeur === true) {
+        const row = element('p', 'pl-rating');
+        if (score) {
+          const stars = element('span', 'pl-stars');
+          stars.setAttribute('role', 'img');
+          stars.setAttribute('aria-label', String(score).replace('.', ',') + ' sur 5');
+          for (let index = 0; index < 5; index++) {
+            const star = element('span', 'pl-star');
+            const fill = score - index;
+            star.dataset.fill = fill >= 1 ? 'full' : fill >= .5 ? 'half' : 'empty';
+            stars.append(star);
+          }
+          row.append(stars);
+        }
+        if (info.coupDeCoeur === true) {
+          const heart = element('span', 'pl-heart');
+          heart.setAttribute('role', 'img');
+          heart.setAttribute('aria-label', 'Coup de cœur');
+          heart.innerHTML = icons.heart;
+          row.append(heart);
+        }
+        head.append(row);
+      }
+      column.append(wrap, head, sideArt('right'));
+    }
+
+    function storyPage(column) {
+      column.append(element('p', 'pl-small', saga ? sagaLabel(facts()) : ''),
+        element('h2', 'pl-heading', saga ? 'Précédemment…' : 'L’histoire du livre'));
+      if (writing()) {
+        const text = editable('div', 'pl-text', draft.text, 'Raconte ce qui s’est passé dans ' + (saga ? 'ce tome' : 'ce livre') + '…', {label: story});
+        on(text, 'input', () => {draft.text = readEditable(text);});
+        column.append(text);
+      } else column.append(element('p', 'pl-text pl-dropcap', draft.text));
+      column.append(element('p', 'pl-orn', '✦'));
+    }
+
+    function portrait(person, className) {
+      if (person?.src) return artNode(person, className + (person.ink ? ' pl-portrait-ink' : ' pl-portrait-photo'));
+      return element('span', className + ' pl-initial', writing() && !person?.name ? '' : (person?.name || '?').charAt(0).toUpperCase());
+    }
+
+    function peoplePage(column) {
+      const list = draft.characters;
+      if (writing() && !list.length) list.push({name: '', role: '', src: ''});
+      current = Math.max(0, Math.min(current, list.length - 1));
+      const person = list[current];
+      const top = element('div', 'pl-person');
+      const arch = element(writing() ? 'button' : 'div', 'pl-arch');
+      if (writing()) {
+        arch.type = 'button';
+        arch.setAttribute('aria-label', (person.src ? 'Modifier le portrait de ' : 'Portrait de ') + (person.name || 'ce personnage'));
+        on(arch, 'click', portraitMenu);
+      }
+      if (person.src) arch.append(portrait(person, 'pl-arch-art'));
+      else if (writing()) arch.append(element('span', 'pl-arch-add', '+ Portrait'));
+      else arch.append(portrait(person, 'pl-arch-art'));
+      const name = element('p', 'pl-name');
+      name.append(element('span', 'pl-star-orn', '✦'));
+      if (writing()) {
+        const field = editable('span', 'pl-name-text', person.name, 'Son nom', {single: true, label: 'Nom du personnage'});
+        on(field, 'input', () => {
+          person.name = readEditable(field, true);
+          const label = column.querySelector('.pl-med[aria-current] .pl-med-name');
+          if (label) label.textContent = person.name || 'Nouveau';
+          const initial = column.querySelector('.pl-med[aria-current] .pl-initial');
+          if (initial) initial.textContent = person.name.charAt(0).toUpperCase();
+          arch.setAttribute('aria-label', (person.src ? 'Modifier le portrait de ' : 'Portrait de ') + (person.name || 'ce personnage'));
+        });
+        name.append(field);
+      } else name.append(element('span', 'pl-name-text', person.name));
+      name.append(element('span', 'pl-star-orn', '✦'));
+      top.append(arch, name);
+      if (writing()) {
+        const role = editable('p', 'pl-role', person.role, 'Qui est-ce ?', {single: true, label: 'Qui est ce personnage'});
+        on(role, 'input', () => {person.role = readEditable(role, true);});
+        top.append(role);
+      } else if (person.role) top.append(element('p', 'pl-role', person.role));
+      column.append(top);
+      if (!writing() && list.length < 2) return;
+      const strip = element('div', 'pl-strip');
+      const track = element('div', 'pl-meds');
+      track.setAttribute('role', 'group');
+      track.setAttribute('aria-label', 'Personnages');
+      list.forEach((other, index) => {
+        const med = element('button', 'pl-med');
+        med.type = 'button';
+        if (index === current) med.setAttribute('aria-current', 'true');
+        med.setAttribute('aria-label', other.name || 'Nouveau personnage');
+        const circle = element('span', 'pl-med-circle');
+        circle.append(portrait(other, 'pl-med-art'));
+        med.append(circle, element('span', 'pl-med-name', other.name ? other.name.split(' ').pop() : 'Nouveau'));
+        on(med, 'click', () => {
+          current = index;
+          refresh('people', true);
+        });
+        track.append(med);
+      });
+      if (writing()) {
+        const add = element('button', 'pl-med pl-med-add');
+        add.type = 'button';
+        add.setAttribute('aria-label', 'Ajouter un personnage');
+        add.append(element('span', 'pl-med-circle'), element('span', 'pl-med-name', 'Ajouter'));
+        on(add, 'click', () => {
+          list.push({name: '', role: '', src: ''});
+          current = list.length - 1;
+          refresh('people', 'end');
+          q('.pl-page-people .pl-name-text')?.focus();
+        });
+        track.append(add);
+      }
+      strip.append(track);
+      column.append(strip);
+    }
+
+    function plate(art, open) {
+      const frame = element(writing() ? 'button' : 'div', 'pl-plate');
+      const inner = element('span', 'pl-plate-in');
+      frame.append(inner);
+      if (art) inner.append(artNode(art, 'pl-plate-art'));
+      else inner.append(element('span', 'pl-slot-text', '+ Illustration'));
+      if (writing()) {
+        frame.type = 'button';
+        frame.setAttribute('aria-label', art ? 'Modifier l’illustration' : 'Ajouter une illustration');
+        on(frame, 'click', open);
+      }
+      return frame;
+    }
+
+    function chapterLine(value, set, className) {
+      const row = element('p', 'pl-small ' + (className || ''));
+      if (writing()) {
+        row.append('Chapitre ');
+        const field = editable('span', 'pl-chapter', value, '…', {single: true, label: 'Numéro du chapitre'});
+        field.inputMode = 'numeric';
+        on(field, 'input', () => set(readEditable(field, true)));
+        row.append(field);
+      } else row.textContent = 'Chapitre ' + value;
+      return row;
+    }
+
+    function momentPage(column) {
+      const moment = draft.moment;
+      column.append(element('p', 'pl-label', 'Le moment qui m’a marquée'));
+      if (writing() || moment.art) column.append(plate(moment.art, () => artMenu('moment')));
+      if (writing() || moment.chapter) column.append(chapterLine(moment.chapter, value => {moment.chapter = value;}, 'pl-chapter-line'));
+      if (writing()) {
+        const text = editable('div', 'pl-text', moment.text, 'Raconte le moment qui t’a marquée…', {label: 'Le moment qui m’a marquée'});
+        on(text, 'input', () => {moment.text = readEditable(text);});
+        column.append(text);
+      } else if (moment.text) column.append(element('p', 'pl-text pl-dropcap', moment.text));
+    }
+
+    function quotePage(column) {
+      const quote = draft.quote;
+      column.append(element('p', 'pl-label', 'Ma citation'));
+      const center = element('div', 'pl-quote-block');
+      const text = element('p', 'pl-quote');
+      const open = element('span', 'pl-mark', '“');
+      const close = element('span', 'pl-mark', '”');
+      open.setAttribute('aria-hidden', 'true');
+      close.setAttribute('aria-hidden', 'true');
+      if (writing()) {
+        const field = editable('span', 'pl-quote-text', quote.text, 'Ta phrase préférée…', {label: 'Ma citation'});
+        on(field, 'input', () => {quote.text = readEditable(field);});
+        text.append(open, field, close);
+      } else text.append(open, element('span', 'pl-quote-text', quote.text), close);
+      center.append(text);
+      const signature = element('p', 'pl-small pl-signature');
+      if (writing()) {
+        const who = editable('span', 'pl-who', quote.who, 'Qui la dit', {single: true, label: 'Qui dit cette phrase'});
+        on(who, 'input', () => {quote.who = readEditable(who, true);});
+        const chapter = editable('span', 'pl-chapter', quote.chapter, '…', {single: true, label: 'Numéro du chapitre'});
+        chapter.inputMode = 'numeric';
+        on(chapter, 'input', () => {quote.chapter = readEditable(chapter, true);});
+        signature.append('— ', who, ' · Chapitre ', chapter);
+        center.append(signature);
+      } else {
+        const parts = [quote.who, quote.chapter && 'Chapitre ' + quote.chapter].filter(Boolean);
+        if (parts.length) {
+          signature.textContent = '— ' + parts.join(' · ');
+          center.append(signature);
+        }
+      }
+      if (quote.art) {
+        const art = element(writing() ? 'button' : 'div', 'pl-quote-art');
+        art.append(artNode(quote.art));
+        if (writing()) {
+          art.type = 'button';
+          art.setAttribute('aria-label', 'Modifier l’illustration');
+          on(art, 'click', () => artMenu('quote'));
+        }
+        center.append(art);
+      } else if (writing()) {
+        const slot = slotButton('Ajouter une illustration', '+ Illustration', 'pl-quote-slot');
+        on(slot, 'click', () => artMenu('quote'));
+        center.append(slot);
+      }
+      column.append(center);
+    }
+
+    // ---- Feuilletage ----
+    function pageWidth() {
+      return pages.clientWidth || 1;
+    }
+    function goTo(index, smooth = true) {
+      pages.scrollTo({left: index * pageWidth(), behavior: smooth && !reduced() ? 'smooth' : 'instant'});
+    }
+    function syncDots() {
+      const keys = visiblePages();
+      const index = Math.max(0, Math.min(keys.length - 1, Math.round(pages.scrollLeft / pageWidth())));
+      shown = keys[index];
+      dots.querySelectorAll('button').forEach((dot, at) => {
+        if (at === index) dot.setAttribute('aria-current', 'page');
+        else dot.removeAttribute('aria-current');
+      });
+    }
+    let scrollFrame;
+    on(pages, 'scroll', () => {
+      cancelAnimationFrame(scrollFrame);
+      scrollFrame = requestAnimationFrame(syncDots);
+    }, {passive: true});
+    on(pages, 'keydown', event => {
+      if (event.target.closest('.pl-ed') || !['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
+      event.preventDefault();
+      const keys = visiblePages();
+      const index = keys.indexOf(shown) + (event.key === 'ArrowRight' ? 1 : -1);
+      if (index >= 0 && index < keys.length) goTo(index);
+    });
+    // Le livre garde sa page quand l’écran change de taille (rotation de la tablette).
+    const keepPage = new ResizeObserver(() => {
+      const index = visiblePages().indexOf(shown);
+      if (index >= 0) pages.scrollLeft = index * pageWidth();
+    });
+    keepPage.observe(pages);
+    lifetime.signal.addEventListener('abort', () => keepPage.disconnect());
+
+    function render(keep = shown) {
+      const keys = visiblePages();
+      pages.replaceChildren(...keys.map(page));
+      dots.replaceChildren(...keys.map((key, index) => {
+        const dot = element('button', 'pl-dot');
+        dot.type = 'button';
+        dot.setAttribute('aria-label', 'Page ' + (index + 1) + ' : ' + pageNames[key]);
+        on(dot, 'click', () => goTo(index));
+        return dot;
+      }));
+      dots.hidden = keys.length < 2;
+      const index = Math.max(0, keys.indexOf(keep));
+      shown = keys[index];
+      pages.scrollLeft = index * pageWidth();
+      syncDots();
+      node.dataset.mode = mode;
+      editButton.innerHTML = writing() ? icons.done : icons.edit;
+      editButton.setAttribute('aria-label', writing() ? saveLabel : 'Modifier ' + story.replace('L’', 'l’'));
+      backButton.setAttribute('aria-label', writing() && canRead && recapHasContent(saved) ? 'Revenir à la lecture' : backLabel);
+    }
+
+    // Remplace une seule page, sans bouger le livre.
+    function refresh(key, keepStrip) {
+      const old = pages.querySelector('[data-page="' + key + '"]');
+      if (!old) {
+        render();
+        return;
+      }
+      const strip = old.querySelector('.pl-meds')?.scrollLeft || 0;
+      const top = old.scrollTop;
+      const next = page(key);
+      old.replaceWith(next);
+      next.scrollTop = top;
+      const track = next.querySelector('.pl-meds');
+      if (track) track.scrollLeft = keepStrip === 'end' ? track.scrollWidth : keepStrip ? strip : 0;
+    }
+
+    // ---- Menu du bas ----
+    function closeSheet(instant) {
+      if (!sheet) return;
+      const {layer, opener} = sheet;
+      sheet = undefined;
+      if (instant || reduced()) layer.remove();
+      else {
+        layer.dataset.closing = '';
+        setTimeout(() => layer.remove(), 220);
+      }
+      if (!instant && opener?.isConnected) opener.focus({preventScroll: true});
+    }
+
+    function openSheet(rows, opener = document.activeElement) {
+      closeSheet(true);
+      const layer = element('div', 'pl-sheet-layer');
+      const veil = element('div', 'pl-veil');
+      const panel = element('div', 'pl-sheet');
+      panel.setAttribute('role', 'dialog');
+      panel.setAttribute('aria-modal', 'true');
+      panel.setAttribute('aria-label', 'Menu');
+      panel.append(element('span', 'pl-grip'));
+      for (const row of rows) {
+        const button = element('button', 'pl-sheet-row' + (row.danger ? ' pl-danger' : ''), row.label);
+        button.type = 'button';
+        on(button, 'click', () => {
+          if (!row.keep) closeSheet();
+          row.action?.();
+        });
+        panel.append(button);
+      }
+      const done = element('button', 'pl-sheet-row pl-sheet-done', 'Terminé');
+      done.type = 'button';
+      on(done, 'click', () => closeSheet());
+      panel.append(done);
+      on(veil, 'click', () => closeSheet());
+      layer.append(veil, panel);
+      node.append(layer);
+      sheet = {layer, opener};
+      panel.querySelector('button').focus({preventScroll: true});
+    }
+
+    // Taille ou inclinaison d’un dessin de la couverture : une barre fine, loin du dessin.
+    function openAdjust(side, kind, opener) {
+      closeSheet(true);
+      const art = draft.illustrations[side];
+      const layer = element('div', 'pl-sheet-layer pl-adjust-layer');
+      layer.dataset.at = side === 'right' ? 'top' : 'bottom';
+      const bar = element('div', 'pl-adjust');
+      bar.setAttribute('role', 'dialog');
+      bar.setAttribute('aria-label', kind === 'size' ? 'Taille du dessin' : 'Inclinaison du dessin');
+      const label = element('label', 'pl-adjust-label', kind === 'size' ? 'Taille' : 'Inclinaison');
+      const range = element('input');
+      range.type = 'range';
+      range.id = id + '-adjust';
+      label.htmlFor = range.id;
+      Object.assign(range, kind === 'size' ? {min: 60, max: 170, step: 5, value: art.size} : {min: -60, max: 60, step: 1, value: art.angle});
+      const output = element('output', 'pl-adjust-value');
+      const show = () => {output.value = kind === 'size' ? art.size + ' %' : art.angle + '°';};
+      show();
+      on(range, 'input', () => {
+        if (kind === 'size') art.size = range.valueAsNumber;
+        else art.angle = range.valueAsNumber;
+        const target = pages.querySelector('.pl-side[data-side="' + side + '"]');
+        target?.style.setProperty('--pl-s', art.size / 100);
+        target?.style.setProperty('--pl-a', art.angle + 'deg');
+        show();
+      });
+      const done = element('button', 'pl-adjust-done', 'Terminé');
+      done.type = 'button';
+      on(done, 'click', () => closeSheet());
+      bar.append(label, range, output, done);
+      layer.append(bar);
+      node.append(layer);
+      sheet = {layer, opener};
+      range.focus({preventScroll: true});
+    }
+
+    function sideMenu(side) {
+      const opener = pages.querySelector('.pl-side[data-side="' + side + '"]');
+      if (!draft.illustrations[side]) {
+        openSheet([{label: 'Ajouter une illustration', action: () => pick({kind: 'side', side})}], opener);
+        return;
+      }
+      openSheet([
+        {label: 'Taille', keep: true, action: () => openAdjust(side, 'size', opener)},
+        {label: 'Inclinaison', keep: true, action: () => openAdjust(side, 'angle', opener)},
+        {label: 'Remplacer', action: () => pick({kind: 'side', side})},
+        {label: 'Retirer', action: () => {delete draft.illustrations[side];refresh('cover');}},
+      ], opener);
+    }
+
+    function artMenu(key) {
+      const target = draft[key];
+      openSheet(target.art ? [
+        {label: 'Remplacer l’illustration', action: () => pick({kind: key})},
+        {label: 'Retirer l’illustration', action: () => {delete target.art;refresh(key);}},
+      ] : [{label: 'Ajouter une illustration', action: () => pick({kind: key})}]);
+    }
+
+    function portraitMenu() {
+      const person = draft.characters[current];
+      const index = current;
+      const name = person.name || 'ce personnage';
+      const remove = {label: 'Retirer ' + name + ' du livre', danger: true, action: () => {
+        draft.characters.splice(index, 1);
+        current = Math.max(0, index - 1);
+        refresh('people', true);
+      }};
+      openSheet(person.src ? [
+        {label: 'Remplacer le portrait', action: () => pick({kind: 'portrait', person})},
+        {label: 'Retirer le portrait', action: () => {person.src = '';delete person.ink;refresh('people', true);}},
+        remove,
+      ] : [{label: 'Ajouter un portrait', action: () => pick({kind: 'portrait', person})}, remove]);
+    }
+
+    // ---- Images ----
+    function pick(target) {
+      pickTarget = target;
+      picker.click();
+    }
+    on(picker, 'change', async () => {
+      const file = picker.files[0];
+      picker.value = '';
+      const target = pickTarget;
       if (!file || !target) return;
-      const ticket = (target.ticket || 0) + 1;
-      target.ticket = ticket;
       pending++;
       syncBusy();
-      message.textContent = '';
+      say('');
       try {
-        const src = await decodeImage(file, maximum);
-        if (!lifetime.signal.aborted && target.ticket === ticket) await apply(src);
-      } catch {
-        if (!lifetime.signal.aborted && target.ticket === ticket) {
-          message.textContent = 'Cette image ne peut pas être ouverte. Choisis une autre image.';
-          message.scrollIntoView({block: 'nearest'});
+        const decoded = await decodeImage(file, target.kind === 'portrait' ? 420 : 560);
+        const {src, ink} = await inkFromLineArt(decoded);
+        if (lifetime.signal.aborted) return;
+        const art = ink ? {src, ink: true} : {src};
+        if (target.kind === 'side') {
+          const before = draft.illustrations[target.side];
+          draft.illustrations[target.side] = {...art, angle: before?.angle ?? sideDefaults[target.side].angle, size: before?.size ?? 100};
+          refresh('cover');
+        } else if (target.kind === 'portrait') {
+          if (!draft.characters.includes(target.person)) return;
+          target.person.src = src;
+          if (ink) target.person.ink = true;
+          else delete target.person.ink;
+          refresh('people', true);
+        } else {
+          draft[target.kind].art = art;
+          refresh(target.kind);
         }
+      } catch {
+        if (!lifetime.signal.aborted) say('Cette image ne peut pas être ouverte. Choisis une autre image.');
       } finally {
         pending--;
         if (!lifetime.signal.aborted) syncBusy();
       }
-    }
-
-    function renderArt(side) {
-      const button = artButtons[side];
-      const current = art[side];
-      const image = button.querySelector('img');
-      if (current.src && image.getAttribute('src') !== current.src) image.src = current.src;
-      else if (!current.src) image.removeAttribute('src');
-      const ink = button.querySelector('.tome-ink');
-      image.hidden = !current.src || Boolean(current.ink);
-      ink.hidden = !current.src || !current.ink;
-      if (current.src && current.ink) paintInk(ink, current.src);
-      else ink.style.removeProperty('--ink-src');
-      button.querySelector('.tome-art-empty').hidden = Boolean(current.src);
-      button.style.setProperty('--tome-offset', current.offset + 'px');
-      button.style.setProperty('--tome-angle', current.angle + 'deg');
-      button.style.setProperty('--tome-scale', current.size / 100);
-      button.toggleAttribute('data-filled', Boolean(current.src));
-      button.toggleAttribute('data-active', selectedSide === side);
-      const action = current.src ? 'Ajuster' : 'Ajouter';
-      button.setAttribute('aria-label', action + ' le line art de ' + sideLabels[side]);
-    }
-
-    function selectArt(side) {
-      selectedSide = side;
-      artControls.hidden = !side;
-      if (side) {
-        const current = art[side];
-        const label = ' de l’illustration de ' + sideLabels[side];
-        size.value = current.size;
-        rotate.value = current.angle;
-        q('[data-tome-size-value]').value = current.size + ' %';
-        q('[data-tome-angle-value]').value = current.angle + '°';
-        size.setAttribute('aria-label', 'Taille' + label);
-        size.setAttribute('aria-valuetext', current.size + ' pour cent');
-        rotate.setAttribute('aria-label', 'Rotation' + label);
-      }
-      const largest = Math.max(art.left.size, art.right.size);
-      identity.style.setProperty('--tome-art-space', Math.ceil((largest - 100) * .9) + 'px');
-      sides.forEach(renderArt);
-    }
-
-    function chooseArt(side) {
-      artTarget = side;
-      artPicker.click();
-    }
-
-    function moveArt(side, offset) {
-      art[side].offset = clamp(offset, ...limits[side]);
-      renderArt(side);
-    }
-
-    for (const side of sides) {
-      const button = artButtons[side];
-      on(button, 'click', () => {
-        if (art[side].src) selectArt(side);
-        else chooseArt(side);
-      });
-      on(button, 'pointerdown', event => {
-        if (!tablet.matches || !art[side].src || !event.isPrimary || event.button !== 0) return;
-        drag = {side, pointer: event.pointerId, x: event.clientX, offset: art[side].offset};
-        button.setPointerCapture(event.pointerId);
-      });
-      on(button, 'pointermove', event => {
-        if (drag?.side !== side || drag.pointer !== event.pointerId) return;
-        const delta = event.clientX - drag.x;
-        if (!button.hasAttribute('data-dragging') && Math.abs(delta) < 4) return;
-        if (selectedSide !== side) selectArt(side);
-        button.setAttribute('data-dragging', '');
-        moveArt(side, drag.offset + delta);
-      });
-      function endDrag(event) {
-        if (drag?.side !== side || drag.pointer !== event.pointerId) return;
-        drag = null;
-        button.removeAttribute('data-dragging');
-      }
-      for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) on(button, type, endDrag);
-      on(button, 'keydown', event => {
-        if (!tablet.matches || !art[side].src || !['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
-        event.preventDefault();
-        selectArt(side);
-        moveArt(side, art[side].offset + (event.key === 'ArrowLeft' ? -2 : 2));
-      });
-    }
-    on(artPicker, 'change', () => {
-      const side = artTarget;
-      if (!side) return;
-      void importImage(artPicker, art[side], 560, async src => {
-        const result = await inkFromLineArt(src);
-        if (lifetime.signal.aborted) return;
-        art[side].src = result.src;
-        if (result.ink) art[side].ink = true;
-        else delete art[side].ink;
-        selectArt(side);
-      });
-    });
-    on(size, 'input', () => {
-      if (!selectedSide) return;
-      art[selectedSide].size = size.valueAsNumber;
-      selectArt(selectedSide);
-    });
-    on(rotate, 'input', () => {
-      if (!selectedSide) return;
-      art[selectedSide].angle = rotate.valueAsNumber;
-      selectArt(selectedSide);
-    });
-    on(q('[data-art-replace]'), 'click', () => {
-      if (selectedSide) chooseArt(selectedSide);
-    });
-    selectArt(undefined);
-
-    function syncCards() {
-      const hasEntry = cards.some(card => card.name.value.trim() || card.src);
-      addCharacter.hidden = !hasEntry;
-      for (const card of cards) {
-        card.remove.hidden = cards.length === 1 && !card.name.value.trim() && !card.src;
-      }
-    }
-
-    function makeCard(person = {}) {
-      const cardNode = template.content.firstElementChild.cloneNode(true);
-      const name = cardNode.querySelector('input');
-      const portrait = cardNode.querySelector('.tome-arch');
-      const remove = cardNode.querySelector('.tome-remove');
-      const card = {node: cardNode, name, portrait, remove, src: person.src || ''};
-      name.value = person.name || '';
-      pictures.append(cardNode);
-      cards.push(card);
-      renderPortrait(card);
-      on(name, 'input', syncCards);
-      on(portrait, 'click', () => {
-        portraitTarget = card;
-        portraitPicker.click();
-      });
-      on(remove, 'click', () => {
-        const index = cards.indexOf(card);
-        if (index < 0) return;
-        cards.splice(index, 1);
-        cardNode.remove();
-        if (!cards.length) makeCard();
-        syncCards();
-        cards[Math.min(index, cards.length - 1)].name.focus({preventScroll: true});
-      });
-      syncCards();
-      return card;
-    }
-
-    function renderPortrait(card) {
-      const image = card.portrait.querySelector('img');
-      if (card.src) image.src = card.src;
-      card.portrait.querySelector('span').hidden = Boolean(card.src);
-      card.portrait.querySelector('.tome-arch-legend').hidden = Boolean(card.src);
-      image.hidden = !card.src;
-      card.portrait.classList.toggle('tome-arch-empty', !card.src);
-      card.portrait.setAttribute('aria-label', (card.src ? 'Remplacer' : 'Ajouter') + ' un portrait');
-    }
-
-    for (const person of initial.characters.length ? initial.characters : [{}]) makeCard(person);
-    on(addCharacter, 'click', () => {
-      const last = cards.at(-1);
-      const target = last.src || last.name.value.trim() ? makeCard() : last;
-      target.node.scrollIntoView({block: 'nearest', inline: 'nearest'});
-      target.name.focus({preventScroll: true});
-    });
-    on(portraitPicker, 'change', () => {
-      const card = portraitTarget;
-      void importImage(portraitPicker, card, 420, src => {
-        if (!cards.includes(card)) return;
-        card.src = src;
-        renderPortrait(card);
-        syncCards();
-      });
-    });
-    on(pictures, 'keydown', event => {
-      if (event.target !== pictures || !['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
-      event.preventDefault();
-      const direction = event.key === 'ArrowRight' ? 1 : -1;
-      const behavior = matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth';
-      pictures.scrollBy({left: (cards[0].node.offsetWidth + 11) * direction, behavior});
     });
 
-    on(back, 'click', onBack);
-    on(save, 'click', async () => {
+    function say(text) {
+      message.textContent = text;
+    }
+    function syncBusy() {
+      editButton.disabled = Boolean(pending || saving);
+      backButton.disabled = saving;
+      pages.inert = saving;
+    }
+
+    // ---- Lecture, écriture, enregistrement ----
+    const value = () => {
+      const result = normalizeRecap(draft);
+      return recapHasContent(result) ? result : null;
+    };
+    const dirty = () => Boolean(pending) || JSON.stringify(normalizeRecap(draft)) !== initialValue;
+
+    function setMode(next) {
+      closeSheet(true);
+      mode = next;
+      render(shown);
+      if (!reduced()) pages.animate?.([{opacity: .55}, {opacity: 1}], {duration: 180, easing: 'ease-out'});
+    }
+
+    async function commit() {
       if (saving || pending) return;
+      closeSheet(true);
       saving = true;
       syncBusy();
-      message.textContent = 'Enregistrement en cours…';
+      say('Enregistrement en cours…');
       try {
-        const draft = snapshot();
-        const value = draft.text || draft.characters.length || Object.keys(draft.illustrations).length ? draft : null;
-        const result = await onSave(value);
+        const result = await onSave(value());
         if (result === false) throw new Error('Enregistrement impossible');
-        if (!lifetime.signal.aborted) message.textContent = '';
+        if (lifetime.signal.aborted) return;
+        say('');
+        saved = readTomeRecap(book);
+        if (canRead && recapHasContent(saved)) {
+          draft = structuredClone(saved);
+          initialValue = JSON.stringify(draft);
+          setMode('read');
+        } else initialValue = JSON.stringify(normalizeRecap(draft));
       } catch {
-        if (!lifetime.signal.aborted) message.textContent = 'Enregistrement impossible. Réessaie.';
+        if (!lifetime.signal.aborted) say('Enregistrement impossible. Réessaie.');
       } finally {
         saving = false;
         if (!lifetime.signal.aborted) syncBusy();
       }
+    }
+
+    function back() {
+      if (saving) return;
+      if (sheet) {
+        closeSheet();
+        return;
+      }
+      if (writing() && confirmLeave && dirty() && !window.confirm('Quitter sans enregistrer ' + story.replace('L’', 'l’') + ' ?')) return;
+      if (writing() && canRead && recapHasContent(saved)) {
+        draft = structuredClone(saved);
+        setMode('read');
+        return;
+      }
+      onBack?.();
+    }
+
+    on(editButton, 'click', () => {
+      if (writing()) void commit();
+      else setMode('write');
+    });
+    on(backButton, 'click', back);
+    on(menuButton, 'click', () => onSidebar?.(menuButton));
+    on(node, 'keydown', event => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      event.preventDefault();
+      back();
     });
 
+    host.append(node);
+    render('cover');
     if (signal?.aborted) destroy();
     else signal?.addEventListener('abort', destroy, {once: true, signal: lifetime.signal});
     return {
       node,
-      dirty: () => Boolean(pending) || JSON.stringify(snapshot()) !== initialValue,
+      dirty,
+      back,
       destroy,
+      focus: () => q('h1').focus({preventScroll: true}),
+    };
+  }
+
+  // ---- Le rappel « Précédemment… » : une feuille qui monte du bas ----
+  function openTomeReminder({parent, source, recap, label, continueLabel = 'Continuer', onClose}) {
+    const dialog = element('dialog', 'pl-reminder');
+    const titleId = 'pl-reminder-' + ++nextId;
+    dialog.setAttribute('aria-labelledby', titleId);
+    dialog.innerHTML = `
+      <div class="pl-reminder-grip" aria-hidden="true"><span></span></div>
+      <div class="pl-reminder-scroll">
+        <p class="pl-small"></p>
+        <h2 class="pl-heading" id="${titleId}" tabindex="-1">Précédemment…</h2>
+        <p class="pl-text pl-dropcap"></p>
+        <p class="pl-orn" aria-hidden="true">✦</p>
+      </div>
+      <footer class="pl-reminder-foot">
+        <button type="button" class="pl-mini"></button>
+        <button type="button" class="pl-continue"></button>
+      </footer>`;
+    const q = selector => dialog.querySelector(selector);
+    q('.pl-small').textContent = label || '';
+    const text = q('.pl-text');
+    if (recap.text) text.textContent = recap.text;
+    else {
+      text.classList.remove('pl-dropcap');
+      text.classList.add('pl-empty-note');
+      text.textContent = 'Le résumé de ce livre n’est pas encore écrit. Ouvre son petit livre pour revoir ses personnages et tes souvenirs.';
+    }
+    const mini = q('.pl-mini');
+    mini.append(coverNode(source, 'pl-mini-cover'));
+    mini.setAttribute('aria-label', 'Ouvrir le petit livre ' + (label ? 'du ' + label.toLowerCase() : 'de « ' + string(source.title) + ' »'));
+    q('.pl-continue').textContent = continueLabel;
+    const panelTimer = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+    let layer;
+    let closed = false;
+
+    function finish() {
+      if (dialog.open) dialog.close();
+      dialog.remove();
+      onClose?.();
+    }
+    function close(instant = false) {
+      if (closed) return;
+      closed = true;
+      closeBook(true);
+      if (instant || panelTimer()) {
+        finish();
+        return;
+      }
+      dialog.dataset.closing = '';
+      dialog.style.transform = '';
+      setTimeout(finish, 260);
+    }
+
+    function closeBook(instant) {
+      if (!layer) return;
+      const {box, book} = layer;
+      layer = undefined;
+      book.destroy();
+      box.close();
+      box.remove();
+      if (!instant) mini.focus({preventScroll: true});
+    }
+    function openBook() {
+      if (layer) return;
+      const box = element('dialog', 'pl-book-layer');
+      dialog.after(box);
+      const book = mountTomeRecap({host: box, book: source, readOnly: true, mode: 'read', backLabel: 'Revenir au rappel',
+        onBack: () => closeBook()});
+      layer = {box, book};
+      box.addEventListener('cancel', event => {event.preventDefault();closeBook();});
+      box.showModal();
+      book.focus();
+    }
+
+    q('.pl-continue').addEventListener('click', () => close());
+    mini.addEventListener('click', openBook);
+    dialog.addEventListener('cancel', event => {event.preventDefault();close();});
+    // Toucher la lecture derrière la feuille la referme.
+    dialog.addEventListener('click', event => {
+      if (event.target === dialog) close();
+    });
+
+    // Glisser la feuille vers le bas pour la fermer : elle suit le doigt, un geste vif suffit.
+    const grip = q('.pl-reminder-grip');
+    let drag;
+    grip.addEventListener('pointerdown', event => {
+      if (!event.isPrimary) return;
+      drag = {y: event.clientY, time: performance.now(), pointer: event.pointerId};
+      grip.setPointerCapture(event.pointerId);
+      dialog.dataset.dragging = '';
+    });
+    grip.addEventListener('pointermove', event => {
+      if (drag?.pointer !== event.pointerId) return;
+      const distance = event.clientY - drag.y;
+      dialog.style.transform = 'translateY(' + (distance > 0 ? distance : distance * .2) + 'px)';
+    });
+    const release = event => {
+      if (drag?.pointer !== event.pointerId) return;
+      const distance = event.clientY - drag.y;
+      const speed = Math.abs(distance) / Math.max(1, performance.now() - drag.time);
+      drag = undefined;
+      delete dialog.dataset.dragging;
+      if (distance > 90 || distance > 12 && speed > .11) close();
+      else dialog.style.transform = '';
+    };
+    grip.addEventListener('pointerup', release);
+    grip.addEventListener('pointercancel', release);
+
+    parent.append(dialog);
+    dialog.showModal();
+    q('h2').focus({preventScroll: true});
+    return {
+      get open() { return !closed; },
+      close,
+      escape() {
+        if (layer) closeBook();
+        else close();
+      },
     };
   }
 
   window.readTomeRecap = readTomeRecap;
+  window.tomeRecapHasContent = recapHasContent;
   window.mountTomeRecap = mountTomeRecap;
+  window.openTomeReminder = openTomeReminder;
 })();
