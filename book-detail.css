@@ -1336,3 +1336,49 @@ html[data-reading-sheet-fade]::view-transition-new(root) {
   font: inherit;
   cursor: pointer;
 }
+
+#app-lecture #bibliotheque-app[data-tome-recap-slide] .library-main > .toolbar {
+  display: none !important;
+}
+#app-lecture #bibliotheque-app[data-tome-recap-slide] .library-main {padding: 0; overflow-x: clip}
+#bibliotheque-app .tome-in-book-preview {
+  box-sizing: border-box;
+  min-block-size: 100dvh;
+  inline-size: 100%;
+  margin: 0;
+  background: var(--paper);
+  color: var(--text);
+  font: 400 16px/1.6 "Baskervville Formulaire", Georgia, serif;
+}
+#bibliotheque-app .tome-in-book-preview .tome-reader-reminder-top {
+  display: grid;
+  grid-template-columns: 42px minmax(0, 1fr) 42px;
+  align-items: center;
+  gap: 8px;
+  padding: clamp(12px, 2.6vw, 22px) clamp(13px, 3vw, 24px);
+}
+#bibliotheque-app .tome-in-book-preview .tome-reader-reminder-top h2:focus {outline: none}
+#bibliotheque-app .tome-in-book-preview .tome-reader-reminder-content {
+  box-sizing: border-box;
+  max-inline-size: 800px;
+  margin-inline: auto;
+  padding-block-start: clamp(18px, 3vw, 28px);
+  overflow: visible;
+}
+#bibliotheque-app .tome-in-book-preview .tome-reader-reminder-identity {max-inline-size: 565px;margin-inline: auto}
+#bibliotheque-app .tome-in-book-preview .tome-reader-reminder-copy {margin-block-start: 18px}
+#bibliotheque-app .tome-in-book-preview .tome-reader-reminder-people {scroll-snap-type:x mandatory}
+#bibliotheque-app .tome-in-book-preview .tome-reader-reminder-people li {scroll-snap-align:start}
+#bibliotheque-app :is(.tome-in-book-edit,.tome-in-book-back) {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  padding: 0;
+  border: 1px solid var(--rule);
+  border-radius: 50%;
+  color: var(--title);
+  background: var(--tint);
+  cursor: pointer;
+}
+#bibliotheque-app :is(.tome-in-book-edit,.tome-in-book-back) svg {width: 18px;height: 18px}

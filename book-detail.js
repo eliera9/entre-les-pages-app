@@ -4,6 +4,60 @@ function canOpenBookReader(book) {
   return book.format !== 'Papier' || Boolean(book.fileFingerprint || book.hasDocument);
 }
 
+function hasTomeRecap(recap) {
+  return Boolean(recap && (recap.text || recap.characters.length || Object.keys(recap.illustrations).length));
+}
+
+function renderTomeRecapContent(container, source, recap, volumeLabel) {
+  const identity = container.querySelector('.tome-reader-reminder-identity');
+  identity.querySelector('h3').textContent = source.title || '';
+  identity.querySelector('p').textContent = [source.author, volumeLabel].filter(Boolean).join(' · ');
+  for (const side of ['left', 'right']) {
+    const art = recap.illustrations[side];
+    if (!art) continue;
+    const image = document.createElement('img');
+    image.className = 'tome-reader-reminder-art';
+    image.dataset.side = side;
+    image.alt = '';
+    image.src = art.src;
+    image.style.setProperty('--art-offset', art.offset + 'px');
+    image.style.setProperty('--art-angle', art.angle + 'deg');
+    identity.append(image);
+  }
+
+  const body = identity.parentElement;
+  if (recap.text) {
+    const paragraph = document.createElement('p');
+    paragraph.className = 'tome-reader-reminder-copy';
+    paragraph.textContent = recap.text;
+    body.append(paragraph);
+  }
+  if (recap.characters.length) {
+    const title = document.createElement('h3');
+    title.className = 'tome-reader-reminder-people-title';
+    title.textContent = 'Personnages';
+    const characters = document.createElement('ul');
+    characters.className = 'tome-reader-reminder-people';
+    characters.setAttribute('aria-label', 'Personnages');
+    for (const {name,src} of recap.characters) {
+      const row = document.createElement('li');
+      if (src) {
+        const portrait = document.createElement('img');
+        portrait.alt = '';
+        portrait.src = src;
+        row.append(portrait);
+      }
+      if (name) {
+        const caption = document.createElement('span');
+        caption.textContent = name;
+        row.append(caption);
+      }
+      characters.append(row);
+    }
+    body.append(title,characters);
+  }
+}
+
 function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folderChoices, root, host, book, storage, engine, setReaderTheme, bookTagOptions, refreshIcons, home, startInReader, returnToLibrary, openSidebar, onSave, onRemove, onError}) {
   const readingPace = createReadingPace();
   const scope = new AbortController();
@@ -580,8 +634,18 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
     root.removeAttribute('data-tome-recap-edit');
   }
 
+  let recapSlide;
+  let recapScroll = 0;
+  let resumeRecapAfterEdit = false;
+
   function backFromTomeEditor() {
     closeTomeEditor();
+    const showRecap = resumeRecapAfterEdit && hasTomeRecap(window.readTomeRecap(book));
+    resumeRecapAfterEdit = false;
+    if (showRecap) {
+      showBookRecapSlide();
+      return;
+    }
     mode = 'book';
     render();
     window.scrollTo({top:0, behavior:'instant'});
@@ -597,6 +661,8 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
 
   function showTomeEditor() {
     if (mode === 'tome') return;
+    resumeRecapAfterEdit = mode === 'tome-read';
+    if (resumeRecapAfterEdit) removeRecapSlide();
     setPopup(false); setDelete(false);
     mode = 'tome';
     root.setAttribute('data-tome-recap-edit', '');
@@ -613,7 +679,64 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
     });
     window.scrollTo({top:0, behavior:'instant'});
   }
-  on(sheetLink, 'click', showTomeEditor);
+  function removeRecapSlide() {
+    recapSlide?.remove();
+    recapSlide = undefined;
+    root.removeAttribute('data-tome-recap-slide');
+  }
+  function animateRecapSlide(panel, direction) {
+    if (sheetReducedMotion.matches) return;
+    panel.animate?.([
+      {transform: `translateX(${direction * 38}px)`, opacity: .45},
+      {transform: 'translateX(0)', opacity: 1},
+    ], {duration: 230, easing: 'cubic-bezier(.22,.75,.32,1)'});
+  }
+  function leaveBookRecapSlide() {
+    removeRecapSlide();
+    mode = 'book';
+    render();
+    animateRecapSlide(stage, -1);
+    window.scrollTo({top:recapScroll,behavior:'instant'});
+    void detailModule.then(() => {
+      if (mode === 'book' && sheetLink.isConnected) focus(sheetLink);
+    });
+  }
+  function showBookRecapSlide() {
+    if (mode === 'tome-read') return;
+    const recap = window.readTomeRecap(book);
+    if (!hasTomeRecap(recap)) {
+      showTomeEditor();
+      return;
+    }
+    if (mode === 'book') recapScroll = window.scrollY;
+    setPopup(false); setDelete(false);
+    mode = 'tome-read';
+    root.setAttribute('data-tome-recap-slide', '');
+    const dialog = document.createElement('section');
+    recapSlide = dialog;
+    dialog.className = 'tome-reader-reminder tome-in-book-preview';
+    dialog.dataset.bookTomePreview = '';
+    dialog.setAttribute('aria-labelledby', 'book-tome-preview-title');
+    dialog.innerHTML = `
+      <header class="tome-reader-reminder-top"><button class="tome-in-book-back" type="button" aria-label="Revenir à la fiche du livre"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m14 6-6 6 6 6"/></svg></button>
+        <h2 id="book-tome-preview-title" tabindex="-1">L’histoire du tome</h2>
+        <button class="tome-in-book-edit" type="button" aria-label="Modifier l’histoire du tome"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m13.5 6.5 4 4M5 19l1-5L16 4a2.8 2.8 0 0 1 4 4L10 18z"/></svg></button>
+      </header>
+      <div class="tome-reader-reminder-content"><header class="tome-reader-reminder-identity">
+        <div><h3></h3><p></p></div>
+      </header></div>`;
+    const volume = String(book.volume ?? '').trim().replace('.', ',');
+    const volumeLabel = volume && (/^(?:tome|volume|hors[- ]série)\b/i.test(volume) ? volume : 'Tome ' + volume);
+    renderTomeRecapContent(dialog, book, recap, volumeLabel);
+    dialog.querySelector('.tome-in-book-back').addEventListener('click',leaveBookRecapSlide);
+    dialog.querySelector('.tome-in-book-edit').addEventListener('click',showTomeEditor);
+    stage.before(dialog);
+    render();
+    animateRecapSlide(dialog, 1);
+    window.scrollTo({top:0,behavior:'instant'});
+    focus(dialog.querySelector('h2'));
+  }
+  on(sheetLink, 'click', showBookRecapSlide);
   on(create, 'click', showNote);
   on(switcher, 'click', () => {
     if (mode === 'book') changeSheet(showNote, note);
@@ -1348,60 +1471,14 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
     if (previousNumber == null) return;
     const previous = volumes.filter(volume => volume.number === previousNumber && volume.book.status === 'Terminé')
       .map(volume => ({...volume, recap:window.readTomeRecap(volume.book)}))
-      .find(({recap}) => recap && (recap.text || recap.characters.length || Object.keys(recap.illustrations).length));
+      .find(({recap}) => hasTomeRecap(recap));
     if (!previous) return;
     const {book:source, recap} = previous;
     const dialog = document.createElement('dialog');
     dialog.className = 'tome-reader-reminder';
     dialog.setAttribute('aria-labelledby', 'tome-reader-reminder-title');
     dialog.innerHTML = '<header class="tome-reader-reminder-top"><h2 id="tome-reader-reminder-title" tabindex="-1" autofocus>L’histoire du tome</h2></header><div class="tome-reader-reminder-content"><header class="tome-reader-reminder-identity"><div><h3></h3><p></p></div></header></div><footer><button type="button">Continuer la lecture</button></footer>';
-    const identity = dialog.querySelector('.tome-reader-reminder-identity');
-    identity.querySelector('h3').textContent = source.title || '';
-    identity.querySelector('p').textContent = [source.author,'Tome ' + String(previous.number).replace('.', ',')].filter(Boolean).join(' · ');
-    for (const side of ['left', 'right']) {
-      const art = recap.illustrations[side];
-      if (!art) continue;
-      const image = document.createElement('img');
-      image.className = 'tome-reader-reminder-art';
-      image.dataset.side = side;
-      image.alt = '';
-      image.src = art.src;
-      image.style.setProperty('--art-offset', art.offset + 'px');
-      image.style.setProperty('--art-angle', art.angle + 'deg');
-      identity.append(image);
-    }
-
-    const body = identity.parentElement;
-    if (recap.text) {
-      const paragraph = document.createElement('p');
-      paragraph.className = 'tome-reader-reminder-copy';
-      paragraph.textContent = recap.text;
-      body.append(paragraph);
-    }
-    if (recap.characters.length) {
-      const title = document.createElement('h3');
-      title.className = 'tome-reader-reminder-people-title';
-      title.textContent = 'Personnages';
-      const characters = document.createElement('ul');
-      characters.className = 'tome-reader-reminder-people';
-      characters.setAttribute('aria-label', 'Personnages');
-      for (const {name,src} of recap.characters) {
-        const row = document.createElement('li');
-        if (src) {
-          const portrait = document.createElement('img');
-          portrait.alt = '';
-          portrait.src = src;
-          row.append(portrait);
-        }
-        if (name) {
-          const caption = document.createElement('span');
-          caption.textContent = name;
-          row.append(caption);
-        }
-        characters.append(row);
-      }
-      body.append(title,characters);
-    }
+    renderTomeRecapContent(dialog, source, recap, 'Tome ' + String(previous.number).replace('.', ','));
     dialog.addEventListener('cancel', event => {event.preventDefault();closeTomeReminder();});
     dialog.addEventListener('click', event => event.stopPropagation());
     dialog.querySelector('button').addEventListener('click', () => closeTomeReminder());
@@ -1514,6 +1591,7 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
     else if (!popup.hidden) setPopup(false, true);
     else if (mode === 'note') returnToBook();
     else if (mode === 'tome') {event.preventDefault();leaveTomeEditor();}
+    else if (mode === 'tome-read') {event.preventDefault();leaveBookRecapSlide();}
   });
   setDelete(false);
   void releaseWatch.refresh().then(() => {
@@ -1529,6 +1607,7 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
   return () => {
     carnet.remove(); scope.abort(); stopSheetTransition(); stopReader();
     closeTomeEditor();
+    removeRecapSlide();
     root.removeAttribute('data-tablet-reading-sheet');
     readingSheet?.close();
     for (const button of [edit, trash, homeButton, create]) button.hidden = true;
