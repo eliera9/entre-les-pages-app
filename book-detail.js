@@ -1477,7 +1477,7 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
     const dialog = document.createElement('dialog');
     dialog.className = 'tome-reader-reminder';
     dialog.setAttribute('aria-labelledby', 'tome-reader-reminder-title');
-    dialog.innerHTML = '<header class="tome-reader-reminder-top"><h2 id="tome-reader-reminder-title" tabindex="-1" autofocus>L’histoire du tome</h2></header><div class="tome-reader-reminder-content"><header class="tome-reader-reminder-identity"><div><h3></h3><p></p></div></header></div><footer><button type="button">Continuer la lecture</button></footer>';
+    dialog.innerHTML = '<header class="tome-reader-reminder-top"><h2 id="tome-reader-reminder-title" tabindex="-1" autofocus>Avant de lire le tome</h2></header><div class="tome-reader-reminder-content"><header class="tome-reader-reminder-identity"><div><h3></h3><p></p></div></header></div><footer><button type="button">Continuer la lecture</button></footer>';
     renderTomeRecapContent(dialog, source, recap, 'Tome ' + String(previous.number).replace('.', ','));
     dialog.addEventListener('cancel', event => {event.preventDefault();closeTomeReminder();});
     dialog.addEventListener('click', event => event.stopPropagation());
