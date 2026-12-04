@@ -140,6 +140,18 @@
   font: 400 3.1em/.8 var(--pl-title);
 }
 #bibliotheque-app .pl-orn {margin: .9em 0 .2em; color: var(--pl-rose); font-size: .8em}
+/* Intertitres du récit (« ## » en début de ligne) : petites capitales prune, lilas la nuit. */
+#bibliotheque-app .pl-story {display: flex; flex-direction: column; gap: .5em}
+#bibliotheque-app .pl-subhead {
+  margin: .9em 0 -.1em;
+  color: var(--accent);
+  font-size: .6em;
+  letter-spacing: .2em;
+  line-height: 1.5;
+  text-align: start;
+  text-transform: uppercase;
+}
+#bibliotheque-app .pl-subhead:first-child {margin-block-start: 0}
 
 /* Écrire directement sur la page, avec des phrases pâles. */
 #bibliotheque-app .pl-ed {outline: none; cursor: text; border-radius: .12em; caret-color: var(--accent)}
@@ -340,7 +352,8 @@
   transition: outline-color 200ms ease;
 }
 #bibliotheque-app .pl-med[aria-current] .pl-med-circle {outline: 1.5px solid var(--accent); outline-offset: 2px}
-#bibliotheque-app .pl-med-art.pl-portrait-photo {inline-size: 100%; block-size: 100%; object-fit: cover}
+#bibliotheque-app .pl-med-art.pl-portrait-photo {inline-size: 100%; block-size: 100%; object-fit: cover; object-position: 50% 12%}
+/* Portrait à mi-corps : le petit rond se cale sur le haut de l’image pour montrer le visage, pas le torse. */
 #bibliotheque-app .pl-med-art.pl-portrait-ink {inline-size: 86%; block-size: 92%; -webkit-mask-position: center bottom; mask-position: center bottom}
 #bibliotheque-app .pl-med-art.pl-initial {align-self: center; color: var(--muted); font: 400 1.1em/1 var(--pl-title)}
 #bibliotheque-app .pl-med-name {

@@ -159,6 +159,34 @@
     return node;
   }
 
+  // Le récit « Précédemment » : une ligne qui commence par « ## » devient un intertitre
+  // en petites capitales prune ; la lettrine reste au tout début du récit.
+  function storyNode(text) {
+    const lines = string(text).split('\n');
+    if (!lines.some(row => /^\s*##\s*\S/.test(row))) return element('p', 'pl-text pl-dropcap', text);
+    const story = element('div', 'pl-story');
+    let buffer = [];
+    let dropcap = true;
+    const flush = () => {
+      const body = buffer.join('\n').replace(/^\s*\n|\n\s*$/g, '').trim();
+      buffer = [];
+      if (!body) return;
+      story.append(element('p', dropcap ? 'pl-text pl-dropcap' : 'pl-text', body));
+      dropcap = false;
+    };
+    for (const row of lines) {
+      const heading = row.match(/^\s*##\s*(\S.*)$/);
+      if (!heading) {
+        buffer.push(row);
+        continue;
+      }
+      flush();
+      story.append(element('p', 'pl-subhead', heading[1].trim()));
+    }
+    flush();
+    return story;
+  }
+
   // Un dessin : en encre (masque coloré par le thème) ou image telle quelle.
   function artNode(art, className) {
     const node = element(art.ink ? 'span' : 'img', className);
@@ -396,7 +424,7 @@
         const text = editable('div', 'pl-text', draft.text, 'Raconte ce qui s’est passé dans ' + (saga ? 'ce tome' : 'ce livre') + '…', {label: story});
         on(text, 'input', () => {draft.text = readEditable(text);});
         column.append(text);
-      } else column.append(element('p', 'pl-text pl-dropcap', draft.text));
+      } else column.append(storyNode(draft.text));
       column.append(element('p', 'pl-orn', '✦'));
     }
 
@@ -901,7 +929,7 @@
     const q = selector => dialog.querySelector(selector);
     q('.pl-small').textContent = label || '';
     const text = q('.pl-text');
-    if (recap.text) text.textContent = recap.text;
+    if (recap.text) text.replaceWith(storyNode(recap.text));
     else {
       text.classList.remove('pl-dropcap');
       text.classList.add('pl-empty-note');
