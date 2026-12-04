@@ -1,221 +1,643 @@
-/* Édition de l’histoire du tome. */
-#app-lecture #bibliotheque-app .library-main:has(.tome-page:not([hidden])) {padding-inline:0}
-.tome-page {
-  --form-button:#40303d;
-  --form-button-ink:#f2e4ef;
-  --tome-serif:"Baskervville Formulaire",Georgia,serif;
-  --title-serif:"Instrument Serif Formulaire",Georgia,serif;
-  --story-gutter:clamp(16px,3vw,30px);
-  --control-surface:var(--tint);
-  --tome-outer:light-dark(#b99aa6,#88728c);
-  --tome-inner:light-dark(#cbadb7,#786282);
-  background:var(--paper);min-block-size:100vh;min-block-size:100dvh;color:var(--text);font:400 16px/1.5 var(--tome-serif);
+/* Le petit livre de « L’histoire du tome » et le rappel « Précédemment… ». */
+#app-lecture #bibliotheque-app .library-main:has(.tome-page:not([hidden])) {padding-inline:0;padding-block-start:0}
+
+#bibliotheque-app .petit-livre,
+#bibliotheque-app .pl-reminder {
+  --pl-filet-out: light-dark(#b99aa6, #88728c);
+  --pl-filet-in: light-dark(#cbadb7, #786282);
+  --pl-rose: light-dark(#c39aab, #a185ad);
+  --pl-faint: color-mix(in srgb, var(--muted) 58%, transparent);
+  --pl-serif: "Baskervville Formulaire", Georgia, serif;
+  --pl-title: "Instrument Serif Formulaire", Georgia, serif;
+  --pl-ease: cubic-bezier(.23, 1, .32, 1);
+  --pl-drawer: cubic-bezier(.32, .72, 0, 1);
 }
-.tome-page-inner {max-inline-size:1060px;margin-inline:auto}
-.tome-nav {
-  min-block-size:clamp(70px,12vw,93px);
-  display:grid;grid-template-columns:42px minmax(0,1fr) 42px;gap:clamp(3px,1vw,12px);align-items:center;
-  padding:clamp(10px,2vw,16px) var(--story-gutter);border-block-end:1px solid var(--rule)
+#bibliotheque-app .petit-livre *,
+#bibliotheque-app .petit-livre *::before,
+#bibliotheque-app .petit-livre *::after,
+#bibliotheque-app .pl-reminder *,
+#bibliotheque-app .pl-reminder *::before,
+#bibliotheque-app .pl-reminder *::after {box-sizing: border-box}
+#bibliotheque-app .petit-livre [hidden],
+#bibliotheque-app .petit-livre[hidden] {display: none !important}
+
+#bibliotheque-app .petit-livre {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  block-size: 100vh;
+  block-size: 100dvh;
+  overflow: hidden;
+  background: var(--paper);
+  color: var(--text);
+  font: 400 16px/1.5 var(--pl-serif);
 }
-.tome-back {
-  display:grid;place-items:center;inline-size:42px;block-size:42px;padding:0;border:0;border-radius:50%;
-  color:var(--title);background:var(--control-surface,var(--tint));cursor:pointer;font:400 22px/1 sans-serif
-}
-.tome-back svg {inline-size:21px;block-size:21px}
-.tome-nav h1 {
-  display:flex;align-items:center;justify-content:center;gap:clamp(6px,2vw,13px);
-  margin:0;color:var(--title);font:400 clamp(24px,6.25vw,32px)/1.1 var(--title-serif)
-}
-.tome-footer {padding:24px var(--story-gutter) max(18px,env(safe-area-inset-bottom))}
-.tome-primary {
-  min-height:48px;display:flex;align-items:center;justify-content:center;gap:9px;inline-size:100%;border:0;
-  border-radius:10px;background:var(--form-button);color:var(--form-button-ink);padding:7px 10px;
-  font:400 19px/1.25 var(--tome-serif);cursor:pointer
-}
-.tome-primary img {width:27px;height:27px;object-fit:contain;filter:brightness(0) invert(.9)}
-.tome-message {margin:7px 0 0;text-align:center;color:var(--muted)}
-.tome-message:empty {display:none}
-.tome-content {padding-inline:var(--story-gutter)}
-.tome-identity {
-  --art-width:clamp(54px,18vw,77px);
-  display:grid;grid-template-columns:var(--art-width) minmax(0,1fr) var(--art-width);
-  align-items:center;gap:clamp(8px,2.4vw,16px);
-  max-inline-size:780px;margin:0 auto;padding-block:20px 19px;
-}
-.tome-book {min-inline-size:0;text-align:center}
-.tome-book h2 {
-  margin:0;color:var(--title);overflow-wrap:anywhere;
-  font:500 clamp(26px,7vw,34px)/.99 "Cormorant Garamond",Georgia,serif
-}
-.tome-book p {
-  margin:5px 0 0;color:var(--muted);
-  font:400 clamp(15px,3.8vw,19px)/1.28 var(--tome-serif)
-}
-.tome-side-art {
-  display:block;position:relative;inline-size:100%;aspect-ratio:1 / 1.05;
-  padding:0;border:0;border-radius:10px;background:transparent;cursor:pointer
-}
-.tome-side-art > * {block-size:100%;inline-size:100%;display:block;object-fit:contain}
-.tome-side-art[data-tome-side=left] {transform:rotate(var(--tome-angle,-7deg))}
-.tome-side-art[data-tome-side=right] {transform:rotate(var(--tome-angle,7deg))}
-.tome-side-art[data-filled] :is(img,.tome-ink) {
-  transform:scale(var(--tome-scale,1));pointer-events:none;user-select:none;-webkit-user-drag:none
-}
-.tome-side-art[data-active] {z-index:1}
-.tome-side-art[data-active] :is(img,.tome-ink) {outline:1px dashed var(--accent);outline-offset:3px;border-radius:8px}
-.tome-side-art .tome-art-empty,.tome-arch-empty {
-  display:grid;place-items:center;
-  --slot-line:color-mix(in srgb,var(--accent) 63%,var(--rule));
-  border:1px dashed var(--slot-line);color:var(--title);background:transparent;
-  font:400 27px/1 "Source Sans 3 Formulaire",sans-serif;cursor:pointer
-}
-.tome-art-empty {border-radius:11px}
-.tome-side-art:hover .tome-art-empty,.tome-arch-empty:hover {background:var(--card)}
-.tome-writing {
-  display:block;inline-size:100%;min-block-size:clamp(156px,24vh,219px);block-size:auto;field-sizing:content;
-  resize:none;padding:clamp(13px,3vw,24px);border:1px solid var(--tome-outer);border-radius:9px;
-  box-shadow:inset 0 0 0 4px var(--paper),inset 0 0 0 5px var(--tome-inner);
-  color:var(--text);background:transparent;font:400 clamp(16px,3vw,18px)/1.6 var(--tome-serif);
-  white-space:pre-wrap;overflow-wrap:anywhere
-}
-.tome-writing:focus-visible {outline:1px solid var(--accent);outline-offset:0}
-.tome-people {margin-block-start:17px}
-.tome-people-head {
-  display:grid;grid-template-columns:42px minmax(0,1fr) 42px;align-items:center;min-block-size:44px;
-}
-.tome-people-head h2 {
-  grid-column:2;margin:0;text-align:center;color:var(--title);font:400 clamp(24px,5.6vw,29px)/1.1 var(--title-serif)
-}
-.tome-add,.tome-remove {
-  display:grid;place-items:center;inline-size:42px;block-size:42px;padding:0;
-  border:1px solid var(--rule);border-radius:50%;background:var(--card);color:var(--title);
-  font:400 23px/1 "Source Sans 3 Formulaire",sans-serif;cursor:pointer
-}
-.tome-images {
-  --portrait-slide:clamp(153px,46vw,183px);
-  inline-size:calc(100% + 2 * var(--story-gutter));
-  display:flex;overflow-x:auto;gap:11px;scroll-snap-type:x mandatory;overscroll-behavior-x:contain;
-  min-block-size:133px;margin:6px calc(-1 * var(--story-gutter)) 0;
-  padding:2px 3px 4px;list-style:none;scrollbar-width:none
-}
-.tome-images::-webkit-scrollbar {display:none}
-@media(max-width:699px) {
-  .tome-identity {padding-inline:13px;padding-block:22px 23px}
-  .tome-images {padding-inline:max(3px,calc((100% - var(--portrait-slide))/2))}
-}
-.tome-image {
-  position:relative;flex:0 0 var(--portrait-slide);scroll-snap-align:center;text-align:center;min-inline-size:0
-}
-.tome-arch {
-  display:grid;place-items:center;position:relative;overflow:hidden;
-  inline-size:clamp(94px,29vw,124px);aspect-ratio:9/10;
-  margin:0 auto;border:1px solid var(--rule);border-radius:50% 50% 7px 7px / 39% 39% 7px 7px;
-  color:var(--muted);background:var(--card);font:400 32px/1 "Cormorant Garamond",Georgia,serif
-}
-button.tome-arch {padding:0;cursor:pointer}
-.tome-arch img {display:block;inline-size:100%;block-size:100%;object-fit:cover}
-.tome-images .tome-arch-empty {border-style:dashed;border-color:var(--slot-line,var(--rule));background:transparent;color:var(--title)}
-.tome-images .tome-arch-empty:hover {background:var(--card)}
-.tome-remove {
-  position:absolute;z-index:1;inset-block-start:2px;inset-inline-end:max(1px,calc(50% - 77px));
-  inline-size:32px;block-size:32px;font-size:20px;background:var(--paper)
-}
-.tome-character-name {
-  display:block;box-sizing:border-box;inline-size:min(100%,144px);min-block-size:38px;margin:6px auto 0;
-  padding:4px 8px;border:1px solid var(--rule);border-radius:8px;
-  background:transparent;color:var(--text);font:400 16px/1.26 var(--tome-serif);text-align:center
-}
-.tome-character-name::placeholder {color:var(--muted);opacity:1;font-size:14px}
-.tome-character-name:not(:placeholder-shown):not(:focus) {border-color:transparent}
-.tome-character-name:focus {outline:1px solid var(--accent);outline-offset:0}
-.tome-page :is(button,input):focus-visible,.tome-images:focus-visible {outline:2px solid var(--accent);outline-offset:2px}
-.tome-art-controls:not([hidden]) {
-  display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:8px 18px;
-  width:max-content;max-width:100%;margin:1px auto 14px;padding:4px 6px 4px 12px;
-  border:1px solid var(--rule);border-radius:11px;
-  background:var(--card);color:var(--title);font:500 15px/1.2 "Source Sans 3 Formulaire",sans-serif
-}
-.tome-art-control {display:flex;align-items:center;gap:8px;white-space:nowrap}
-.tome-art-controls input {
-  width:clamp(74px,14vw,126px);height:34px;margin:0;accent-color:var(--accent);cursor:pointer
-}
-.tome-art-controls output {min-inline-size:4ch;text-align:end;font-variant-numeric:tabular-nums}
-.tome-art-replace {
-  min-block-size:42px;padding:0 10px;border:1px solid var(--rule);border-radius:7px;
-  background:var(--paper);color:var(--title);font:inherit;cursor:pointer
-}
-@media(max-width:699px) {
-  .tome-art-rotation {display:none}
-}
-@media(min-width:700px) {
-  .tome-identity {
-    --art-width:clamp(105px,17vw,160px);gap:clamp(26px,4.2vw,36px);
-    max-inline-size:min(660px,calc(100% - 110px));
-    padding-block:calc(15px + var(--tome-art-space,0px)) calc(20px + var(--tome-art-space,0px))
-  }
-  .tome-side-art[data-tome-side=left] {transform:translateX(var(--tome-offset,0px)) rotate(var(--tome-angle,-7deg))}
-  .tome-side-art[data-tome-side=right] {transform:translateX(var(--tome-offset,0px)) rotate(var(--tome-angle,7deg))}
-  .tome-side-art[data-filled] {touch-action:pan-y;cursor:grab}
-  .tome-side-art[data-dragging] {cursor:grabbing;z-index:2}
-  .tome-book h2 {font-size:clamp(39px,5.3vw,53px)}
-  .tome-images {
-    --portrait-slide:132px;
-    justify-content:safe center;padding-inline:var(--story-gutter);scroll-padding-inline:var(--story-gutter)
-  }
-  .tome-image {scroll-snap-align:start}
-  .tome-arch {aspect-ratio:4/5}
-}
-@media(max-width:370px) {
-  .tome-identity {--art-width:clamp(48px,16vw,62px)}
-  .tome-book h2 {font-size:clamp(24px,7vw,30px)}
+#bibliotheque-app .pl-sr {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
-
-.tome-page *, .tome-page *::before, .tome-page *::after {box-sizing:border-box}
-.tome-page [hidden], .tome-page[hidden] {display:none!important}
-.tome-page button:disabled {opacity:.55;cursor:default}
-.tome-page button[data-pick-portrait] img {pointer-events:none}
-@supports not (field-sizing:content) {
-  .tome-page .tome-writing {overflow-y:hidden}
+/* Barre du haut, comme dans l’app : ☰ et ‹ à gauche, ✎ (✓ en écriture) à droite, un trait dessous. */
+#bibliotheque-app .pl-nav {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: calc(clamp(12px, 2.6vw, 22px) + env(safe-area-inset-top, 0px)) clamp(13px, 3vw, 24px) clamp(12px, 2.6vw, 22px);
+  border-block-end: 1px solid var(--rule);
+  background: var(--paper);
 }
-
-/* Couleurs des boutons : la règle générale des boutons de la bibliothèque (color:inherit) ne doit pas les écraser. */
-#app-lecture .tome-page .tome-primary {color:var(--form-button-ink)}
-#app-lecture .tome-page :is(.tome-back,.tome-add,.tome-remove,.tome-art-replace,.tome-arch-empty) {color:var(--title)}
-#app-lecture .tome-page .tome-arch:not(.tome-arch-empty) {color:var(--muted)}
-
-/* En-tête identique à la lecture de l’histoire du tome. */
-#app-lecture #bibliotheque-app .library-main:has(.tome-page:not([hidden])) {padding-block-start:0}
-.tome-page .tome-nav {
-  min-block-size:0;gap:8px;
-  padding:calc(clamp(12px,2.6vw,22px) + env(safe-area-inset-top,0px)) clamp(13px,3vw,24px) clamp(12px,2.6vw,22px)
+#bibliotheque-app .pl-nav-space {flex: 1}
+#bibliotheque-app .petit-livre .pl-round {
+  display: grid;
+  place-items: center;
+  inline-size: 42px;
+  block-size: 42px;
+  padding: 0;
+  border: 1px solid var(--rule);
+  border-radius: 50%;
+  background: var(--tint);
+  color: var(--title);
+  cursor: pointer;
+  transition: transform 160ms var(--pl-ease);
 }
-.tome-page .tome-nav h1 {font:400 clamp(23px,5vw,32px)/1.16 var(--title-serif)}
-.tome-page .tome-back {border:1px solid var(--rule);background:var(--tint)}
-.tome-page .tome-back svg {inline-size:18px;block-size:18px}
+#bibliotheque-app .petit-livre .pl-round:active {transform: scale(.96)}
+#bibliotheque-app .petit-livre .pl-round:disabled {opacity: .55; cursor: default}
+#bibliotheque-app .pl-round svg {inline-size: 19px; block-size: 19px}
 
-/* Personnages sur téléphone : cartes plus étroites, centrées tant qu’elles tiennent, sans bord coupé. */
-@media(max-width:699px) {
-  .tome-page .tome-images {
-    --portrait-slide:clamp(128px,38vw,150px);
-    justify-content:safe center;padding-inline:var(--story-gutter);scroll-padding-inline:var(--story-gutter)
-  }
-  .tome-page .tome-image {scroll-snap-align:start}
+/* Les pages se feuillettent au doigt ; chaque page défile vers le bas si elle est longue. */
+#bibliotheque-app .pl-pages {
+  flex: 1;
+  min-block-size: 0;
+  display: flex;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scroll-snap-type: x mandatory;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  container-type: size;
+  outline: none;
 }
+#bibliotheque-app .pl-pages::-webkit-scrollbar {display: none}
+#bibliotheque-app .pl-page {
+  --pl-w: min(100cqi, 500px, 62cqb);
+  flex: 0 0 100%;
+  display: flex;
+  min-inline-size: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  scroll-snap-align: start;
+  scroll-snap-stop: always;
+  scrollbar-width: none;
+  font-size: calc(var(--pl-w) * .052);
+}
+#bibliotheque-app .pl-page::-webkit-scrollbar {display: none}
+#bibliotheque-app .pl-col {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  inline-size: calc(var(--pl-w) * .84);
+  min-block-size: 100%;
+  margin: auto;
+  padding-block: 1.3em 1.1em;
+  text-align: center;
+}
+#bibliotheque-app .pl-small,
+#bibliotheque-app .pl-label {
+  margin: 0;
+  color: var(--muted);
+  font-size: .6em;
+  letter-spacing: .2em;
+  line-height: 1.5;
+  text-transform: uppercase;
+}
+#bibliotheque-app .pl-small:empty {display: none}
+#bibliotheque-app .pl-label {color: var(--accent); letter-spacing: .22em; margin-block-end: 1.6em}
+#bibliotheque-app .pl-heading {
+  margin: .25em 0 .7em;
+  color: var(--title);
+  font: 400 1.6em/1.1 var(--pl-title);
+}
+#bibliotheque-app .pl-text {
+  margin: 0;
+  font-size: .78em;
+  line-height: 1.55;
+  text-align: justify;
+  hyphens: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+#bibliotheque-app .pl-dropcap::first-letter {
+  float: left;
+  margin: .06em .1em 0 0;
+  color: var(--title);
+  font: 400 3.1em/.8 var(--pl-title);
+}
+#bibliotheque-app .pl-orn {margin: .9em 0 .2em; color: var(--pl-rose); font-size: .8em}
 
-/* Aide pour écrire : légendes sous les emplacements vides. */
-.tome-side-slot {display:grid;justify-items:center;gap:7px;min-inline-size:0}
-.tome-art-legend {color:var(--muted);font:400 12.5px/1.2 var(--tome-serif);white-space:nowrap}
-.tome-side-slot:has(.tome-side-art[data-filled]) .tome-art-legend {visibility:hidden}
-.tome-arch-legend {display:block;margin-block-start:-6px;color:var(--muted);font:400 12.5px/1.2 var(--tome-serif)}
-.tome-arch-empty:has(.tome-arch-legend:not([hidden])) {grid-template-rows:auto auto;align-content:center;gap:0}
-.tome-writing::placeholder {color:var(--muted);opacity:1;font-style:italic}
+/* Écrire directement sur la page, avec des phrases pâles. */
+#bibliotheque-app .pl-ed {outline: none; cursor: text; border-radius: .12em; caret-color: var(--accent)}
+#bibliotheque-app .pl-ed:focus-visible {box-shadow: 0 .12em 0 -.04em var(--pl-filet-in)}
+#bibliotheque-app .pl-ed:empty::before {content: attr(data-ph); color: var(--pl-faint); font-style: italic}
+#bibliotheque-app div.pl-ed.pl-text {min-block-size: 6.2em}
+#bibliotheque-app div.pl-ed.pl-text:empty {text-align: center}
+
+/* Emplacements vides en pointillés. */
+#bibliotheque-app .petit-livre .pl-slot {
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 1px dashed var(--pl-filet-out);
+  border-radius: .15em;
+  background: transparent;
+  color: var(--muted);
+  font: 400 .62em/1.2 var(--pl-serif);
+  cursor: pointer;
+}
+#bibliotheque-app .petit-livre .pl-slot:hover {background: color-mix(in srgb, var(--card) 70%, transparent)}
+
+/* 1. Couverture */
+#bibliotheque-app .pl-page-cover .pl-col {justify-content: flex-start; padding-block: 2.1em .6em}
+#bibliotheque-app .pl-cover-wrap {
+  position: relative;
+  inline-size: calc(var(--pl-w) * .46);
+  margin: auto auto 0;
+}
+#bibliotheque-app .pl-cover {
+  position: relative;
+  z-index: 1;
+  display: block;
+  aspect-ratio: 2 / 3;
+  overflow: hidden;
+  border-radius: .2em .4em .4em .2em;
+  background: var(--card);
+  box-shadow: inset 3px 0 0 #ffffff26, 0 .4em 1em var(--shadow);
+}
+#bibliotheque-app .pl-cover img {display: block; inline-size: 100%; block-size: 100%; object-fit: cover}
+#bibliotheque-app .pl-cover-blank {
+  display: grid;
+  place-items: center;
+  padding: 12%;
+  background: linear-gradient(160deg, color-mix(in srgb, var(--accent) 78%, #fff), color-mix(in srgb, var(--accent) 80%, #000));
+  color: #f6e9ee;
+  font: 400 .9em/1.15 var(--pl-title);
+  text-align: center;
+}
+#bibliotheque-app .pl-band {
+  position: absolute;
+  inset-inline: 0;
+  bottom: 9%;
+  padding: .62em .3em;
+  background: color-mix(in srgb, var(--paper) 93%, transparent);
+  color: var(--title);
+  font-size: .42em;
+  letter-spacing: .22em;
+  line-height: 1.2;
+  text-align: center;
+  text-transform: uppercase;
+}
+#bibliotheque-app .petit-livre .pl-side {
+  display: block;
+  padding: 0;
+  border: 0;
+  background: none;
+  transform: rotate(var(--pl-a, 0deg));
+}
+#bibliotheque-app .petit-livre button.pl-side:not(.pl-slot) {cursor: pointer}
+#bibliotheque-app .pl-side > :is(img, .pl-ink) {display: block; inline-size: 100%; block-size: auto; pointer-events: none; user-select: none}
+#bibliotheque-app .pl-side > .pl-ink {aspect-ratio: 1}
+#bibliotheque-app .petit-livre .pl-side-left {
+  position: absolute;
+  z-index: 0;
+  left: calc(var(--pl-w) * -.15);
+  top: calc(var(--pl-w) * -.035);
+  inline-size: calc(var(--pl-w) * .2 * var(--pl-s, 1));
+}
+#bibliotheque-app .petit-livre .pl-side.pl-slot {border: 1px dashed var(--pl-filet-out); border-radius: .15em; background: transparent; color: var(--muted)}
+#bibliotheque-app .petit-livre .pl-side-left.pl-slot {aspect-ratio: 1; font-size: 1em}
+#bibliotheque-app .pl-side .pl-slot-label {display: inline-block; transform: rotate(calc(var(--pl-a, 0deg) * -1))}
+#bibliotheque-app .petit-livre .pl-side-right {
+  align-self: flex-end;
+  flex: none;
+  inline-size: calc(var(--pl-w) * .3 * var(--pl-s, 1));
+  margin-block-start: auto;
+}
+#bibliotheque-app .petit-livre .pl-side-right.pl-slot {aspect-ratio: 12 / 7}
+#bibliotheque-app .pl-side-none {display: block; margin-block-start: auto}
+#bibliotheque-app .pl-cover-head {margin: 1.25em 0 1.4em}
+#bibliotheque-app .pl-cover-title {
+  margin: .25em 0 .45em;
+  color: var(--title);
+  font: 400 1.45em/1.1 var(--pl-title);
+  overflow-wrap: anywhere;
+}
+#bibliotheque-app .pl-rating {display: flex; align-items: center; justify-content: center; gap: .45em; margin: 0}
+#bibliotheque-app .pl-stars {display: flex; gap: .05em}
+#bibliotheque-app .pl-star {
+  inline-size: 1.35em;
+  block-size: 1.35em;
+  background: url("./art/add-book/star-light-full.png") center / contain no-repeat;
+}
+#bibliotheque-app .pl-star[data-fill="half"] {background-image: url("./art/add-book/star-light-half.png")}
+#bibliotheque-app .pl-star[data-fill="empty"] {background-image: url("./art/add-book/star-light-empty.png")}
+#bibliotheque-app[data-theme="dark"] .pl-star[data-fill="full"] {background-image: url("./art/add-book/star-dark-full.png")}
+#bibliotheque-app[data-theme="dark"] .pl-star[data-fill="half"] {background-image: url("./art/add-book/star-dark-half.png")}
+#bibliotheque-app[data-theme="dark"] .pl-star[data-fill="empty"] {background-image: url("./art/add-book/star-dark-empty.png")}
+#bibliotheque-app .pl-heart svg {
+  display: block;
+  inline-size: 1.5em;
+  block-size: 1.5em;
+  stroke: var(--elp-favorite-active-stroke, #783b52);
+  stroke-width: 1.65;
+}
+#bibliotheque-app .pl-heart .pl-heart-fill {fill: var(--elp-favorite-active-fill, #b7657f)}
+
+/* 3. Qui est qui : un grand portrait dans une arche à double filet, les autres en médaillons. */
+#bibliotheque-app .petit-livre .pl-arch {
+  position: relative;
+  display: grid;
+  place-items: end center;
+  inline-size: min(75%, 34cqb);
+  aspect-ratio: 4 / 5;
+  margin: 0 auto;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--pl-filet-out);
+  border-radius: 50% 50% .3em .3em / 36% 36% .3em .3em;
+  background: var(--card);
+  color: var(--title);
+  font: inherit;
+}
+#bibliotheque-app .petit-livre .pl-arch::after {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  inset: .3em;
+  border: 1px solid var(--pl-filet-in);
+  border-radius: 50% 50% .15em .15em / 36% 36% .15em .15em;
+  pointer-events: none;
+}
+#bibliotheque-app .petit-livre button.pl-arch {cursor: pointer}
+#bibliotheque-app .pl-arch-art.pl-portrait-photo {inline-size: 100%; block-size: 100%; object-fit: cover}
+#bibliotheque-app .pl-arch-art.pl-portrait-ink {inline-size: 86%; block-size: 92%; -webkit-mask-position: center bottom; mask-position: center bottom}
+#bibliotheque-app .pl-arch-art.pl-initial {align-self: center; font: 400 3em/1 var(--pl-title)}
+#bibliotheque-app .pl-arch-add {align-self: center; color: var(--muted); font-size: .8em}
+#bibliotheque-app .pl-name {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: .5em;
+  margin: .55em 0 0;
+  color: var(--title);
+}
+#bibliotheque-app .pl-name-text {min-inline-size: 1em; font: 400 1.75em/1.05 var(--pl-title); overflow-wrap: anywhere}
+#bibliotheque-app .pl-star-orn {flex: none; color: var(--pl-rose); font-size: .8em}
+#bibliotheque-app .pl-role {
+  margin: .5em 0 0;
+  color: var(--muted);
+  font-size: .6em;
+  letter-spacing: .2em;
+  text-transform: uppercase;
+}
+#bibliotheque-app .pl-strip {margin-block-start: 1.4em; padding-block-start: .6em; border-block-start: 1px solid var(--rule)}
+#bibliotheque-app .pl-meds {
+  display: flex;
+  justify-content: safe center;
+  gap: 5px;
+  padding: .3em .2em .4em;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+#bibliotheque-app .pl-meds::-webkit-scrollbar {display: none}
+#bibliotheque-app .petit-livre .pl-med {
+  flex: none;
+  inline-size: 3.4em;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  text-align: center;
+  cursor: pointer;
+}
+#bibliotheque-app .pl-med-circle {
+  display: grid;
+  place-items: end center;
+  inline-size: 3.1em;
+  block-size: 3.1em;
+  margin: 0 auto;
+  overflow: hidden;
+  border: 1px solid var(--rule);
+  border-radius: 50%;
+  background: var(--card);
+  transition: outline-color 200ms ease;
+}
+#bibliotheque-app .pl-med[aria-current] .pl-med-circle {outline: 1.5px solid var(--accent); outline-offset: 2px}
+#bibliotheque-app .pl-med-art.pl-portrait-photo {inline-size: 100%; block-size: 100%; object-fit: cover}
+#bibliotheque-app .pl-med-art.pl-portrait-ink {inline-size: 86%; block-size: 92%; -webkit-mask-position: center bottom; mask-position: center bottom}
+#bibliotheque-app .pl-med-art.pl-initial {align-self: center; color: var(--muted); font: 400 1.1em/1 var(--pl-title)}
+#bibliotheque-app .pl-med-name {
+  display: block;
+  margin-block-start: .35em;
+  overflow: hidden;
+  font-size: .68em;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+#bibliotheque-app .pl-med[aria-current] .pl-med-name {color: var(--title)}
+#bibliotheque-app .pl-med-add .pl-med-circle {place-items: center; border: 1px dashed var(--pl-filet-out); background: transparent; color: var(--title)}
+#bibliotheque-app .pl-med-add .pl-med-circle::before {content: "+"; font: 400 1.3em/1 var(--pl-serif)}
+#bibliotheque-app .pl-med-add .pl-med-name {color: var(--title)}
+
+/* 4. Le moment qui m’a marquée : la planche à double filet. */
+#bibliotheque-app .petit-livre .pl-plate {
+  display: flex;
+  flex: none;
+  inline-size: 100%;
+  block-size: min(40cqb, calc(var(--pl-w) * .8));
+  padding: .3em;
+  border: 1px solid var(--pl-filet-out);
+  background: var(--card);
+  color: inherit;
+  font: inherit;
+}
+#bibliotheque-app .petit-livre button.pl-plate {cursor: pointer}
+#bibliotheque-app .pl-plate-in {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  min-block-size: 0;
+  padding: 6%;
+  overflow: hidden;
+  border: 1px solid var(--pl-filet-in);
+}
+#bibliotheque-app .pl-plate-art {inline-size: 100%; block-size: 100%; object-fit: contain}
+#bibliotheque-app .pl-slot-text {color: var(--muted); font-size: .8em}
+#bibliotheque-app .pl-chapter-line {margin: 1.9em 0 1.1em}
+#bibliotheque-app .pl-chapter {display: inline-block; min-inline-size: 1.2em; text-align: start; letter-spacing: .12em}
+
+/* 5. Ma citation */
+#bibliotheque-app .pl-page-quote .pl-col {justify-content: flex-start}
+#bibliotheque-app .pl-quote-block {flex: 1; display: flex; flex-direction: column; justify-content: center; padding-block: 1em}
+#bibliotheque-app .pl-quote {
+  margin: 0;
+  color: var(--title);
+  font: italic 400 1.45em/1.35 var(--pl-serif);
+  overflow-wrap: anywhere;
+}
+#bibliotheque-app .pl-quote-text {white-space: pre-wrap}
+#bibliotheque-app .pl-mark {color: var(--pl-rose); font-size: 1.8em; font-style: normal; line-height: 0; vertical-align: -.18em}
+#bibliotheque-app .pl-signature {margin-block-start: 2em}
+#bibliotheque-app .petit-livre .pl-quote-art {
+  display: block;
+  inline-size: 86%;
+  margin: 2.6em auto 0;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+#bibliotheque-app .petit-livre button.pl-quote-art {cursor: pointer}
+#bibliotheque-app .pl-quote-art > img {display: block; inline-size: 100%; block-size: auto}
+#bibliotheque-app .pl-quote-art > .pl-ink {display: block; inline-size: 100%; aspect-ratio: 2 / 1}
+#bibliotheque-app .petit-livre .pl-quote-slot {inline-size: 86%; aspect-ratio: 20 / 9; margin: 2.6em auto 0; font-size: .8em}
+
+/* Points de page */
+#bibliotheque-app .pl-dots {
+  flex: none;
+  display: flex;
+  justify-content: center;
+  gap: 7px;
+  padding: 12px 0 calc(14px + env(safe-area-inset-bottom, 0px));
+}
+#bibliotheque-app .pl-dots[hidden] {display: flex !important; visibility: hidden}
+#bibliotheque-app .petit-livre .pl-dot {
+  position: relative;
+  inline-size: 8px;
+  block-size: 8px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: var(--rule);
+  cursor: pointer;
+  transition: inline-size 220ms var(--pl-ease), background-color 220ms ease;
+}
+#bibliotheque-app .pl-dot::before {content: ""; position: absolute; inset: -12px -4px}
+#bibliotheque-app .petit-livre .pl-dot[aria-current] {inline-size: 22px; background: var(--accent)}
+#bibliotheque-app .pl-message {
+  position: absolute;
+  z-index: 5;
+  left: 50%;
+  bottom: calc(48px + env(safe-area-inset-bottom, 0px));
+  max-inline-size: calc(100% - 32px);
+  margin: 0;
+  padding: .45em 1em;
+  border-radius: 2em;
+  background: var(--title);
+  color: var(--paper);
+  font-size: 15px;
+  text-align: center;
+  transform: translateX(-50%);
+}
+#bibliotheque-app .pl-message:empty {display: none}
+
+/* Menu qui monte du bas */
+#bibliotheque-app .pl-sheet-layer {position: absolute; inset: 0; z-index: 20}
+#bibliotheque-app .pl-veil {position: absolute; inset: 0; background: #211822; opacity: .26; animation: pl-veil-in 220ms ease both}
+#bibliotheque-app .pl-sheet {
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0;
+  max-inline-size: 560px;
+  margin-inline: auto;
+  padding: 8px 22px calc(14px + env(safe-area-inset-bottom, 0px));
+  border: 1px solid var(--rule);
+  border-block-end: 0;
+  border-radius: 18px 18px 0 0;
+  background: var(--card);
+  box-shadow: 0 -10px 30px var(--shadow);
+  font: 400 17px/1.3 var(--pl-serif);
+  animation: pl-rise 340ms var(--pl-drawer) both;
+}
+#bibliotheque-app .pl-grip {display: block; inline-size: 38px; block-size: 4px; margin: 0 auto 6px; border-radius: 4px; background: var(--rule)}
+#bibliotheque-app .petit-livre .pl-sheet-row {
+  display: block;
+  inline-size: 100%;
+  min-block-size: 50px;
+  padding: 12px 4px;
+  border: 0;
+  border-block-end: 1px solid var(--tint);
+  background: none;
+  color: var(--title);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+#bibliotheque-app .petit-livre .pl-sheet-row.pl-danger {color: light-dark(#a2525f, #e7a1ad)}
+#bibliotheque-app .petit-livre .pl-sheet-row.pl-sheet-done {border: 0; color: var(--muted); text-align: center}
+#bibliotheque-app .pl-sheet-layer[data-closing] .pl-sheet {animation: pl-drop 200ms ease-in both}
+#bibliotheque-app .pl-sheet-layer[data-closing] .pl-veil {animation: pl-veil-out 200ms ease both}
+#bibliotheque-app .pl-adjust-layer {pointer-events: none}
+#bibliotheque-app .pl-adjust {
+  position: absolute;
+  inset-inline: 12px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-inline-size: 520px;
+  margin-inline: auto;
+  padding: 10px 12px 10px 16px;
+  border: 1px solid var(--rule);
+  border-radius: 14px;
+  background: var(--card);
+  box-shadow: 0 8px 24px var(--shadow);
+  color: var(--title);
+  font: 400 16px/1.2 var(--pl-serif);
+  pointer-events: auto;
+  animation: pl-fade-in 180ms var(--pl-ease) both;
+}
+#bibliotheque-app .pl-adjust-layer[data-at="bottom"] .pl-adjust {bottom: calc(52px + env(safe-area-inset-bottom, 0px))}
+#bibliotheque-app .pl-adjust-layer[data-at="top"] .pl-adjust {top: calc(84px + env(safe-area-inset-top, 0px))}
+#bibliotheque-app .pl-adjust input {flex: 1; min-inline-size: 0; accent-color: var(--accent)}
+#bibliotheque-app .pl-adjust output {min-inline-size: 4.5ch; text-align: end; font-variant-numeric: tabular-nums}
+#bibliotheque-app .petit-livre .pl-adjust-done {
+  min-block-size: 40px;
+  padding: 0 14px;
+  border: 1px solid var(--rule);
+  border-radius: 20px;
+  background: var(--tint);
+  color: var(--title);
+  font: inherit;
+  cursor: pointer;
+}
+#bibliotheque-app .pl-adjust-layer[data-closing] .pl-adjust {animation: pl-fade-out 160ms ease both}
+
+/* Le rappel « Précédemment… » : une feuille par-dessus la lecture, à 84 % de l’écran. */
+#bibliotheque-app .pl-reminder[open] {
+  position: fixed;
+  inset: auto 0 0;
+  display: flex;
+  flex-direction: column;
+  inline-size: min(100%, 640px);
+  max-inline-size: none;
+  block-size: 84dvh;
+  max-block-size: none;
+  margin: 0 auto;
+  padding: 0;
+  border: 1px solid var(--rule);
+  border-block-end: 0;
+  border-radius: 20px 20px 0 0;
+  background: var(--paper);
+  color: var(--text);
+  font: 400 clamp(18px, 5.2vw, 24px)/1.5 var(--pl-serif);
+  box-shadow: 0 -14px 40px var(--shadow);
+  animation: pl-rise 420ms var(--pl-drawer) both;
+  transition: transform 420ms var(--pl-drawer);
+}
+#bibliotheque-app .pl-reminder::backdrop {background: #211822; opacity: .3; animation: pl-veil-in 300ms ease both}
+#bibliotheque-app .pl-reminder[data-dragging] {transition: none}
+#bibliotheque-app .pl-reminder[data-closing] {animation: pl-drop 240ms ease-in both}
+#bibliotheque-app .pl-reminder[data-closing]::backdrop {animation: pl-veil-out 240ms ease both}
+#bibliotheque-app .pl-reminder-grip {
+  flex: none;
+  display: grid;
+  place-items: center;
+  block-size: 30px;
+  cursor: grab;
+  touch-action: none;
+}
+#bibliotheque-app .pl-reminder-grip span {inline-size: 40px; block-size: 4px; border-radius: 4px; background: var(--rule)}
+#bibliotheque-app .pl-reminder-scroll {
+  flex: 1;
+  min-block-size: 0;
+  padding: 4px 8% 10px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  text-align: center;
+}
+#bibliotheque-app .pl-reminder .pl-heading {font-size: 1.6em; outline: none}
+#bibliotheque-app .pl-reminder .pl-text {font-size: .78em}
+#bibliotheque-app .pl-empty-note {color: var(--muted); font-style: italic; text-align: center}
+#bibliotheque-app .pl-reminder-foot {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: .7em;
+  padding: 10px 8% calc(16px + env(safe-area-inset-bottom, 0px));
+}
+#bibliotheque-app .pl-reminder .pl-mini {
+  flex: none;
+  inline-size: 2.4em;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  transition: transform 160ms var(--pl-ease);
+}
+#bibliotheque-app .pl-reminder .pl-mini:active {transform: scale(.96)}
+#bibliotheque-app .pl-mini-cover {
+  display: block;
+  aspect-ratio: 2 / 3;
+  overflow: hidden;
+  border-radius: .12em .25em .25em .12em;
+  background: var(--card);
+  box-shadow: inset 2px 0 0 #ffffff2e, 0 .15em .4em var(--shadow);
+}
+#bibliotheque-app .pl-mini-cover img {display: block; inline-size: 100%; block-size: 100%; object-fit: cover}
+#bibliotheque-app .pl-mini-cover.pl-cover-blank {padding: 8%; font-size: .32em}
+#bibliotheque-app .pl-reminder .pl-continue {
+  flex: 1;
+  min-block-size: 48px;
+  padding: .55em 1em;
+  border: 0;
+  border-radius: 2em;
+  background: var(--button);
+  color: var(--button-text);
+  font: 400 .85em/1.2 var(--pl-serif);
+  cursor: pointer;
+  transition: transform 160ms var(--pl-ease);
+}
+#bibliotheque-app .pl-reminder .pl-continue:active {transform: scale(.97)}
+#bibliotheque-app .pl-book-layer[open] {
+  position: fixed;
+  inset: 0;
+  inline-size: 100%;
+  max-inline-size: none;
+  block-size: 100%;
+  max-block-size: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: var(--paper);
+  animation: pl-fade-in 200ms var(--pl-ease) both;
+}
+#bibliotheque-app .pl-book-layer::backdrop {background: transparent}
+#bibliotheque-app .pl-book-layer .petit-livre {block-size: 100%}
+
+#bibliotheque-app :is(.petit-livre, .pl-reminder) :is(button, [role="textbox"]):focus-visible {outline: 2px solid var(--accent); outline-offset: 2px}
+#bibliotheque-app .petit-livre .pl-ed:focus-visible {outline: none}
+
+@keyframes pl-rise {from {transform: translateY(100%)}}
+@keyframes pl-drop {to {transform: translateY(100%)}}
+@keyframes pl-veil-in {from {opacity: 0}}
+@keyframes pl-veil-out {to {opacity: 0}}
+@keyframes pl-fade-in {from {opacity: 0; transform: translateY(4px)}}
+@keyframes pl-fade-out {to {opacity: 0}}
+@media (prefers-reduced-motion: reduce) {
+  #bibliotheque-app :is(.pl-sheet, .pl-veil, .pl-adjust, .pl-reminder, .pl-book-layer, .pl-dot) {animation: none !important; transition: none !important}
+}
 
 /* Line art en encre : l’image sert de masque, la couleur suit le thème (prune en Clair, lilas en Nuit). */
 .tome-ink {
-  display:block;
-  background-color:var(--medallion-ink,var(--title,currentColor));
-  -webkit-mask:var(--ink-src) center / contain no-repeat;
-  mask:var(--ink-src) center / contain no-repeat
+  display: block;
+  background-color: var(--medallion-ink, var(--title, currentColor));
+  -webkit-mask: var(--ink-src) center / contain no-repeat;
+  mask: var(--ink-src) center / contain no-repeat;
 }
-.tome-ink[hidden] {display:none}
+.tome-ink[hidden] {display: none}
