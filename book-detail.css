@@ -1253,7 +1253,8 @@ html[data-reading-sheet-fade]::view-transition-new(root) {
 #bibliotheque-app .tome-reader-reminder-identity {
   --art-width: 0px;
   display: grid;
-  grid-template-columns: var(--art-width) minmax(0, 1fr) var(--art-width);
+  --art-track: calc(var(--art-width) * var(--art-largest, 1));
+  grid-template-columns: var(--art-track) minmax(0, 1fr) var(--art-track);
   align-items: center;
   gap: clamp(5px,2vw,16px);
   text-align: center;
@@ -1272,7 +1273,8 @@ html[data-reading-sheet-fade]::view-transition-new(root) {
 }
 #bibliotheque-app .tome-reader-reminder-art {
   grid-area: 1 / 1;
-  inline-size: 100%;
+  justify-self: center;
+  inline-size: calc(var(--art-width) * var(--art-size, 1));
   aspect-ratio: 1;
   object-fit: contain;
   transform: translateX(clamp(-10px, var(--art-offset), 10px)) rotate(var(--art-angle));

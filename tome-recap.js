@@ -20,6 +20,7 @@
         src,
         offset: clamp(art?.offset, ...limits[side]),
         angle: clamp(art?.angle, -35, 35, defaultAngle[side]),
+        size: clamp(art?.size, 100, 145, 100),
       };
     }
     const characters = (Array.isArray(source?.characters) ? source.characters : [])
@@ -93,9 +94,16 @@
             </button>
           </header>
           <div class="tome-art-controls" role="group" aria-label="Réglages de l’illustration" hidden>
-            <label for="${id}-rotation">Rotation</label>
-            <input id="${id}-rotation" type="range" min="-35" max="35" step="1">
-            <output for="${id}-rotation"></output>
+            <div class="tome-art-control">
+              <label for="${id}-size">Taille</label>
+              <input id="${id}-size" type="range" min="100" max="145" step="5" value="100">
+              <output data-tome-size-value for="${id}-size"></output>
+            </div>
+            <div class="tome-art-control tome-art-rotation">
+              <label for="${id}-rotation">Rotation</label>
+              <input id="${id}-rotation" type="range" min="-35" max="35" step="1">
+              <output data-tome-angle-value for="${id}-rotation"></output>
+            </div>
             <button type="button" class="tome-art-replace" data-art-replace>Remplacer</button>
           </div>
           <textarea class="tome-writing" rows="7" aria-labelledby="${id}-title"></textarea>
@@ -132,14 +140,16 @@
     const save = q('[data-tome-save]');
     const message = q('.tome-message');
     const content = q('.tome-content');
-    const rotate = q('input[type="range"]');
-    const rotationControls = q('.tome-art-controls');
+    const size = q('#' + id + '-size');
+    const rotate = q('#' + id + '-rotation');
+    const artControls = q('.tome-art-controls');
+    const identity = q('.tome-identity');
     const artPicker = q('[data-tome-art-file]');
     const portraitPicker = q('[data-tome-portrait-file]');
     const addCharacter = q('.tome-add');
     const template = q('[data-tome-character-template]');
     const tablet = matchMedia('(min-width: 700px)');
-    const art = Object.fromEntries(sides.map(side => [side, initial.illustrations[side] || {src: '', offset: 0, angle: defaultAngle[side]}]));
+    const art = Object.fromEntries(sides.map(side => [side, initial.illustrations[side] || {src: '', offset: 0, angle: defaultAngle[side], size: 100}]));
     const artButtons = Object.fromEntries(sides.map(side => [side, q('[data-tome-side="' + side + '"]')]));
     const cards = [];
     let selectedSide;
@@ -219,21 +229,29 @@
       button.querySelector('.tome-art-empty').hidden = Boolean(current.src);
       button.style.setProperty('--tome-offset', current.offset + 'px');
       button.style.setProperty('--tome-angle', current.angle + 'deg');
+      button.style.setProperty('--tome-scale', current.size / 100);
       button.toggleAttribute('data-filled', Boolean(current.src));
-      button.toggleAttribute('data-active', tablet.matches && selectedSide === side);
-      const action = !current.src ? 'Ajouter' : tablet.matches ? 'Ajuster' : 'Remplacer';
+      button.toggleAttribute('data-active', selectedSide === side);
+      const action = current.src ? 'Ajuster' : 'Ajouter';
       button.setAttribute('aria-label', action + ' le line art de ' + sideLabels[side]);
     }
 
     function selectArt(side) {
       selectedSide = side;
-      rotationControls.hidden = !side || !tablet.matches;
+      artControls.hidden = !side;
       if (side) {
-        const angle = art[side].angle;
-        rotate.value = angle;
-        q('output').value = angle + '°';
-        rotate.setAttribute('aria-label', 'Rotation de l’illustration de ' + sideLabels[side]);
+        const current = art[side];
+        const label = ' de l’illustration de ' + sideLabels[side];
+        size.value = current.size;
+        rotate.value = current.angle;
+        q('[data-tome-size-value]').value = current.size + ' %';
+        q('[data-tome-angle-value]').value = current.angle + '°';
+        size.setAttribute('aria-label', 'Taille' + label);
+        size.setAttribute('aria-valuetext', current.size + ' pour cent');
+        rotate.setAttribute('aria-label', 'Rotation' + label);
       }
+      const largest = Math.max(art.left.size, art.right.size);
+      identity.style.setProperty('--tome-art-space', Math.ceil((largest - 100) * .9) + 'px');
       sides.forEach(renderArt);
     }
 
@@ -250,7 +268,7 @@
     for (const side of sides) {
       const button = artButtons[side];
       on(button, 'click', () => {
-        if (tablet.matches && art[side].src) selectArt(side);
+        if (art[side].src) selectArt(side);
         else chooseArt(side);
       });
       on(button, 'pointerdown', event => {
@@ -284,8 +302,13 @@
       if (!side) return;
       void importImage(artPicker, art[side], 560, src => {
         art[side].src = src;
-        selectArt(tablet.matches ? side : undefined);
+        selectArt(side);
       });
+    });
+    on(size, 'input', () => {
+      if (!selectedSide) return;
+      art[selectedSide].size = size.valueAsNumber;
+      selectArt(selectedSide);
     });
     on(rotate, 'input', () => {
       if (!selectedSide) return;
@@ -295,7 +318,6 @@
     on(q('[data-art-replace]'), 'click', () => {
       if (selectedSide) chooseArt(selectedSide);
     });
-    on(tablet, 'change', () => selectArt(tablet.matches ? selectedSide : undefined));
     selectArt(undefined);
 
     function syncCards() {

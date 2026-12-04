@@ -12,6 +12,8 @@ function renderTomeRecapContent(container, source, recap, volumeLabel) {
   const identity = container.querySelector('.tome-reader-reminder-identity');
   identity.querySelector('h3').textContent = source.title || '';
   identity.querySelector('p').textContent = [source.author, volumeLabel].filter(Boolean).join(' · ');
+  const largest = Math.max(100, ...Object.values(recap.illustrations).map(art => art.size || 100));
+  if (largest > 100) identity.style.setProperty('--art-largest', largest / 100);
   for (const side of ['left', 'right']) {
     const art = recap.illustrations[side];
     if (!art) continue;
@@ -22,6 +24,7 @@ function renderTomeRecapContent(container, source, recap, volumeLabel) {
     image.src = art.src;
     image.style.setProperty('--art-offset', art.offset + 'px');
     image.style.setProperty('--art-angle', art.angle + 'deg');
+    image.style.setProperty('--art-size', (art.size || 100) / 100);
     identity.append(image);
   }
 
