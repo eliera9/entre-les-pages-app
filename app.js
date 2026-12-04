@@ -3745,7 +3745,7 @@ async function activateLibrary(root) {
     root.removeAttribute('data-adding-book');
   }
 
-  async function saveAddedBook(data, reading, folderId, isCurrent, openSheet) {
+  async function saveAddedBook(data, reading, folderId, isCurrent) {
     const {file, id: catalogueId, isbns, ...details} = data;
     const {statusChosen, promesse, pagesEdited, ...readingFields} = reading;
     let fingerprint;
@@ -3799,10 +3799,6 @@ async function activateLibrary(root) {
     options.author = sorted(unique(books.map(item => item.author).filter(Boolean)));
     options.trope = sorted(unique(books.flatMap(item => item.tropes)));
     if (isCurrent()) {
-      if (openSheet) {
-        openSecondary('book',book,restoreFocus,{fromLibrary:true,openReadingSheet:true});
-        return;
-      }
       returnFromSecondary();
       if (!catalogues.has(scope)) renderContent();
     } else if (other.hidden) {
@@ -4536,7 +4532,7 @@ async function activateLibrary(root) {
     settings: {title: 'Réglages'},
   };
 
-  function openSecondary(view, book = null, source = document.activeElement, {read = false, fromLibrary = false, openReadingSheet = false} = {}) {
+  function openSecondary(view, book = null, source = document.activeElement, {read = false, fromLibrary = false} = {}) {
     if (libraryMove) cancelLibraryMove();
     libraryOrganising = false;
     root.removeAttribute('data-library-organising');
@@ -4589,7 +4585,6 @@ async function activateLibrary(root) {
         releaseWatch, folderChoices: () => folders.map(folder => ({id:folder.id,name:folderPath(folder)})),
         root, host: bookHost, book, storage, engine: coverReader, bookTagOptions, refreshIcons, home: fromLibrary ? returnFromSecondary : home,
         startInReader: (read || view === 'reading') && canOpenBookReader(book),
-        startInNote: openReadingSheet,
         returnToLibrary: fromLibrary ? returnFromSecondary : null,
         openSidebar: opener => setSidebarOpen(true, opener),
         setReaderTheme(theme) {setTheme(theme);savePreferences().catch(showStorageError);},

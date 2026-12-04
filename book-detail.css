@@ -1211,3 +1211,128 @@ html[data-reading-sheet-fade]::view-transition-new(root) {
   margin-block-start: 5px;
   overflow-wrap: anywhere;
 }
+
+#bibliotheque-app[data-tome-recap-edit] .library-main > .toolbar {
+  display: none !important;
+}
+
+#bibliotheque-app .tome-reader-reminder[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0,1fr) auto;
+  box-sizing: border-box;
+  inline-size: min(690px, calc(100% - 24px));
+  max-block-size: calc(100dvh - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--rule);
+  border-radius: 12px;
+  background: var(--paper);
+  color: var(--text);
+  font: 400 16px/1.6 "Baskervville Formulaire", Georgia, serif;
+}
+#bibliotheque-app .tome-reader-reminder::backdrop {
+  background: #211822a6;
+}
+#bibliotheque-app .tome-reader-reminder-top {
+  padding: 12px 16px;
+  border-block-end: 1px solid var(--rule);
+  text-align: center;
+}
+#bibliotheque-app .tome-reader-reminder h2,
+#bibliotheque-app .tome-reader-reminder h3 {
+  margin: 0;
+  color: var(--title);
+  font: 400 clamp(23px, 5vw, 32px)/1.16 "Instrument Serif Formulaire", Georgia, serif;
+}
+#bibliotheque-app .tome-reader-reminder-content {
+  min-block-size: 0;
+  padding: 13px clamp(14px, 4vw, 30px) 18px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+#bibliotheque-app .tome-reader-reminder-identity {
+  --art-width: 0px;
+  display: grid;
+  grid-template-columns: var(--art-width) minmax(0, 1fr) var(--art-width);
+  align-items: center;
+  gap: clamp(5px,2vw,16px);
+  text-align: center;
+}
+#bibliotheque-app .tome-reader-reminder-identity:has(img) {
+  --art-width: clamp(44px, 14vw, 98px);
+}
+#bibliotheque-app .tome-reader-reminder-identity > div {
+  grid-area: 1 / 2;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+#bibliotheque-app .tome-reader-reminder-identity p {
+  margin: 3px 0 0;
+  color: var(--muted);
+}
+#bibliotheque-app .tome-reader-reminder-art {
+  grid-area: 1 / 1;
+  inline-size: 100%;
+  aspect-ratio: 1;
+  object-fit: contain;
+  transform: translateX(clamp(-10px, var(--art-offset), 10px)) rotate(var(--art-angle));
+}
+#bibliotheque-app .tome-reader-reminder-art[data-side=right] {
+  grid-column: 3;
+}
+#bibliotheque-app .tome-reader-reminder-copy {
+  margin: 12px 0 0;
+  padding: 13px;
+  border: 1px solid var(--rule);
+  border-radius: 9px;
+  box-shadow: inset 0 0 0 3px var(--paper), inset 0 0 0 4px var(--rule);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+#bibliotheque-app h3.tome-reader-reminder-people-title {
+  margin: 14px 0 5px;
+  text-align: center;
+}
+#bibliotheque-app .tome-reader-reminder-people {
+  display: flex;
+  gap: 12px;
+  margin: 0 auto;
+  padding: 0;
+  inline-size: max-content;
+  max-inline-size: 100%;
+  overflow-x: auto;
+  list-style: none;
+}
+#bibliotheque-app .tome-reader-reminder-people li {
+  flex: 0 0 94px;
+  min-inline-size: 0;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+#bibliotheque-app .tome-reader-reminder-people img {
+  display: block;
+  inline-size: 100%;
+  aspect-ratio: 3 / 4;
+  object-fit: cover;
+  border-radius: 50% 50% 7px 7px / 39% 39% 7px 7px;
+}
+#bibliotheque-app .tome-reader-reminder-people span {
+  display: block;
+  margin-block-start: 4px;
+}
+#bibliotheque-app .tome-reader-reminder footer {
+  padding: 10px 12px;
+  border-block-start: 1px solid var(--rule);
+  background: var(--paper);
+}
+#bibliotheque-app .tome-reader-reminder footer button {
+  inline-size: 100%;
+  min-block-size: 44px;
+  padding: 5px 12px;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--tint);
+  color: var(--title);
+  font: inherit;
+  cursor: pointer;
+}

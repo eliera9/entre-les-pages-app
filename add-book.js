@@ -606,6 +606,7 @@ function mountAddBook(stage, {initialBook, engine, veille, folderOptions, initia
   for (const option of following.querySelectorAll('input[name="ep-statut-lecture"]')) option.addEventListener("change",()=>{syncPromesse();if(stage.dataset.step==='next')showStep('next',false)});
   let lastStep="";
   let currentBook;
+  let tomeEditor;
   let origin;
   let originScroll=0;
   let editCoverCanvas;
@@ -717,7 +718,8 @@ function mountAddBook(stage, {initialBook, engine, veille, folderOptions, initia
     if(!journalHost.hidden && currentBook)journal.open(currentBook);
     palTitle.textContent=initialBook?'MODIFIER MA FICHE':inProgress?'MA LECTURE EN COURS':finished?'FIN DE LECTURE':'AJOUTER DANS MA PAL';
     const caption=addButton.querySelector('.collection-submit');
-    caption.lastChild.textContent=initialBook?'Enregistrer les modifications':inProgress?'Ajouter à mes lectures en cours':finished?'Ajouter à mes livres lus':'Ajouter à ma PAL';
+    caption.lastChild.textContent=initialBook?'Enregistrer les modifications':inProgress?'Ajouter à mes lectures en cours':finished?'Suivant':'Ajouter à ma PAL';
+    caption.querySelector('img').hidden=finished && !initialBook;
     if(finished){
       get('.ep-status-section').after(addButton.closest('.ep-confirm-zone'));
       caption.querySelector('img').src='./art/add-book/lu.png';
@@ -800,6 +802,8 @@ function mountAddBook(stage, {initialBook, engine, veille, folderOptions, initia
 
   function openBook(book,step,trigger) {
     if (currentBook!==book) {
+      tomeEditor?.destroy();
+      tomeEditor=undefined;
       readingFields.clear();
       promesseForm?.clear();
       folderPicker.reset(initialFolder);
@@ -1531,7 +1535,7 @@ function mountAddBook(stage, {initialBook, engine, veille, folderOptions, initia
   });
   leaveDialog.addEventListener("keydown",event=>{if(event.key==="Escape")event.stopPropagation()});
   function guardLeave(then) {
-    const touched=unsaved || promesseForm?.isTouched?.();
+    const touched=unsaved || tomeEditor?.dirty() || promesseForm?.isTouched?.();
     if (!touched || stage.dataset.step!=="next" || addButton.disabled) {then();return;}
     leaveThen=then;
     leaveDialog.showModal();
@@ -1559,25 +1563,46 @@ function mountAddBook(stage, {initialBook, engine, veille, folderOptions, initia
     }
     else guardLeave(close);
   });
-  const choice=get('[data-finished-choice]');
+  let tomeScroll=0;
+  function writeTomeRecap() {
+    if (!currentBook || addButton.disabled || !applyBookEdits() || !readingFields.values()) return;
+    if (!tomeEditor) {
+      tomeEditor=window.mountTomeRecap({
+        host:stage.parentElement,
+        book:currentBook,
+        signal,
+        onBack() {
+          if (addButton.disabled) return;
+          tomeEditor.node.hidden=true;
+          stage.hidden=false;
+          window.scrollTo({top:tomeScroll,behavior:'instant'});
+          addButton.focus({preventScroll:true});
+        },
+        onSave(tomeRecap) {return submitBook(tomeRecap);},
+      });
+    }
+    tomeScroll=window.scrollY;
+    stage.hidden=true;
+    tomeEditor.node.hidden=false;
+    window.scrollTo({top:0,behavior:'instant'});
+    if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      tomeEditor.node.animate?.([{opacity:0,transform:'translateX(9px)'},{opacity:1,transform:'translateX(0)'}],{duration:165,easing:'ease-out'});
+    }
+    tomeEditor.node.querySelector('h2, h1')?.focus({preventScroll:true});
+  }
   addButton.addEventListener('click',()=>{
-    if (!initialBook && selectedStatus==='finished') {
-      if (applyBookEdits() && readingFields.values() && !choice.open) choice.showModal();
-    } else void submitBook(false);
+    if (!initialBook && selectedStatus==='finished') writeTomeRecap();
+    else void submitBook();
   });
-  choice.addEventListener('keydown',event=>{if(event.key==='Escape')event.stopPropagation()});
-  choice.addEventListener('click',event=>{
-    const action=event.target.closest('[data-finish]');
-    if(action){choice.close();void submitBook(action.dataset.finish==='sheet')}
-  });
-  async function submitBook(openSheet){
-    if (!currentBook || addButton.disabled || !applyBookEdits()) return;
+  async function submitBook(tomeRecap){
+    if (!currentBook || addButton.disabled || !applyBookEdits()) return false;
     if (['to-read','reading'].includes(selectedStatus) && !currentBook.title?.trim()) {
       saveStatus.textContent="Renseigne le titre du livre avant de l’ajouter.";palIdentity.focusTitle();return;
     }
     const book=currentBook;
     const reading=readingFields.values();
-    if (!reading) return;
+    if (!reading) return false;
+    if (selectedStatus==='finished' && tomeRecap) reading.tomeRecap=tomeRecap;
     if(selectedStatus==='reading'){const values=journal.values();if(!values)return;Object.assign(reading,values);}
     const pile=selectedStatus==="to-read";
     const collection=initialBook && !folderPicker.changed() ? undefined : folderPicker.id();
@@ -1593,9 +1618,12 @@ function mountAddBook(stage, {initialBook, engine, veille, folderOptions, initia
         reading.pagesEdited=editedFields.get(book)?.has('pageCount') || false;
         if (promesse || reading.pagesEdited) reading.promesse={...promesse,pages:book.pageCount ?? (reading.pagesEdited ? null : promesse?.pages)};
       }
-      if (!signal.aborted && book===currentBook) await saveBook(book,reading,collection,()=>!signal.aborted && book===currentBook,openSheet);
+      if (signal.aborted || book!==currentBook) return false;
+      await saveBook(book,reading,collection,()=>!signal.aborted && book===currentBook);
+      return true;
     } catch {
       if (!signal.aborted) saveStatus.textContent="Enregistrement impossible. Vérifie l’espace disponible, puis réessaie.";
+      return false;
     } finally {
       following.inert=false;
       addButton.disabled=false;
@@ -1624,6 +1652,7 @@ function mountAddBook(stage, {initialBook, engine, veille, folderOptions, initia
 
   return ()=>{
     lifecycle.abort();
+    tomeEditor?.destroy();
     clearTimeout(searchTimer);
     searchRequest?.abort();
     releasePdf();
