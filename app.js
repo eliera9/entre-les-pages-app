@@ -2928,7 +2928,7 @@ async function activateLibrary(root) {
   }
 
   function volumeLabel(book) {
-    return book.volume ? `Tome ${String(book.volume).replace('.', ',')}` : '';
+    return sagaPlaceLabel(book) || '';
   }
 
   function sagaGroups(matches) {
@@ -2938,7 +2938,8 @@ async function activateLibrary(root) {
       if (!groups.has(id)) groups.set(id, []);
       groups.get(id).push(book);
     }
-    return [...groups.values()].map(group => group.sort((a, b) => volumeNumber(a) - volumeNumber(b)));
+    // Chaque saga suit le meilleur ordre de lecture (veille, numéros, dates de parution).
+    return [...groups.values()].map(group => group.length > 1 ? sagaReadingOrder(group, releaseWatch?.lookup).sorted() : group);
   }
 
   function catalogueCover(book) {
@@ -3214,7 +3215,7 @@ async function activateLibrary(root) {
     toggle.dataset.sagaFolder = id;
     toggle.setAttribute('aria-label', expanded
       ? `Fermer la saga ${first.saga}`
-      : `Déplier ${first.saga}, ${volumes.length} ${volumes.length === 1 ? 'tome' : 'tomes'}`);
+      : `Déplier ${first.saga}, ${volumes.length} ${(volumes.every(book => ['tome','intermediaire'].includes(sagaPlace(book))) ? (volumes.length === 1 ? 'tome' : 'tomes') : (volumes.length === 1 ? 'livre' : 'livres'))}`);
     toggle.setAttribute('aria-expanded', String(expanded));
     if (expanded) {
       const tiles = volumes.map(book => {
@@ -3223,7 +3224,7 @@ async function activateLibrary(root) {
         return volume;
       });
       toggle.setAttribute('aria-controls', tiles.map(tile => tile.firstElementChild.id).join(' '));
-      const count = `${volumes.length} ${volumes.length === 1 ? 'tome' : 'tomes'}`;
+      const count = `${volumes.length} ${(volumes.every(book => ['tome','intermediaire'].includes(sagaPlace(book))) ? (volumes.length === 1 ? 'tome' : 'tomes') : (volumes.length === 1 ? 'livre' : 'livres'))}`;
       toggle.append(el('span', '', count), icon('minus'));
       tiles[0].append(toggle);
       return tiles;
@@ -3837,7 +3838,7 @@ async function activateLibrary(root) {
       initialBook: existing, finishing,
       saveBook: existing ? async (draft, reading, folderId, current) => {
         const changes = {};
-        for (const field of ['title','author','series','volume','spinOffOf','genres','subgenres','tropes','summary','summarySource','publicationDate','pageCount','readingPriority','coverData']) {
+        for (const field of ['title','author','series','volume','spinOffOf','sagaRelation','genres','subgenres','tropes','summary','summarySource','publicationDate','pageCount','readingPriority','coverData']) {
           if (field in draft) changes[field] = draft[field];
         }
         // La couverture n’est renvoyée que si elle a changé : sinon chaque modification en déposait une copie de plus.
@@ -3964,7 +3965,7 @@ async function activateLibrary(root) {
     const groups = new Map();
     for (const book of books) {
       const saga = (book.saga || '').trim();
-      if (!saga || !Number.isFinite(accVolume(book))) continue;
+      if (!saga || (!Number.isFinite(accVolume(book)) && sagaPlace(book) === 'tome')) continue;
       // « Éphémère » et « Ephémère » sont la même saga.
       const id = key(saga);
       if (!groups.has(id)) groups.set(id, []);
@@ -3972,15 +3973,18 @@ async function activateLibrary(root) {
     }
     const next = [];
     for (const group of groups.values()) {
-      group.sort((a, b) => accVolume(a) - accVolume(b));
-      const read = group.filter(book => book.status === 'Terminé');
+      // Le livre suivant dans le meilleur ordre de lecture (préquelles, tomes intermédiaires et nouvelles compris).
+      const order = sagaReadingOrder(group, releaseWatch.lookup);
+      const sorted = order.sorted();
+      const read = sorted.filter(book => book.status === 'Terminé');
       const decision=accSagaDecision(read);
       if (!read.length || decision==='Non' || group.some(book => book.status === 'En cours')) continue;
-      const lastRead = Math.max(...read.map(accVolume));
-      const candidate = group.find(book => accVolume(book) > lastRead && book.status !== 'Terminé');
+      const lastRead = Math.max(...read.map(order.key));
+      const candidate = sorted.find(book => order.key(book) > lastRead && book.status !== 'Terminé');
       if (!candidate) continue;
-      const total = Math.ceil(Math.max(...group.map(accVolume), ...group.map(book => Number(book.seriesTotal) || 0), ...sagaFound(candidate.saga).map(accVolume).filter(Number.isFinite)));
-      next.push({book: candidate, preferred: decision==='Oui', readVolumes:new Set(read.map(accVolume)), total, readAt: Math.max(...read.map(accFinishedAt))});
+      const tomes = group.map(accVolume).filter(Number.isFinite);
+      const total = Math.ceil(Math.max(0, ...tomes, ...group.map(book => Number(book.seriesTotal) || 0), ...sagaFound(candidate.saga).map(accVolume).filter(Number.isFinite)));
+      next.push({book: candidate, preferred: decision==='Oui', readVolumes:new Set(read.map(accVolume).filter(Number.isFinite)), total, readAt: Math.max(...read.map(accFinishedAt))});
     }
     return next.sort((a, b) => b.readAt - a.readAt);
   }
@@ -4347,7 +4351,7 @@ async function activateLibrary(root) {
     const sagaCards = nextVolumes.map(({book, readVolumes, total, readAt, preferred}) => ({
       readAt, preferred,
       card: accCard(book, {
-        homeCover:true, label:book.saga, volumeLabel:'Tome ' + String(book.volume).replace('.', ','),
+        homeCover:true, label:book.saga, volumeLabel:sagaPlaceLabel(book).replace(' ', ' '),
         extra:sagaProgress(readVolumes, total)
       })
     }));

@@ -172,13 +172,13 @@
     }
 
     // Hors saga, on parle de « L’histoire du livre ».
-    const inSaga = Boolean(string(book?.saga ?? book?.series).trim());
+    const inSaga = Boolean(string(book?.saga ?? book?.series).trim() || string(book?.spinOffOf).trim());
     q('.tome-nav h1').textContent = inSaga ? 'L’histoire du tome' : 'L’histoire du livre';
     q('.tome-writing').placeholder = 'Ce qui s’est passé, comment ça se termine, ce que tu veux te rappeler' + (inSaga ? ' avant la suite…' : '…');
     back.setAttribute('aria-label', backLabel);
     q('.tome-book h2').textContent = string(book?.title);
     const volume = String(book?.volume ?? '').trim();
-    const volumeLabel = volume && (/^(?:tome|volume|hors[- ]série)\b/i.test(volume) ? volume : 'Tome ' + volume);
+    const volumeLabel = typeof sagaPlaceLabel === 'function' ? sagaPlaceLabel(book) : volume && 'Tome ' + volume;
     q('.tome-book p').textContent = [string(book?.author), volumeLabel].filter(Boolean).join(' · ');
     save.querySelector('span').textContent = saveLabel;
     text.value = initial.text;

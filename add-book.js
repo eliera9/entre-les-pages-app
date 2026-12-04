@@ -366,7 +366,7 @@ function mountAddBook(stage, {initialBook, finishing=false, engine, veille, fold
   }
 
   function seriesLine(book) {
-    return [book.series,book.volume && /^(?:tome|volume|hors[- ]série)/i.test(book.volume) ? book.volume : book.volume ? "Tome "+book.volume : ""].filter(Boolean).join(" · ");
+    return sagaLine(book);
   }
 
   function drawBook(book,showSeries=false) {
@@ -581,7 +581,7 @@ function mountAddBook(stage, {initialBook, finishing=false, engine, veille, fold
     promesseForm.setVisible(pile);
     if (pile && currentBook) pendingPromesse=promesseForm.prefill(currentBook,prepareMetadata(currentBook));
   }
-  const analysisModule=import("./promesse-form.js?v=illustrations-lecture-1");
+  const analysisModule=import("./promesse-form.js?v=place-saga-1");
   // Vocabulaire de l'analyse : ses propres étiquettes (les plus utilisées d'abord), puis celles de l'app, sans doublons.
   {
     const id=value=>normTag(value).replace(/\s+(?:x|\/|&)\s+/g," x ");

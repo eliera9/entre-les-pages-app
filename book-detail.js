@@ -176,7 +176,7 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
   sheetLink.innerHTML = '<svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 5h11a2 2 0 0 1 2 2v18H11a3 3 0 0 1-3-3V8a3 3 0 0 1 3-3Zm-3 16h16M13 5v16m3-10h4m-4 4h3"/><path d="M26.5 5v5m-2.5-2.5h5M5 22c-2.6 0-3.5 1.3-3.5 3.2 1.9.2 3.6-.6 4.3-2.4m19.5 3.3c.5-2 2.2-3 4-2.8-.4 2.1-2 3.6-4 3.7" opacity=".72"/></svg><span><span>L’histoire</span> <span>du tome</span></span>';
   sheetLink.title = 'L’histoire du tome';
   // Un livre hors saga parle de « L’histoire du livre ».
-  const inSaga = () => Boolean(String(book.saga ?? book.series ?? '').trim());
+  const inSaga = () => Boolean(sagaName(book));
   const storyLabel = () => inSaga() ? 'L’histoire du tome' : 'L’histoire du livre';
   function labelSheetLink() {
     sheetLink.querySelector('span > span:last-child').textContent = inSaga() ? 'du tome' : 'du livre';
@@ -186,8 +186,8 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
   const recapLink = document.createElement('button');
   recapLink.type = 'button';
   recapLink.className = 'pal-detail-sheet-link pal-detail-recap-link cursor-interaction';
-  recapLink.innerHTML = '<svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 9.5A10 10 0 1 1 6 16"/><path d="M7 4.5v5h5"/><path d="M16 10.5V16l3.5 2.5"/></svg><span><span>Rappel</span> <span></span></span>';
-  const detailModule = import('./promesse-form.js?v=illustrations-lecture-1');
+  recapLink.innerHTML = '<span class="rappel-art" aria-hidden="true"></span><span><span>Rappel</span> <span></span></span>';
+  const detailModule = import('./promesse-form.js?v=place-saga-1');
   function renderStatus() {
     const key = Object.keys(statuses).find(id => statuses[id][0] === book.status);
     const label = statuses[key]?.[1] || book.status || statuses.pile[1];
@@ -201,21 +201,17 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
     }
   }
 
+  // Les autres livres de la saga, rangés dans le meilleur ordre de lecture (préquelles et nouvelles comprises).
   function sagaVolumes() {
     const {books, key} = relations;
-    const saga = key(book.saga || book.series || '');
-    const volumeNumber = book => {
-      const match = String(book.volume ?? '').trim().match(/^(?:(?:tome|volume|t\.)\s*)?(\d+(?:[.,]\d+)?)$/i);
-      return match ? Number(match[1].replace(',', '.')) : NaN;
-    };
-    const number = volumeNumber(book);
-    const volumes = saga && Number.isFinite(number)
-      ? books.filter(other => other.id !== book.id && key(other.saga || other.series || '') === saga)
-        .map(book => ({book, number: volumeNumber(book)}))
-        .filter(volume => Number.isFinite(volume.number))
-        .sort((a, b) => a.number - b.number)
-      : [];
-    return {number, volumes};
+    const saga = key(sagaName(book));
+    if (!saga) return {number: NaN, volumes: []};
+    const group = books.filter(other => other.id === book.id || key(sagaName(other)) === saga);
+    if (!group.some(other => other.id === book.id)) group.push(book);
+    const order = sagaReadingOrder(group, releaseWatch?.lookup);
+    const current = group.find(other => other.id === book.id);
+    const volumes = order.sorted().filter(other => other.id !== book.id).map(other => ({book: other, number: order.key(other)}));
+    return {number: order.key(current), volumes};
   }
 
   function renderRelatedBooks(viewing) {
@@ -231,7 +227,7 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
       const volume = adjacentVolumes[index];
       button.hidden = !volume;
       if (!volume) return;
-      const label = 'Tome ' + String(volume.number).replace('.', ',');
+      const label = sagaPlaceLabel(volume.book) || 'Tome';
       button.querySelector('[data-saga-label]').textContent = label;
       button.setAttribute('aria-label', label + ' · ' + volume.book.title);
     });
@@ -329,8 +325,9 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
     image.hidden = !book.coverData;
     if (book.coverData) image.src = book.coverData;
     else image.removeAttribute('src');
-    const series = book.saga ?? book.series;
-    const volume = book.volume == null ? '' : String(book.volume);
+    const numbered = ['tome','intermediaire'].includes(sagaPlace(book));
+    const series = numbered ? sagaName(book) : sagaLine(book);
+    const volume = !numbered || book.volume == null ? '' : String(book.volume);
     const volumeText = volume && !/^(?:tome|volume|hors[- ]série)/i.test(volume) ? 'Tome ' + volume : volume;
     setText('[data-series-name]', series);
     setText('[data-series-volume]', volumeText);
@@ -377,8 +374,8 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
         const previous = previousRecap();
         recapLink.hidden = !previous;
         if (previous) {
-          recapLink.querySelector('span > span:last-child').textContent = 'du ' + previous.label.toLowerCase();
-          recapLink.setAttribute('aria-label', 'Rappel du ' + previous.label.toLowerCase());
+          recapLink.querySelector('span > span:last-child').textContent = previous.of;
+          recapLink.setAttribute('aria-label', 'Rappel ' + previous.of);
           detail.querySelector('.pal-detail-controls')?.append(recapLink);
         }
       });
@@ -755,7 +752,7 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
         <div><h3></h3><p></p></div>
       </header></div>`;
     const volume = String(book.volume ?? '').trim().replace('.', ',');
-    const volumeLabel = volume && (/^(?:tome|volume|hors[- ]série)\b/i.test(volume) ? volume : 'Tome ' + volume);
+    const volumeLabel = sagaPlaceLabel(book);
     renderTomeRecapContent(dialog, book, recap, volumeLabel);
     dialog.querySelector('.tome-in-book-back').addEventListener('click',leaveBookRecapSlide);
     dialog.querySelector('.tome-in-book-edit').addEventListener('click',showTomeEditor);
@@ -772,7 +769,7 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
   function labelReminderButton() {
     const previous = previousRecap();
     reminderButton.hidden = !previous;
-    if (previous) reminderButton.setAttribute('aria-label', 'Rappel du ' + previous.label.toLowerCase());
+    if (previous) reminderButton.setAttribute('aria-label', 'Rappel ' + previous.of);
   }
   on(create, 'click', showNote);
   on(switcher, 'click', () => {
@@ -1518,18 +1515,24 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
     else if (mode === 'book' && recapLink.isConnected) focus(recapLink);
   }
 
-  // Le tome lu juste avant dans la saga, s’il a une histoire du tome.
+  // Le livre à se remémorer : pour un tome, le dernier lu avant lui dans l’ordre de lecture ;
+  // pour une préquelle, un spin-off, une nouvelle ou un hors-série, le dernier lu de la saga d’origine.
   function previousRecap() {
     if (typeof window.readTomeRecap !== 'function') return null;
     const {number, volumes} = sagaVolumes();
-    const previousNumber = volumes.findLast(volume => volume.number < number)?.number;
-    if (previousNumber == null) return null;
-    const previous = volumes.filter(volume => volume.number === previousNumber && volume.book.status === 'Terminé')
+    const withRecap = volumes.filter(volume => volume.book.status === 'Terminé')
       .map(volume => ({...volume, recap:window.readTomeRecap(volume.book)}))
-      .find(({recap}) => hasTomeRecap(recap));
+      .filter(({recap}) => hasTomeRecap(recap));
+    const place = sagaPlace(book);
+    const finishedAt = other => Number(other.finishedAt) || 0;
+    const previous = place === 'tome' || place === 'intermediaire'
+      ? withRecap.filter(volume => volume.number < number).at(-1)
+      : withRecap.sort((a, b) => finishedAt(b.book) - finishedAt(a.book) || b.number - a.number)[0];
     if (!previous) return null;
-    const label = 'Tome ' + String(previous.number).replace('.', ',');
-    return {...previous, label, current:'tome ' + String(number).replace('.', ',')};
+    const label = sagaPlaceLabel(previous.book) || 'Tome';
+    const sourcePlace = sagaPlace(previous.book);
+    const of = sourcePlace === 'prequelle' || sourcePlace === 'nouvelle' ? 'de la ' + label.toLowerCase() : 'du ' + label.toLowerCase();
+    return {...previous, label, of, current:beforeSagaPlace(book)};
   }
 
   let reminderOpener;
@@ -1543,7 +1546,7 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
     dialog.className = 'tome-reader-reminder';
     dialog.setAttribute('aria-labelledby', 'tome-reader-reminder-title');
     dialog.innerHTML = '<header class="tome-reader-reminder-top"><h2 id="tome-reader-reminder-title" tabindex="-1" autofocus>Précédemment…</h2><p class="tome-reader-reminder-before"></p></header><div class="tome-reader-reminder-content"><header class="tome-reader-reminder-identity"><div><h3></h3><p></p></div></header></div><footer><button type="button"></button></footer>';
-    dialog.querySelector('.tome-reader-reminder-before').textContent = 'avant le ' + previous.current;
+    dialog.querySelector('.tome-reader-reminder-before').textContent = previous.current;
     dialog.querySelector('footer button').textContent = inReader ? 'Continuer la lecture' : 'Fermer';
     renderTomeRecapContent(dialog, source, recap, previous.label);
     dialog.addEventListener('cancel', event => {event.preventDefault();closeTomeReminder();});

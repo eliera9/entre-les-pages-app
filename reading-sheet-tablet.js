@@ -432,7 +432,7 @@
       control('author-editor').replaceChildren(...(editing?[writer('Auteur ou autrice',draft.author,value=>{draft.author=value;},true)]:[]));
       const saga=book.saga || book.series || '';
       const volume=String(book.volume??'').trim();
-      const series=[saga,volume?'Tome '+volume:''].filter(Boolean).join(' · ');
+      const series=sagaLine(book);
       query('.rs-saga').textContent=series;
       query('.rs-saga').title=series;
       renderIllustrations();

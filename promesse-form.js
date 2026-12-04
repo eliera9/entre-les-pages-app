@@ -491,7 +491,7 @@ export function renderPalDetail(root,book,save,statusChange,favorite,sheetLink) 
     title.append(info);
   }
   meta.append(title);
-  const series=book.spinOffOf ? 'Spin-Off de '+book.spinOffOf : [book.series || book.saga,book.volume && (/^tome/i.test(book.volume)?book.volume:'Tome '+book.volume)].filter(Boolean).join(' · ');
+  const series=sagaLine(book);
   for(const [cls,text] of [['pal-detail-author',book.author],['pal-detail-series',series],['pal-detail-genre',(book.genres || []).join(' · ')]])if(text)meta.append(node('div',cls,text));
   const controls=node('div','pal-detail-controls');
   function select(label,choices,value,change){

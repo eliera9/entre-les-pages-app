@@ -7,8 +7,8 @@ function mountPalIdentity(root, {tagOptions, change, coverOf, editCover, signal}
   <div class="texte-infos">
    <span class="titre-livre" data-texte="title" data-vide="Ajouter un titre" role="textbox" contenteditable="plaintext-only" aria-label="Titre du livre"></span>
    <div class="autrice"><span class="prefixe-autrice">par </span><span data-texte="author" data-vide="Ajouter un nom" role="textbox" contenteditable="plaintext-only" aria-label="Autrice ou auteur"></span></div>
-   <div class="saga"><span data-texte="series" data-vide="Ajouter une saga" role="textbox" contenteditable="plaintext-only" aria-label="Saga"></span><span aria-hidden="true"> · </span><span class="prefixe-tome">Tome </span><span data-texte="volume" data-vide="n°" role="textbox" contenteditable="plaintext-only" aria-label="Tome"></span></div>
-   <div class="saga spin" hidden>Spin-Off de <span data-texte="spinOffOf" role="textbox" contenteditable="plaintext-only" aria-label="Livre ou saga d’origine"></span></div>
+   <div class="saga place-saga"><button type="button" class="place-valeur" aria-haspopup="true" aria-expanded="false" aria-controls="ep-choix-place"><span>Tome</span></button><span class="place-numero"> <span data-texte="volume" data-vide="n°" role="textbox" contenteditable="plaintext-only" aria-label="Numéro du tome"></span></span><span class="place-lien"> de </span><span data-texte="series" data-vide="Ajouter une saga" role="textbox" contenteditable="plaintext-only" aria-label="Saga"></span>
+    <div class="place-menu" id="ep-choix-place" role="group" aria-label="Place dans la saga" hidden></div></div>
   </div>
   <div class="rangee-genre-date">
    <div class="recherche-genre"><button type="button" class="jeton" data-champ="genre" aria-label="Modifier le genre"></button></div>
@@ -368,34 +368,63 @@ function mountPalIdentity(root, {tagOptions, change, coverOf, editCover, signal}
  palette.addEventListener('keydown',e=>{if(e.key==='Escape')e.stopPropagation()});
  window.visualViewport?.addEventListener('resize',ajusterVolet,{signal});
  window.visualViewport?.addEventListener('scroll',ajusterVolet,{signal});
+ // Place dans la saga : menu sur le mot « Tome ».
+ const place=livre.querySelector('.place-saga'), valeurPlace=place.querySelector('.place-valeur'), menuPlace=place.querySelector('.place-menu');
+ const places=[['tome','Tome'],['prequelle','Préquelle'],['intermediaire','Tome intermédiaire'],['spin','Spin-off'],['nouvelle','Nouvelle liée'],['hors','Hors-série']];
+ const motPlace={tome:'Tome',intermediaire:'Tome',prequelle:'Préquelle',spin:'Spin-off',nouvelle:'Nouvelle',hors:'Hors-série'};
+ function afficherPlace(){
+  const actuelle=sagaPlace(book);
+  valeurPlace.firstElementChild.textContent=motPlace[actuelle];
+  valeurPlace.setAttribute('aria-label','Place dans la saga : '+places.find(([cle])=>cle===actuelle)[1]);
+  [...menuPlace.children].forEach((option,i)=>option.setAttribute('aria-pressed',String(places[i][0]===actuelle)));
+  place.dataset.place=actuelle;
+  place.querySelector('.place-lien').textContent=actuelle==='nouvelle'?' liée à ':' de ';
+ }
+ function fermerPlace(retour=false){
+  if(menuPlace.hidden)return;
+  menuPlace.hidden=true;valeurPlace.setAttribute('aria-expanded','false');
+  if(retour)valeurPlace.focus({preventScroll:true});
+ }
+ places.forEach(([cle,nom])=>{
+  const option=bouton(nom,'option-place',()=>{
+   const avant=sagaPlace(book);
+   change(book,'sagaRelation',cle);
+   // Un spin-off garde le nom de sa saga d’origine ; les autres places l’effacent.
+   change(book,'spinOffOf',cle==='spin'?sagaName({...book,sagaRelation:'tome'})||String(book.spinOffOf||''):'');
+   if(['tome','intermediaire'].includes(avant)!==['tome','intermediaire'].includes(cle)&&!['tome','intermediaire'].includes(cle))change(book,'volume','');
+   update(book,true);fermerPlace(true);
+  });
+  menuPlace.append(option);
+ });
+ valeurPlace.addEventListener('click',()=>{if(menuPlace.hidden){fermerPriorite();replier();effacerOuverture();menuPlace.hidden=false;valeurPlace.setAttribute('aria-expanded','true')}else fermerPlace()});
+ place.addEventListener('keydown',e=>{if(e.key==='Escape'&&!menuPlace.hidden){e.preventDefault();e.stopPropagation();fermerPlace(true)}});
+ document.addEventListener('pointerdown',e=>{if(!place.contains(e.target))fermerPlace()},{signal});
  const champsTexte=[...root.querySelectorAll('[data-texte]')];
  for(const field of champsTexte){
   const key=field.dataset.texte;
   if(key==='series'||key==='volume')field.setAttribute('aria-placeholder',field.dataset.vide);
-  field.addEventListener('input',()=>{if(book)change(book,key,field.textContent.trim())});
+  field.addEventListener('input',()=>{if(!book)return;const valeur=field.textContent.trim();change(book,key,valeur);if(key==='series'&&sagaPlace(book)==='spin')change(book,'spinOffOf',valeur)});
   field.addEventListener('focus',()=>{field.dataset.avant=String(book?.[key]||'');effacerOuverture();replier()});
   field.addEventListener('keydown',e=>{
    if(e.isComposing)return;
    if(e.key==='Escape'){e.preventDefault();e.stopPropagation();field.textContent=field.dataset.avant;change(book,key,field.textContent);field.blur()}
    if(e.key==='Enter'){e.preventDefault();field.blur()}
   });
-  field.addEventListener('blur',()=>{if(book)field.textContent=String(book[key]||'')});
+  field.addEventListener('blur',()=>{if(book)field.textContent=key==='series'?sagaName(book):String(book[key]||'')});
  }
  const cover=livre.querySelector('.couverture');cover.addEventListener('click',editCover);
  document.addEventListener('pointerdown',e=>{if(!priorite.contains(e.target))fermerPriorite();if(!blocDate.contains(e.target))replier()},{signal});
  blocDate.addEventListener('keydown',e=>{if(e.key==='Escape'&&listeOuverte){e.preventDefault();e.stopPropagation();replier(true)}});
  blocDate.addEventListener('focusout',e=>{if(e.relatedTarget&&!blocDate.contains(e.relatedTarget))replier()});
  signal.addEventListener('abort',()=>{effacerOuverture();suivreGenre.disconnect()},{once:true});
- function update(next){
+ function update(next,force=false){
   if(!next)return;
-  if(book!==next){fermerPriorite();effacerOuverture();replier();coverKey=''}
+  if(book!==next){fermerPriorite();fermerPlace();effacerOuverture();replier();coverKey=''}
   book=next;
   afficherPriorite(book.readingPriority);
   if(document.activeElement!==pages)pages.value=book.pageCount??'';
-  for(const field of champsTexte)if(document.activeElement!==field)field.textContent=String(book[field.dataset.texte]??'');
-  const spin=livre.querySelector('.spin');
-  spin.hidden=!String(book.spinOffOf || '').trim();
-  livre.querySelector('.saga:not(.spin)').hidden=!spin.hidden;
+  for(const field of champsTexte)if(force||document.activeElement!==field)field.textContent=field.dataset.texte==='series'?sagaName(book):String(book[field.dataset.texte]??'');
+  afficherPlace();
   const currentKey=JSON.stringify([book.title,book.coverData]);
   if(coverKey!==currentKey){cover.replaceChildren(coverOf(book));coverKey=currentKey}
   donnees.genre=book.genres?.[0]||'';
@@ -403,5 +432,5 @@ function mountPalIdentity(root, {tagOptions, change, coverOf, editCover, signal}
   Object.keys(boutons).forEach(afficher);ajusterGenreFerme();peindre();
   if(palette.open)rafraichir()
  }
- return {update,close(){fermerPriorite();effacerOuverture();replier()},focusTitle(){champsTexte[0].focus()}};
+ return {update,close(){fermerPriorite();fermerPlace();effacerOuverture();replier()},focusTitle(){champsTexte[0].focus()}};
 }

@@ -927,3 +927,29 @@
     block-size: 41px;
   }
 }
+
+/* Place dans la saga : « Tome ▾ 2 de Saga », « Préquelle ▾ de Saga »… */
+#bibliotheque-app #elp-add-book .ep-pal-identity .place-saga {position:relative}
+#bibliotheque-app #elp-add-book .ep-pal-identity .place-valeur {
+  display:inline-flex;align-items:center;gap:3px;margin:0;padding:0 5px 0 6px;min-block-size:1.5em;vertical-align:baseline;
+  border:0;border-radius:6px;background:var(--lavis);color:var(--prune);font:inherit;cursor:pointer
+}
+#bibliotheque-app #elp-add-book .ep-pal-identity .place-valeur::after {
+  content:"";inline-size:5px;block-size:5px;margin:0 1px 3px 3px;border:solid currentColor;border-width:0 1.2px 1.2px 0;transform:rotate(45deg)
+}
+#bibliotheque-app #elp-add-book .ep-pal-identity .place-valeur[aria-expanded=true]::after {transform:rotate(225deg);margin-bottom:0}
+#bibliotheque-app #elp-add-book .ep-pal-identity .place-valeur:focus-visible {outline:1px solid var(--prune);outline-offset:1px}
+#bibliotheque-app #elp-add-book .ep-pal-identity .place-saga:not([data-place=tome]):not([data-place=intermediaire]) .place-numero {display:none}
+#bibliotheque-app #elp-add-book .ep-pal-identity .place-menu {
+  position:absolute;z-index:5;top:calc(100% + 4px);left:0;display:grid;inline-size:max-content;padding:4px;
+  border:1px solid var(--filet);border-radius:9px;background:light-dark(#f6e9ec,#463946);
+  box-shadow:0 3px 10px light-dark(#52394922,#160e1877)
+}
+#bibliotheque-app #elp-add-book .ep-pal-identity .place-menu[hidden] {display:none}
+#bibliotheque-app #elp-add-book .ep-pal-identity .option-place {
+  min-block-size:40px;padding:4px 12px;border:0;border-radius:7px;background:transparent;color:var(--encre);
+  font:16px/1.2 "Instrument Serif Formulaire",Georgia,serif;text-align:left;cursor:pointer
+}
+#bibliotheque-app #elp-add-book .ep-pal-identity .option-place[aria-pressed=true] {background:var(--lavis);color:var(--prune)}
+#bibliotheque-app #elp-add-book .ep-pal-identity .option-place:focus-visible {outline:1px solid var(--prune);outline-offset:-1px}
+#bibliotheque-app #elp-add-book .ep-pal-identity:has(.place-menu:not([hidden])) .texte-infos {position:relative;z-index:5}
