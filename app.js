@@ -3834,6 +3834,8 @@ async function activateLibrary(root) {
         for (const field of ['title','author','series','volume','spinOffOf','genres','subgenres','tropes','summary','summarySource','publicationDate','pageCount','readingPriority','coverData']) {
           if (field in draft) changes[field] = draft[field];
         }
+        // La couverture n’est renvoyée que si elle a changé : sinon chaque modification en déposait une copie de plus.
+        if (changes.coverData === existing.coverData) delete changes.coverData;
         if(reading.readingJournal){for(const key of ["readingJournal","readingPosition","chapter","progress"])if(key in reading)changes[key]=reading[key]}
         if (existing.status === 'Terminé' && reading.status === 'Terminé') {
           for (const field of ['readingStart','readingEnd','rating','coupDeCoeur','readingOpinion']) changes[field]=reading[field];

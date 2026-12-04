@@ -1357,7 +1357,7 @@ html[data-reading-sheet-fade]::view-transition-new(root) {
   grid-template-columns: 42px minmax(0, 1fr) 42px;
   align-items: center;
   gap: 8px;
-  padding: clamp(12px, 2.6vw, 22px) clamp(13px, 3vw, 24px);
+  padding: calc(clamp(12px, 2.6vw, 22px) + env(safe-area-inset-top, 0px)) clamp(13px, 3vw, 24px) clamp(12px, 2.6vw, 22px);
 }
 #bibliotheque-app .tome-in-book-preview .tome-reader-reminder-top h2:focus {outline: none}
 #bibliotheque-app .tome-in-book-preview .tome-reader-reminder-content {

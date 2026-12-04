@@ -167,7 +167,9 @@
 
     back.setAttribute('aria-label', backLabel);
     q('.tome-book h2').textContent = string(book?.title);
-    q('.tome-book p').textContent = string(book?.author);
+    const volume = String(book?.volume ?? '').trim();
+    const volumeLabel = volume && (/^(?:tome|volume|hors[- ]série)\b/i.test(volume) ? volume : 'Tome ' + volume);
+    q('.tome-book p').textContent = [string(book?.author), volumeLabel].filter(Boolean).join(' · ');
     save.querySelector('span').textContent = saveLabel;
     text.value = initial.text;
     host.append(node);
@@ -369,7 +371,7 @@
     on(addCharacter, 'click', () => {
       const last = cards.at(-1);
       const target = last.src || last.name.value.trim() ? makeCard() : last;
-      target.node.scrollIntoView({block: 'nearest', inline: 'center'});
+      target.node.scrollIntoView({block: 'nearest', inline: 'nearest'});
       target.name.focus({preventScroll: true});
     });
     on(portraitPicker, 'change', () => {

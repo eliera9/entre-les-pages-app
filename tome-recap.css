@@ -178,3 +178,27 @@ button.tome-arch {padding:0;cursor:pointer}
 @supports not (field-sizing:content) {
   .tome-page .tome-writing {overflow-y:hidden}
 }
+
+/* Couleurs des boutons : la règle générale des boutons de la bibliothèque (color:inherit) ne doit pas les écraser. */
+#app-lecture .tome-page .tome-primary {color:var(--form-button-ink)}
+#app-lecture .tome-page :is(.tome-back,.tome-add,.tome-remove,.tome-art-replace,.tome-arch-empty) {color:var(--title)}
+#app-lecture .tome-page .tome-arch:not(.tome-arch-empty) {color:var(--muted)}
+
+/* En-tête identique à la lecture de l’histoire du tome. */
+#app-lecture #bibliotheque-app .library-main:has(.tome-page:not([hidden])) {padding-block-start:0}
+.tome-page .tome-nav {
+  min-block-size:0;gap:8px;
+  padding:calc(clamp(12px,2.6vw,22px) + env(safe-area-inset-top,0px)) clamp(13px,3vw,24px) clamp(12px,2.6vw,22px)
+}
+.tome-page .tome-nav h1 {font:400 clamp(23px,5vw,32px)/1.16 var(--title-serif)}
+.tome-page .tome-back {border:1px solid var(--rule);background:var(--tint)}
+.tome-page .tome-back svg {inline-size:18px;block-size:18px}
+
+/* Personnages sur téléphone : cartes plus étroites, centrées tant qu’elles tiennent, sans bord coupé. */
+@media(max-width:699px) {
+  .tome-page .tome-images {
+    --portrait-slide:clamp(128px,38vw,150px);
+    justify-content:safe center;padding-inline:var(--story-gutter);scroll-padding-inline:var(--story-gutter)
+  }
+  .tome-page .tome-image {scroll-snap-align:start}
+}
