@@ -20,8 +20,9 @@ const EbookReleases = (() => {
     const release = new Date(stamp(date));
     if (isNaN(release) || release.toISOString().slice(0,10) !== date) return false;
     const year = release.getUTCFullYear(), month = release.getUTCMonth();
-    const last = new Date(Date.UTC(year,month,0)).getUTCDate();
-    const start = Date.UTC(year,month-1,Math.min(last,release.getUTCDate()));
+    // Une sortie se montre 3 mois avant sa date, et jusqu'à une semaine après.
+    const last = new Date(Date.UTC(year,month-2,0)).getUTCDate();
+    const start = Date.UTC(year,month-3,Math.min(last,release.getUTCDate()));
     return stamp(now) >= start && stamp(now) <= +release + 7 * dayMs;
   }
   function accountApi(compte) {

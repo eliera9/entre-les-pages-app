@@ -3982,13 +3982,15 @@ async function activateLibrary(root) {
       const sorted = order.sorted();
       const read = sorted.filter(book => book.status === 'Terminé');
       const decision=accSagaDecision(read);
-      if (!read.length || decision==='Non' || group.some(book => book.status === 'En cours')) continue;
+      if (!read.length || decision==='Non') continue;
       const lastRead = Math.max(...read.map(order.key));
-      const candidate = sorted.find(book => order.key(book) > lastRead && book.status !== 'Terminé');
+      // Un tome commencé reste dans la rangée, marqué « En cours » ; sinon, le tome suivant.
+      const reading = sorted.find(book => book.status === 'En cours');
+      const candidate = reading || sorted.find(book => order.key(book) > lastRead && book.status !== 'Terminé');
       if (!candidate) continue;
       const tomes = group.map(accVolume).filter(Number.isFinite);
       const total = Math.ceil(Math.max(0, ...tomes, ...group.map(book => Number(book.seriesTotal) || 0), ...sagaFound(candidate.saga).map(accVolume).filter(Number.isFinite)));
-      next.push({book: candidate, preferred: decision==='Oui', readVolumes:new Set(read.map(accVolume).filter(Number.isFinite)), total, readAt: Math.max(...read.map(accFinishedAt))});
+      next.push({book: candidate, reading: Boolean(reading), preferred: decision==='Oui', readVolumes:new Set(read.map(accVolume).filter(Number.isFinite)), total, readAt: Math.max(...read.map(accFinishedAt))});
     }
     return next.sort((a, b) => b.readAt - a.readAt);
   }
@@ -4352,11 +4354,11 @@ async function activateLibrary(root) {
     const pile = books.filter(book => book.status === 'À lire').sort((a,b) =>
       priority(a) - priority(b) || publicationRank(b) - publicationRank(a) || accAddedRank(b) - accAddedRank(a));
     accFill('pile', pile.slice(0,10).map(book => accCard(book, {homeCover:true})), pile.length);
-    const sagaCards = nextVolumes.map(({book, readVolumes, total, readAt, preferred}) => ({
+    const sagaCards = nextVolumes.map(({book, reading, readVolumes, total, readAt, preferred}) => ({
       readAt, preferred,
       card: accCard(book, {
         homeCover:true, label:book.saga, volumeLabel:sagaPlaceLabel(book).replace(' ', ' '),
-        extra:sagaProgress(readVolumes, total)
+        sub:reading ? 'En cours' : '', extra:sagaProgress(readVolumes, total)
       })
     }));
     for (const item of accToBuy()) sagaCards.push(item);
