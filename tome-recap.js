@@ -539,10 +539,15 @@
     const selection = getSelection();
     if (!selection?.rangeCount) return null;
     const range = selection.getRangeAt(0);
-    if (!field.contains(range.startContainer) || !field.contains(range.endContainer)) return null;
+    // Une sélection qui déborde du texte est ramenée à ses bords.
+    const whole = document.createRange();
+    whole.selectNodeContents(field);
+    if (!range.intersectsNode(field)) return null;
     const map = domRuns(field);
-    const a = pointOffset(map, range.startContainer, range.startOffset);
-    const b = pointOffset(map, range.endContainer, range.endOffset);
+    const before = range.compareBoundaryPoints(Range.START_TO_START, whole) < 0;
+    const after = range.compareBoundaryPoints(Range.END_TO_END, whole) > 0;
+    const a = before || !field.contains(range.startContainer) ? 0 : pointOffset(map, range.startContainer, range.startOffset);
+    const b = after || !field.contains(range.endContainer) ? map.chars.length : pointOffset(map, range.endContainer, range.endOffset);
     return {a: Math.min(a, b), b: Math.max(a, b)};
   }
 
@@ -619,12 +624,14 @@
 
   // Couleurs du texte : une pour le thème Clair, une pour le thème Nuit.
   const tints = [
-    {light: ['#784B5B', 'Prune'], dark: ['#D9BFE0', 'Lilas']},
-    {light: ['#A8445F', 'Framboise'], dark: ['#F0A8C0', 'Rose']},
-    {light: ['#93652A', 'Or'], dark: ['#EBCB7E', 'Or clair']},
-    {light: ['#56705A', 'Sauge'], dark: ['#A9C9AD', 'Sauge claire']},
-    {light: ['#46607E', 'Bleu nuit'], dark: ['#A9C4E6', 'Ciel']},
-    {light: ['#493A3B', 'Encre'], dark: ['#EDE3EF', 'Lait']},
+    // Les couleurs de l'app : la même teinte, foncée en Clair et claire en Nuit.
+    {light: ['#784B5B', 'Prune'], dark: ['#B89ABE', 'Lilas']},
+    {light: ['#452C35', 'Prune foncé'], dark: ['#D5BEDC', 'Lilas clair']},
+    {light: ['#5E3F72', 'Violet'], dark: ['#D3C1EC', 'Lavande']},
+    {light: ['#8A385A', 'Framboise'], dark: ['#EDADC6', 'Rose']},
+    {light: ['#9B3B4A', 'Grenat'], dark: ['#E3A2B2', 'Rose poudré']},
+    {light: ['#86596C', 'Vieux rose'], dark: ['#D5B6D1', 'Mauve']},
+    {light: ['#6E5258', 'Taupe'], dark: ['#B19BB8', 'Gris lilas']},
   ];
 
   function mountTomeRecap({host, book, signal, details, mode: startMode, readOnly = false, canRead = true, confirmLeave = true,
@@ -1182,6 +1189,8 @@
       if (wasHidden) requestAnimationFrame(() => {if (!bar.hidden) bar.dataset.open = '';});
     }
     function remember() {
+      // Toucher la barre peut défaire la sélection sur Android : on garde celle d'avant.
+      if (Date.now() - barTouch < 350) return;
       const field = activeRich();
       if (!field) {
         if (Date.now() - barTouch > 700) hideBar();
@@ -1273,6 +1282,7 @@
       event.preventDefault();
     });
     on(bar, 'mousedown', event => event.preventDefault());
+    on(bar, 'touchstart', () => {barTouch = Date.now();}, {passive: true});
     on(bar, 'click', event => {
       barTouch = Date.now();
       const button = event.target.closest('button');
