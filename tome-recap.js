@@ -111,7 +111,7 @@
           const pixels = context.getImageData(0, 0, canvas.width, canvas.height);
           const data = pixels.data;
           const total = data.length / 4;
-          let light = 0, dark = 0;
+          let light = 0, dark = 0, colored = 0;
           const lightness = new Float32Array(total);
           for (let i = 0, p = 0; i < data.length; i += 4, p++) {
             const alpha = data[i + 3] / 255;
@@ -120,10 +120,12 @@
             const b = data[i + 2] * alpha + 255 * (1 - alpha);
             const value = (.2126 * r + .7152 * g + .0722 * b) / 255;
             lightness[p] = value;
+            if (Math.max(r, g, b) - Math.min(r, g, b) > 48) colored++;
             if (value > .82) light++;
             else if (value < .55) dark++;
           }
-          if (light / total < .55 || dark / total < .005) {
+          // Une image en couleur (aquarelle, peinture) garde ses couleurs : seule l'encre noire devient prune ou lilas.
+          if (light / total < .55 || dark / total < .005 || colored / total > .02) {
             resolve({src, ink: false});
             return;
           }
