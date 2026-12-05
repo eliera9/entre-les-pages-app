@@ -953,3 +953,49 @@
 #bibliotheque-app #elp-add-book .ep-pal-identity .option-place[aria-pressed=true] {background:var(--lavis);color:var(--prune)}
 #bibliotheque-app #elp-add-book .ep-pal-identity .option-place:focus-visible {outline:1px solid var(--prune);outline-offset:-1px}
 #bibliotheque-app #elp-add-book .ep-pal-identity:has(.place-menu:not([hidden])) .texte-infos {position:relative;z-index:5}
+
+/* Mon avis : une carte, dans la police du livre, comme sur la fiche ; les spoilers à part. */
+#bibliotheque-app #elp-add-book[data-finished] .ep-opinion-card {
+  border-radius: 14px;
+  background: var(--card);
+  padding: 4px 0 6px;
+}
+#bibliotheque-app #elp-add-book[data-finished] .ep-opinion-card:focus-within {
+  outline: 1px solid var(--ep-menu-accent);
+}
+#bibliotheque-app #elp-add-book[data-finished] .ep-opinion-card .ep-opinion-box {
+  border: 0;
+  border-radius: 0;
+}
+#bibliotheque-app #elp-add-book[data-finished] .ep-opinion-card .ep-opinion-box:focus-within {outline: 0}
+#bibliotheque-app #elp-add-book[data-finished] .ep-opinion-card .ep-opinion-box > * {
+  min-block-size: calc(1.44em * 3 + 20px);
+  padding: 10px clamp(14px, 3cqi, 20px);
+  font: 400 17px/1.44 "Baskervville Formulaire", Georgia, serif;
+  color: var(--text);
+}
+#bibliotheque-app #elp-add-book[data-finished] .ep-opinion-card .ep-spoiler-box > * {min-block-size: calc(1.44em * 2 + 20px)}
+#bibliotheque-app #elp-add-book[data-finished] .ep-opinion-card textarea {background: transparent; resize: none; overflow: hidden; border-radius: 0}
+#bibliotheque-app #elp-add-book[data-finished] .ep-opinion-card textarea::placeholder {color: var(--muted); opacity: .8}
+@media (min-width: 650px) {
+  #bibliotheque-app #elp-add-book[data-finished] .ep-opinion-card .ep-opinion-box > * {font-size: 19px}
+}
+#bibliotheque-app #elp-add-book .ep-spoiler-heading,
+#bibliotheque-app .pal-spoiler-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 8px clamp(14px, 3cqi, 20px) 2px;
+  color: light-dark(#9B3B4A, #E3A2B2);
+  font: 500 13px/1 "Baskervville Formulaire", Georgia, serif;
+  letter-spacing: .16em;
+  text-transform: uppercase;
+}
+#bibliotheque-app #elp-add-book .ep-spoiler-heading::after,
+#bibliotheque-app .pal-spoiler-heading::after {
+  content: "";
+  flex: 1;
+  block-size: 1px;
+  background: var(--rule);
+}
+#bibliotheque-app #elp-add-book .ep-spoiler-heading {margin-block-start: 14px}

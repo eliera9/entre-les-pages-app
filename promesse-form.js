@@ -651,7 +651,32 @@ export function renderPalDetail(root,book,save,statusChange,favorite,sheetLink) 
     const sheet = book.readingSheet;
     const opinion = (typeof sheet === 'string' ? sheet : sheet?.text) ?? book.readingOpinion;
     if (typeof opinion === 'string' && opinion.trim()) {
-      root.append(illustratedHeading('Mon avis','avis'),node('p','pal-detail-summary',opinion));
+      // Une carte ; les spoilers (après la ligne « ⚠️ Spoilers ») restent flous jusqu'au toucher.
+      const lines = opinion.split('\n');
+      const at = lines.findIndex(line => /^\s*(?:\u26a0\ufe0f?|\u26a0\ufe0e)?\s*spoilers?\s*:?\s*$/iu.test(line));
+      const avis = (at < 0 ? opinion : lines.slice(0, at).join('\n')).trim();
+      const spoilers = at < 0 ? '' : lines.slice(at + 1).join('\n').trim();
+      const card = node('div','pal-opinion-card');
+      if (avis) card.append(node('p','pal-detail-summary',avis));
+      if (spoilers) {
+        const heading = node('p','pal-spoiler-heading');
+        heading.append(node('span','','\u26a0\ufe0e'),' Spoilers');
+        heading.firstChild.setAttribute('aria-hidden','true');
+        const veil = node('div','pal-spoiler-veil');
+        veil.dataset.hidden = '';
+        const text = node('p','pal-detail-summary',spoilers);
+        text.setAttribute('aria-hidden','true');
+        const show = node('button','pal-spoiler-show','Afficher les spoilers');
+        show.type = 'button';
+        show.addEventListener('click', () => {
+          delete veil.dataset.hidden;
+          text.removeAttribute('aria-hidden');
+          show.remove();
+        });
+        veil.append(text,show);
+        card.append(heading,veil);
+      }
+      root.append(illustratedHeading('Mon avis','avis'),card);
     }
     return;
   }

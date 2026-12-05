@@ -1226,3 +1226,39 @@ html[data-reading-sheet-fade]::view-transition-new(root) {
 }
 #bibliotheque-app[data-theme="dark"] .rappel-art {background-image: url("./art/rappel/rappel-tome-nuit.webp")}
 #bibliotheque-app .reading-edp .livre .rappel-tome .rappel-art {inline-size: 26px; block-size: 26px}
+
+/* Mon avis : une carte ; les spoilers restent flous jusqu'au toucher. */
+#bibliotheque-app .pal-opinion-card {
+  border-radius: 14px;
+  background: var(--card);
+  padding: 12px clamp(14px, 3cqi, 20px) 14px;
+}
+#bibliotheque-app .pal-opinion-card .pal-spoiler-heading {margin: 18px 0 10px}
+#bibliotheque-app .pal-spoiler-veil[data-hidden] {min-block-size: 48px}
+#bibliotheque-app .pal-spoiler-veil {position: relative}
+#bibliotheque-app .pal-spoiler-veil .pal-detail-summary {transition: filter 220ms cubic-bezier(.23, 1, .32, 1)}
+#bibliotheque-app .pal-spoiler-veil[data-hidden] .pal-detail-summary {
+  filter: blur(7px);
+  -webkit-user-select: none;
+  user-select: none;
+  pointer-events: none;
+}
+#bibliotheque-app .pal-spoiler-show {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  inline-size: max-content;
+  block-size: 40px;
+  padding: 0 18px;
+  border: 1px solid var(--rule);
+  border-radius: 20px;
+  background: var(--card);
+  color: var(--title);
+  font: 500 16px/1 "Baskervville Formulaire", Georgia, serif;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 100ms cubic-bezier(.23, 1, .32, 1);
+}
+#bibliotheque-app .pal-spoiler-show:active {transform: scale(.97)}
+@media (prefers-reduced-motion: reduce) {#bibliotheque-app .pal-spoiler-veil .pal-detail-summary {transition: none}}

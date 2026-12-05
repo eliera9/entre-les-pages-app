@@ -238,8 +238,11 @@ function mountAddBook(stage, {initialBook, finishing=false, engine, veille, fold
     const favorite=following.querySelector("[data-favorite]");
     const opinion=following.querySelector("[data-reading-opinion]");
     const mirror=following.querySelector("[data-opinion-mirror]");
-    const resizeOpinion=()=>{mirror.textContent=opinion.value+" ";};
+    const spoilers=following.querySelector("[data-reading-spoilers]");
+    const spoilerMirror=following.querySelector("[data-spoiler-mirror]");
+    const resizeOpinion=()=>{mirror.textContent=opinion.value+" ";spoilerMirror.textContent=spoilers.value+" ";};
     opinion.addEventListener("input",resizeOpinion);
+    spoilers.addEventListener("input",resizeOpinion);
     const units=[["page","Page"],["chapter","Chapitre"],["percent","Pourcentage"]];
     let unit="page";
     let progressByUnit={};
@@ -288,13 +291,16 @@ function mountAddBook(stage, {initialBook, finishing=false, engine, veille, fold
       rating.set(book.rating);
       favorite.checked=book.coupDeCoeur===true;
       const sheet=book.readingSheet;
-      opinion.value=(typeof sheet==="string" ? sheet : sheet?.text) ?? book.readingOpinion ?? "";
+      const parts=splitOpinion((typeof sheet==="string" ? sheet : sheet?.text) ?? book.readingOpinion ?? "");
+      opinion.value=parts.avis;
+      spoilers.value=parts.spoilers;
       resizeOpinion();
     }
 
     function values() {
       const completed=selectedStatus==="finished";
-      const draftOpinion=opinion.value.trim();
+      const draftSpoilers=spoilers.value.trim();
+      const draftOpinion=(opinion.value.trim()+(draftSpoilers ? "\n\n⚠️ Spoilers\n"+draftSpoilers : "")).trim();
       if (selectedStatus==="reading" && !progress.reportValidity()) return null;
       return {
         statusChosen,
@@ -309,6 +315,14 @@ function mountAddBook(stage, {initialBook, finishing=false, engine, veille, fold
     }
 
     return {clear,values,setFinishedDetails};
+  }
+
+  // L'avis garde ses spoilers à la fin, après une ligne « ⚠️ Spoilers ».
+  function splitOpinion(text) {
+    const lines=String(text || "").split("\n");
+    const at=lines.findIndex(line=>/^\s*(?:\u26a0\ufe0f?|\u26a0\ufe0e)?\s*spoilers?\s*:?\s*$/iu.test(line));
+    if (at<0) return {avis:String(text || "").trim(),spoilers:""};
+    return {avis:lines.slice(0,at).join("\n").trim(),spoilers:lines.slice(at+1).join("\n").trim()};
   }
 
   const meta=globalThis.BookMetadata;

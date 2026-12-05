@@ -674,7 +674,7 @@
     let initialValue = JSON.stringify(draft);
     let mode = readOnly ? 'read' : startMode === 'write' || !canRead || !recapHasContent(saved) ? 'write' : 'read';
     let current = 0;
-    let shown = 'cover';
+    let shown = 'story';
     let pending = 0;
     let saving = false;
     let pickTarget;
@@ -694,13 +694,14 @@
     }
 
     function visiblePages() {
-      // La page « Ma citation » est retirée du petit livre (une citation déjà écrite reste enregistrée).
-      const all = ['cover', 'story', 'people', 'moment'];
+      // Les pages « Ma citation » et la couverture sont retirées du petit livre
+      // (ce qui y était déjà enregistré est gardé).
+      const all = ['story', 'people', 'moment'];
       if (writing()) return all;
-      return all.filter(key => key === 'cover'
-        || key === 'story' && draft.text
+      const keys = all.filter(key => key === 'story' && draft.text
         || key === 'people' && draft.characters.length
         || key === 'moment' && (draft.moment.text || draft.moment.art));
+      return keys.length ? keys : ['story'];
     }
 
     // ---- Pages ----
@@ -1575,7 +1576,7 @@
     });
 
     host.append(node);
-    render('cover');
+    render('story');
     if (signal?.aborted) destroy();
     else signal?.addEventListener('abort', destroy, {once: true, signal: lifetime.signal});
     return {

@@ -135,7 +135,7 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
   recapLink.type = 'button';
   recapLink.className = 'pal-detail-sheet-link pal-detail-recap-link cursor-interaction';
   recapLink.innerHTML = '<span class="rappel-art" aria-hidden="true"></span><span><span>Rappel</span> <span></span></span>';
-  const detailModule = import('./promesse-form.js?v=place-saga-1');
+  const detailModule = import('./promesse-form.js?v=avis-carte-1');
   function renderStatus() {
     const key = Object.keys(statuses).find(id => statuses[id][0] === book.status);
     const label = statuses[key]?.[1] || book.status || statuses.pile[1];
