@@ -37,6 +37,10 @@
         angle: current ? clamp(raw?.angle, -60, 60, sideDefaults[side].angle) : sideDefaults[side].angle,
         size: clamp(raw?.size, 60, 170, 100),
       };
+      // Place déplacée à la main, en part de la largeur de la page (0 = place d'origine).
+      const x = Number(raw?.x), y = Number(raw?.y);
+      if (current && Number.isFinite(x) && x) illustrations[side].x = Math.round(Math.max(-1, Math.min(1, x)) * 1000) / 1000;
+      if (current && Number.isFinite(y) && y) illustrations[side].y = Math.round(Math.max(-1.6, Math.min(1.6, y)) * 1000) / 1000;
     }
     const characters = (Array.isArray(source?.characters) ? source.characters : [])
       .map(person => {
@@ -75,11 +79,25 @@
           const longest = Math.max(image.naturalWidth, image.naturalHeight);
           if (!longest) throw new Error('Image vide');
           const scale = Math.min(1, maximum / longest);
+          // Réduction par moitiés successives, lissage haute qualité : le trait fin reste net.
+          let source = image, width = image.naturalWidth, height = image.naturalHeight;
+          const targetWidth = Math.max(1, Math.round(width * scale)), targetHeight = Math.max(1, Math.round(height * scale));
+          while (width / 2 >= targetWidth * 1.05) {
+            const step = document.createElement('canvas');
+            step.width = Math.round(width / 2);
+            step.height = Math.round(height / 2);
+            const context = step.getContext('2d');
+            context.imageSmoothingQuality = 'high';
+            context.drawImage(source, 0, 0, step.width, step.height);
+            source = step; width = step.width; height = step.height;
+          }
           const canvas = document.createElement('canvas');
-          canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
-          canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
-          canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
-          const src = safeImage(canvas.toDataURL('image/webp', .88));
+          canvas.width = targetWidth;
+          canvas.height = targetHeight;
+          const context = canvas.getContext('2d');
+          context.imageSmoothingQuality = 'high';
+          context.drawImage(source, 0, 0, canvas.width, canvas.height);
+          const src = safeImage(canvas.toDataURL('image/webp', .94));
           if (!src) throw new Error('Image illisible');
           resolve(src);
         } catch (error) {
@@ -135,7 +153,7 @@
             data[i + 3] = Math.round(ink * 255);
           }
           context.putImageData(pixels, 0, 0);
-          const inked = safeImage(canvas.toDataURL('image/webp', .9));
+          const inked = safeImage(canvas.toDataURL('image/webp', .95));
           resolve(inked ? {src: inked, ink: true} : {src, ink: false});
         } catch {
           resolve({src, ink: false});
@@ -369,9 +387,12 @@
         item.append(artNode(art));
         item.style.setProperty('--pl-s', art.size / 100);
         item.style.setProperty('--pl-a', art.angle + 'deg');
+        item.style.setProperty('--pl-x', art.x || 0);
+        item.style.setProperty('--pl-y', art.y || 0);
         if (writing()) {
           item.type = 'button';
-          item.setAttribute('aria-label', 'Modifier le dessin ' + (side === 'left' ? 'du haut' : 'du bas'));
+          item.setAttribute('aria-label', 'Modifier le dessin ' + (side === 'left' ? 'du haut' : 'du bas') + ' (glisser pour le déplacer)');
+          dragArt(item, art);
         } else item.setAttribute('aria-hidden', 'true');
       } else if (writing()) {
         item = slotButton('Ajouter un dessin ' + (side === 'left' ? 'en haut' : 'en bas'), side === 'left' ? '+' : '+ Illustration', className);
@@ -380,6 +401,43 @@
       item.dataset.side = side;
       on(item, 'click', () => sideMenu(side));
       return item;
+    }
+
+    // Glisser un dessin de la couverture pour le déplacer à la main ; un simple toucher ouvre toujours son menu.
+    function dragArt(item, art) {
+      let start = null, moved = false;
+      on(item, 'pointerdown', event => {
+        if (event.button !== 0 && event.pointerType === 'mouse') return;
+        const width = pages.querySelector('.pl-page')?.getBoundingClientRect().width || pages.clientWidth || 1;
+        start = {px: event.clientX, py: event.clientY, x: art.x || 0, y: art.y || 0, width, pointer: event.pointerId};
+        moved = false;
+        try { item.setPointerCapture?.(event.pointerId); } catch {}
+        event.stopPropagation();
+      });
+      on(item, 'pointermove', event => {
+        if (start?.pointer !== event.pointerId) return;
+        const dx = event.clientX - start.px, dy = event.clientY - start.py;
+        if (!moved && Math.hypot(dx, dy) < 6) return;
+        moved = true;
+        item.dataset.dragging = '';
+        art.x = Math.round(Math.max(-1, Math.min(1, start.x + dx / start.width)) * 1000) / 1000;
+        art.y = Math.round(Math.max(-1.6, Math.min(1.6, start.y + dy / start.width)) * 1000) / 1000;
+        item.style.setProperty('--pl-x', art.x);
+        item.style.setProperty('--pl-y', art.y);
+        event.preventDefault();
+      });
+      const end = event => {
+        if (start?.pointer !== event.pointerId) return;
+        start = null;
+        delete item.dataset.dragging;
+        if (moved) {
+          // Le toucher qui termine un déplacement n'ouvre pas le menu.
+          item.addEventListener('click', stop => {stop.stopImmediatePropagation();stop.preventDefault();}, {capture: true, once: true});
+          setTimeout(() => {moved = false;}, 0);
+        }
+      };
+      on(item, 'pointerup', end);
+      on(item, 'pointercancel', end);
     }
 
     function coverPage(column) {
@@ -797,7 +855,7 @@
       syncBusy();
       say('');
       try {
-        const decoded = await decodeImage(file, target.kind === 'portrait' ? 420 : 560);
+        const decoded = await decodeImage(file, target.kind === 'portrait' ? 800 : 1000);
         const {src, ink} = await inkFromLineArt(decoded);
         if (lifetime.signal.aborted) return;
         const art = ink ? {src, ink: true} : {src};

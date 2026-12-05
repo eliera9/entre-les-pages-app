@@ -219,9 +219,10 @@
   padding: 0;
   border: 0;
   background: none;
-  transform: rotate(var(--pl-a, 0deg));
+  transform: translate(calc(var(--pl-w) * var(--pl-x, 0)), calc(var(--pl-w) * var(--pl-y, 0))) rotate(var(--pl-a, 0deg));
 }
-#bibliotheque-app .petit-livre button.pl-side:not(.pl-slot) {cursor: pointer}
+#bibliotheque-app .petit-livre button.pl-side:not(.pl-slot) {cursor: grab; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none}
+#bibliotheque-app .petit-livre button.pl-side[data-dragging] {cursor: grabbing; z-index: 3; filter: drop-shadow(0 6px 10px color-mix(in srgb, var(--title) 28%, transparent))}
 #bibliotheque-app .pl-side > :is(img, .pl-ink) {display: block; inline-size: 100%; block-size: auto; pointer-events: none; user-select: none}
 #bibliotheque-app .pl-side > .pl-ink {aspect-ratio: 1}
 #bibliotheque-app .petit-livre .pl-side-left {
@@ -654,3 +655,7 @@
   mask: var(--ink-src) center / contain no-repeat;
 }
 .tome-ink[hidden] {display: none}
+/* Tablette : le texte prend la largeur disponible (la taille des lettres et des dessins ne change pas). */
+@media (min-width: 700px) {
+  #bibliotheque-app .pl-col {inline-size: min(calc(100cqi - 96px), 760px)}
+}
