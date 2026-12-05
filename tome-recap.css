@@ -664,3 +664,102 @@
 }
 /* Précédemment… : une légère respiration avant le récit. */
 #bibliotheque-app .pl-page .pl-heading + :is(.pl-story, .pl-text) {margin-block-start: .9em}
+
+/* Texte mis en forme : gras, italique et une couleur par thème (Clair / Nuit). */
+#bibliotheque-app .petit-livre :is(.pl-text, .pl-rich) strong {font-weight: 700}
+#bibliotheque-app .petit-livre :is(.pl-text, .pl-rich) em {font-style: italic}
+#bibliotheque-app .pl-tint {color: light-dark(var(--pl-tint-light), var(--pl-tint-dark))}
+#bibliotheque-app .pl-reminder .pl-text strong {font-weight: 700}
+
+/* Barre de mise en forme : elle flotte près du texte choisi. */
+#bibliotheque-app .pl-fmt {
+  position: fixed;
+  z-index: 60;
+  display: grid;
+  gap: 8px;
+  padding: 5px;
+  border-radius: 24px;
+  background: var(--button);
+  color: var(--button-text);
+  box-shadow: 0 8px 24px rgb(40 24 32 / .22), 0 1px 3px rgb(40 24 32 / .18);
+  font: 500 15px/1 var(--font-sans, system-ui, sans-serif);
+  opacity: 0;
+  transform: translateY(4px) scale(.97);
+  transform-origin: 50% 0;
+  transition: opacity 140ms cubic-bezier(.23, 1, .32, 1), transform 140ms cubic-bezier(.23, 1, .32, 1);
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+#bibliotheque-app .pl-fmt[data-open] {opacity: 1; transform: none}
+#bibliotheque-app .pl-fmt[hidden] {display: none}
+@media (prefers-reduced-motion: reduce) {#bibliotheque-app .pl-fmt {transition: none; transform: none}}
+#bibliotheque-app .pl-fmt-row {display: flex; gap: 2px}
+#bibliotheque-app .pl-fmt button {
+  margin: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+#bibliotheque-app .pl-fmt-row button {
+  min-inline-size: 44px;
+  block-size: 40px;
+  padding: 0 10px;
+  border-radius: 20px;
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 17px;
+  transition: background-color 100ms, transform 100ms cubic-bezier(.23, 1, .32, 1);
+}
+#bibliotheque-app .pl-fmt-row button:active {background: rgb(255 255 255 / .16); transform: scale(.95)}
+#bibliotheque-app .pl-fmt-row b {font-weight: 700}
+#bibliotheque-app .pl-fmt-row [aria-expanded="true"] {background: rgb(255 255 255 / .16)}
+#bibliotheque-app .pl-fmt-dot {
+  display: inline-block;
+  inline-size: 18px;
+  block-size: 18px;
+  border-radius: 50%;
+  vertical-align: middle;
+  background: conic-gradient(#A8445F, #93652A, #56705A, #46607E, #784B5B, #A8445F);
+  box-shadow: 0 0 0 2px var(--button);
+}
+#bibliotheque-app .pl-fmt-colors {
+  padding: 10px 10px 8px;
+  border-radius: 19px;
+  background: var(--paper);
+  color: var(--text);
+}
+#bibliotheque-app .pl-fmt-colors[hidden] {display: none}
+#bibliotheque-app .pl-fmt-theme {margin: 0 0 6px; color: var(--muted); font-size: 12px; letter-spacing: .04em}
+#bibliotheque-app .pl-fmt-sw {
+  display: flex;
+  gap: 6px;
+  margin: 0 0 10px;
+  padding: 6px;
+  border-radius: 14px;
+}
+#bibliotheque-app .pl-fmt-sw-light {background: #F7EEEB; box-shadow: inset 0 0 0 1px #E3D3CF}
+#bibliotheque-app .pl-fmt-sw-dark {background: #2D2630}
+#bibliotheque-app .pl-fmt-swatch {
+  inline-size: 32px;
+  block-size: 32px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--sw) !important;
+  transition: transform 100ms cubic-bezier(.23, 1, .32, 1);
+}
+#bibliotheque-app .pl-fmt-swatch:active {transform: scale(.92)}
+#bibliotheque-app .pl-fmt-sw-light .pl-fmt-swatch[aria-pressed="true"] {box-shadow: 0 0 0 2px #F7EEEB, 0 0 0 4px #493A3B}
+#bibliotheque-app .pl-fmt-sw-dark .pl-fmt-swatch[aria-pressed="true"] {box-shadow: 0 0 0 2px #2D2630, 0 0 0 4px #EDE3EF}
+#bibliotheque-app .pl-fmt-actions {display: flex; justify-content: space-between; gap: 8px}
+#bibliotheque-app .pl-fmt-actions button {
+  block-size: 36px;
+  padding: 0 14px;
+  border-radius: 18px;
+  font-size: 14px;
+}
+#bibliotheque-app .pl-fmt-actions [data-f="none"] {box-shadow: inset 0 0 0 1px var(--rule)}
+#bibliotheque-app .pl-fmt-actions [data-f="apply"] {background: var(--button); color: var(--button-text)}

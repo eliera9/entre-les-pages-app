@@ -180,29 +180,154 @@
     return node;
   }
 
+  // Mise en forme du texte, gardée dans le texte lui-même : **gras**, __italique__ et
+  // {#clair|#nuit}couleur{/} (une couleur pour le thème Clair, une pour le thème Nuit).
+  // Les caractères * _ { \ écrits à la main sont protégés par une barre oblique inversée.
+  const hexColor = /^#[0-9a-f]{6}$/i;
+  const sameLook = (a, b) => a.b === b.b && a.i === b.i && (a.c?.[0] || '') === (b.c?.[0] || '') && (a.c?.[1] || '') === (b.c?.[1] || '');
+
+  function parseRich(text) {
+    const source = string(text);
+    const runs = [];
+    const look = {b: false, i: false, c: null};
+    let buffer = '';
+    const flush = () => {
+      if (buffer) runs.push({t: buffer, b: look.b, i: look.i, c: look.c});
+      buffer = '';
+    };
+    for (let index = 0; index < source.length;) {
+      const char = source[index];
+      const two = source.slice(index, index + 2);
+      if (char === '\\' && /[\\*_{}]/.test(source[index + 1] || '')) {
+        buffer += source[index + 1];
+        index += 2;
+      } else if (two === '**' || two === '__') {
+        flush();
+        if (two === '**') look.b = !look.b; else look.i = !look.i;
+        index += 2;
+      } else if (char === '{') {
+        const color = source.slice(index).match(/^\{(#[0-9a-fA-F]{6})\|(#[0-9a-fA-F]{6})\}/);
+        if (color) {
+          flush();
+          look.c = [color[1], color[2]];
+          index += color[0].length;
+        } else if (source.startsWith('{/}', index)) {
+          flush();
+          look.c = null;
+          index += 3;
+        } else {
+          buffer += char;
+          index++;
+        }
+      } else {
+        buffer += char;
+        index++;
+      }
+    }
+    flush();
+    return runs;
+  }
+
+  const plainRich = text => parseRich(text).map(run => run.t).join('');
+
+  function writeRich(runs) {
+    const escape = value => value.replace(/[\\*_{]/g, '\\$&');
+    const now = {b: false, i: false, c: null};
+    let out = '';
+    const shift = look => {
+      const color = (look.c?.join('|') || '') !== (now.c?.join('|') || '');
+      if (now.c && color) out += '{/}';
+      if (now.b !== look.b) out += '**';
+      if (now.i !== look.i) out += '__';
+      if (look.c && color) out += '{' + look.c[0] + '|' + look.c[1] + '}';
+      Object.assign(now, look);
+    };
+    const plain = {b: false, i: false, c: null};
+    for (const run of runs) {
+      // Chaque ligne ferme ses mises en forme : les intertitres « ## » restent repérables.
+      run.t.split('\n').forEach((part, index) => {
+        if (index) {
+          shift(plain);
+          out += '\n';
+        }
+        if (part) {
+          shift(run);
+          out += escape(part);
+        }
+      });
+    }
+    shift(plain);
+    return out;
+  }
+
+  function runNode(run) {
+    let node = document.createTextNode(run.t);
+    if (run.i) {
+      const em = element('em');
+      em.append(node);
+      node = em;
+    }
+    if (run.b) {
+      const strong = element('strong');
+      strong.append(node);
+      node = strong;
+    }
+    if (run.c) {
+      const span = element('span', 'pl-tint');
+      span.dataset.light = run.c[0];
+      span.dataset.dark = run.c[1];
+      span.style.setProperty('--pl-tint-light', run.c[0]);
+      span.style.setProperty('--pl-tint-dark', run.c[1]);
+      span.append(node);
+      node = span;
+    }
+    return node;
+  }
+
+  function richElement(tag, className, runs) {
+    const node = element(tag, className);
+    node.append(...runs.map(runNode));
+    return node;
+  }
+
+  // Les lignes d'un texte mis en forme, chacune avec ses morceaux.
+  function richLines(runs) {
+    const lines = [[]];
+    for (const run of runs) {
+      run.t.split('\n').forEach((part, index) => {
+        if (index) lines.push([]);
+        if (part) lines[lines.length - 1].push({...run, t: part});
+      });
+    }
+    return lines;
+  }
+
   // Le récit « Précédemment » : une ligne qui commence par « ## » devient un intertitre
   // en petites capitales prune ; la lettrine reste au tout début du récit.
   function storyNode(text) {
-    const lines = string(text).split('\n');
-    if (!lines.some(row => /^\s*##\s*\S/.test(row))) return element('p', 'pl-text pl-dropcap', text);
+    const runs = parseRich(text);
+    const lines = richLines(runs);
+    const plainLine = line => line.map(run => run.t).join('');
+    if (!lines.some(row => /^\s*##\s*\S/.test(plainLine(row)))) return richElement('p', 'pl-text pl-dropcap', runs);
     const story = element('div', 'pl-story');
     let buffer = [];
     let dropcap = true;
     const flush = () => {
-      const body = buffer.join('\n').replace(/^\s*\n|\n\s*$/g, '').trim();
+      while (buffer.length && !plainLine(buffer[0]).trim()) buffer.shift();
+      while (buffer.length && !plainLine(buffer[buffer.length - 1]).trim()) buffer.pop();
+      const body = buffer.flatMap((row, index) => index ? [{t: '\n', b: false, i: false, c: null}, ...row] : row);
       buffer = [];
-      if (!body) return;
-      story.append(element('p', dropcap ? 'pl-text pl-dropcap' : 'pl-text', body));
+      if (!body.length) return;
+      story.append(richElement('p', dropcap ? 'pl-text pl-dropcap' : 'pl-text', body));
       dropcap = false;
     };
     for (const row of lines) {
-      const heading = row.match(/^\s*##\s*(\S.*)$/);
-      if (!heading) {
+      if (!/^\s*##\s*\S/.test(plainLine(row))) {
         buffer.push(row);
         continue;
       }
       flush();
-      story.append(element('p', 'pl-subhead', heading[1].trim()));
+      story.append(element('p', 'pl-subhead', plainLine(row).replace(/^\s*##\s*/, '').trim()));
     }
     flush();
     return story;
@@ -290,6 +415,165 @@
     return node;
   }
   const readEditable = (node, single) => single ? node.innerText.replace(/\s+/g, ' ').trim() : node.innerText.replace(/\n{3,}/g, '\n\n').trim();
+
+  // ---- Texte mis en forme qu'on modifie sur la page (Précédemment, Le moment) ----
+  // Le texte est relu caractère par caractère : chaque nœud garde sa place dans le texte.
+  function domRuns(root) {
+    const chars = [];
+    const starts = new Map();
+    const ends = new Map();
+    const walk = (node, look) => {
+      if (node.nodeType === 1 && node !== root && /^(DIV|P)$/.test(node.nodeName)
+        && chars.length && chars[chars.length - 1].t !== '\n') chars.push({t: '\n', ...look});
+      starts.set(node, chars.length);
+      if (node.nodeType === 3) {
+        for (const t of node.data.replace(/ /g, ' ')) chars.push({t, ...look});
+      } else if (node.nodeName === 'BR') {
+        if (!node.hasAttribute('data-end')) chars.push({t: '\n', ...look});
+      } else if (node.nodeType === 1) {
+        const tag = node.nodeName;
+        const light = node.dataset?.light, dark = node.dataset?.dark;
+        const next = {
+          b: look.b || tag === 'STRONG' || tag === 'B',
+          i: look.i || tag === 'EM' || tag === 'I',
+          c: hexColor.test(light || '') && hexColor.test(dark || '') ? [light, dark] : look.c,
+        };
+        node.childNodes.forEach(child => walk(child, next));
+      }
+      ends.set(node, chars.length);
+    };
+    walk(root, {b: false, i: false, c: null});
+    return {chars, starts, ends};
+  }
+
+  function charsToRuns(chars) {
+    const runs = [];
+    for (const char of chars) {
+      const last = runs[runs.length - 1];
+      if (last && sameLook(last, char)) last.t += char.t;
+      else runs.push({t: char.t, b: char.b, i: char.i, c: char.c});
+    }
+    return runs;
+  }
+
+  function richChars(runs) {
+    return runs.flatMap(run => [...run.t].map(t => ({t, b: run.b, i: run.i, c: run.c})));
+  }
+
+  // Les retours à la ligne deviennent des <br> ; un dernier <br> garde la ligne vide visible.
+  function renderEditing(field, runs) {
+    field.replaceChildren();
+    for (const run of runs) {
+      run.t.split('\n').forEach((part, index) => {
+        if (index) field.append(document.createElement('br'));
+        if (part) field.append(runNode({...run, t: part}));
+      });
+    }
+    if (runs.length && runs[runs.length - 1].t.endsWith('\n')) {
+      const end = document.createElement('br');
+      end.dataset.end = '';
+      field.append(end);
+    }
+  }
+
+  function pointOffset(map, container, offset) {
+    if (container.nodeType === 3) return (map.starts.get(container) ?? 0) + offset;
+    const child = container.childNodes[offset];
+    if (child && map.starts.has(child)) return map.starts.get(child);
+    return map.ends.get(container) ?? map.chars.length;
+  }
+
+  function selectionOffsets(field) {
+    const selection = getSelection();
+    if (!selection?.rangeCount) return null;
+    const range = selection.getRangeAt(0);
+    if (!field.contains(range.startContainer) || !field.contains(range.endContainer)) return null;
+    const map = domRuns(field);
+    const a = pointOffset(map, range.startContainer, range.startOffset);
+    const b = pointOffset(map, range.endContainer, range.endOffset);
+    return {a: Math.min(a, b), b: Math.max(a, b)};
+  }
+
+  function offsetPoint(field, target) {
+    const map = domRuns(field);
+    let fallback = null;
+    for (const [node, start] of map.starts) {
+      if (node.nodeType === 3 && start <= target && target <= map.ends.get(node)) return [node, target - start];
+      if (!fallback && node.nodeName === 'BR' && start >= target) fallback = [node.parentNode, [...node.parentNode.childNodes].indexOf(node)];
+    }
+    if (fallback) return fallback;
+    const end = field.querySelector('br[data-end]');
+    return [field, end ? [...field.childNodes].indexOf(end) : field.childNodes.length];
+  }
+
+  function selectOffsets(field, a, b) {
+    const range = document.createRange();
+    try {
+      range.setStart(...offsetPoint(field, a));
+      range.setEnd(...offsetPoint(field, b));
+    } catch {
+      return;
+    }
+    const selection = getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+  }
+
+  function richEditable(className, value, placeholder, label) {
+    const node = element('div', 'pl-ed pl-rich ' + (className || ''));
+    node.contentEditable = 'true';
+    node.dataset.ph = placeholder;
+    node.setAttribute('role', 'textbox');
+    node.setAttribute('aria-label', label || placeholder.replace(/…$/, ''));
+    node.setAttribute('aria-multiline', 'true');
+    node.spellcheck = true;
+    renderEditing(node, parseRich(value));
+    // Entrée et coller passent par le texte lui-même : pas de <div> ni de styles venus d'ailleurs.
+    const insert = text => {
+      const place = selectionOffsets(node);
+      if (!place) return;
+      const chars = domRuns(node).chars;
+      const look = chars[place.a - 1] || chars[place.b] || {b: false, i: false, c: null};
+      chars.splice(place.a, place.b - place.a, ...[...text].map(t => ({t, b: look.b, i: look.i, c: look.c})));
+      renderEditing(node, charsToRuns(chars));
+      selectOffsets(node, place.a + text.length, place.a + text.length);
+      node.dispatchEvent(new Event('input', {bubbles: true}));
+    };
+    node.addEventListener('keydown', event => {
+      if (event.key !== 'Enter' || event.isComposing) return;
+      event.preventDefault();
+      insert('\n');
+    });
+    node.addEventListener('paste', event => {
+      event.preventDefault();
+      insert((event.clipboardData?.getData('text/plain') || '').replace(/\r\n?/g, '\n'));
+    });
+    node.addEventListener('drop', event => event.preventDefault());
+    node.addEventListener('input', () => {
+      if (!node.textContent.trim() && !node.querySelector('br:not([data-end])')) node.replaceChildren();
+    });
+    return node;
+  }
+
+  function readRich(field) {
+    const chars = domRuns(field).chars;
+    while (chars.length && /\s/.test(chars[0].t)) chars.shift();
+    while (chars.length && /\s/.test(chars[chars.length - 1].t)) chars.pop();
+    for (let index = 2; index < chars.length; index++) {
+      if (chars[index].t === '\n' && chars[index - 1].t === '\n' && chars[index - 2].t === '\n') chars.splice(index--, 1);
+    }
+    return writeRich(charsToRuns(chars));
+  }
+
+  // Couleurs du texte : une pour le thème Clair, une pour le thème Nuit.
+  const tints = [
+    {light: ['#784B5B', 'Prune'], dark: ['#D9BFE0', 'Lilas']},
+    {light: ['#A8445F', 'Framboise'], dark: ['#F0A8C0', 'Rose']},
+    {light: ['#93652A', 'Or'], dark: ['#EBCB7E', 'Or clair']},
+    {light: ['#56705A', 'Sauge'], dark: ['#A9C9AD', 'Sauge claire']},
+    {light: ['#46607E', 'Bleu nuit'], dark: ['#A9C4E6', 'Ciel']},
+    {light: ['#493A3B', 'Encre'], dark: ['#EDE3EF', 'Lait']},
+  ];
 
   function mountTomeRecap({host, book, signal, details, mode: startMode, readOnly = false, canRead = true, confirmLeave = true,
     onBack, onSave, onSidebar, saveLabel = 'Ajouter à mes livres lus', backLabel = 'Revenir à Fin de lecture'}) {
@@ -482,8 +766,8 @@
       column.append(element('p', 'pl-small', saga ? sagaLabel(facts()) : ''),
         element('h2', 'pl-heading', saga ? 'Précédemment…' : 'L’histoire du livre'));
       if (writing()) {
-        const text = editable('div', 'pl-text', draft.text, 'Raconte ce qui s’est passé dans ' + (saga ? 'ce tome' : 'ce livre') + '…', {label: story});
-        on(text, 'input', () => {draft.text = readEditable(text);});
+        const text = richEditable('pl-text', draft.text, 'Raconte ce qui s’est passé dans ' + (saga ? 'ce tome' : 'ce livre') + '…', story);
+        on(text, 'input', () => {draft.text = readRich(text);});
         column.append(text);
       } else column.append(storyNode(draft.text));
       column.append(element('p', 'pl-orn', '✦'));
@@ -600,10 +884,10 @@
       if (writing() || moment.art) column.append(plate(moment.art, () => artMenu('moment')));
       if (writing() || moment.chapter) column.append(chapterLine(moment.chapter, value => {moment.chapter = value;}, 'pl-chapter-line'));
       if (writing()) {
-        const text = editable('div', 'pl-text', moment.text, 'Raconte le moment qui t’a marquée…', {label: 'Le moment qui m’a marquée'});
-        on(text, 'input', () => {moment.text = readEditable(text);});
+        const text = richEditable('pl-text', moment.text, 'Raconte le moment qui t’a marquée…', 'Le moment qui m’a marquée');
+        on(text, 'input', () => {moment.text = readRich(text);});
         column.append(text);
-      } else if (moment.text) column.append(element('p', 'pl-text pl-dropcap', moment.text));
+      } else if (moment.text) column.append(richElement('p', 'pl-text pl-dropcap', parseRich(moment.text)));
     }
 
     function quotePage(column) {
@@ -691,6 +975,7 @@
     lifetime.signal.addEventListener('abort', () => keepPage.disconnect());
 
     function render(keep = shown) {
+      hideBar();
       const keys = visiblePages();
       pages.replaceChildren(...keys.map(page));
       dots.replaceChildren(...keys.map((key, index) => {
@@ -726,6 +1011,223 @@
       const track = next.querySelector('.pl-meds');
       if (track) track.scrollLeft = keepStrip === 'end' ? track.scrollWidth : keepStrip ? strip : 0;
     }
+
+    // ---- Barre de mise en forme : elle flotte sous le texte choisi ----
+    const bar = element('div', 'pl-fmt');
+    bar.setAttribute('role', 'toolbar');
+    bar.setAttribute('aria-label', 'Mise en forme du texte');
+    bar.hidden = true;
+    bar.innerHTML = `
+      <div class="pl-fmt-row">
+        <button type="button" data-f="b" aria-label="Gras"><b>G</b></button>
+        <button type="button" data-f="i" aria-label="Italique"><i>I</i></button>
+        <button type="button" data-f="q1" aria-label="Guillemets “ ”">“ ”</button>
+        <button type="button" data-f="q2" aria-label="Guillemets « »">« »</button>
+        <button type="button" data-f="c" aria-label="Couleur" aria-expanded="false"><span class="pl-fmt-dot"></span></button>
+      </div>
+      <div class="pl-fmt-colors" hidden>
+        <p class="pl-fmt-theme">En Clair</p>
+        <div class="pl-fmt-sw pl-fmt-sw-light" role="group" aria-label="Couleur en Clair"></div>
+        <p class="pl-fmt-theme">En Nuit</p>
+        <div class="pl-fmt-sw pl-fmt-sw-dark" role="group" aria-label="Couleur en Nuit"></div>
+        <div class="pl-fmt-actions">
+          <button type="button" data-f="none">Sans couleur</button>
+          <button type="button" data-f="apply">Appliquer</button>
+        </div>
+      </div>`;
+    node.append(bar);
+    const colorPanel = bar.querySelector('.pl-fmt-colors');
+    const colorButton = bar.querySelector('[data-f="c"]');
+    const tintPick = {light: 0, dark: 0, darkTouched: false};
+    for (const theme of ['light', 'dark']) {
+      const row = bar.querySelector('.pl-fmt-sw-' + theme);
+      tints.forEach((tint, index) => {
+        const swatch = element('button', 'pl-fmt-swatch');
+        swatch.type = 'button';
+        swatch.style.setProperty('--sw', tint[theme][0]);
+        swatch.setAttribute('aria-label', tint[theme][1]);
+        swatch.dataset.theme = theme;
+        swatch.dataset.index = index;
+        row.append(swatch);
+      });
+    }
+    let memo = null;
+    let tapShow = false;
+    let barTouch = 0;
+
+    const activeRich = () => {
+      const field = document.activeElement;
+      return field?.classList?.contains('pl-rich') && node.contains(field) ? field : null;
+    };
+    function syncSwatches() {
+      bar.querySelectorAll('.pl-fmt-swatch').forEach(swatch => {
+        swatch.setAttribute('aria-pressed', String(Number(swatch.dataset.index) === tintPick[swatch.dataset.theme]));
+      });
+    }
+    function hideBar() {
+      bar.hidden = true;
+      bar.removeAttribute('data-open');
+      colorPanel.hidden = true;
+      colorButton.setAttribute('aria-expanded', 'false');
+      tapShow = false;
+    }
+    function placeBar() {
+      if (!memo?.field?.isConnected) return hideBar();
+      const selection = getSelection();
+      let rect = null;
+      if (selection?.rangeCount && memo.field.contains(selection.anchorNode)) {
+        const range = selection.getRangeAt(0);
+        rect = range.getBoundingClientRect();
+        if (!rect.width && !rect.height) rect = range.getClientRects()[0] || null;
+        if (!rect && selection.anchorNode.nodeType === 3) {
+          const probe = document.createRange();
+          probe.selectNodeContents(selection.anchorNode);
+          rect = probe.getBoundingClientRect();
+        }
+      }
+      if (!rect || !rect.height) rect = memo.field.getBoundingClientRect();
+      const wasHidden = bar.hidden;
+      bar.hidden = false;
+      const width = bar.offsetWidth;
+      const height = bar.offsetHeight;
+      const view = window.visualViewport;
+      const bottom = view ? view.offsetTop + view.height : innerHeight;
+      // Au doigt, la barre se met sous le texte : au-dessus, il y a le menu Copier/Coller du téléphone.
+      const touch = matchMedia('(pointer: coarse)').matches;
+      let top = touch ? rect.bottom + 14 : rect.top - height - 10;
+      if (touch && top + height > bottom - 8) top = rect.top - height - 58;
+      if (!touch && top < 8) top = rect.bottom + 10;
+      top = Math.max(8, Math.min(top, bottom - height - 8));
+      const left = Math.max(8, Math.min(rect.left + rect.width / 2 - width / 2, innerWidth - width - 8));
+      bar.style.left = Math.round(left) + 'px';
+      bar.style.top = Math.round(top) + 'px';
+      if (wasHidden) requestAnimationFrame(() => {if (!bar.hidden) bar.dataset.open = '';});
+    }
+    function remember() {
+      const field = activeRich();
+      if (!field) {
+        if (Date.now() - barTouch > 700) hideBar();
+        return;
+      }
+      const place = selectionOffsets(field);
+      if (!place) return;
+      memo = {field, ...place};
+      if (place.a !== place.b || tapShow) placeBar();
+      else hideBar();
+    }
+
+    // Une mise en forme sur la sélection ; sans sélection, sur le mot où est le curseur.
+    function wordAround(chars, at) {
+      const letter = char => /[\p{L}\p{N}'’-]/u.test(char?.t || '');
+      let a = at, b = at;
+      while (a > 0 && letter(chars[a - 1])) a--;
+      while (b < chars.length && letter(chars[b])) b++;
+      return {a, b};
+    }
+    function format(kind, color) {
+      const field = memo?.field;
+      if (!field?.isConnected) return hideBar();
+      const chars = domRuns(field).chars;
+      let {a, b} = memo;
+      a = Math.min(a, chars.length);
+      b = Math.min(b, chars.length);
+      if (kind === 'q1' || kind === 'q2') {
+        const [open, close] = kind === 'q1' ? ['“', '”'] : ['« ', ' »'];
+        const look = chars[a] && a < b ? chars[a] : chars[a - 1] || chars[a] || {b: false, i: false, c: null};
+        const piece = text => [...text].map(t => ({t, b: look.b, i: look.i, c: look.c}));
+        chars.splice(b, 0, ...piece(close));
+        chars.splice(a, 0, ...piece(open));
+        a += open.length;
+        b += open.length;
+      } else {
+        if (a === b) ({a, b} = wordAround(chars, a));
+        if (a === b) return;
+        const part = chars.slice(a, b).filter(char => char.t !== '\n');
+        if (kind === 'b' || kind === 'i') {
+          const value = !part.every(char => char[kind]);
+          part.forEach(char => {char[kind] = value;});
+        } else part.forEach(char => {char.c = color;});
+      }
+      renderEditing(field, charsToRuns(chars));
+      field.focus({preventScroll: true});
+      selectOffsets(field, a, b);
+      memo = {field, a, b};
+      field.dispatchEvent(new Event('input', {bubbles: true}));
+      colorPanel.hidden = true;
+      colorButton.setAttribute('aria-expanded', 'false');
+      tapShow = true;
+      placeBar();
+    }
+    function openColors() {
+      const opening = colorPanel.hidden;
+      if (opening && memo?.field) {
+        const chars = domRuns(memo.field).chars;
+        const used = chars.slice(memo.a, Math.max(memo.b, memo.a + 1)).find(char => char.c)?.c;
+        const index = kind => used ? tints.findIndex(tint => tint[kind][0].toLowerCase() === used[kind === 'light' ? 0 : 1].toLowerCase()) : -1;
+        tintPick.light = Math.max(0, index('light'));
+        tintPick.dark = Math.max(0, index('dark'));
+        tintPick.darkTouched = Boolean(used);
+        syncSwatches();
+      }
+      colorPanel.hidden = !opening;
+      colorButton.setAttribute('aria-expanded', String(opening));
+      placeBar();
+    }
+    on(bar, 'pointerdown', event => {
+      barTouch = Date.now();
+      event.preventDefault();
+    });
+    on(bar, 'mousedown', event => event.preventDefault());
+    on(bar, 'click', event => {
+      barTouch = Date.now();
+      const button = event.target.closest('button');
+      if (!button) return;
+      if (button.classList.contains('pl-fmt-swatch')) {
+        const index = Number(button.dataset.index);
+        tintPick[button.dataset.theme] = index;
+        if (button.dataset.theme === 'dark') tintPick.darkTouched = true;
+        else if (!tintPick.darkTouched) tintPick.dark = index;
+        syncSwatches();
+        return;
+      }
+      const kind = button.dataset.f;
+      if (kind === 'c') openColors();
+      else if (kind === 'apply') format('c', [tints[tintPick.light].light[0], tints[tintPick.dark].dark[0]]);
+      else if (kind === 'none') format('c', null);
+      else format(kind);
+    });
+    on(document, 'selectionchange', remember);
+    on(node, 'pointerup', event => {
+      if (!event.target.closest?.('.pl-rich')) return;
+      tapShow = true;
+      requestAnimationFrame(remember);
+    });
+    on(node, 'keydown', event => {
+      if (event.key === 'Escape' && !bar.hidden) {
+        event.stopPropagation();
+        hideBar();
+        return;
+      }
+      if (event.target.closest?.('.pl-rich') && !event.metaKey && !event.ctrlKey) {
+        tapShow = false;
+        if (!bar.hidden && getSelection()?.isCollapsed !== false) hideBar();
+      }
+      // Raccourcis clavier : ⌘B / Ctrl+B et ⌘I / Ctrl+I.
+      if ((event.metaKey || event.ctrlKey) && /^[bi]$/i.test(event.key) && event.target.closest?.('.pl-rich')) {
+        event.preventDefault();
+        const field = event.target.closest('.pl-rich');
+        const place = selectionOffsets(field);
+        if (!place) return;
+        memo = {field, ...place};
+        format(event.key.toLowerCase());
+      }
+    }, {capture: true});
+    on(node, 'focusout', () => setTimeout(() => {
+      if (!activeRich() && Date.now() - barTouch > 700) hideBar();
+    }, 0));
+    on(pages, 'scroll', () => {if (!bar.hidden) placeBar();}, {capture: true, passive: true});
+    on(window, 'resize', () => {if (!bar.hidden) placeBar();});
+    if (window.visualViewport) on(window.visualViewport, 'resize', () => {if (!bar.hidden) placeBar();});
 
     // ---- Menu du bas ----
     function closeSheet(instant) {
