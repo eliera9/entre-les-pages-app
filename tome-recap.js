@@ -182,23 +182,37 @@
 
   // Mise en forme du texte, gardée dans le texte lui-même : **gras**, __italique__ et
   // {#clair|#nuit}couleur{/} (une couleur pour le thème Clair, une pour le thème Nuit).
+  // Une ligne peut commencer par {=l} {=c} {=r} : alignée à gauche, au centre ou à droite.
   // Les caractères * _ { \ écrits à la main sont protégés par une barre oblique inversée.
   const hexColor = /^#[0-9a-f]{6}$/i;
-  const sameLook = (a, b) => a.b === b.b && a.i === b.i && (a.c?.[0] || '') === (b.c?.[0] || '') && (a.c?.[1] || '') === (b.c?.[1] || '');
+  const aligns = {l: 'left', c: 'center', r: 'right'};
+  const alignCode = {left: 'l', center: 'c', right: 'r'};
+  const sameLook = (a, b) => a.b === b.b && a.i === b.i && (a.a || '') === (b.a || '') && (a.c?.[0] || '') === (b.c?.[0] || '') && (a.c?.[1] || '') === (b.c?.[1] || '');
 
   function parseRich(text) {
     const source = string(text);
     const runs = [];
-    const look = {b: false, i: false, c: null};
+    const look = {b: false, i: false, c: null, a: null};
     let buffer = '';
     const flush = () => {
-      if (buffer) runs.push({t: buffer, b: look.b, i: look.i, c: look.c});
+      if (buffer) runs.push({t: buffer, b: look.b, i: look.i, c: look.c, a: look.a});
       buffer = '';
     };
     for (let index = 0; index < source.length;) {
       const char = source[index];
       const two = source.slice(index, index + 2);
-      if (char === '\\' && /[\\*_{}]/.test(source[index + 1] || '')) {
+      const lineStart = index === 0 || source[index - 1] === '\n';
+      const align = lineStart && source.slice(index, index + 4).match(/^\{=([lcr])\}/);
+      if (align) {
+        flush();
+        look.a = aligns[align[1]];
+        index += 4;
+      } else if (char === '\n') {
+        buffer += char;
+        flush();
+        look.a = null;
+        index++;
+      } else if (char === '\\' && /[\\*_{}]/.test(source[index + 1] || '')) {
         buffer += source[index + 1];
         index += 2;
       } else if (two === '**' || two === '__') {
@@ -243,14 +257,18 @@
       Object.assign(now, look);
     };
     const plain = {b: false, i: false, c: null};
+    let lineOpen = true;
     for (const run of runs) {
       // Chaque ligne ferme ses mises en forme : les intertitres « ## » restent repérables.
       run.t.split('\n').forEach((part, index) => {
         if (index) {
           shift(plain);
           out += '\n';
+          lineOpen = true;
         }
         if (part) {
+          if (lineOpen && alignCode[run.a]) out += '{=' + alignCode[run.a] + '}';
+          lineOpen = false;
           shift(run);
           out += escape(part);
         }
@@ -260,8 +278,20 @@
     return out;
   }
 
-  function runNode(run) {
-    let node = document.createTextNode(run.t);
+  // En lecture, les guillemets sont un peu plus grands et en gras.
+  function quoteText(text) {
+    const parts = text.split(/([“”«»])/);
+    if (parts.length === 1) return document.createTextNode(text);
+    const fragment = document.createDocumentFragment();
+    parts.forEach((part, index) => {
+      if (!part) return;
+      fragment.append(index % 2 ? element('span', 'pl-q', part) : document.createTextNode(part));
+    });
+    return fragment;
+  }
+
+  function runNode(run, reading) {
+    let node = reading ? quoteText(run.t) : document.createTextNode(run.t);
     if (run.i) {
       const em = element('em');
       em.append(node);
@@ -284,9 +314,24 @@
     return node;
   }
 
+  const opensWithQuote = runs => /^\s*[“«"]/.test(runs.map(run => run.t).join('').slice(0, 4));
+
+  // Un paragraphe en lecture ; si une ligne a son alignement, chaque ligne devient un bloc.
   function richElement(tag, className, runs) {
+    if (opensWithQuote(runs)) className = className.replace(/\s*pl-dropcap/, '');
     const node = element(tag, className);
-    node.append(...runs.map(runNode));
+    const lines = richLines(runs);
+    if (!lines.some(line => line[0]?.a)) {
+      node.append(...runs.map(run => runNode(run, true)));
+      return node;
+    }
+    for (const line of lines) {
+      const row = element('span', 'pl-line');
+      if (line[0]?.a) row.style.textAlign = line[0].a;
+      if (line.length) row.append(...line.map(run => runNode(run, true)));
+      else row.append(document.createElement('br'));
+      node.append(row);
+    }
     return node;
   }
 
@@ -423,8 +468,10 @@
     const starts = new Map();
     const ends = new Map();
     const walk = (node, look) => {
-      if (node.nodeType === 1 && node !== root && /^(DIV|P)$/.test(node.nodeName)
-        && chars.length && chars[chars.length - 1].t !== '\n') chars.push({t: '\n', ...look});
+      if (node.nodeType === 1 && node !== root && /^(DIV|P)$/.test(node.nodeName) && chars.length
+        && (node.parentNode === root && node.previousSibling || chars[chars.length - 1].t !== '\n')) {
+        chars.push({t: '\n', ...look, a: chars[chars.length - 1].a});
+      }
       starts.set(node, chars.length);
       if (node.nodeType === 3) {
         for (const t of node.data.replace(/ /g, ' ')) chars.push({t, ...look});
@@ -434,6 +481,7 @@
         const tag = node.nodeName;
         const light = node.dataset?.light, dark = node.dataset?.dark;
         const next = {
+          a: node.parentNode === root && node.dataset?.align ? node.dataset.align : look.a,
           b: look.b || tag === 'STRONG' || tag === 'B',
           i: look.i || tag === 'EM' || tag === 'I',
           c: hexColor.test(light || '') && hexColor.test(dark || '') ? [light, dark] : look.c,
@@ -442,7 +490,7 @@
       }
       ends.set(node, chars.length);
     };
-    walk(root, {b: false, i: false, c: null});
+    walk(root, {b: false, i: false, c: null, a: null});
     return {chars, starts, ends};
   }
 
@@ -451,28 +499,32 @@
     for (const char of chars) {
       const last = runs[runs.length - 1];
       if (last && sameLook(last, char)) last.t += char.t;
-      else runs.push({t: char.t, b: char.b, i: char.i, c: char.c});
+      else runs.push({t: char.t, b: char.b, i: char.i, c: char.c, a: char.a || null});
     }
     return runs;
   }
 
   function richChars(runs) {
-    return runs.flatMap(run => [...run.t].map(t => ({t, b: run.b, i: run.i, c: run.c})));
+    return runs.flatMap(run => [...run.t].map(t => ({t, b: run.b, i: run.i, c: run.c, a: run.a})));
   }
 
-  // Les retours à la ligne deviennent des <br> ; un dernier <br> garde la ligne vide visible.
+  // Une ligne = un bloc (pour son alignement) ; une ligne vide garde un <br> pour le curseur.
   function renderEditing(field, runs) {
     field.replaceChildren();
-    for (const run of runs) {
-      run.t.split('\n').forEach((part, index) => {
-        if (index) field.append(document.createElement('br'));
-        if (part) field.append(runNode({...run, t: part}));
-      });
-    }
-    if (runs.length && runs[runs.length - 1].t.endsWith('\n')) {
-      const end = document.createElement('br');
-      end.dataset.end = '';
-      field.append(end);
+    if (!runs.length) return;
+    for (const line of richLines(runs)) {
+      const row = element('div', 'pl-line');
+      if (line[0]?.a) {
+        row.dataset.align = line[0].a;
+        row.style.textAlign = line[0].a;
+      }
+      if (line.length) row.append(...line.map(run => runNode(run)));
+      else {
+        const empty = document.createElement('br');
+        empty.dataset.end = '';
+        row.append(empty);
+      }
+      field.append(row);
     }
   }
 
@@ -503,7 +555,7 @@
     }
     if (fallback) return fallback;
     const end = field.querySelector('br[data-end]');
-    return [field, end ? [...field.childNodes].indexOf(end) : field.childNodes.length];
+    return end ? [end.parentNode, [...end.parentNode.childNodes].indexOf(end)] : [field, field.childNodes.length];
   }
 
   function selectOffsets(field, a, b) {
@@ -534,7 +586,7 @@
       if (!place) return;
       const chars = domRuns(node).chars;
       const look = chars[place.a - 1] || chars[place.b] || {b: false, i: false, c: null};
-      chars.splice(place.a, place.b - place.a, ...[...text].map(t => ({t, b: look.b, i: look.i, c: look.c})));
+      chars.splice(place.a, place.b - place.a, ...[...text].map(t => ({t, b: look.b, i: look.i, c: look.c, a: look.a})));
       renderEditing(node, charsToRuns(chars));
       selectOffsets(node, place.a + text.length, place.a + text.length);
       node.dispatchEvent(new Event('input', {bubbles: true}));
@@ -1023,7 +1075,14 @@
         <button type="button" data-f="i" aria-label="Italique"><i>I</i></button>
         <button type="button" data-f="q1" aria-label="Guillemets “ ”">“ ”</button>
         <button type="button" data-f="q2" aria-label="Guillemets « »">« »</button>
+        <button type="button" data-f="al" aria-label="Alignement" aria-expanded="false"></button>
         <button type="button" data-f="c" aria-label="Couleur" aria-expanded="false"><span class="pl-fmt-dot"></span></button>
+      </div>
+      <div class="pl-fmt-aligns" role="group" aria-label="Alignement" hidden>
+        <button type="button" data-f="left" aria-label="À gauche"></button>
+        <button type="button" data-f="center" aria-label="Centré"></button>
+        <button type="button" data-f="right" aria-label="À droite"></button>
+        <button type="button" data-f="justify" aria-label="Justifié"></button>
       </div>
       <div class="pl-fmt-colors" hidden>
         <p class="pl-fmt-theme">En Clair</p>
@@ -1037,6 +1096,23 @@
       </div>`;
     node.append(bar);
     const colorPanel = bar.querySelector('.pl-fmt-colors');
+    const alignPanel = bar.querySelector('.pl-fmt-aligns');
+    const alignButton = bar.querySelector('[data-f="al"]');
+    const alignIcon = kind => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="'
+      + {left: 'M4 6h16M4 10h10M4 14h16M4 18h10', center: 'M4 6h16M7 10h10M4 14h16M7 18h10',
+        right: 'M4 6h16M10 10h10M4 14h16M10 18h10', justify: 'M4 6h16M4 10h16M4 14h16M4 18h16'}[kind] + '"/></svg>';
+    alignPanel.querySelectorAll('button').forEach(button => {button.innerHTML = alignIcon(button.dataset.f);});
+    alignButton.innerHTML = alignIcon('justify');
+    // L'alignement de la ligne où est le curseur, montré sur le bouton.
+    function syncAlign() {
+      if (!memo?.field?.isConnected) return;
+      const chars = domRuns(memo.field).chars;
+      let start = memo.a;
+      while (start > 0 && chars[start - 1].t !== '\n') start--;
+      const current = chars[start] && chars[start].t !== '\n' ? chars[start].a || 'justify' : 'justify';
+      alignButton.innerHTML = alignIcon(current);
+      alignPanel.querySelectorAll('button').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.f === current)));
+    }
     const colorButton = bar.querySelector('[data-f="c"]');
     const tintPick = {light: 0, dark: 0, darkTouched: false};
     for (const theme of ['light', 'dark']) {
@@ -1069,6 +1145,8 @@
       bar.removeAttribute('data-open');
       colorPanel.hidden = true;
       colorButton.setAttribute('aria-expanded', 'false');
+      alignPanel.hidden = true;
+      alignButton.setAttribute('aria-expanded', 'false');
       tapShow = false;
     }
     function placeBar() {
@@ -1112,6 +1190,7 @@
       const place = selectionOffsets(field);
       if (!place) return;
       memo = {field, ...place};
+      syncAlign();
       if (place.a !== place.b || tapShow) placeBar();
       else hideBar();
     }
@@ -1131,10 +1210,21 @@
       let {a, b} = memo;
       a = Math.min(a, chars.length);
       b = Math.min(b, chars.length);
-      if (kind === 'q1' || kind === 'q2') {
+      if (kind === 'align') {
+        let start = a, end = b;
+        while (start > 0 && chars[start - 1].t !== '\n') start--;
+        while (end < chars.length && chars[end].t !== '\n') end++;
+        for (let index = start; index < end; index++) {
+          // Le '\n' qui finit une ligne garde l'alignement de cette ligne.
+          chars[index].a = color === 'justify' ? null : color;
+        }
+        for (let index = start; index <= end && index < chars.length; index++) {
+          if (chars[index].t === '\n' && index > start) chars[index].a = chars[index - 1].a;
+        }
+      } else if (kind === 'q1' || kind === 'q2') {
         const [open, close] = kind === 'q1' ? ['“', '”'] : ['« ', ' »'];
         const look = chars[a] && a < b ? chars[a] : chars[a - 1] || chars[a] || {b: false, i: false, c: null};
-        const piece = text => [...text].map(t => ({t, b: look.b, i: look.i, c: look.c}));
+        const piece = text => [...text].map(t => ({t, b: look.b, i: look.i, c: look.c, a: look.a}));
         chars.splice(b, 0, ...piece(close));
         chars.splice(a, 0, ...piece(open));
         a += open.length;
@@ -1155,6 +1245,9 @@
       field.dispatchEvent(new Event('input', {bubbles: true}));
       colorPanel.hidden = true;
       colorButton.setAttribute('aria-expanded', 'false');
+      alignPanel.hidden = true;
+      alignButton.setAttribute('aria-expanded', 'false');
+      syncAlign();
       tapShow = true;
       placeBar();
     }
@@ -1171,6 +1264,8 @@
       }
       colorPanel.hidden = !opening;
       colorButton.setAttribute('aria-expanded', String(opening));
+      alignPanel.hidden = true;
+      alignButton.setAttribute('aria-expanded', 'false');
       placeBar();
     }
     on(bar, 'pointerdown', event => {
@@ -1192,6 +1287,15 @@
       }
       const kind = button.dataset.f;
       if (kind === 'c') openColors();
+      else if (kind === 'al') {
+        const opening = alignPanel.hidden;
+        syncAlign();
+        alignPanel.hidden = !opening;
+        alignButton.setAttribute('aria-expanded', String(opening));
+        colorPanel.hidden = true;
+        colorButton.setAttribute('aria-expanded', 'false');
+        placeBar();
+      } else if (/^(left|center|right|justify)$/.test(kind)) format('align', kind);
       else if (kind === 'apply') format('c', [tints[tintPick.light].light[0], tints[tintPick.dark].dark[0]]);
       else if (kind === 'none') format('c', null);
       else format(kind);

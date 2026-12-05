@@ -763,3 +763,33 @@
 }
 #bibliotheque-app .pl-fmt-actions [data-f="none"] {box-shadow: inset 0 0 0 1px var(--rule)}
 #bibliotheque-app .pl-fmt-actions [data-f="apply"] {background: var(--button); color: var(--button-text)}
+
+/* Guillemets en lecture : un peu plus grands, en gras. */
+#bibliotheque-app .petit-livre .pl-q,
+#bibliotheque-app .pl-reminder .pl-q {
+  font-size: 1.4em;
+  font-weight: 700;
+  font-style: normal;
+  line-height: 0;
+  vertical-align: -.12em;
+  color: var(--accent);
+}
+/* Une ligne alignée (à gauche, au centre, à droite) devient un bloc. */
+#bibliotheque-app .pl-text .pl-line,
+#bibliotheque-app .pl-rich .pl-line {display: block}
+#bibliotheque-app .pl-fmt-aligns {
+  display: flex;
+  justify-content: center;
+  gap: 2px;
+  padding: 4px;
+  border-radius: 19px;
+  background: var(--paper);
+  color: var(--text);
+}
+#bibliotheque-app .pl-fmt-aligns[hidden] {display: none}
+#bibliotheque-app .pl-fmt-aligns button,
+#bibliotheque-app .pl-fmt-row [data-f="al"] {display: grid; place-items: center}
+#bibliotheque-app .pl-fmt-aligns button {inline-size: 48px; block-size: 38px; border-radius: 19px}
+#bibliotheque-app .pl-fmt-aligns [aria-pressed="true"] {background: var(--tint)}
+#bibliotheque-app .pl-fmt svg {inline-size: 20px; block-size: 20px}
+#bibliotheque-app .pl-tint .pl-q {color: inherit}
