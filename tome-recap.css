@@ -393,6 +393,9 @@
   border: 1px solid var(--pl-filet-in);
 }
 #bibliotheque-app .pl-plate-art {inline-size: 100%; block-size: 100%; object-fit: contain}
+#bibliotheque-app .petit-livre .pl-plate.pl-plate-filled {block-size: auto}
+#bibliotheque-app .pl-plate-filled .pl-plate-in {display: block; padding: 0; line-height: 0}
+#bibliotheque-app .pl-plate-filled .pl-plate-art {display: block; inline-size: 100%; block-size: auto; max-block-size: 60cqb; object-fit: cover}
 #bibliotheque-app .pl-slot-text {color: var(--muted); font-size: .8em}
 #bibliotheque-app .pl-chapter-line {margin: 1.9em 0 1.1em}
 #bibliotheque-app .pl-chapter {display: inline-block; min-inline-size: 1.2em; text-align: start; letter-spacing: .12em}
@@ -659,3 +662,5 @@
 @media (min-width: 700px) {
   #bibliotheque-app .pl-col {inline-size: min(calc(100cqi - 96px), 760px)}
 }
+/* Précédemment… : une légère respiration avant le récit. */
+#bibliotheque-app .pl-page .pl-heading + :is(.pl-story, .pl-text) {margin-block-start: .9em}

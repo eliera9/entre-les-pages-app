@@ -9,7 +9,8 @@
   let nextId = 0;
 
   const string = value => typeof value === 'string' ? value : '';
-  const safeImage = value => /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+=*$/.test(string(value)) ? value : '';
+  const safeImage = value => /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+=*$/.test(string(value))
+    || /^elp-storage:[0-9a-f-]{36}\/recap-[0-9a-f]{32}$/.test(string(value)) ? value : '';
   const clamp = (value, min, max, fallback = 0) =>
     Number.isFinite(value) ? Math.round(Math.max(min, Math.min(max, value))) : fallback;
   const clean = (value, max = 4000) => string(value).replace(/\r\n?/g, '\n').trim().slice(0, max);
@@ -97,7 +98,7 @@
           const context = canvas.getContext('2d');
           context.imageSmoothingQuality = 'high';
           context.drawImage(source, 0, 0, canvas.width, canvas.height);
-          const src = safeImage(canvas.toDataURL('image/webp', .94));
+          const src = safeImage(canvas.toDataURL('image/webp', .95));
           if (!src) throw new Error('Image illisible');
           resolve(src);
         } catch (error) {
@@ -350,13 +351,13 @@
     }
 
     function visiblePages() {
-      const all = ['cover', 'story', 'people', 'moment', 'quote'];
+      // La page « Ma citation » est retirée du petit livre (une citation déjà écrite reste enregistrée).
+      const all = ['cover', 'story', 'people', 'moment'];
       if (writing()) return all;
       return all.filter(key => key === 'cover'
         || key === 'story' && draft.text
         || key === 'people' && draft.characters.length
-        || key === 'moment' && (draft.moment.text || draft.moment.art)
-        || key === 'quote' && draft.quote.text);
+        || key === 'moment' && (draft.moment.text || draft.moment.art));
     }
 
     // ---- Pages ----
@@ -567,7 +568,8 @@
     }
 
     function plate(art, open) {
-      const frame = element(writing() ? 'button' : 'div', 'pl-plate');
+      // Une illustration en couleur remplit tout l'encadré, à ses propres proportions.
+      const frame = element(writing() ? 'button' : 'div', 'pl-plate' + (art && !art.ink ? ' pl-plate-filled' : ''));
       const inner = element('span', 'pl-plate-in');
       frame.append(inner);
       if (art) inner.append(artNode(art, 'pl-plate-art'));
@@ -855,7 +857,7 @@
       syncBusy();
       say('');
       try {
-        const decoded = await decodeImage(file, target.kind === 'portrait' ? 800 : 1000);
+        const decoded = await decodeImage(file, target.kind === 'portrait' ? 2400 : 3840);
         const {src, ink} = await inkFromLineArt(decoded);
         if (lifetime.signal.aborted) return;
         const art = ink ? {src, ink: true} : {src};

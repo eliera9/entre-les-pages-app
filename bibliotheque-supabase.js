@@ -28,10 +28,40 @@ function createSupabaseLibrary() {
     }
     return covers.get(path);
   }
+  // Images du petit livre (histoire du tome) : gardées en pleine qualité dans le stockage, pas dans la fiche.
+  // La fiche ne garde qu'une référence « elp-storage:chemin », remplacée par l'image au chargement.
+  const STORED = 'elp-storage:';
+  function recapImages(recap) {
+    if (!recap || typeof recap !== 'object') return [];
+    return [recap.illustrations?.left, recap.illustrations?.right, recap.moment?.art, recap.quote?.art,
+      ...(Array.isArray(recap.characters) ? recap.characters : [])].filter(item => item && typeof item.src === 'string');
+  }
+  async function storeRecapImages(recap) {
+    const copy = structuredClone(recap);
+    for (const item of recapImages(copy)) {
+      const encoded = /^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/]+=*)$/.exec(item.src);
+      if (!encoded) continue;
+      const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(item.src)));
+      const path = owner + '/recap-' + [...digest.slice(0, 16)].map(byte => byte.toString(16).padStart(2, '0')).join('');
+      const bytes = Uint8Array.from(atob(encoded[2]), char => char.charCodeAt(0));
+      await upload(path, new Blob([bytes], {type: encoded[1]}));
+      covers.set(path, Promise.resolve(item.src));
+      item.src = STORED + path;
+    }
+    return copy;
+  }
+  async function loadRecapImages(recap) {
+    await Promise.all(recapImages(recap).map(async item => {
+      if (!item.src.startsWith(STORED)) return;
+      // Image momentanément introuvable : la référence reste, pour ne jamais perdre l'image au prochain enregistrement.
+      try { item.src = await cover(item.src.slice(STORED.length)); } catch {}
+    }));
+  }
   async function snapshot() {
     const result = await rpc('elp_snapshot');
     await Promise.all(result.books.map(async book => {
       if (book.coverPath) book.coverData = await cover(book.coverPath);
+      if (book.tomeRecap) await loadRecapImages(book.tomeRecap);
     }));
     return result;
   }
@@ -43,6 +73,7 @@ function createSupabaseLibrary() {
       await upload(owner + '/' + operation.requestId, file.slice(0,file.size,type));
     }
     const value = {...operation.value};
+    if (value.tomeRecap && typeof value.tomeRecap === 'object') value.tomeRecap = await storeRecapImages(value.tomeRecap);
     const encoded = typeof value.coverData === 'string' && /^data:(image\/(?:png|jpeg|webp|avif|gif));base64,([\s\S]+)$/.exec(value.coverData);
     if (encoded) {
       const bytes = Uint8Array.from(atob(encoded[2]), char => char.charCodeAt(0));
