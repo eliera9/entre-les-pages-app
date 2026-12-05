@@ -2780,3 +2780,11 @@ body { margin: 0; }
 }
 #app-lecture #bibliotheque-app[data-bilans-page] .other-view > div { padding-top: 0; }
 #app-lecture #bibliotheque-app[data-bilans-page] .toolbar [data-view-choice="add"] { display: none; }
+/* Bilans des livres : flèche retour au même style que le bouton de la barre latérale. */
+#app-lecture #bibliotheque-app[data-bilans-page] .toolbar .round[data-catalogue-back]::before { background: var(--tint); }
+#app-lecture #bibliotheque-app[data-accueil-page][data-bilans-page]:not([data-book-open]) .toolbar .round[data-catalogue-back]::before {
+  inline-size: var(--acc-button-disc); block-size: var(--acc-button-disc);
+}
+#app-lecture #bibliotheque-app[data-accueil-page][data-bilans-page]:not([data-book-open]) .toolbar .round[data-catalogue-back] :is(svg, i) {
+  inline-size: var(--acc-button-icon); block-size: var(--acc-button-icon);
+}

@@ -1,12 +1,14 @@
 /* Reading balances use the library's stored completion dates and history. */
-function mountReadingBalances(host, {books, goal, saveGoal, onBook, onSaga, saveSagaTotal, cover, discoveries = () => [], now = new Date()}) {
+function mountReadingBalances(host, {books, goal, saveGoal, onBook, onSaga, saveSagaTotal, onViewChange, state = {}, cover, discoveries = () => [], now = new Date()}) {
   const goalValue = () => Number(typeof goal === 'function' ? goal() : goal);
   let editingGoal = false;
   const monthNames = Array.from({length: 12}, (_, i) =>
     new Intl.DateTimeFormat('fr', {month: 'long'}).format(new Date(2020, i, 1)));
   const formatDate = new Intl.DateTimeFormat('fr', {day: 'numeric', month: 'short'});
   const yearNow = now.getFullYear();
-  let year = yearNow, month = now.getMonth(), view = 'year', selectedGenre = null, genreField = 'genres', genreShown = 5;
+  let year = state.year ?? yearNow, month = state.month ?? now.getMonth(), view = state.view ?? 'year',
+    selectedGenre = state.selectedGenre ?? null, genreField = state.genreField ?? 'genres', genreShown = state.genreShown ?? 5;
+  const remember = () => Object.assign(state, {year, month, view, selectedGenre, genreField, genreShown});
   const shortMonths = ['janv','févr','mars','avr','mai','juin','juil','août','sept','oct','nov','déc'];
   // Onglets Mois / Année au même format que ceux de Ma bibliothèque, sur toute la largeur.
   const tabsBar = document.createElement('nav');
@@ -69,7 +71,7 @@ function mountReadingBalances(host, {books, goal, saveGoal, onBook, onSaga, save
     const dated = all.filter(entry => entry.end.getFullYear() === year && entry.precision !== 'year' && entry.end <= now);
     return dated.length ? dated[0].end.getMonth() : (year === yearNow ? now.getMonth() : 11);
   }
-  month = lastMonth();
+  if (state.month === undefined) month = lastMonth();
   const count = (n, name, plural = name + 's') => `${n} ${n === 1 ? name : plural}`;
   function uniqueBooks(list) {
     return [...new Map(list.map(item => [item.book.id, item.book])).values()];
@@ -102,15 +104,20 @@ function mountReadingBalances(host, {books, goal, saveGoal, onBook, onSaga, save
       const timeline = node(section,'ul','rb-timeline');
       for (const item of group) {
         const {book,start,end,rating,favorite} = item;
-        const row = node(timeline,'li','rb-row');
+        const li = node(timeline,'li');
+        // Toute la ligne ouvre le livre.
+        const row = button(li,'',() => onBook?.(book, row),'rb-row');
+        row.id = `rb-row-${book.id}-${+end}`;
         const endLabel = item.precision === 'day' ? formatDate.format(end) : item.precision === 'month' ? shortMonths[end.getMonth()] + '.' : '—';
-        const dateLabel = item.precision === 'day' && item.startPrecision === 'day' && start && +start !== +end ?
-          (start.getMonth() === end.getMonth() && start.getFullYear() === end.getFullYear() ?
-            `${start.getDate()}–${endLabel}` : `${formatDate.format(start)}–${endLabel}`) : endLabel;
-        node(row,'span','rb-date',dateLabel);
-        const coverButton = button(row,'',() => onBook?.(book),'rb-cover-button');
-        coverButton.setAttribute('aria-label',book.title);
-        coverButton.append(cover(book));
+        // Début en petit et pâle au-dessus, fin plus marquée avec le point de la frise.
+        const dates = node(row,'span','rb-date');
+        if (item.precision === 'day' && item.startPrecision === 'day' && start && +start !== +end) {
+          node(dates,'span','rb-date-start',formatDate.format(start));
+          dates.setAttribute('aria-label',`du ${formatDate.format(start)} au ${endLabel}`);
+        }
+        node(dates,'span','rb-date-end',endLabel);
+        const coverBox = node(row,'span','rb-cover-button');
+        coverBox.append(cover(book));
         const meta = node(row,'div','rb-meta');
         node(meta,'strong','',book.title);
         if (book.author) node(meta,'span','',book.author);
@@ -291,13 +298,14 @@ function mountReadingBalances(host, {books, goal, saveGoal, onBook, onSaga, save
     });
   }
   function render() {
+    remember();
+    queueMicrotask(() => onViewChange?.(view));
     closeOpenPicker?.();
     container.replaceChildren();
     const annual = all.filter(item => item.end.getFullYear() === year);
     const total = uniqueBooks(annual).length;
     renderTabs(annual);
     const header = node(container,'header',view === 'books' ? 'rb-header' : 'rb-header rb-header-hidden');
-    if (view === 'books') button(header,'‹',() => go('year'),'rb-return').setAttribute('aria-label','Revenir au bilan annuel');
     const title = node(header,'h2','',view === 'books' ? 'Bilans des livres' : 'Bilans de lecture');
     title.tabIndex = -1;
     if (view === 'books') {
@@ -504,4 +512,5 @@ function mountReadingBalances(host, {books, goal, saveGoal, onBook, onSaga, save
     node(access,'small','','Livres lus de l’année');
   }
   render();
+  return {get view() { return view; }, back() { go('year'); }};
 }

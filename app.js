@@ -951,6 +951,7 @@ async function activateLibrary(root) {
   const catalogueCount = find('[data-catalogue-count]');
   const catalogueOutput = find('[data-catalogue-books]');
   const catalogueBack = find('[data-catalogue-back]');
+  let balancesApi = null;
   const favoriteControl = find('[data-catalogue-favorite-template]').content.cloneNode(true);
   const catalogueFavorite = find('[data-catalogue-favorite]', favoriteControl);
   const favoriteCategory = {label: 'Coups de cœur', icon: 'heart', kinds: []};
@@ -1100,10 +1101,13 @@ async function activateLibrary(root) {
       title.hidden = false;
     }
     libraryContent.hidden = discovering || Boolean(catalogue) || !other.hidden;
-    catalogueBack.hidden = balances || (other.hidden && (scope === 'home' || discovering));
+    // Bilans : la flèche n'apparaît que dans « Bilans des livres », au style du bouton de la barre latérale.
+    const balancesList = balances && balancesApi?.view === 'books';
+    catalogueBack.hidden = balances ? !balancesList : (other.hidden && (scope === 'home' || discovering));
+    catalogueBack.classList.toggle('toolbar-action', !balancesList);
     const parentTitle = folderTrail.at(-1)?.title;
     const backTo = !other.hidden && catalogues.has(scope) ? catalogueTitleText() : parentTitle;
-    catalogueBack.setAttribute('aria-label', backTo ? `Revenir à « ${backTo} »` : 'Revenir à la bibliothèque');
+    catalogueBack.setAttribute('aria-label', balancesList ? 'Revenir au bilan de l’année' : backTo ? `Revenir à « ${backTo} »` : 'Revenir à la bibliothèque');
     destinations.hidden = visible && !inLibraryCatalogue() && !inCoverGallery();
     favoriteCategory.trigger.hidden = !visible || scope === 'favorites';
     root.toggleAttribute('data-catalogue-open', visible);
@@ -4619,7 +4623,10 @@ async function activateLibrary(root) {
       return;
     }
     if (view === 'balances') {
-      mountReadingBalances(otherBody, {
+      // Ouverture depuis la barre du bas : on repart du bilan de l'année ; retour d'un livre : on garde la vue.
+      if (!balancesRestoring) for (const key of Object.keys(balancesState)) delete balancesState[key];
+      balancesApi = mountReadingBalances(otherBody, {
+        onViewChange: () => syncCatalogueView(),
         books, goal: () => annualReadingGoal, cover: catalogueCover, discoveries: releaseWatch.discoveries,
         saveGoal: async value => {
           if (!validReadingGoal(value)) throw new Error('objectif invalide');
@@ -4627,7 +4634,11 @@ async function activateLibrary(root) {
           annualReadingGoal = value;
           try { await savePreferences(); } catch (error) { annualReadingGoal = previous; throw error; }
         },
-        onBook: selected => openSecondary('book', selected, source),
+        state: balancesState,
+        onBook: (selected, from) => {
+          balancesReturn = {top: window.scrollY, focusId: from?.id || ''};
+          openSecondary('book', selected, from || source, {fromLibrary: true});
+        },
         // Ouvre la saga dépliée dans Ma bibliothèque (onglet Tous mes livres), à sa place dans la mosaïque.
         onSaga: first => {
           const id = sagaKey(first);
@@ -4841,7 +4852,24 @@ async function activateLibrary(root) {
   sidebar.addEventListener('click', event => {
     if (event.target.closest('[data-menu-page]')) setSidebarOpen(false);
   });
+  // Bilans : garder la vue (année, mois, liste…) d'une ouverture à l'autre, et y revenir après un livre ouvert depuis là.
+  const balancesState = {};
+  let balancesReturn = null;
+  let balancesRestoring = false;
   function returnFromSecondary() {
+    if (balancesReturn) {
+      const {top, focusId} = balancesReturn;
+      balancesReturn = null;
+      libraryBookReturn = null;
+      catalogueReturn = null;
+      balancesRestoring = true;
+      openSecondary('balances', null, sidebarToggle);
+      balancesRestoring = false;
+      window.scrollTo({top, behavior: 'instant'});
+      const target = focusId && document.getElementById(focusId);
+      if (target) target.focus({preventScroll: true});
+      return;
+    }
     markBottomPage('home');
     dismissImport();
     other.hidden = true;
@@ -4884,6 +4912,10 @@ async function activateLibrary(root) {
     returnControl.focus({preventScroll: true});
   });
   catalogueBack.addEventListener('click', () => {
+    if (!other.hidden && other.dataset.view === 'balances' && balancesApi?.view === 'books') {
+      balancesApi.back();
+      return;
+    }
     if (!other.hidden) {
       returnFromSecondary();
       return;

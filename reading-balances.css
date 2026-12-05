@@ -189,3 +189,14 @@ button.rb-month-col:active .rb-bar{background:var(--rb-ink)}
 .rb-trend{font-size:11px;color:var(--rb-muted);white-space:nowrap;text-align:start}
 .rb-trend-up,.rb-trend-new{color:var(--rb-accent)}
 #app-lecture .reading-balances .rb-ranking-trend .rb-rank-row{grid-template-columns:minmax(90px,32%) minmax(0,1fr) 2ch 6ch}
+
+#app-lecture .reading-balances .rb-access{background:transparent}
+/* Liste des livres : même apparence, toute la ligne ouvre le livre. */
+#app-lecture .reading-balances button.rb-row{inline-size:100%;text-align:start;border-radius:8px;touch-action:manipulation}
+#app-lecture .reading-balances button.rb-row:active{background:color-mix(in srgb,var(--rb-accent) 9%,transparent)}
+@media (hover:hover) and (pointer:fine){#app-lecture .reading-balances button.rb-row:hover{background:color-mix(in srgb,var(--rb-accent) 6%,transparent)}}
+
+.rb-date-start{display:block;font-size:11px;line-height:1.3;color:var(--rb-muted);opacity:.8}
+.rb-date-end{display:block;font-size:13px;line-height:1.3;font-weight:600;color:var(--rb-ink)}
+.rb-date:has(.rb-date-start)::after{inset-block:auto calc(.65em - 3px);transform:none}
+@media(max-width:620px){.rb-date-start{font-size:10px}.rb-date-end{font-size:11.5px}}
