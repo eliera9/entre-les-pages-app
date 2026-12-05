@@ -960,9 +960,9 @@
   background: var(--card);
   padding: 4px 0 6px;
 }
-#bibliotheque-app #elp-add-book[data-finished] .ep-opinion-card:focus-within {
-  outline: 1px solid var(--ep-menu-accent);
-}
+/* Pas d'encadré autour de l'avis ni des spoilers, même pendant l'écriture. */
+#bibliotheque-app #elp-add-book[data-finished] .ep-opinion-card:focus-within {outline: 0}
+#bibliotheque-app #elp-add-book[data-finished] .ep-opinion-card textarea:is(:focus, :focus-visible) {outline: 0; box-shadow: none}
 #bibliotheque-app #elp-add-book[data-finished] .ep-opinion-card .ep-opinion-box {
   border: 0;
   border-radius: 0;
