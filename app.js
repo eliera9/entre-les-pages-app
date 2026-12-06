@@ -3656,6 +3656,40 @@ async function activateLibrary(root) {
       if (item.dataset.bottomPage === page) item.setAttribute('aria-current', 'page');
       else item.removeAttribute('aria-current');
     }
+    placeNavMedallion();
+  }
+
+  /* Barre du bas : le médaillon glisse sous l'onglet ouvert (sauf Lecture, qui a son propre rond). */
+  const navDock = find('[data-nav-dock]');
+  const navMedallion = find('[data-nav-medallion]', navDock);
+  function placeNavMedallion({instant = false} = {}) {
+    const current = find('[aria-current="page"]:not(.nav-reading)', navDock);
+    navDock.toggleAttribute('data-medallion', Boolean(current));
+    if (!current || !navDock.offsetWidth) return;
+    if (instant) navMedallion.style.transition = 'none';
+    const x = current.offsetLeft + current.offsetWidth / 2 - navMedallion.offsetWidth / 2;
+    navMedallion.style.transform = `translateX(${Math.round(x)}px)`;
+    if (instant) requestAnimationFrame(() => navMedallion.style.removeProperty('transition'));
+  }
+  new ResizeObserver(() => placeNavMedallion({instant: true})).observe(navDock);
+
+  /* Rond Lecture : couverture du livre en cours et anneau de progression ; livre ouvert s'il n'y a rien en cours. */
+  function refreshNavReading() {
+    const book = importedReading();
+    const round = find('[data-nav-reading]', navDock);
+    const coverHost = find('[data-nav-reading-cover]', round);
+    const button = round.closest('button');
+    const progress = Math.max(0, Math.min(100, Number(book?.progress) || 0));
+    if (book?.coverData) {
+      const image = coverHost.querySelector('img') || coverHost.appendChild(el('img'));
+      image.alt = '';
+      image.decoding = 'async';
+      if (image.getAttribute('src') !== book.coverData) image.src = book.coverData;
+    } else coverHost.replaceChildren();
+    round.classList.toggle('has-cover', Boolean(book?.coverData));
+    round.classList.toggle('has-book', Boolean(book));
+    find('[data-nav-reading-ring]', round).setAttribute('stroke-dasharray', `${(2 * Math.PI * 29 * progress / 100).toFixed(1)} 999`);
+    button.setAttribute('aria-label', book ? `Lecture : reprendre ${book.title}, ${progress} %` : 'Lecture');
   }
 
   function renderContent() {
@@ -3974,6 +4008,7 @@ async function activateLibrary(root) {
   }
 
   function refreshReadingCover() {
+    refreshNavReading();
     const book = importedReading();
     const reading = find('.reading', libraryContent);
     const picture = find('[data-current-image]', reading);

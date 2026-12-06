@@ -3255,3 +3255,161 @@ body { margin: 0; }
   text-transform: none;
 }
 #app-lecture .library-sidebar .sb-sync-text[hidden] {display: none}
+
+/* Barre du bas : dock flottant, médaillon qui monte, rond Lecture (couverture + progression) */
+#app-lecture #bibliotheque-app {
+  --dock-h: 61px; --dock-gap: 4px; --dock-icon: 28px; --dock-label: 11px; --dock-max: 100%;
+  --dock-disc: calc(var(--dock-h) * .7);
+  --dock-clear: calc(var(--dock-gap) + var(--dock-h) * 1.18 + 14px);
+}
+#app-lecture #bibliotheque-app[data-format="tablet"] {
+  --dock-h: 99px; --dock-gap: 12px; --dock-icon: 38px; --dock-label: 12.5px; --dock-max: 744px;
+}
+#app-lecture #bibliotheque-app .library-main .library-destinations {
+  display: block;
+  z-index: 20;
+  padding: calc(var(--dock-h) * .3) max(12px, var(--library-right)) calc(var(--dock-gap) + env(safe-area-inset-bottom)) max(12px, var(--library-left));
+  border: 0;
+  border-radius: 0;
+  background: none;
+  pointer-events: none;
+}
+#app-lecture #bibliotheque-app .library-destinations .nav-dock {
+  position: relative;
+  display: flex;
+  inline-size: 100%;
+  max-inline-size: var(--dock-max);
+  block-size: var(--dock-h);
+  margin-inline: auto;
+  border: .5px solid var(--rule);
+  border-radius: calc(var(--dock-h) / 2);
+  background: var(--card);
+  box-shadow: 0 6px 18px light-dark(rgb(69 44 53 / .16), rgb(0 0 0 / .45));
+  pointer-events: auto;
+}
+#app-lecture #bibliotheque-app .library-destinations .nav-dock > button {
+  position: relative;
+  z-index: 2;
+  flex: 1 1 0;
+  display: grid;
+  place-items: center;
+  min-inline-size: 0;
+  min-block-size: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--muted);
+  font: 400 var(--dock-label)/1.1 var(--heading);
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+}
+#app-lecture #bibliotheque-app .library-destinations .nav-dock > button::after { content: none; }
+@media (hover: hover) and (pointer: fine) {
+  #app-lecture #bibliotheque-app .library-destinations .nav-dock > button:enabled:hover { background: none; color: var(--title); }
+}
+#app-lecture #bibliotheque-app .library-destinations .nav-dock > button[aria-current="page"] { color: var(--title); font-weight: 600; }
+#app-lecture #bibliotheque-app .library-destinations .nav-dock .navigation-icon {
+  inline-size: var(--dock-icon);
+  block-size: var(--dock-icon);
+  stroke-width: 1.35;
+  transition: transform 340ms cubic-bezier(.2, .8, .2, 1), color 240ms;
+}
+#app-lecture #bibliotheque-app .library-destinations .nav-dock[data-medallion] > button[aria-current="page"] .navigation-icon {
+  transform: translateY(calc(var(--dock-h) / -2 + 2px));
+  color: var(--button-text);
+}
+#app-lecture #bibliotheque-app .library-destinations .nav-label {
+  position: absolute;
+  inset-inline-start: 50%;
+  inset-block-end: calc(var(--dock-h) * .13);
+  white-space: nowrap;
+  font-variant: small-caps;
+  text-transform: lowercase;
+  letter-spacing: .06em;
+  opacity: 0;
+  transform: translate(-50%, 4px);
+  transition: opacity 200ms ease, transform 340ms cubic-bezier(.2, .8, .2, 1);
+}
+#app-lecture #bibliotheque-app .library-destinations .nav-dock > button[aria-current="page"] .nav-label { opacity: 1; transform: translate(-50%, 0); }
+#app-lecture #bibliotheque-app .library-destinations .nav-medallion {
+  position: absolute;
+  z-index: 1;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  inline-size: calc(var(--dock-disc) + 24px);
+  block-size: 0;
+  opacity: 0;
+  transition: transform 360ms cubic-bezier(.2, .8, .2, 1), opacity 200ms ease;
+  pointer-events: none;
+}
+#app-lecture #bibliotheque-app .library-destinations .nav-dock[data-medallion] .nav-medallion { opacity: 1; }
+#app-lecture #bibliotheque-app .library-destinations .nav-bump {
+  position: absolute;
+  inset-inline: 0;
+  inset-block-start: calc((var(--dock-disc) + 4px) / -2);
+  block-size: calc(var(--dock-disc) + 4px);
+  border: .5px solid var(--rule);
+  border-radius: 50%;
+  background: var(--card);
+  clip-path: inset(0 0 50% 0);
+}
+#app-lecture #bibliotheque-app .library-destinations .nav-disc {
+  position: absolute;
+  inset-inline-start: 12px;
+  inset-block-start: calc(var(--dock-disc) / -2 + 2px);
+  inline-size: var(--dock-disc);
+  block-size: var(--dock-disc);
+  border-radius: 50%;
+  background: var(--button);
+}
+#app-lecture #bibliotheque-app .library-destinations .nav-dock > .nav-reading { flex: 0 0 calc(var(--dock-h) + 6px); }
+#app-lecture #bibliotheque-app .library-destinations .nav-reading-round {
+  position: relative;
+  display: grid;
+  place-items: center;
+  inline-size: calc(var(--dock-h) - 6px);
+  block-size: calc(var(--dock-h) - 6px);
+  border-radius: 50%;
+  background: var(--card);
+  color: var(--accent);
+  transform: translateY(calc(var(--dock-h) * -.18 - 3px));
+  transition: transform 160ms cubic-bezier(.23, 1, .32, 1), box-shadow 240ms;
+}
+#app-lecture #bibliotheque-app .library-destinations .nav-reading:active .nav-reading-round { transform: translateY(calc(var(--dock-h) * -.18 - 3px)) scale(.96); }
+#app-lecture #bibliotheque-app .library-destinations .nav-reading[aria-current="page"] .nav-reading-round { box-shadow: 0 0 0 2px var(--paper), 0 0 0 3.5px var(--accent); }
+#app-lecture #bibliotheque-app .library-destinations .nav-reading-cover {
+  position: absolute;
+  inset: calc(var(--dock-h) * .07);
+  overflow: hidden;
+  border-radius: 50%;
+}
+#app-lecture #bibliotheque-app .library-destinations .nav-reading-cover img { display: block; inline-size: 100%; block-size: 100%; object-fit: cover; }
+#app-lecture #bibliotheque-app .library-destinations .nav-dock .nav-reading .nav-reading-book {
+  inline-size: calc(var(--dock-icon) * .96);
+  block-size: calc(var(--dock-icon) * .96);
+  stroke-width: 1.35;
+}
+#app-lecture #bibliotheque-app .library-destinations .nav-reading-round.has-cover .nav-reading-book { display: none; }
+#app-lecture #bibliotheque-app .library-destinations .nav-reading-round:not(.has-book) { background: var(--button); color: var(--button-text); }
+#app-lecture #bibliotheque-app .library-destinations .nav-dock .nav-reading .nav-reading-ring {
+  position: absolute;
+  inset: -1px;
+  inline-size: calc(100% + 2px);
+  block-size: calc(100% + 2px);
+  transform: rotate(-90deg);
+  fill: none;
+  pointer-events: none;
+}
+#app-lecture #bibliotheque-app .library-destinations .nav-reading-round:not(.has-book) .nav-reading-ring { display: none; }
+#app-lecture #bibliotheque-app .library-destinations .nav-ring-track { stroke: var(--rule); stroke-width: 2; }
+#app-lecture #bibliotheque-app .library-destinations .nav-ring-value { stroke: var(--accent); stroke-width: 2; stroke-linecap: round; transition: stroke-dasharray 400ms ease; }
+#app-lecture #bibliotheque-app .acc-pill,
+#app-lecture #bibliotheque-app[data-format="tablet"] .acc-pill { inset-block-end: calc(var(--dock-clear) + env(safe-area-inset-bottom)); }
+#app-lecture #bibliotheque-app:not([data-catalogue-open]) .library-scroll-top,
+#app-lecture #bibliotheque-app[data-catalogue-open]:has(.library-destinations:not([hidden])) .library-scroll-top { inset-block-end: calc(var(--dock-clear) + env(safe-area-inset-bottom)); }
+@media (prefers-reduced-motion: reduce) {
+  #app-lecture #bibliotheque-app .library-destinations :is(.nav-medallion, .navigation-icon, .nav-label) { transition-duration: 1ms; }
+}
