@@ -3065,3 +3065,18 @@ body { margin: 0; }
 #app-lecture .eli-bibliotheque[data-format="tablet"] .library-sidebar .sidebar-account .sb-medal svg {inline-size: 21px; block-size: 21px}
 #app-lecture .eli-bibliotheque[data-format="tablet"] .library-sidebar .sidebar-account [data-exit-trigger] {min-block-size: 48px; font-size: 13px}
 #app-lecture .eli-bibliotheque[data-format="tablet"] .library-sidebar .sb-motto {font-size: 19px}
+
+/* Barre latérale · fond : un ton plus teinté, comme les cartes, une ombre douce à droite,
+   et la page derrière assombrie. */
+#app-lecture .eli-bibliotheque .sidebar-drawer .library-sidebar {
+  border-inline-end: 0;
+  background: var(--card);
+  background-image: none;
+}
+#app-lecture .eli-bibliotheque .sidebar-drawer {box-shadow: 10px 0 30px light-dark(rgb(69 44 53 / .16), rgb(20 10 18 / .38))}
+#app-lecture .eli-bibliotheque .sidebar-scrim {background: light-dark(rgb(69 44 53 / .28), rgb(10 5 10 / .45))}
+#app-lecture .library-sidebar .profile-avatar {box-shadow: 0 0 0 2px var(--card), 0 0 0 3px var(--quiet-line)}
+#app-lecture .library-sidebar .profile-badge {background: var(--card)}
+/* Icônes de la barre : trait très fin. */
+#app-lecture .library-sidebar .sb-icon g {stroke-width: .8}
+#app-lecture .eli-bibliotheque .library-sidebar .sidebar-account svg {stroke-width: 1}

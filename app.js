@@ -1196,9 +1196,16 @@ async function activateLibrary(root) {
     if (scope === 'decouverte') return `decouverte:${discoveryPage.tab}`;
     return scope;
   }
+  // Sur tablette, il y a la place : les trois onglets restent dépliés.
+  const sidebarAllOpen = () => root.dataset.format === 'tablet';
+  function setSidebarTabOpen(section, open) {
+    section.toggleAttribute('data-open', open);
+    find('[data-sb-tab-head]', section).setAttribute('aria-expanded', String(open));
+    find('.sb-pages', section).hidden = !open;
+  }
   function openSidebarTab(tab) {
     for (const section of all('.sb-tab', sidebar)) {
-      const open = section === tab;
+      const open = sidebarAllOpen() || section === tab;
       section.toggleAttribute('data-open', open);
       find('[data-sb-tab-head]', section).setAttribute('aria-expanded', String(open));
       find('.sb-pages', section).hidden = !open;
@@ -1239,7 +1246,8 @@ async function activateLibrary(root) {
   for (const head of all('[data-sb-tab-head]', sidebar)) {
     head.addEventListener('click', () => {
       const tab = head.closest('.sb-tab');
-      openSidebarTab(tab.hasAttribute('data-open') ? null : tab);
+      if (sidebarAllOpen()) setSidebarTabOpen(tab, !tab.hasAttribute('data-open'));
+      else openSidebarTab(tab.hasAttribute('data-open') ? null : tab);
     });
   }
 
