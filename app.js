@@ -924,7 +924,7 @@ async function activateLibrary(root) {
   const libraryMain = find('.library-main');
   const sidebarToggle = find('[data-window-choice="menu"]');
   const exitDialog = find('[data-exit-dialog]');
-  const libraryTitle = find('[data-menu-page="home"]', sidebar);
+  const libraryTitle = find('[data-sb-tab-head]', sidebar);
   const libraryContent = find('[data-library-content]');
   const genreHeading = find('.genre-heading');
   const tabRow = find('[data-library-tabs]');
@@ -1159,6 +1159,7 @@ async function activateLibrary(root) {
       sidebarOpener = opener;
       sidebarOpener.setAttribute('aria-expanded', 'true');
       renderProfileYear();
+      renderSidebarTabs();
       closeFolderForm();
       showWindow();
       sidebarLayer.hidden = false;
@@ -1169,7 +1170,7 @@ async function activateLibrary(root) {
       if (animate) sidebarLayer.getBoundingClientRect();
       root.dataset.sidebarOpen = 'true';
       updateScrollTop();
-      (addBookPage.hidden ? libraryTitle : find('[data-menu-page="home"]', sidebar)).focus({preventScroll: true});
+      (find('.sb-tab[data-open] [data-sb-tab-head]', sidebar) ?? libraryTitle).focus({preventScroll: true});
       return;
     }
 
@@ -1189,15 +1190,57 @@ async function activateLibrary(root) {
     }
   }
 
+  // Barre latérale : la page ouverte s'allume, et seul son onglet est déplié.
+  function sidebarKey() {
+    if (!other.hidden) return other.dataset.view === 'balances' ? `balances:${balancesState.view || 'year'}` : other.dataset.view;
+    if (scope === 'decouverte') return `decouverte:${discoveryPage.tab}`;
+    return scope;
+  }
+  function openSidebarTab(tab) {
+    for (const section of all('.sb-tab', sidebar)) {
+      const open = section === tab;
+      section.toggleAttribute('data-open', open);
+      find('[data-sb-tab-head]', section).setAttribute('aria-expanded', String(open));
+      find('.sb-pages', section).hidden = !open;
+    }
+  }
   function refreshSidebarPage() {
-    const currentView = other.hidden ? scope : other.dataset.view;
-    const page = find(`[data-menu-page="${currentView}"]`, sidebar);
-    const inLibrary = find('[data-bottom-page="home"][aria-current="page"]');
-    const current = page ?? (inLibrary ? libraryTitle : null);
+    const key = sidebarKey();
+    let currentTab = null;
+    for (const item of all('[data-sb-key]', sidebar)) {
+      const current = item.dataset.sbKey === key;
+      if (current) {
+        item.setAttribute('aria-current', 'page');
+        currentTab = item.closest('.sb-tab');
+      } else item.removeAttribute('aria-current');
+    }
     for (const item of all('[data-menu-page]', sidebar)) {
-      if (item === current) item.setAttribute('aria-current', item === page ? 'page' : 'location');
+      if (item.dataset.menuPage === key) item.setAttribute('aria-current', 'page');
       else item.removeAttribute('aria-current');
     }
+    return currentTab;
+  }
+  function renderSidebarTabs() {
+    openSidebarTab(refreshSidebarPage());
+    const counts = {
+      all: books.length,
+      pile: books.filter(libraryLists.pile.includes).length,
+      priority: books.filter(isPriorityBook).length,
+      finished: books.filter(libraryLists.finished.includes).length,
+      favorites: books.filter(libraryLists.favorites.includes).length,
+      sagas: new Set(books.map(book => book.saga?.trim().toLocaleLowerCase('fr')).filter(Boolean)).size,
+      ...Object.fromEntries(Object.entries(discoveryPage.counts?.() ?? {}).map(([id, total]) => [`decouverte:${id}`, total])),
+    };
+    for (const count of all('[data-sb-count]', sidebar)) {
+      const value = counts[count.dataset.sbCount];
+      count.textContent = Number.isFinite(value) && value > 0 ? String(value) : '';
+    }
+  }
+  for (const head of all('[data-sb-tab-head]', sidebar)) {
+    head.addEventListener('click', () => {
+      const tab = head.closest('.sb-tab');
+      openSidebarTab(tab.hasAttribute('data-open') ? null : tab);
+    });
   }
 
   function showWindow(name = '', focusBack = false) {
@@ -4678,6 +4721,9 @@ async function activateLibrary(root) {
     if (view === 'balances') {
       // Ouverture depuis la barre du bas : on repart du bilan de l'année ; retour d'un livre : on garde la vue.
       if (!balancesRestoring) for (const key of Object.keys(balancesState)) delete balancesState[key];
+      // Ouverture depuis la barre latérale : directement sur l'année, le mois ou la liste des livres.
+      if (balancesStart && !balancesRestoring) balancesState.view = balancesStart;
+      balancesStart = null;
       balancesApi = mountReadingBalances(otherBody, {
         onViewChange: () => syncCatalogueView(),
         books, goal: () => annualReadingGoal, cover: catalogueCover, discoveries: releaseWatch.discoveries,
@@ -4896,17 +4942,22 @@ async function activateLibrary(root) {
   bindBookGesture(find('.reading', libraryContent), importedReading);
   all('[data-view-choice]:not([data-book-gesture])').forEach(choice => choice.addEventListener('click',() => {
     const view = choice.dataset.viewChoice;
+    if (choice.dataset.balancesView) balancesStart = choice.dataset.balancesView;
     if (view === 'reading') resumeCurrentBook(choice);
     else if (catalogues.has(view)) openCatalogue(view);
-    else if (view === 'home' || view === 'decouverte') setScope(view);
+    else if (view === 'decouverte' && choice.dataset.decouverteTab) {
+      setScope(view);
+      discoveryPage.setTab(choice.dataset.decouverteTab);
+    } else if (view === 'home' || view === 'decouverte') setScope(view);
     else if (libraryLists[view]) openLibraryList(view);
     else openSecondary(view, null, choice);
   }));
   sidebar.addEventListener('click', event => {
-    if (event.target.closest('[data-menu-page], [data-profile-year]')) setSidebarOpen(false);
+    if (event.target.closest('[data-menu-page], [data-sb-key], [data-profile-year]')) setSidebarOpen(false);
   });
   // Bilans : garder la vue (année, mois, liste…) d'une ouverture à l'autre, et y revenir après un livre ouvert depuis là.
   const balancesState = {};
+  let balancesStart = null;
   let balancesReturn = null;
   let balancesRestoring = false;
   function returnFromSecondary() {

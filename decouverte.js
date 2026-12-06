@@ -795,6 +795,16 @@ const Decouverte = (() => {
       get favorites() { return false; },
       get order() { return order; },
       setFilters(value) { filters = value; render(); },
+      get tab() { return active; },
+      setTab(id) {
+        if (!controls.some(control => control.id === id)) return;
+        active = id;
+        render();
+      },
+      // Nombre de livres de chaque onglet, tel qu'affiché sur ses pastilles.
+      counts() {
+        return Object.fromEntries(controls.map(control => [control.id, Number.parseInt(control.total.textContent, 10) || 0]));
+      },
       setOrder(value) { order = value; render(); },
     };
   }

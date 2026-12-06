@@ -2870,3 +2870,138 @@ body { margin: 0; }
 }
 #app-lecture .library-sidebar .profile-year-bar span {display: block; block-size: 100%; inline-size: 0; border-radius: inherit; background: var(--accent)}
 #app-lecture .library-sidebar .profile-year:focus-visible {outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 4px}
+
+/* Barre latérale · onglets (Bibliothèque, Découverte, Bilans) et leurs pages.
+   Onglet : icône dessinée, capitales espacées, flèche ⌄ ; pages : fil de sommaire, médaillon teinté,
+   nombre en italique ; page ouverte : trait, fond qui s'efface, médaillon plein, texte en gras. */
+#app-lecture .eli-bibliotheque .library-sidebar .sidebar-tabs {display: grid; gap: 2px; margin-block-end: 12px}
+#app-lecture .eli-bibliotheque .library-sidebar .sb-tab-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  inline-size: 100%;
+  min-block-size: 48px;
+  margin: 0;
+  padding: 8px 6px;
+  border: 0;
+  background: none;
+  color: var(--text);
+  text-align: start;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+#app-lecture .eli-bibliotheque .library-sidebar .sb-tab[data-open] .sb-tab-head {color: var(--title)}
+#app-lecture .library-sidebar .sb-tab-icon {display: grid; flex: none; color: var(--accent)}
+#app-lecture .library-sidebar .sb-tab-icon .sb-icon {inline-size: 30px; block-size: 30px}
+#app-lecture .eli-bibliotheque .library-sidebar .sb-tab-title {
+  font: 600 16px/1 "Cormorant Garamond", Baskervville, Georgia, serif;
+  letter-spacing: .28em;
+  text-transform: uppercase;
+}
+#app-lecture .library-sidebar .sb-chevron {
+  flex: none;
+  margin-inline-start: auto;
+  color: var(--muted);
+  transition: transform 220ms cubic-bezier(.23, 1, .32, 1);
+}
+#app-lecture .library-sidebar .sb-tab-head[aria-expanded="true"] .sb-chevron {transform: rotate(180deg)}
+#app-lecture .library-sidebar .sb-tab-head:focus-visible,
+#app-lecture .library-sidebar .sb-page:focus-visible {outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 10px}
+#app-lecture .eli-bibliotheque .library-sidebar .sb-pages {
+  display: grid;
+  gap: 1px;
+  margin: 0 0 8px 20px;
+  padding-inline-start: 8px;
+  border-inline-start: 1px solid var(--quiet-line);
+}
+#app-lecture .eli-bibliotheque .library-sidebar .sb-pages[hidden] {display: none}
+#app-lecture .eli-bibliotheque .library-sidebar .sb-page {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  inline-size: 100%;
+  min-block-size: 44px;
+  margin: 0;
+  padding: 5px 8px 5px 4px;
+  border: 0;
+  border-radius: 0 12px 12px 0;
+  background: none;
+  color: var(--text);
+  font: 400 17px/1.2 Baskervville, Georgia, serif;
+  letter-spacing: .06em;
+  text-align: start;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color 150ms ease, color 150ms ease;
+}
+#app-lecture .library-sidebar .sb-medal {
+  display: grid;
+  flex: none;
+  place-items: center;
+  inline-size: 34px;
+  block-size: 34px;
+  border-radius: 50%;
+  background: var(--tint);
+  color: var(--accent);
+  transition: background-color 150ms ease, color 150ms ease;
+}
+#app-lecture .library-sidebar .sb-medal .sb-icon {inline-size: 18px; block-size: 18px}
+#app-lecture .eli-bibliotheque .library-sidebar .sb-page.sb-sub {
+  gap: 8px;
+  inline-size: calc(100% - 46px);
+  min-block-size: 36px;
+  margin-inline-start: 46px;
+  padding-block: 4px;
+  font-size: 15.5px;
+}
+#app-lecture .library-sidebar .sb-sub > .sb-icon {flex: none; inline-size: 14px; block-size: 14px; color: var(--accent)}
+#app-lecture .library-sidebar .sb-sub .sb-label {color: var(--muted)}
+#app-lecture .library-sidebar .sb-count {
+  margin-inline-start: auto;
+  padding-inline-start: 8px;
+  color: var(--muted);
+  font: italic 400 14px/1 Baskervville, Georgia, serif;
+  letter-spacing: 0;
+}
+#app-lecture .library-sidebar .sb-page[aria-current="page"] {
+  background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 22%, transparent), transparent 90%);
+  color: var(--title);
+}
+#app-lecture .library-sidebar .sb-page[aria-current="page"]::before {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: -9px;
+  inline-size: 2px;
+  background: var(--accent);
+}
+#app-lecture .library-sidebar .sb-page[aria-current="page"] .sb-medal {background: var(--accent); color: var(--paper)}
+#app-lecture .library-sidebar .sb-page[aria-current="page"] .sb-label {color: var(--title); font-weight: 600}
+#app-lecture .library-sidebar .sb-sub[aria-current="page"] > .sb-icon {color: var(--title)}
+@media (hover: hover) and (pointer: fine) {
+  #app-lecture .library-sidebar .sb-page:not([aria-current]):hover {background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 10%, transparent), transparent 90%)}
+}
+#app-lecture .eli-bibliotheque[data-format="tablet"] .library-sidebar .sb-tab-title {font-size: 18px}
+#app-lecture .eli-bibliotheque[data-format="tablet"] .library-sidebar .sb-page {font-size: 19px}
+#app-lecture .eli-bibliotheque[data-format="tablet"] .library-sidebar .sb-page.sb-sub {font-size: 17px}
+#app-lecture .eli-bibliotheque[data-format="tablet"] .library-sidebar .sb-count {font-size: 15px}
+@media (prefers-reduced-motion: reduce) {
+  #app-lecture .library-sidebar :is(.sb-chevron, .sb-page, .sb-medal) {transition: none}
+}
+/* Assez de place pour les onglets en capitales et les noms des pages sur une ligne. */
+#app-lecture .sidebar-layer {--sidebar-width: min(86vw, 330px)}
+@media (min-width: 650px) {#app-lecture .sidebar-layer {--sidebar-width: clamp(320px, 42vw, 400px)}}
+#app-lecture .library-sidebar :is(.sb-tab-title, .sb-count) {white-space: nowrap}
+@media (max-width: 360px) {#app-lecture .eli-bibliotheque .library-sidebar .sb-tab-title {letter-spacing: .2em}}
+/* Tablette : icônes et médaillons un peu plus grands, à l'échelle du texte. */
+#app-lecture .eli-bibliotheque[data-format="tablet"] .library-sidebar .sb-tab-icon .sb-icon {inline-size: 34px; block-size: 34px}
+#app-lecture .eli-bibliotheque[data-format="tablet"] .library-sidebar .sb-tab-title {font-size: 19px}
+#app-lecture .eli-bibliotheque[data-format="tablet"] .library-sidebar .sb-medal {inline-size: 40px; block-size: 40px}
+#app-lecture .eli-bibliotheque[data-format="tablet"] .library-sidebar .sb-medal .sb-icon {inline-size: 21px; block-size: 21px}
+#app-lecture .eli-bibliotheque[data-format="tablet"] .library-sidebar .sb-page {min-block-size: 50px}
+#app-lecture .eli-bibliotheque[data-format="tablet"] .library-sidebar .sb-page.sb-sub {inline-size: calc(100% - 52px); min-block-size: 40px; margin-inline-start: 52px}
+#app-lecture .eli-bibliotheque[data-format="tablet"] .library-sidebar .sb-sub > .sb-icon {inline-size: 16px; block-size: 16px}
+#app-lecture .eli-bibliotheque[data-format="tablet"] .library-sidebar .sb-pages {margin-inline-start: 22px}
