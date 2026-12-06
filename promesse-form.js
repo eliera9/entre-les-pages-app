@@ -485,23 +485,35 @@ export function renderPalDetail(root,book,save,statusChange,favorite,sheetLink) 
   const info=node('details','pal-detail-info'), icon=node('summary','','ⓘ');
   icon.setAttribute('aria-label','Informations sur l’édition');
   const pages=book.promesse?.pages || book.pageCount || book.pages;
-  const edition = [book.publicationDate && 'Date de sortie · '+book.publicationDate,pages && pages+' pages'].filter(Boolean);
+  // « Paru le 8 février 2018 · 420 pages » (au lieu de la date brute 2018-02-08).
+  const released = (() => {
+    const raw = String(book.publicationDate || '').trim();
+    const m = raw.match(/^(\d{4})(?:-(\d{2}))?(?:-(\d{2}))?/);
+    if (!m) return raw && 'Paru le ' + raw;
+    const months = ['janvier','février','mars','avril','mai','juin','juillet','août','septembre','octobre','novembre','décembre'];
+    const month = months[Number(m[2]) - 1], day = Number(m[3]);
+    if (month && day > 0) return `Paru le ${day === 1 ? '1er' : day} ${month} ${m[1]}`;
+    return month ? `Paru en ${month} ${m[1]}` : `Paru en ${m[1]}`;
+  })();
+  const edition = [released,pages && pages+' pages'].filter(Boolean);
   if (edition.length) {
-    info.append(icon,node('div','',edition.join(' · ')));
+    info.append(icon,node('div','',edition.join('\n')));
     title.append(info);
   }
   meta.append(title);
   const series=sagaLine(book);
   for(const [cls,text] of [['pal-detail-author',book.author],['pal-detail-series',series],['pal-detail-genre',(book.genres || []).join(' · ')]])if(text)meta.append(node('div',cls,text));
-  const controls=node('div','pal-detail-controls');
+  // En-tête en petit cadre : une ligne par info, libellé en petites capitales à gauche, valeur à droite.
+  const controls=node('div','pal-detail-controls pal-detail-box');
   function select(label,choices,value,change){
-    const field=node('label','',label), input=node('select');
+    const field=node('label','pal-row'), input=node('select');
+    field.append(node('span','pal-row-label',label));
     for(const [key,name] of choices)input.add(new Option(name,key));
     input.value=value;input.onchange=()=>save(change(input.value));field.append(input);controls.append(field);
   }
-  const statusField = node('div','pal-detail-status');
-  const statusCaption = book.status === 'Terminé' ? 'Statut de lecture' : 'Statut';
-  statusField.append(node('span','',statusCaption));
+  const statusField = node('div','pal-detail-status pal-row');
+  const statusCaption = 'Statut';
+  statusField.append(node('span','pal-row-label',statusCaption));
   const disclosure = node('details');
   const selectedStatus = detailStatuses.find(item => item.value === book.status);
   const statusLabel = selectedStatus?.label || book.status;
@@ -540,18 +552,37 @@ export function renderPalDetail(root,book,save,statusChange,favorite,sheetLink) 
   controls.append(statusField);
   const ongoing = book.status === 'En cours';
   if (ongoing) {
+    // « Commencé le 3 décembre » : l'année seulement si ce n'est pas l'année en cours.
     const start = book.readingStart;
-    const date = typeof start==='string' ? start : [start?.day,start?.month,start?.year].filter(Boolean).join('/');
+    const iso = typeof start==='string' && start.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    const parts = iso ? {year:iso[1],month:iso[2],day:iso[3]} : (start && typeof start==='object' ? start : null);
+    const months = ['janvier','février','mars','avril','mai','juin','juillet','août','septembre','octobre','novembre','décembre'];
+    let label = 'Commencé le', date = '';
+    if (parts) {
+      const day = Number(parts.day), month = Number(parts.month), year = Number(parts.year);
+      const monthName = months[month-1] || '';
+      const yearText = year > 0 && year !== new Date().getFullYear() ? String(year) : '';
+      if (day > 0 && monthName) date = [day === 1 ? '1er' : String(day), monthName, yearText].filter(Boolean).join(' ');
+      else if (monthName) { label = 'Commencé en'; date = [monthName, yearText].filter(Boolean).join(' '); }
+      else if (year > 0) { label = 'Commencé en'; date = String(year); }
+    } else if (typeof start === 'string') date = start;
     if(date){
-      const field=node('label','','Début de lecture');
-      field.append(node('span','',date));controls.append(field);
+      const field=node('div','pal-row');
+      field.append(node('span','pal-row-label',label),node('span','pal-row-value',date));controls.append(field);
     }
-  } else if (book.status === 'À lire') select('Priorité',[['Plus tard','À lire plus tard'],['Bientôt','À lire bientôt'],['En premier','À lire en priorité']],book.readingPriority||'Bientôt',v=>({readingPriority:v}));
+  } else if (book.status === 'À lire') select('Priorité',[['Plus tard','Plus tard'],['Bientôt','Bientôt'],['En premier','En priorité']],book.readingPriority||'Bientôt',v=>({readingPriority:v}));
   if (sheetLink && book.status === 'Terminé') controls.append(sheetLink);
   meta.append(controls);root.replaceChildren(hero);
   const tags=node('div','pal-detail-tags');
   for(const [label,values] of [['Sous-genres',book.subgenres],['Tropes',book.tropes]])if(values?.length){
-    const row=node('div');row.append(node('i','',label),node('span','',values.join(' · ')));tags.append(row);
+    // Chaque élément reste entier en fin de ligne, et le « · » reste collé à celui qui le précède.
+    const list=node('span');
+    values.forEach((value,index)=>{
+      const item=node('span','pal-detail-tag',value);
+      if(index<values.length-1){item.append(' ');const dot=node('span','','·');dot.setAttribute('aria-hidden','true');item.append(dot);list.append(item,' ');}
+      else list.append(item);
+    });
+    const row=node('div');row.append(node('i','',label),list);tags.append(row);
   }
   if(tags.childElementCount)root.append(tags);
   function heading(label,art){const h=node('h2');h.innerHTML=art;h.append(document.createTextNode(label));return h;}
@@ -564,7 +595,29 @@ export function renderPalDetail(root,book,save,statusChange,favorite,sheetLink) 
     heading.append(group);
     return heading;
   }
-  if(book.summary?.trim())root.append(illustratedHeading('Résumé','resume'),node('p','pal-detail-summary',book.summary));
+  if(book.summary?.trim()){
+    // Résumé replié sur 6 lignes ; « Lire la suite » n'apparaît que s'il est plus long.
+    const summary=node('p','pal-detail-summary pal-detail-summary-folded',book.summary);
+    summary.id='pal-summary-'+String(book.id||'livre').replace(/[^\w-]/g,'');
+    const more=node('button','pal-summary-more cursor-interaction','Lire la suite');
+    more.type='button'; more.hidden=true;
+    more.setAttribute('aria-controls',summary.id); more.setAttribute('aria-expanded','false');
+    const check=()=>{
+      if(!summary.isConnected||!summary.classList.contains('pal-detail-summary-folded'))return;
+      const long=summary.scrollHeight>summary.clientHeight+2;
+      more.hidden=!long; summary.classList.toggle('is-clamped',long);
+    };
+    more.addEventListener('click',()=>{
+      const open=!summary.classList.toggle('pal-detail-summary-folded');
+      more.textContent=open?'Réduire le résumé':'Lire la suite';
+      more.setAttribute('aria-expanded',String(open));
+      if(open)summary.classList.remove('is-clamped');
+      else{check();if(summary.getBoundingClientRect().top<0)summary.scrollIntoView({block:'start'});}
+    });
+    root.append(illustratedHeading('Résumé','resume'),summary,more);
+    requestAnimationFrame(check);
+    if('ResizeObserver' in window)new ResizeObserver(check).observe(summary);
+  }
   if(ongoing){
     const progress = node('section','ongoing-progress');
     const title = heading('Ma progression',svg('<path d="M16 4l3 9 9 3-9 3-3 9-3-9-9-3 9-3z"/>'));

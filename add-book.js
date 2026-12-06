@@ -92,7 +92,7 @@ function mountAddBook(stage, {initialBook, finishing=false, engine, veille, fold
 
   function mountDatePickers(row) {
     const date=row.dataset.readingDate;
-    const context=date==="start" ? " de début" : " de fin";
+    const context={start:" de début",finish:" de fin",release:" de sortie"}[date] || "";
     const group=row.querySelector(".ep-date-parts");
     for (const [part,label] of Object.entries(datePartLabels)) {
       const fragment=copy(".ep-date-picker-template");
@@ -111,13 +111,14 @@ function mountAddBook(stage, {initialBook, finishing=false, engine, veille, fold
     }
   }
 
-  function mountReadingDate(row,setOptions) {
+  function mountReadingDate(row,setOptions,{futureYears=0,onChange}={}) {
     const buttons=[...row.querySelectorAll("[data-picker]")];
     const feedback=row.querySelector("[data-date-feedback]");
     const months=["janvier","février","mars","avril","mai","juin","juillet","août","septembre","octobre","novembre","décembre"];
     const currentYear=new Date().getFullYear();
-    const years=Array.from({length:currentYear-1899},(_,index)=>{
-      const year=String(currentYear-index);
+    const lastYear=currentYear+futureYears;
+    const years=Array.from({length:lastYear-1899},(_,index)=>{
+      const year=String(lastYear-index);
       return [year,year];
     });
     let date={day:"",month:"",year:""};
@@ -142,6 +143,7 @@ function mountAddBook(stage, {initialBook, finishing=false, engine, veille, fold
           feedback.textContent=invalidDay ? "Le jour a été effacé car il n’existe pas pour ce mois et cette année." : "";
           feedback.hidden=!invalidDay;
           render();
+          onChange?.();
         });
       }
     }
@@ -585,6 +587,53 @@ function mountAddBook(stage, {initialBook, finishing=false, engine, veille, fold
   const folderPicker=mountBookFolders({host:stage, ...folderOptions, initialFolder, signal,
     triggerClass:"ep-icon-button cursor-interaction"});
   const readingFields=mountReadingFields(following,pickers);
+  // L'édition : date de sortie et nombre de pages, modifiables pour tous les livres.
+  // Pour un livre de la pile, les pages restent dans « Ce qu'il me promet ».
+  const edition=(()=>{
+    const pagesField=following.querySelector("[data-edition-pages]");
+    const pagesInput=following.querySelector("[data-edition-pages-input]");
+    const mark=name=>{
+      if (!currentBook) return;
+      if (!editedFields.has(currentBook)) editedFields.set(currentBook,new Set());
+      editedFields.get(currentBook).add(name);
+      unsaved=true;
+    };
+    const release=mountReadingDate(following.querySelector('[data-reading-date="release"]'),pickers.setOptions,{futureYears:3,onChange:()=>mark("publicationDate")});
+    pagesInput.addEventListener("input",()=>mark("pageCount"));
+    const statusInputs=[...following.querySelectorAll('input[name="ep-statut-lecture"]')];
+    const syncStatus=()=>{pagesField.hidden=(statusInputs.find(input=>input.checked)?.value || "to-read")==="to-read";};
+    for (const input of statusInputs) input.addEventListener("change",syncStatus);
+    syncStatus();
+    function show(book) {
+      const edited=editedFields.get(book);
+      if (!edited?.has("publicationDate")) {
+        const date=String(book.publicationDate || "").match(/^(\d{4})(?:-(\d{2}))?(?:-(\d{2}))?/);
+        release.set(date ? {year:date[1],month:date[2] || "",day:date[3] || ""} : null);
+      }
+      if (!edited?.has("pageCount")) {
+        const pages=Number(book.promesse?.pages || book.pageCount);
+        pagesInput.value=Number.isInteger(pages) && pages>0 ? String(pages) : "";
+      }
+      syncStatus();
+    }
+    function apply(book) {
+      const edited=editedFields.get(book);
+      if (edited?.has("publicationDate")) {
+        const parts=release.parts() || {};
+        const pad=value=>String(Number(value)).padStart(2,"0");
+        book.publicationDate=Number(parts.year)>0
+          ? [parts.year,Number(parts.month)>0 ? pad(parts.month) : "",Number(parts.month)>0 && Number(parts.day)>0 ? pad(parts.day) : ""].filter(Boolean).join("-")
+          : "";
+      }
+      if (edited?.has("pageCount") && !pagesField.hidden) {
+        const pages=Number(pagesInput.value);
+        book.pageCount=Number.isInteger(pages) && pages>0 ? pages : null;
+        // La fiche lit d'abord les pages de « Ce qu'il me promet » : les deux restent identiques.
+        if (book.promesse && typeof book.promesse==="object") book.promesse={...book.promesse,pages:book.pageCount};
+      }
+    }
+    return {show,apply};
+  })();
   // « Ce qu'il me promet » : seulement pour un livre de la pile, pré-rempli par l'app
   const promesseSection=following.querySelector("[data-promesse]");
   let promesseForm=null;
@@ -653,7 +702,7 @@ function mountAddBook(stage, {initialBook, finishing=false, engine, veille, fold
   nextBook.before(palHost);
   const palTitle=document.createElement('h2');
   palTitle.className='pal-nav-title';
-  palTitle.textContent='AJOUTER DANS MA PAL';
+  palTitle.textContent='Ajouter dans ma PAL';
   actions.before(palTitle);
   const palIdentity=mountPalIdentity(palHost,{
     tagOptions:bookTagOptions,signal,
@@ -732,7 +781,7 @@ function mountAddBook(stage, {initialBook, finishing=false, engine, veille, fold
     if(!journalHost.hidden && currentBook)journal.open(currentBook);
     // « Remplir ma fin de lecture » : un livre déjà lu reprend le parcours Fin de lecture puis l’histoire du tome.
     const editing=initialBook && !finishing;
-    palTitle.textContent=editing?'MODIFIER MA FICHE':inProgress?'MA LECTURE EN COURS':finished?'FIN DE LECTURE':'AJOUTER DANS MA PAL';
+    palTitle.textContent=editing?'Modifier ma fiche':inProgress?'Ma lecture en cours':finished?'Fin de lecture':'Ajouter dans ma PAL';
     const caption=addButton.querySelector('.collection-submit');
     caption.lastChild.textContent=editing?'Enregistrer les modifications':inProgress?'Ajouter à mes lectures en cours':finished?'Suivant':'Ajouter à ma PAL';
     caption.querySelector('img').hidden=finished && !editing;
@@ -792,6 +841,7 @@ function mountAddBook(stage, {initialBook, finishing=false, engine, veille, fold
   function renderBook(book) {
     retryAnalysis.hidden=true;
     nextBook.replaceChildren(drawRecap(book));
+    edition.show(book);
     if (!palHost.hidden) palIdentity.update(book);
     summary.textContent=book.summary || (editedSummaries.has(book) ? "Résumé indisponible." : "Recherche du résumé…");
     lookupStatus.hidden=completedMetadata.has(book);
@@ -799,6 +849,7 @@ function mountAddBook(stage, {initialBook, finishing=false, engine, veille, fold
     prepareMetadata(book).then(()=>{
       if (signal.aborted || currentBook!==book) return;
       nextBook.replaceChildren(drawRecap(book));
+      edition.show(book);
     if (!palHost.hidden) palIdentity.update(book);
       const issue=analysisIssue.get(book);
       lookupStatus.hidden=!issue;
@@ -1624,6 +1675,9 @@ function mountAddBook(stage, {initialBook, finishing=false, engine, veille, fold
     const book=currentBook;
     const reading=readingFields.values();
     if (!reading) return false;
+    edition.apply(book);
+    // En modification, la fiche fusionne la promesse enregistrée : les pages saisies doivent y passer aussi.
+    if (initialBook && selectedStatus!=="to-read" && editedFields.get(book)?.has("pageCount")) reading.promesse={pages:book.pageCount};
     if (selectedStatus==='finished' && tomeRecap) reading.tomeRecap=tomeRecap;
     if(selectedStatus==='reading'){const values=journal.values();if(!values)return;Object.assign(reading,values);}
     const pile=selectedStatus==="to-read";
@@ -1657,7 +1711,7 @@ function mountAddBook(stage, {initialBook, finishing=false, engine, veille, fold
     draft.series=draft.saga ?? draft.series ?? "";
     draft.promesse ??= {};
     draft.pageCount ??= draft.promesse.pages || draft.pages;
-    palTitle.textContent=finishing?"FIN DE LECTURE":"MODIFIER MA FICHE";
+    palTitle.textContent=finishing?"Fin de lecture":"Modifier ma fiche";
     const caption=addButton.querySelector(".collection-submit");
     caption.lastChild.textContent=finishing?"Suivant":"Enregistrer les modifications";
     completedMetadata.add(draft);

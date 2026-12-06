@@ -121,21 +121,23 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
   const sheetLink = document.createElement('button');
   sheetLink.type = 'button';
   sheetLink.className = 'pal-detail-sheet-link cursor-interaction';
-  sheetLink.innerHTML = '<svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 5h11a2 2 0 0 1 2 2v18H11a3 3 0 0 1-3-3V8a3 3 0 0 1 3-3Zm-3 16h16M13 5v16m3-10h4m-4 4h3"/><path d="M26.5 5v5m-2.5-2.5h5M5 22c-2.6 0-3.5 1.3-3.5 3.2 1.9.2 3.6-.6 4.3-2.4m19.5 3.3c.5-2 2.2-3 4-2.8-.4 2.1-2 3.6-4 3.7" opacity=".72"/></svg><span><span>L’histoire</span> <span>du tome</span></span>';
+  // Ligne du cadre d'en-tête : « Histoire du tome … Ouvrir ›ʼ.
+  sheetLink.innerHTML = '<span class="pal-row-label"><span>Histoire</span> <span>du tome</span></span><span class="pal-row-value">Ouvrir <span aria-hidden="true">›</span></span>';
   sheetLink.title = 'L’histoire du tome';
   // Un livre hors saga parle de « L’histoire du livre ».
   const inSaga = () => Boolean(sagaName(book));
   const storyLabel = () => inSaga() ? 'L’histoire du tome' : 'L’histoire du livre';
   function labelSheetLink() {
-    sheetLink.querySelector('span > span:last-child').textContent = inSaga() ? 'du tome' : 'du livre';
+    sheetLink.querySelector('.pal-row-label > span:last-child').textContent = inSaga() ? 'du tome' : 'du livre';
+    sheetLink.setAttribute('aria-label', storyLabel());
     sheetLink.title = storyLabel();
   }
   // Rappel du tome précédent : bouton sur la fiche, à côté du statut.
   const recapLink = document.createElement('button');
   recapLink.type = 'button';
   recapLink.className = 'pal-detail-sheet-link pal-detail-recap-link cursor-interaction';
-  recapLink.innerHTML = '<span class="rappel-art" aria-hidden="true"></span><span><span>Rappel</span> <span></span></span>';
-  const detailModule = import('./promesse-form.js?v=avis-carte-1');
+  recapLink.innerHTML = '<span class="pal-row-label"><span>Rappel</span> <span></span></span><span class="pal-row-value">Ouvrir <span aria-hidden="true">›</span></span>';
+  const detailModule = import('./promesse-form.js?v=fiche-audit-5');
   function renderStatus() {
     const key = Object.keys(statuses).find(id => statuses[id][0] === book.status);
     const label = statuses[key]?.[1] || book.status || statuses.pile[1];
@@ -163,13 +165,14 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
   }
 
   function renderRelatedBooks(viewing) {
-    sagaReading.hidden = access.hidden;
+    const accessHere = sagaReading.contains(access);
+    sagaReading.hidden = accessHere ? access.hidden : true;
     authorSection.hidden = true;
     if (!viewing) return;
     const {books, key, cover, discover} = relations;
     const {number, volumes} = sagaVolumes();
     adjacentVolumes = [volumes.findLast(volume => volume.number < number), volumes.find(volume => volume.number > number)];
-    sagaReading.hidden = access.hidden && !adjacentVolumes.some(Boolean);
+    sagaReading.hidden = (accessHere ? access.hidden : true) && !adjacentVolumes.some(Boolean);
     sagaReading.toggleAttribute('data-has-saga-links', adjacentVolumes.some(Boolean));
     volumeButtons.forEach((button, index) => {
       const volume = adjacentVolumes[index];
@@ -304,6 +307,7 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
     labelSheetLink();
     if (!finishedBook && favorite.parentElement !== favoriteHome) favoriteHome.append(favorite);
     detail.hidden = !pal;
+    if (!pal && !sagaReading.contains(access)) volumeButtons[0].after(access);
     if (pal) {
       preview.hidden = summary.hidden = true;
       detailModule.then(module => {
@@ -319,10 +323,13 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
             if (mode === 'book' && statusTrigger) focus(statusTrigger);
           }
         },readingStatusChange,finishedBook ? favorite : null,finishedBook ? sheetLink : null);
+        // « Lire le livre » sous l'en-tête ; « Tome 1 » et « Tome 3 » restent en bas de la fiche.
+        detail.querySelector('.pal-detail-hero')?.after(access);
+        sagaReading.hidden = !adjacentVolumes.some(Boolean);
         const previous = previousRecap();
         recapLink.hidden = !previous;
         if (previous) {
-          recapLink.querySelector('span > span:last-child').textContent = previous.of;
+          recapLink.querySelector('.pal-row-label > span:last-child').textContent = previous.of;
           recapLink.setAttribute('aria-label', 'Rappel ' + previous.of);
           detail.querySelector('.pal-detail-controls')?.append(recapLink);
         }

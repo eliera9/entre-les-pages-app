@@ -1003,3 +1003,45 @@
   margin-inline:calc(-1 * clamp(12px,4vw,24px)); padding:14px clamp(12px,4vw,24px) calc(12px + env(safe-area-inset-bottom));
   background:linear-gradient(to bottom, transparent, var(--paper, #f6ecea) 38%);
 }
+
+/* L'édition : date de sortie et nombre de pages, même dessin que « Mes dates de lecture ». */
+#bibliotheque-app #elp-add-book .ep-edition-art { flex: none; inline-size: 34px; block-size: 34px; color: light-dark(#452c35, #d5bedc); }
+#bibliotheque-app #elp-add-book .ep-edition-fields {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); margin-block: 6px 4px;
+}
+#bibliotheque-app #elp-add-book .ep-edition-fields > .ep-reading-field {
+  grid-template-columns: minmax(0, 1fr); align-content: start; justify-items: center; text-align: center;
+  gap: 5px; padding-inline: 4px;
+}
+#bibliotheque-app #elp-add-book .ep-edition-fields:has(> [data-edition-pages][hidden]) { grid-template-columns: minmax(0, 1fr); }
+#bibliotheque-app #elp-add-book .ep-edition-fields > [data-edition-pages] { border-inline-start: 1px solid var(--ep-line); }
+#bibliotheque-app #elp-add-book .ep-edition-fields > [data-edition-pages][hidden] { display: none; }
+#bibliotheque-app #elp-add-book .ep-edition-fields .ep-field-label {
+  color: var(--ep-muted); font: 400 clamp(14px, 2.4cqi, 18px)/1.2 "Baskervville Formulaire", Georgia, serif;
+}
+#bibliotheque-app #elp-add-book .ep-edition-fields .ep-date-parts {
+  width: min(100%, 17rem); grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 0;
+}
+#bibliotheque-app #elp-add-book .ep-edition-fields .ep-date-parts .ep-picker:first-child { grid-column: 1 / -1; }
+#bibliotheque-app #elp-add-book .ep-edition-fields .ep-date-parts .ep-picker-trigger {
+  border: 0; background: transparent; min-block-size: 44px; padding-inline: 4px;
+  font: 400 clamp(13px, 2.4cqi, 19px)/1.15 "Baskervville Formulaire", Georgia, serif;
+}
+#bibliotheque-app #elp-add-book .ep-edition-fields .ep-date-parts .ep-picker:nth-child(2) [data-value] { justify-self: end; }
+#bibliotheque-app #elp-add-book .ep-edition-fields .ep-date-parts .ep-picker:nth-child(3) [data-value] { justify-self: start; }
+#bibliotheque-app #elp-add-book .ep-edition-fields .ep-date-parts .ep-picker:nth-child(-n+2) .ep-picker-chevron { display: none; }
+#bibliotheque-app #elp-add-book .ep-edition-fields .ep-date-parts :is([data-date-part="day"], [data-picker][aria-expanded="true"]):hover { color: var(--ep-menu-accent); }
+#bibliotheque-app #elp-add-book .ep-edition-fields .ep-date-parts [data-date-part="day"] {
+  font: 400 clamp(33px, 7cqi, 49px)/1 "Instrument Serif Formulaire", Georgia, serif;
+}
+#bibliotheque-app #elp-add-book .ep-edition-fields .ep-date-parts .ep-picker-list { inset-inline: auto; }
+#bibliotheque-app #elp-add-book .ep-edition-fields .ep-date-parts .ep-picker:last-child .ep-picker-list { inset-inline-end: 0; }
+#bibliotheque-app #elp-add-book .ep-edition-pages input {
+  inline-size: 5ch; min-block-size: 44px; padding: 0; border: 0; border-block-end: 1px dashed var(--ep-line);
+  background: transparent; color: var(--ep-title); text-align: center; -moz-appearance: textfield;
+  font: 400 clamp(33px, 7cqi, 49px)/1 "Instrument Serif Formulaire", Georgia, serif;
+}
+#bibliotheque-app #elp-add-book .ep-edition-pages input::-webkit-inner-spin-button,
+#bibliotheque-app #elp-add-book .ep-edition-pages input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+#bibliotheque-app #elp-add-book .ep-edition-pages input:focus-visible { outline: none; border-block-end-color: var(--ep-accent); }
+#bibliotheque-app #elp-add-book .ep-edition-unit { color: var(--ep-muted); font: 400 clamp(13px, 2.4cqi, 19px)/1.15 "Baskervville Formulaire", Georgia, serif; }

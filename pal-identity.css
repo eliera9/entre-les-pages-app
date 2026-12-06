@@ -4,7 +4,7 @@
 #bibliotheque-app #elp-add-book[data-pal] .ep-top-group:last-child{justify-self:end}
 #bibliotheque-app #elp-add-book[data-pal] [data-add-home]{display:none}
 #bibliotheque-app #elp-add-book .pal-nav-title,
-#bibliotheque-app .pal-detail-nav-title{margin:0;text-align:center;color:var(--ep-accent,light-dark(#784B5B,#C8B9CC));font:400 clamp(14px,3.7vw,22px)/1.08 PalTypewriter,monospace;white-space:nowrap;letter-spacing:.025em}
+#bibliotheque-app .pal-detail-nav-title{margin:0;text-align:center;color:var(--title);font:600 clamp(14px,4.25vw,22px)/1.2 Baskervville,Georgia,serif;font-variant-caps:small-caps;white-space:nowrap;letter-spacing:.035em}
 #bibliotheque-app #elp-add-book:not([data-pal]) .pal-nav-title{display:none}
 #bibliotheque-app #elp-add-book[data-pal] .ep-top-nav .ep-icon-button{width:44px;height:44px}
 #bibliotheque-app #elp-add-book[data-pal] .ep-top-nav .ep-icon-button::before{content:"";position:absolute;width:34px;height:34px;border-radius:50%;background:var(--tint)}
