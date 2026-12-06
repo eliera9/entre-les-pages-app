@@ -3666,10 +3666,14 @@ async function activateLibrary(root) {
     const current = find('[aria-current="page"]:not(.nav-reading)', navDock);
     navDock.toggleAttribute('data-medallion', Boolean(current));
     if (!current || !navDock.offsetWidth) return;
-    if (instant) navMedallion.style.transition = 'none';
-    const x = current.offsetLeft + current.offsetWidth / 2 - navMedallion.offsetWidth / 2;
+    if (instant) navMedallion.classList.add('no-motion');
+    const x = current.offsetLeft + current.offsetWidth / 2;
+    const half = navDock.clientHeight * 52 / 61;
+    const corner = navDock.clientHeight * .5 * .75;
+    navMedallion.style.setProperty('--wave-l', `${Math.round(Math.min(half, x - corner))}px`);
+    navMedallion.style.setProperty('--wave-r', `${Math.round(Math.min(half, navDock.clientWidth - x - corner))}px`);
     navMedallion.style.transform = `translateX(${Math.round(x)}px)`;
-    if (instant) requestAnimationFrame(() => navMedallion.style.removeProperty('transition'));
+    if (instant) requestAnimationFrame(() => requestAnimationFrame(() => navMedallion.classList.remove('no-motion')));
   }
   new ResizeObserver(() => placeNavMedallion({instant: true})).observe(navDock);
 
@@ -5102,7 +5106,19 @@ async function activateLibrary(root) {
   find('[data-save-filter]').addEventListener('click', saveAppliedFilters);
   saveCatalogueFilter.addEventListener('click', saveAppliedFilters);
   bindBookGesture(find('.reading', libraryContent), importedReading);
+  // Barre du bas : l'onglet réagit dès que le doigt le touche, la page se prépare juste après
+  // (sinon le médaillon attend la fin du rendu et le changement de page paraît lent).
+  navDock.addEventListener('pointerdown', event => {
+    const target = event.target.closest('[data-bottom-page]');
+    if (target && !target.matches('.nav-reading') && event.button === 0) markBottomPage(target.dataset.bottomPage);
+  });
   all('[data-view-choice]:not([data-book-gesture])').forEach(choice => choice.addEventListener('click',() => {
+    if (choice.closest('[data-nav-dock]') && !choice.matches('.nav-reading')) {
+      markBottomPage(choice.dataset.bottomPage);
+      requestAnimationFrame(() => setTimeout(() => openViewChoice(choice), 0));
+    } else openViewChoice(choice);
+  }));
+  function openViewChoice(choice) {
     const view = choice.dataset.viewChoice;
     if (choice.dataset.balancesView) balancesStart = choice.dataset.balancesView;
     if (view === 'reading') resumeCurrentBook(choice);
@@ -5113,7 +5129,7 @@ async function activateLibrary(root) {
     } else if (view === 'home' || view === 'decouverte') setScope(view);
     else if (libraryLists[view]) openLibraryList(view);
     else openSecondary(view, null, choice);
-  }));
+  }
   sidebar.addEventListener('click', event => {
     if (event.target.closest('[data-menu-page], [data-sb-key], [data-profile-year]')) setSidebarOpen(false);
   });
