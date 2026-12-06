@@ -1,3 +1,42 @@
+/* Couvertures : rangées comme fichiers (Blob) dans la réserve « covers », pas en texte dans les fiches.
+   Les fiches gardent seulement « coverKey » ; à l'affichage, coverData devient une adresse blob: courte.
+   Clé = chemin du fichier sur le serveur (immuable) ou « local:… » pour une couverture pas encore envoyée. */
+const ElpCovers = globalThis.ElpCovers ||= (() => {
+  const byKey = new Map();
+  const byUrl = new Map();
+  return {
+    url(key, blob) {
+      const known = byKey.get(key);
+      if (known) return known.url;
+      if (!(blob instanceof Blob)) return undefined;
+      const url = URL.createObjectURL(blob);
+      byKey.set(key, {url, blob});
+      byUrl.set(url, key);
+      return url;
+    },
+    known: key => byKey.get(key)?.url,
+    keyOf: url => byUrl.get(url),
+    blobOf: url => byKey.get(byUrl.get(url))?.blob,
+    isUrl: value => typeof value === 'string' && value.startsWith('blob:'),
+  };
+})();
+function coverBytesFromData(data) {
+  const match = /^data:([^;,]*)(;base64)?,([\s\S]*)$/.exec(data);
+  if (!match) return null;
+  const type = match[1] || 'image/png';
+  const text = match[2] ? atob(match[3]) : decodeURIComponent(match[3]);
+  const bytes = new Uint8Array(text.length);
+  for (let index = 0; index < text.length; index++) bytes[index] = text.charCodeAt(index) & 255;
+  return {type, bytes, blob: new Blob([bytes], {type})};
+}
+// Valeur rangée dans « covers » : le fichier tel quel, ou ses octets quand le navigateur refuse
+// les fichiers dans sa base (Safari en navigation privée).
+function coverFromStore(value) {
+  if (value instanceof Blob) return value;
+  if (value && value.bytes) return new Blob([value.bytes], {type: value.type || 'image/png'});
+  return null;
+}
+
 function createLibraryStorage(databaseName = 'app-lecture', sync = false) {
   const retryDelays = [120, 360];
   const transientErrors = new Set(['AbortError', 'InvalidStateError', 'UnknownError']);
@@ -5,6 +44,7 @@ function createLibraryStorage(databaseName = 'app-lecture', sync = false) {
   let opening;
   let openedOnce = false;
   let writeQueue = Promise.resolve();
+  let coverMode;
 
   function open() {
     if (database) return Promise.resolve(database);
@@ -12,7 +52,7 @@ function createLibraryStorage(databaseName = 'app-lecture', sync = false) {
     opening = new Promise((resolve, reject) => {
       const indexedDb = globalThis.indexedDB;
       if (!indexedDb) throw new DOMException('Le stockage de ce navigateur est indisponible.', 'NotSupportedError');
-      const request = indexedDb.open(databaseName, 1);
+      const request = indexedDb.open(databaseName, 2);
       let settled = false;
       let blocked = false;
       const deadline = setTimeout(() => {
@@ -38,9 +78,8 @@ function createLibraryStorage(databaseName = 'app-lecture', sync = false) {
           return;
         }
         const db = request.result;
-        db.createObjectStore('books', {keyPath: 'id'});
-        db.createObjectStore('documents');
-        db.createObjectStore('preferences');
+        if (!db.objectStoreNames.contains('books')) db.createObjectStore('books', {keyPath: 'id'});
+        for (const name of ['documents', 'preferences', 'covers']) if (!db.objectStoreNames.contains(name)) db.createObjectStore(name);
       };
       request.onsuccess = () => {
         const db = request.result;
@@ -48,15 +87,32 @@ function createLibraryStorage(databaseName = 'app-lecture', sync = false) {
           db.close();
           return;
         }
-        finish();
-        database = db;
-        openedOnce = true;
-        db.onclose = () => { if (database === db) database = undefined; };
-        db.onversionchange = () => {
-          if (database === db) database = undefined;
-          db.close();
+        const ready = () => {
+          finish();
+          database = db;
+          openedOnce = true;
+          db.onclose = () => { if (database === db) database = undefined; };
+          db.onversionchange = () => {
+            if (database === db) database = undefined;
+            db.close();
+          };
+          resolve(db);
         };
-        resolve(db);
+        if (coverMode) { ready(); return; }
+        // Le navigateur accepte-t-il de ranger des fichiers dans sa base ? Sinon, les octets.
+        try {
+          const probe = db.transaction(['covers'], 'readwrite');
+          probe.objectStore('covers').put(new Blob(['x'], {type: 'text/plain'}), '__essai');
+          probe.oncomplete = () => {
+            coverMode = 'blob';
+            try { db.transaction(['covers'], 'readwrite').objectStore('covers').delete('__essai'); } catch {}
+            ready();
+          };
+          probe.onabort = () => { coverMode = 'bytes'; ready(); };
+        } catch {
+          coverMode = 'bytes';
+          ready();
+        }
       };
       request.onerror = () => fail(request.error);
     }).finally(() => { opening = undefined; });
@@ -131,6 +187,99 @@ function createLibraryStorage(databaseName = 'app-lecture', sync = false) {
     };
   }
 
+  // Fiche à enregistrer sans couverture en texte : une nouvelle image (data:) est rangée dans « covers »
+  // sous une clé « local:… » ; une adresse blob: connue garde sa clé ; une adresse https ou '' retire la clé.
+  const convertedCovers = new Map();
+  function storeCover(next, covers, previous) {
+    const stored = {...next};
+    const value = next?.coverData;
+    if (ElpCovers.isUrl(value)) {
+      const key = ElpCovers.keyOf(value);
+      if (key) stored.coverKey = key;
+      delete stored.coverData;
+    } else if (typeof value === 'string' && value.startsWith('data:image/') && convertedCovers.has(value)) {
+      // Image déjà rangée pendant cette session (ancienne couverture en texte encore en mémoire dans l'app).
+      stored.coverKey = convertedCovers.get(value);
+      delete stored.coverData;
+    } else if (typeof value === 'string' && value.startsWith('data:image/')) {
+      const parsed = coverBytesFromData(value);
+      if (parsed) {
+        const blob = parsed.blob;
+        // Même image que la fiche à l'ancien format : rangée sous le chemin du serveur, rien à renvoyer.
+        const legacy = previous?.coverData === value;
+        const key = legacy && previous.coverPath ? previous.coverPath : 'local:' + crypto.randomUUID();
+        if (legacy) convertedCovers.set(value, key);
+        covers.put(coverMode === 'blob' ? blob : {type: parsed.type, bytes: parsed.bytes.buffer}, key);
+        ElpCovers.url(key, blob);
+        stored.coverKey = key;
+        delete stored.coverData;
+      }
+    } else if (next && Object.hasOwn(next, 'coverData')) delete stored.coverKey;
+    return stored;
+  }
+  // Fiche pour l'app : la couverture redevient une adresse d'affichage.
+  function withCover(record) {
+    if (!record?.coverKey) return record;
+    const url = ElpCovers.known(record.coverKey);
+    return url ? {...record, coverData: url} : record;
+  }
+  // Ce qui part au serveur : jamais d'adresse blob: ; la clé suffit, l'image est retrouvée à l'envoi.
+  function journalCover(value, stored, previous, cover) {
+    const sent = {...value};
+    delete sent.coverKey;
+    if (ElpCovers.isUrl(sent.coverData) || (typeof sent.coverData === 'string' && sent.coverData.startsWith('data:image/') && stored.coverKey)) delete sent.coverData;
+    const unchanged = previous && (previous.coverKey === stored.coverKey || (typeof cover === 'string' && previous.coverData === cover));
+    if (stored.coverKey && !unchanged) sent.coverKey = stored.coverKey;
+    return sent;
+  }
+  // Lecture des couvertures rangées pour une liste de fiches, dans la même transaction.
+  function readCovers(tx, records) {
+    const covers = tx.objectStore('covers');
+    for (const record of records) {
+      const key = record?.coverKey;
+      if (!key || ElpCovers.known(key)) continue;
+      const request = covers.get(key);
+      request.onsuccess = () => {
+        const blob = coverFromStore(request.result);
+        if (blob) ElpCovers.url(key, blob);
+        else missing.add(key);
+      };
+    }
+  }
+  // Clés de couverture introuvables sur l'appareil : la synchronisation les retélécharge.
+  const missing = new Set();
+
+  // Conversion unique des fiches à l'ancien format (couverture en texte) : une fiche à la fois,
+  // quand l'app est au repos, sans rien envoyer au serveur.
+  let migrating = false;
+  function scheduleCoverMigration() {
+    if (migrating) return;
+    migrating = true;
+    const step = () => transaction(['books', 'covers'], 'readwrite', tx => {
+      const store = tx.objectStore('books');
+      const cursor = store.openCursor();
+      let done = true;
+      cursor.onsuccess = () => {
+        const current = cursor.result;
+        if (!current) return;
+        const book = current.value;
+        if (typeof book.coverData === 'string' && book.coverData.startsWith('data:image/')) {
+          const stored = storeCover(book, tx.objectStore('covers'), book);
+          current.update(stored);
+          done = false;
+          return;
+        }
+        current.continue();
+      };
+      return () => done;
+    }).then(done => {
+      if (done) { migrating = false; return; }
+      if (globalThis.requestIdleCallback) requestIdleCallback(() => step(), {timeout: 2000});
+      else setTimeout(step, 60);
+    }).catch(() => { migrating = false; });
+    setTimeout(step, 1200);
+  }
+
   function changedBookFields(previous, updated) {
     return Object.fromEntries(Object.entries(updated).filter(([key, value]) => key !== 'id' &&
       JSON.stringify(value) !== JSON.stringify(previous[key])));
@@ -138,16 +287,20 @@ function createLibraryStorage(databaseName = 'app-lecture', sync = false) {
 
   return {
     load() {
-      return transaction(['books', 'preferences'], 'readonly', tx => {
+      return transaction(['books', 'preferences', 'covers'], 'readonly', tx => {
         const books = tx.objectStore('books').getAll();
+        books.onsuccess = () => readCovers(tx, books.result);
         const preferences = tx.objectStore('preferences').get('library');
         const folders = tx.objectStore('preferences').get('folders');
         const revision = tx.objectStore('preferences').get(revisionKey);
-        return () => ({books: books.result, preferences: preferences.result || {}, folders: folders.result || [], revision: revision.result});
+        return () => {
+          if (books.result.some(book => typeof book.coverData === 'string' && book.coverData.startsWith('data:image/'))) scheduleCoverMigration();
+          return {books: books.result.map(withCover), preferences: preferences.result || {}, folders: folders.result || [], revision: revision.result};
+        };
       });
     },
     putBook(book, file, folderId, migrating = false) {
-      const stores = withJournal(file ? ['books', 'documents'] : ['books']);
+      const stores = withJournal(file ? ['books', 'documents', 'covers'] : ['books', 'covers']);
       const requestId = sync ? crypto.randomUUID() : null;
       return transaction(stores, 'readwrite', tx => {
         const books = tx.objectStore('books');
@@ -158,22 +311,49 @@ function createLibraryStorage(databaseName = 'app-lecture', sync = false) {
           if (folderId) ids.add(folderId);
           updated = ids.size ? {...book, folderIds: [...ids]} : book;
           if (file && sync) updated = {...updated, hasDocument: true, documentRevision: requestId};
+          const cover = updated.coverData;
+          updated = storeCover(updated, tx.objectStore('covers'), lookup.result);
           books.put(updated);
           if (sync) {
             const type = migrating ? 'migration' : lookup.result ? 'patch' : 'book';
-            const value = type === 'patch' ? changedBookFields(lookup.result, updated) : updated;
+            const value = journalCover(type === 'patch' ? changedBookFields(lookup.result, updated) : updated, updated, type === 'patch' ? lookup.result : null, cover);
             if (file || Object.keys(value).length) {
               record(tx, {requestId, type, id: book.id, value, hasFile: Boolean(file), legacyFile: migrating && Boolean(file)}, migrating ? undefined : file);
             }
           } else if (file) tx.objectStore('documents').put(file, book.id);
         };
-        return () => updated;
+        return () => withCover(updated);
       });
     },
     getBook(id) {
-      return transaction(['books'], 'readonly', tx => {
+      return transaction(['books', 'covers'], 'readonly', tx => {
         const book = tx.objectStore('books').get(id);
-        return () => book.result;
+        book.onsuccess = () => readCovers(tx, [book.result]);
+        return () => withCover(book.result);
+      });
+    },
+    getCover(key) {
+      return transaction(['covers'], 'readonly', tx => {
+        const request = tx.objectStore('covers').get(key);
+        return () => coverFromStore(request.result);
+      });
+    },
+    missingCoverKeys() {
+      return [...missing];
+    },
+    // Couvertures du serveur pas encore rangées sur l'appareil.
+    missingCovers(keys) {
+      return transaction(['covers'], 'readonly', tx => {
+        const request = tx.objectStore('covers').getAllKeys();
+        return () => { const have = new Set(request.result); return keys.filter(key => !have.has(key)); };
+      });
+    },
+    async putCover(key, blob) {
+      await open();
+      const value = coverMode === 'blob' ? blob : {type: blob.type, bytes: await blob.arrayBuffer()};
+      return transaction(['covers'], 'readwrite', tx => {
+        tx.objectStore('covers').put(value, key);
+        return () => { missing.delete(key); return ElpCovers.url(key, blob); };
       });
     },
     getDocument(id) {
@@ -184,7 +364,7 @@ function createLibraryStorage(databaseName = 'app-lecture', sync = false) {
     },
     patchBook(id, changes) {
       const requestId = sync ? crypto.randomUUID() : null;
-      return transaction(withJournal(['books']), 'readwrite', tx => {
+      return transaction(withJournal(['books', 'covers']), 'readwrite', tx => {
         const store = tx.objectStore('books');
         const lookup = store.get(id);
         let updated;
@@ -198,10 +378,12 @@ function createLibraryStorage(databaseName = 'app-lecture', sync = false) {
           for (const key of ['readerAnnotations', 'readerReperes']) {
             if (changes[key]) updated[key] = {...lookup.result[key], ...changes[key]};
           }
+          const cover = updated.coverData;
+          updated = storeCover(updated, tx.objectStore('covers'), lookup.result);
           store.put(updated);
-          if (sync) record(tx, {requestId, type: 'patch', id, value: {...changes, updatedAt: updated.updatedAt}});
+          if (sync) record(tx, {requestId, type: 'patch', id, value: journalCover({...changes, updatedAt: updated.updatedAt}, updated, lookup.result, cover)});
         };
-        return () => updated;
+        return () => withCover(updated);
       });
     },
     removeBook(id) {
@@ -247,7 +429,7 @@ function createLibraryStorage(databaseName = 'app-lecture', sync = false) {
           }
           preferences.put(remainingFolders, 'folders');
           if (sync) record(tx, {requestId, type: 'remove-selection', id: requestId, value: selection});
-          library = {books: remainingBooks, folders: remainingFolders};
+          library = {books: remainingBooks.map(withCover), folders: remainingFolders};
         };
         return () => library;
       });
@@ -318,7 +500,7 @@ function createLibraryStorage(databaseName = 'app-lecture', sync = false) {
           const updated = {...book.result, folderIds: [...ids]};
           books.put(updated);
           if (sync) record(tx, {requestId, type: 'book-move', id, value: {from, to}});
-          result = {book: updated};
+          result = {book: withCover(updated)};
         }
         book.onsuccess = folders.onsuccess = move;
         return () => result;
@@ -382,7 +564,7 @@ function createLibraryStorage(databaseName = 'app-lecture', sync = false) {
       });
     },
     applyRemote({books, folders, revision}) {
-      return transaction(['books', 'preferences', 'documents'], 'readwrite', tx => {
+      return transaction(['books', 'preferences', 'documents', 'covers'], 'readwrite', tx => {
         const preferences = tx.objectStore('preferences');
         const pending = preferences.get(preferencesKey);
         const currentRevision = preferences.get(revisionKey);
@@ -392,7 +574,21 @@ function createLibraryStorage(databaseName = 'app-lecture', sync = false) {
           if (pending.result?.length || (currentRevision.result ?? 0) > revision) return;
           const store = tx.objectStore('books');
           store.clear();
-          for (const book of books) store.put(book);
+          const kept = new Set();
+          for (const book of books) {
+            const stored = {...book};
+            delete stored.coverKey;
+            if (stored.coverPath) {
+              stored.coverKey = stored.coverPath;
+              if (typeof stored.coverData === 'string' && (stored.coverData.startsWith('data:image/') || ElpCovers.isUrl(stored.coverData))) delete stored.coverData;
+              kept.add(stored.coverKey);
+            }
+            store.put(stored);
+          }
+          // Couvertures qui ne servent plus à aucune fiche : retirées de l'appareil.
+          const covers = tx.objectStore('covers');
+          const keys = covers.getAllKeys();
+          keys.onsuccess = () => { for (const key of keys.result) if (!kept.has(key)) covers.delete(key); };
           preferences.put(folders, 'folders');
           preferences.put(revision, revisionKey);
           cached.onsuccess = () => {

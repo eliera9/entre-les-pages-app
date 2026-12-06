@@ -4,7 +4,9 @@ const EbookReleases = (() => {
   const paris = new Intl.DateTimeFormat('en-CA', {timeZone:'Europe/Paris',year:'numeric',month:'2-digit',day:'2-digit'});
   const today = () => paris.format(new Date());
   const stamp = iso => Date.parse(iso + 'T00:00:00Z');
-  const normalize = name => String(name || '').trim().toLocaleLowerCase('fr');
+  // Mémoïsé : appelé des milliers de fois par affichage de l'Accueil et de Découverte.
+  const memoText = fn => { const seen = new Map(); return value => { const text = String(value ?? ''); let out = seen.get(text); if (out === undefined) { if (seen.size > 6000) seen.clear(); out = fn(text); seen.set(text, out); } return out; }; };
+  const normalize = memoText(name => name.trim().toLocaleLowerCase('fr'));
   function shifted(date, months) {
     const year = Number(date.slice(0,4)), month = Number(date.slice(5,7)) - 1 + months, day = Number(date.slice(8,10));
     const last = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
@@ -48,6 +50,11 @@ const EbookReleases = (() => {
     };
   }
   function mount({root,storage,books,api,changed}) {
+    // Le calcul des découvertes est réutilisé pendant un même affichage (l'Accueil le demandait une
+    // trentaine de fois) ; toute modification de la veille l'efface.
+    let discoveryMemo=null;
+    const notifyChanged=changed;
+    changed=(...args)=>{discoveryMemo=null;return notifyChanged(...args);};
     let names=[], items=[], hiddenBooks=[], loadedAt=0, pending, settings, currentDay=today(), lastOffer='';
     const archive=new Map(), dismissals=new Map();
     const savedInArchive=new Set();
@@ -164,7 +171,7 @@ const EbookReleases = (() => {
     const discoveryKey = item => api.key + '-decouverte-retiree-' + releaseKey(item);
     // Un livre déjà présent dans la bibliothèque n'est jamais proposé, même si la librairie l'écrit autrement :
     // « Les Couronnes de Nyaxia, T1 : Le Serpent… » ou « Onyx Storm - Version française ».
-    const plainKey = value => String(value || '').normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase('fr').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+    const plainKey = memoText(value => value.normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase('fr').replace(/[^\p{L}\p{N}]+/gu, ' ').trim());
     const coreTitle = (title, saga) => {
       let text = plainKey(title).replace(/\b(?:version|edition|traduction) francaise\b|\bvf\b/g, ' ');
       const series = plainKey(saga);
@@ -207,6 +214,15 @@ const EbookReleases = (() => {
         image:BookMetadata.coverUrl(found.image)||'',isbn:found.isbn||'',saga:found.saga||found.series||'',position:found.position??null};
     }
     function discoveries() {
+      const library=books(), now=today();
+      if(discoveryMemo&&discoveryMemo.library===library&&discoveryMemo.size===library.length&&discoveryMemo.now===now&&discoveryMemo.items===items)
+        return discoveryMemo.result.slice();
+      const result=computeDiscoveries();
+      discoveryMemo={library,size:library.length,now,items,result};
+      queueMicrotask(()=>{discoveryMemo=null;});
+      return result.slice();
+    }
+    function computeDiscoveries() {
       const now = today();
       const result = new Map();
       const library = books();

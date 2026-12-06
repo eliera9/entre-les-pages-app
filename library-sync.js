@@ -51,9 +51,10 @@ function createReadingStorage(excludedBooks) {
     account = remote.account;
     remember(account);
     try {
+      await ensureCovers(nextDevice, remote);
       await nextDevice.applyRemote(remote);
     } catch {
-      remoteOnly = remote;
+      remoteOnly = await withCoverUrls(remote);
       device = undefined;
       return;
     }
@@ -81,6 +82,7 @@ function createReadingStorage(excludedBooks) {
           device = cachedDevice;
           lastSnapshot = cachedLibrary.revision;
           if (navigator.onLine) schedule();
+          setTimeout(healCovers, 1500);
           return cachedLibrary;
         }
       } catch { /* The remote snapshot remains available when device storage fails. */ }
@@ -130,9 +132,52 @@ function createReadingStorage(excludedBooks) {
       if (!(await device.pending()).some(item => item.requestId === operation.requestId)) return;
       throw new Error('Un fichier à synchroniser est indisponible sur cet appareil.');
     }
-    const saved = await submit(operation, file);
+    const saved = await submit(await withCoverFile(operation), file);
     await device.acknowledge(operation.requestId, saved.revision);
     return saved.outcome;
+  }
+
+  // Une nouvelle couverture est rangée sur l'appareil sous une clé « local:… » : on retrouve l'image pour l'envoyer.
+  async function withCoverFile(operation) {
+    const key = operation.value?.coverKey;
+    if (typeof key !== 'string' || !key.startsWith('local:')) return operation;
+    const value = {...operation.value};
+    const blob = await device.getCover(key);
+    if (blob) value.coverBlob = blob;
+    else delete value.coverKey;
+    return {...operation, value};
+  }
+
+  // Couvertures des livres du serveur qui manquent sur l'appareil : téléchargées une seule fois, puis rangées.
+  async function ensureCovers(target, remote) {
+    const paths = [...new Set(remote.books.map(book => book.coverPath).filter(Boolean))];
+    const missing = await target.missingCovers(paths);
+    for (let index = 0; index < missing.length; index += 4) {
+      await Promise.all(missing.slice(index, index + 4).map(async path => target.putCover(path, await backend.coverBlob(path))));
+    }
+  }
+
+  // Filet de sécurité : une fiche dont la couverture manque sur l'appareil la retrouve sur le serveur.
+  let healing;
+  function healCovers() {
+    if (!device || !navigator.onLine || healing) return;
+    const keys = device.missingCoverKeys().filter(key => !key.startsWith('local:'));
+    if (!keys.length) return;
+    healing = (async () => {
+      for (const key of keys) {
+        try { await device.putCover(key, await backend.coverBlob(key)); } catch { /* Nouvel essai à la prochaine synchronisation. */ }
+      }
+      notify('synced', await device.load());
+    })().finally(() => { healing = undefined; });
+  }
+
+  // Sans stockage sur l'appareil : les couvertures sont affichées depuis la mémoire.
+  async function withCoverUrls(remote) {
+    await Promise.all(remote.books.map(async book => {
+      if (!book.coverPath) return;
+      try { book.coverData = ElpCovers.known(book.coverPath) || ElpCovers.url(book.coverPath, await backend.coverBlob(book.coverPath)); } catch {}
+    }));
+    return remote;
   }
 
   function synchronize() {
@@ -142,10 +187,20 @@ function createReadingStorage(excludedBooks) {
       return Promise.resolve();
     }
     syncing ??= (async () => {
+      // Rien à envoyer : on demande d'abord le numéro de version (quelques octets) ;
+      // la bibliothèque complète (environ 2 Mo) n'est téléchargée que s'il a changé.
+      if (device && account && !remoteOnly && !(await device.pending()).length) {
+        const current = await backend.revision().catch(() => null);
+        if (Number.isSafeInteger(current) && current === lastSnapshot) {
+          notify('synced');
+          healCovers();
+          return;
+        }
+      }
       let remote = await snapshot();
       await connect(remote);
       if (remoteOnly) {
-        remoteOnly = remote;
+        remoteOnly = await withCoverUrls(remote);
         notify('online-only', {...remote, preferences: {}});
         return;
       }
@@ -153,6 +208,7 @@ function createReadingStorage(excludedBooks) {
       const pending = await device.pending();
       if (!pending.length && lastSnapshot === remote.revision) {
         notify('synced');
+        healCovers();
         return;
       }
       let arrangementConflict = false;
@@ -164,6 +220,7 @@ function createReadingStorage(excludedBooks) {
       }
       if (pending.length) { remote = await snapshot(); void backend.tidy().catch(() => {}); }
       if (remote.account !== account) throw Object.assign(new Error('La session a changé.'), {status: 401});
+      await ensureCovers(device, remote);
       const applied = await device.applyRemote(remote);
       if (!applied) { schedule(); return; }
       const changed = lastSnapshot !== remote.revision;
@@ -185,7 +242,7 @@ function createReadingStorage(excludedBooks) {
       const rename = method === 'renameFolder';
       const result = await call(rename ? 'folder-rename' : 'book-move', item,
         rename ? {name: data, nameKey: folderId} : {from: data, to: folderId});
-      remoteOnly = await snapshot();
+      remoteOnly = await withCoverUrls(await snapshot());
       const updated = rename ? {folders: remoteOnly.folders} : {book: remoteOnly.books.find(book => book.id === item)};
       return {...updated, outcome: result.outcome};
     }
@@ -194,17 +251,17 @@ function createReadingStorage(excludedBooks) {
         return {created: false, folders: remoteOnly.folders};
       }
       await call('folder', item.id, {...item, artIndex: remoteOnly.folders.length});
-      remoteOnly = await snapshot();
+      remoteOnly = await withCoverUrls(await snapshot());
       return {created: remoteOnly.folders.some(folder => folder.id === item.id), folders: remoteOnly.folders};
     }
     if (method === 'removeSelection') {
       await submit({type: 'remove-selection', id: data, value: item, requestId: data});
-      remoteOnly = await snapshot();
+      remoteOnly = await withCoverUrls(await snapshot());
       return remoteOnly;
     }
     if (method === 'removeBook') {
       await call('delete', item);
-      remoteOnly = await snapshot();
+      remoteOnly = await withCoverUrls(await snapshot());
       return;
     }
     const id = method === 'putBook' ? item.id : item;
@@ -217,7 +274,7 @@ function createReadingStorage(excludedBooks) {
       if (!existing) throw new Error('Ce livre est indisponible.');
       await call('patch', id, {...data, updatedAt: Date.now()});
     }
-    remoteOnly = await snapshot();
+    remoteOnly = await withCoverUrls(await snapshot());
     const saved = remoteOnly.books.find(book => book.id === id);
     if (!saved) throw new Error('Ce livre est indisponible.');
     return saved;

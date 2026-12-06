@@ -57,13 +57,19 @@ function createSupabaseLibrary() {
       try { item.src = await cover(item.src.slice(STORED.length)); } catch {}
     }));
   }
+  // Les couvertures ne sont plus téléchargées à chaque synchronisation : seulement celles qui manquent
+  // sur l'appareil, une seule fois (coverBlob), puis rangées comme fichiers (storage.js).
   async function snapshot() {
     const result = await rpc('elp_snapshot');
     await Promise.all(result.books.map(async book => {
-      if (book.coverPath) book.coverData = await cover(book.coverPath);
       if (book.tomeRecap) await loadRecapImages(book.tomeRecap);
     }));
     return result;
+  }
+  const coverFiles = new Map();
+  function coverBlob(path) {
+    if (!coverFiles.has(path)) coverFiles.set(path, download(path).catch(error => { coverFiles.delete(path); throw error; }));
+    return coverFiles.get(path);
   }
   async function submit(operation, file) {
     if (file) {
@@ -74,12 +80,24 @@ function createSupabaseLibrary() {
     }
     const value = {...operation.value};
     if (value.tomeRecap && typeof value.tomeRecap === 'object') value.tomeRecap = await storeRecapImages(value.tomeRecap);
+    // Couverture désignée par l'appareil : fichier déjà sur le serveur (chemin) ou image locale à envoyer.
+    const stored = value.coverKey ?? globalThis.ElpCovers?.keyOf(value.coverData);
+    delete value.coverKey;
+    if (typeof value.coverData === 'string' && value.coverData.startsWith('blob:')) delete value.coverData;
+    const localBlob = value.coverBlob instanceof Blob ? value.coverBlob : null;
+    delete value.coverBlob;
+    if (stored && stored.startsWith(owner + '/') && !localBlob) value.coverPath = stored;
     const encoded = typeof value.coverData === 'string' && /^data:(image\/(?:png|jpeg|webp|avif|gif));base64,([\s\S]+)$/.exec(value.coverData);
-    if (encoded) {
-      const bytes = Uint8Array.from(atob(encoded[2]), char => char.charCodeAt(0));
+    if (localBlob) {
       value.coverPath = owner + '/cover-' + operation.requestId;
-      await upload(value.coverPath, new Blob([bytes], {type:encoded[1]}));
-      covers.set(value.coverPath, Promise.resolve(value.coverData));
+      await upload(value.coverPath, localBlob);
+      coverFiles.set(value.coverPath, Promise.resolve(localBlob));
+    } else if (encoded) {
+      const bytes = Uint8Array.from(atob(encoded[2]), char => char.charCodeAt(0));
+      const blob = new Blob([bytes], {type:encoded[1]});
+      value.coverPath = owner + '/cover-' + operation.requestId;
+      await upload(value.coverPath, blob);
+      coverFiles.set(value.coverPath, Promise.resolve(blob));
       delete value.coverData;
     } else if (typeof value.coverData === 'string' && value.coverData.startsWith('https://')) {
       const {data,error,response} = await db.functions.invoke('catalogue',{body:{action:'cover',params:{url:value.coverData}}});
@@ -104,7 +122,11 @@ function createSupabaseLibrary() {
     const path = await rpc('elp_document', {book_id:id});
     return path ? {file:await download(path), version:path.split('/').at(-1)} : undefined;
   }
-  return {snapshot,submit,documentFile,tidy};
+  // Numéro de version de la bibliothèque : quelques octets, pour éviter de tout retélécharger.
+  async function revision() {
+    return rpc('elp_revision');
+  }
+  return {snapshot,submit,documentFile,tidy,coverBlob,revision};
 }
 
 // Photo du profil (barre latérale) : rangée dans le stockage sous un nom tiré de l'image ;

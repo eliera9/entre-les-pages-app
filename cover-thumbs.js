@@ -1,5 +1,5 @@
 /* Prépare, hors de l'écran principal, les couvertures à la taille d'affichage des grilles et listes.
-   Reçoit {id, data} (couverture en data:), renvoie {id, blob} ou {id, error}. */
+   Reçoit {id, data} (couverture en data: ou fichier Blob), renvoie {id, blob} ou {id, error}. */
 const MAX_WIDTH = 440;
 const MAX_HEIGHT = 660;
 
@@ -15,7 +15,7 @@ function dataToBlob(data) {
 }
 
 async function shrink(data) {
-  const source = dataToBlob(data);
+  const source = data instanceof Blob ? data : dataToBlob(data);
   const bitmap = await createImageBitmap(source);
   const scale = Math.min(1, MAX_WIDTH / bitmap.width, MAX_HEIGHT / bitmap.height);
   if (scale >= 1 && source.size < 160000) {

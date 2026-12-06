@@ -18,14 +18,14 @@ html:has(#app-lecture[data-starting]):not(:has(#elp-connexion:not([hidden]))) bo
 <link rel="manifest" href="./app.webmanifest?v=accueil-direct" crossorigin="use-credentials">
 <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png?v=entre-les-pages" sizes="180x180">
 <link rel="icon" href="./icons/app-192.png?v=entre-les-pages" sizes="192x192" type="image/png">
-<link rel="stylesheet" href="./app.css?v=barre-du-bas-6">
+<link rel="stylesheet" href="./app.css?v=accueil-audit-2">
 <script defer src="./vendor/lucide.min.js"></script>
 <link rel="stylesheet" href="./compte.css?v=accueil-direct">
 <script defer src="./vendor/supabase-2.119.1.js"></script>
 <script defer src="./compte.js?v=accueil-pret"></script>
-<script defer src="./bibliotheque-supabase.js?v=photo-crop-1"></script>
-<script defer src="./storage.js?v=bibliotheque-organiser-1"></script>
-<script defer src="./library-sync.js?v=bibliotheque-organiser-1"></script>
+<script defer src="./bibliotheque-supabase.js?v=sync-legere-1"></script>
+<script defer src="./storage.js?v=couvertures-fichiers-1"></script>
+<script defer src="./library-sync.js?v=sync-legere-1"></script>
 <link rel="stylesheet" href="./catalogue.css?v=bibliotheque-audit-1">
 <link rel="stylesheet" href="./add-book.css?v=fiche-a-lire-1">
 <link rel="stylesheet" href="./questionnaire.css?v=quiz-carnet-1">
@@ -51,12 +51,12 @@ html:has(#app-lecture[data-starting]):not(:has(#elp-connexion:not([hidden]))) bo
 <script defer src="./reader.js?v=liseuse-ensemble-1"></script>
 <script defer src="./reader-edition.js?v=liseuse-ensemble-1"></script><script defer src="./reader-pagination.js?v=liseuse-marges-b-1"></script><script defer src="./book-detail.js?v=avis-carte-1"></script>
 <script defer src="./reading-status.js?v=place-saga-1"></script>
-<script defer src="./veille-parutions.js?v=sorties-3-mois-1"></script>
+<script defer src="./veille-parutions.js?v=accueil-rapide-1"></script>
 <link rel="stylesheet" href="./decouverte.css?v=bibliotheque-audit-1">
 <script defer src="./decouverte.js?v=decouverte-new-1"></script>
 <link rel="stylesheet" href="./reading-balances.css?v=bilans-livres-1">
 <script defer src="./reading-balances.js?v=fil-lectures-1"></script>
-<script defer src="./app.js?v=barre-du-bas-6"></script>
+<script defer src="./app.js?v=accueil-audit-2"></script>
 <link rel="stylesheet" href="./mobile-surface.css?v=1">
 <script defer src="./mobile-surface.js?v=1"></script>
 </head>
@@ -507,7 +507,7 @@ html:has(#app-lecture[data-starting]):not(:has(#elp-connexion:not([hidden]))) bo
       </dialog>
       <div class="acc-pill" data-acc-pill hidden>
         <span class="acc-pill-full">
-          <button type="button" class="acc-pill-cover" data-acc-pill-cover></button>
+          <span class="acc-pill-cover" data-acc-pill-cover aria-hidden="true"></span>
           <span class="acc-pill-text"><b data-acc-pill-title></b><small data-acc-pill-sub></small></span>
           <span class="acc-pill-play" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13l10.5-6.5z"/></svg></span>
           <span class="acc-pill-bar" aria-hidden="true"><i data-acc-pill-bar></i></span>

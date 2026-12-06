@@ -3035,7 +3035,7 @@ async function activateLibrary(root) {
     };
     try {
       if (typeof OffscreenCanvas === 'function' && typeof Worker === 'function') {
-        state.worker = new Worker('./cover-thumbs.js?v=1');
+        state.worker = new Worker('./cover-thumbs.js?v=2');
         state.worker.addEventListener('message', event => finishCoverJob(event.data));
         state.worker.addEventListener('error', () => { state.worker = null; });
       }
@@ -3077,12 +3077,15 @@ async function activateLibrary(root) {
     }
   }
   function setCover(img, data) {
-    if (typeof data !== 'string' || !data.startsWith('data:image/') || data.length < 20000) {
+    // Couverture rangée sur l'appareil (adresse blob:) : clé stable, le fichier part tel quel au préparateur.
+    const stored = typeof data === 'string' && data.startsWith('blob:') ? globalThis.ElpCovers?.keyOf(data) : null;
+    if (!stored && (typeof data !== 'string' || !data.startsWith('data:image/') || data.length < 20000)) {
       if (data) img.src = data;
       return;
     }
     const state = coverStore();
-    const key = coverKey(data);
+    const key = stored ? 'f-' + coverKey(stored) : coverKey(data);
+    if (stored) data = globalThis.ElpCovers.blobOf(data);
     state.owners.set(img, key);
     const url = state.ready.get(key);
     if (url) {
@@ -3125,8 +3128,9 @@ async function activateLibrary(root) {
   async function shrinkCoverHere(data) {
     const image = new Image();
     image.decoding = 'async';
-    image.src = data;
-    await image.decode();
+    const source = data instanceof Blob ? URL.createObjectURL(data) : data;
+    image.src = source;
+    try { await image.decode(); } finally { if (source !== data) setTimeout(() => URL.revokeObjectURL(source), 0); }
     const scale = Math.min(1, 440 / image.naturalWidth, 660 / image.naturalHeight);
     const canvas = document.createElement('canvas');
     canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
@@ -3150,7 +3154,7 @@ async function activateLibrary(root) {
       if (blob && !error) {
         state.ready.set(key, URL.createObjectURL(blob));
         state.cache?.put(new URL(`couvertures-miniatures/${key}`, location.href), new Response(blob, {headers: {'Content-Type': blob.type}})).catch(() => {});
-      } else if (data) state.ready.set(key, data);
+      } else if (data) state.ready.set(key, data instanceof Blob ? URL.createObjectURL(data) : data);
       showCover(key);
     }
     setTimeout(pumpCoverQueue, 30);
@@ -3159,7 +3163,9 @@ async function activateLibrary(root) {
   function warmCoverThumbs() {
     for (const book of books) {
       const data = book.coverData;
-      if (typeof data === 'string' && data.startsWith('data:image/') && data.length >= 20000) queueCover(coverKey(data), data);
+      const stored = typeof data === 'string' && data.startsWith('blob:') ? globalThis.ElpCovers?.keyOf(data) : null;
+      if (stored) queueCover('f-' + coverKey(stored), globalThis.ElpCovers.blobOf(data));
+      else if (typeof data === 'string' && data.startsWith('data:image/') && data.length >= 20000) queueCover(coverKey(data), data);
     }
   }
 
@@ -4251,9 +4257,15 @@ async function activateLibrary(root) {
     if (days === 0) return 'aujourd’hui';
     if (days === 1) return 'hier';
     if (days < 7) return `il y a ${days} jours`;
-    if (days < 30) return `il y a ${Math.round(days / 7)} sem.`;
+    if (days < 30) {
+      const weeks = Math.round(days / 7);
+      return `il y a ${weeks} semaine${weeks > 1 ? 's' : ''}`;
+    }
     const months = Math.round(days / 30);
-    return months < 12 ? `il y a ${months} mois` : `il y a ${Math.floor(days / 365)} an${days >= 730 ? 's' : ''}`;
+    if (months < 12) return `il y a ${months} mois`;
+    // Entre 345 et 364 jours, l'arrondi donnait « il y a 0 an ».
+    const years = Math.max(1, Math.floor(days / 365));
+    return `il y a ${years} an${years > 1 ? 's' : ''}`;
   }
   function accSagaDecision(read) {
     let newest=-Infinity, answer='';
@@ -4565,7 +4577,13 @@ async function activateLibrary(root) {
     }
     return [...groups.values()];
   }
-  function remoteCard({label, sub, volumeLabel, image, extra, onAdd, onOpen, releaseDays}) {
+  // « 13 janv. », « 1er sept. » : la date courte des prochaines sorties, pour le bandeau sur téléphone.
+  const releaseDayFormat = new Intl.DateTimeFormat('fr-FR', {day: 'numeric', month: 'short', timeZone: 'UTC'});
+  function releaseDayLabel(date) {
+    const day = new Date(`${date}T00:00:00Z`);
+    return isNaN(day) ? '' : releaseDayFormat.format(day).replace(/^1 /, '1er ');
+  }
+  function remoteCard({label, sub, volumeLabel, image, extra, onAdd, onOpen, releaseDays, releaseDate}) {
     const card = el('div', 'acc-card acc-remote');
     card.setAttribute('role', 'listitem');
     const cover = el('span', 'acc-cover');
@@ -4577,10 +4595,18 @@ async function activateLibrary(root) {
     } else cover.append(el('span', 'elp-cover elp-cover-placeholder acc-remote-title', label));
     if (volumeLabel) cover.append(el('span', 'acc-band', volumeLabel));
     if (releaseDays !== undefined) {
-      cover.classList.add('is-soon');
       if (releaseDays >= 0) {
+        cover.classList.add('is-soon');
         const text = releaseDays === 0 ? 'Sort aujourd’hui' : releaseDays === 1 ? 'Sort demain' : `Sort dans ${releaseDays} jours`;
-        cover.append(el('span', 'acc-band', text));
+        const band = el('span', 'acc-band');
+        const day = releaseDays > 1 && releaseDate ? releaseDayLabel(releaseDate) : '';
+        // Tablette : le compte à rebours ; téléphone : la date, qui tient sur une ligne.
+        if (day) band.append(el('span', 'acc-band-long', text), el('span', 'acc-band-short', `Sort le ${day}`));
+        else band.textContent = text;
+        cover.append(band);
+      } else {
+        // Déjà paru (il reste une semaine dans la rangée) : vraies couleurs et bandeau « Disponible ».
+        cover.append(el('span', 'acc-band', 'Disponible'));
       }
     }
     if (onOpen) {
@@ -4634,7 +4660,7 @@ async function activateLibrary(root) {
     const found = new Map(releaseWatch.discoveries().map(book => [book.id, book]));
     const releaseKey = item => [item.title, item.author].map(value => String(value || '').trim().toLocaleLowerCase('fr')).join('|');
     return releaseWatch.feed().map(item => {
-      const card = remoteCard({label:item.title, sub:item.author, image:item.image, releaseDays:item.days});
+      const card = remoteCard({label:item.title, sub:item.author, image:item.image, releaseDays:item.days, releaseDate:item.date});
       const book = found.get(releaseKey(item));
       const trigger = button('', 'release-trigger', () => { if (book) discoveryPage.openBook(book, trigger); });
       trigger.setAttribute('aria-label', item.title);
@@ -4699,7 +4725,6 @@ async function activateLibrary(root) {
     find('[data-acc-pill-sub]', accPill).textContent = [book.author, `${progress} %`].filter(Boolean).join(' · ');
     find('[data-acc-pill-bar]', accPill).style.width = `${progress}%`;
     find('[data-acc-ring]', accPill).setAttribute('stroke-dasharray', `${(2 * Math.PI * 17 * progress / 100).toFixed(1)} 999`);
-    cover.setAttribute('aria-label', `Reprendre « ${book.title} »`);
     find('[data-acc-resume]', accPill).setAttribute('aria-label', `Reprendre ${book.title}, ${progress} %`);
     accPill.classList.toggle('mini', accPillMini);
   }
@@ -4711,8 +4736,6 @@ async function activateLibrary(root) {
     else return;
     accPill.classList.toggle('mini', accPillMini);
   }, {passive: true});
-  const readingCover = find('[data-acc-pill-cover]', accPill);
-  readingCover.addEventListener('click', () => resumeCurrentBook(readingCover));
   const resumeReading = find('[data-acc-resume]', accPill);
   resumeReading.addEventListener('click', () => resumeCurrentBook(resumeReading));
 
@@ -4734,8 +4757,11 @@ async function activateLibrary(root) {
     const subtitle = find('[data-acc-hello-sub]', accHello);
     subtitle.replaceChildren(el('em', '', moment));
     if (pile) {
-      subtitle.append(' · ', el('strong', '', `${pile}\u00a0livre${pile > 1 ? 's' : ''}`),
+      // Téléphone : le moment sur la 1re ligne, la pile sur la 2e (le point est masqué en CSS).
+      const line = el('span', 'acc-hello-pile');
+      line.append(el('strong', '', `${pile}\u00a0livre${pile > 1 ? 's' : ''}`),
         ` t’attend${pile > 1 ? 'ent' : ''} dans ta pile`);
+      subtitle.append(el('span', 'acc-hello-sep', ' · '), line);
     }
   }
 
