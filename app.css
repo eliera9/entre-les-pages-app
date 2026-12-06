@@ -3418,3 +3418,5 @@ body { margin: 0; }
 @media (prefers-reduced-motion: reduce) {
   #app-lecture #bibliotheque-app .library-destinations :is(.nav-medallion, .navigation-icon) { transition-duration: 1ms; }
 }
+/* Couverture en attente de sa version légère : case teintée, sans flash lavande. */
+#app-lecture #bibliotheque-app img.cover-pending { background: var(--tint); }

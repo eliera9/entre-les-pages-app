@@ -3021,71 +3021,146 @@ async function activateLibrary(root) {
     return [...groups.values()].map(group => group.length > 1 ? sagaReadingOrder(group, releaseWatch?.lookup).sorted() : group);
   }
 
-  /* Couvertures des grilles et listes : les couvertures sont de grands PNG intégrés (data:).
-     Trop lourdes pour la mémoire d'images du navigateur, elles étaient redécodées à chaque
-     changement de page (cases vides puis couvertures une à une). On prépare une fois, en tâche
-     de fond, une version à la taille d'affichage, gardée en mémoire (adresse blob:). */
-  function setCover(img, data) {
-    const thumbs = setCover.thumbs ||= new Map();
-    const owners = setCover.owners ||= new WeakMap();
-    owners.set(img, data);
-    if (typeof data !== 'string' || !data.startsWith('data:')) { img.src = data; return; }
-    const thumb = thumbs.get(data);
-    if (typeof thumb === 'string') { if (img.getAttribute('src') !== thumb) img.src = thumb; return; }
-    if (img.src !== data) img.src = data;
-    const waiting = setCover.waiting ||= new Map();
-    if (!waiting.has(data)) waiting.set(data, new Set());
-    waiting.get(data).add(img);
-    if (!thumb) queueCoverThumb(data);
-  }
-  function queueCoverThumb(data) {
-    const thumbs = setCover.thumbs ||= new Map();
-    if (thumbs.has(data)) return;
-    thumbs.set(data, null);
-    setCover.queue = (setCover.queue || Promise.resolve()).then(() => makeCoverThumb(data)).catch(() => {});
-  }
-  async function makeCoverThumb(data) {
-    const thumbs = setCover.thumbs;
-    let url = data;
-    try {
-      // Pas de fetch() : la politique de sécurité de l'app n'autorise pas connect-src data:.
-      const bitmap = new Image();
-      bitmap.decoding = 'async';
-      bitmap.src = data;
-      await bitmap.decode();
-      const scale = Math.min(1, 440 / bitmap.naturalWidth, 660 / bitmap.naturalHeight);
-      if (scale >= 1 && data.length < 210000) url = data;
-      else {
-        const canvas = document.createElement('canvas');
-        canvas.width = Math.max(1, Math.round(bitmap.naturalWidth * scale));
-        canvas.height = Math.max(1, Math.round(bitmap.naturalHeight * scale));
-        const context = canvas.getContext('2d');
-        context.imageSmoothingQuality = 'high';
-        context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-        const small = await new Promise(resolve => canvas.toBlob(resolve, 'image/webp', .9));
-        url = small ? URL.createObjectURL(small) : data;
-      }
-      bitmap.src = '';
-    } catch {
-      url = data;
-    }
-    thumbs.set(data, url);
-    const waiting = setCover.waiting?.get(data);
-    setCover.waiting?.delete(data);
-    if (url === data || !waiting) return;
-    for (const img of waiting) if (setCover.owners.get(img) === data) img.src = url;
-    await new Promise(resolve => setTimeout(resolve, 16));
-  }
-  // Préparer en avance les couvertures de toute la bibliothèque, quand l'app est au repos.
-  function warmCoverThumbs() {
-    const pending = books.map(book => book.coverData).filter(data => typeof data === 'string' && data.startsWith('data:') && !(setCover.thumbs ||= new Map()).has(data));
-    const step = () => {
-      const data = pending.shift();
-      if (!data) return;
-      queueCoverThumb(data);
-      setCover.queue.then(() => (window.requestIdleCallback || setTimeout)(step));
+  /* Couvertures des grilles et listes. Les couvertures sont de grands PNG intégrés (data:) :
+     les mettre telles quelles dans la page coûtait très cher à chaque affichage (changement de page
+     lent, cases vides puis couvertures une à une). On affiche une version à la taille d'affichage,
+     préparée une seule fois hors de l'écran principal (cover-thumbs.js) et gardée d'une ouverture
+     à l'autre (Cache Storage). En attendant, la case reste teintée. */
+  const COVER_PENDING = 'data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%222%22 height=%223%22/%3E';
+  function coverStore() {
+    if (coverStore.state) return coverStore.state;
+    const state = coverStore.state = {
+      ready: new Map(), waiting: new Map(), owners: new WeakMap(), queue: [], jobs: new Map(),
+      inflight: new Map(), busy: false, nextId: 1, worker: null, cache: null, cacheReady: false,
     };
-    (window.requestIdleCallback || setTimeout)(step);
+    try {
+      if (typeof OffscreenCanvas === 'function' && typeof Worker === 'function') {
+        state.worker = new Worker('./cover-thumbs.js?v=1');
+        state.worker.addEventListener('message', event => finishCoverJob(event.data));
+        state.worker.addEventListener('error', () => { state.worker = null; });
+      }
+    } catch {
+      state.worker = null;
+    }
+    (async () => {
+      try {
+        state.cache = await caches.open('entre-les-pages-couvertures-v1');
+        const requests = await state.cache.keys();
+        await Promise.all(requests.map(async request => {
+          const key = new URL(request.url).pathname.split('/').pop();
+          const response = await state.cache.match(request);
+          if (response && !state.ready.has(key)) state.ready.set(key, URL.createObjectURL(await response.blob()));
+        }));
+      } catch {}
+      state.cacheReady = true;
+      for (const key of [...state.waiting.keys()]) if (state.ready.has(key)) showCover(key);
+      pumpCoverQueue();
+    })();
+    return state;
+  }
+  function coverKey(data) {
+    let hash = 2166136261;
+    const middle = data.length >> 1;
+    const sample = data.length > 6000 ? data.slice(0, 1500) + data.slice(middle, middle + 1500) + data.slice(-3000) : data;
+    for (let index = 0; index < sample.length; index++) hash = Math.imul(hash ^ sample.charCodeAt(index), 16777619);
+    return `${data.length.toString(36)}-${(hash >>> 0).toString(36)}`;
+  }
+  function showCover(key) {
+    const state = coverStore();
+    const url = state.ready.get(key);
+    const imgs = state.waiting.get(key);
+    state.waiting.delete(key);
+    if (!url || !imgs) return;
+    for (const img of imgs) if (state.owners.get(img) === key) {
+      img.src = url;
+      img.classList.remove('cover-pending');
+    }
+  }
+  function setCover(img, data) {
+    if (typeof data !== 'string' || !data.startsWith('data:image/') || data.length < 20000) {
+      if (data) img.src = data;
+      return;
+    }
+    const state = coverStore();
+    const key = coverKey(data);
+    state.owners.set(img, key);
+    const url = state.ready.get(key);
+    if (url) {
+      if (img.getAttribute('src') !== url) img.src = url;
+      img.classList.remove('cover-pending');
+      return;
+    }
+    img.src = COVER_PENDING;
+    img.classList.add('cover-pending');
+    if (!state.waiting.has(key)) state.waiting.set(key, new Set());
+    state.waiting.get(key).add(img);
+    queueCover(key, data, true);
+  }
+  function queueCover(key, data, urgent = false) {
+    const state = coverStore();
+    if (state.ready.has(key)) return;
+    if (!state.jobs.has(key)) state.jobs.set(key, data);
+    else if (!urgent || [...state.inflight.values()].includes(key)) return;
+    const at = state.queue.indexOf(key);
+    if (at >= 0) state.queue.splice(at, 1);
+    state.queue[urgent ? 'unshift' : 'push'](key);
+    pumpCoverQueue();
+  }
+  function pumpCoverQueue() {
+    const state = coverStore();
+    if (!state.cacheReady || state.busy) return;
+    while (state.queue.length) {
+      const key = state.queue.shift();
+      if (state.ready.has(key)) { state.jobs.delete(key); showCover(key); continue; }
+      const data = state.jobs.get(key);
+      if (!data) continue;
+      state.busy = true;
+      const id = state.nextId++;
+      state.inflight.set(id, key);
+      if (state.worker) state.worker.postMessage({id, data});
+      else shrinkCoverHere(data).then(blob => finishCoverJob({id, blob}), error => finishCoverJob({id, error: String(error)}));
+      return;
+    }
+  }
+  async function shrinkCoverHere(data) {
+    const image = new Image();
+    image.decoding = 'async';
+    image.src = data;
+    await image.decode();
+    const scale = Math.min(1, 440 / image.naturalWidth, 660 / image.naturalHeight);
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+    canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+    const context = canvas.getContext('2d');
+    context.imageSmoothingQuality = 'high';
+    context.drawImage(image, 0, 0, canvas.width, canvas.height);
+    image.src = '';
+    const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', .9));
+    if (!blob) throw new Error('miniature impossible');
+    return blob;
+  }
+  function finishCoverJob({id, blob, error}) {
+    const state = coverStore();
+    const key = state.inflight.get(id);
+    state.inflight.delete(id);
+    state.busy = false;
+    if (key) {
+      const data = state.jobs.get(key);
+      state.jobs.delete(key);
+      if (blob && !error) {
+        state.ready.set(key, URL.createObjectURL(blob));
+        state.cache?.put(new URL(`couvertures-miniatures/${key}`, location.href), new Response(blob, {headers: {'Content-Type': blob.type}})).catch(() => {});
+      } else if (data) state.ready.set(key, data);
+      showCover(key);
+    }
+    setTimeout(pumpCoverQueue, 30);
+  }
+  // Préparer en avance les couvertures de toute la bibliothèque, après celles affichées à l'écran.
+  function warmCoverThumbs() {
+    for (const book of books) {
+      const data = book.coverData;
+      if (typeof data === 'string' && data.startsWith('data:image/') && data.length >= 20000) queueCover(coverKey(data), data);
+    }
   }
 
   function catalogueCover(book) {
