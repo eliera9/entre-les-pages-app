@@ -3021,10 +3021,77 @@ async function activateLibrary(root) {
     return [...groups.values()].map(group => group.length > 1 ? sagaReadingOrder(group, releaseWatch?.lookup).sorted() : group);
   }
 
+  /* Couvertures des grilles et listes : les couvertures sont de grands PNG intégrés (data:).
+     Trop lourdes pour la mémoire d'images du navigateur, elles étaient redécodées à chaque
+     changement de page (cases vides puis couvertures une à une). On prépare une fois, en tâche
+     de fond, une version à la taille d'affichage, gardée en mémoire (adresse blob:). */
+  function setCover(img, data) {
+    const thumbs = setCover.thumbs ||= new Map();
+    const owners = setCover.owners ||= new WeakMap();
+    owners.set(img, data);
+    if (typeof data !== 'string' || !data.startsWith('data:')) { img.src = data; return; }
+    const thumb = thumbs.get(data);
+    if (typeof thumb === 'string') { if (img.getAttribute('src') !== thumb) img.src = thumb; return; }
+    if (img.src !== data) img.src = data;
+    const waiting = setCover.waiting ||= new Map();
+    if (!waiting.has(data)) waiting.set(data, new Set());
+    waiting.get(data).add(img);
+    if (!thumb) queueCoverThumb(data);
+  }
+  function queueCoverThumb(data) {
+    const thumbs = setCover.thumbs ||= new Map();
+    if (thumbs.has(data)) return;
+    thumbs.set(data, null);
+    setCover.queue = (setCover.queue || Promise.resolve()).then(() => makeCoverThumb(data)).catch(() => {});
+  }
+  async function makeCoverThumb(data) {
+    const thumbs = setCover.thumbs;
+    let url = data;
+    try {
+      // Pas de fetch() : la politique de sécurité de l'app n'autorise pas connect-src data:.
+      const bitmap = new Image();
+      bitmap.decoding = 'async';
+      bitmap.src = data;
+      await bitmap.decode();
+      const scale = Math.min(1, 440 / bitmap.naturalWidth, 660 / bitmap.naturalHeight);
+      if (scale >= 1 && data.length < 210000) url = data;
+      else {
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(bitmap.naturalWidth * scale));
+        canvas.height = Math.max(1, Math.round(bitmap.naturalHeight * scale));
+        const context = canvas.getContext('2d');
+        context.imageSmoothingQuality = 'high';
+        context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+        const small = await new Promise(resolve => canvas.toBlob(resolve, 'image/webp', .9));
+        url = small ? URL.createObjectURL(small) : data;
+      }
+      bitmap.src = '';
+    } catch {
+      url = data;
+    }
+    thumbs.set(data, url);
+    const waiting = setCover.waiting?.get(data);
+    setCover.waiting?.delete(data);
+    if (url === data || !waiting) return;
+    for (const img of waiting) if (setCover.owners.get(img) === data) img.src = url;
+    await new Promise(resolve => setTimeout(resolve, 16));
+  }
+  // Préparer en avance les couvertures de toute la bibliothèque, quand l'app est au repos.
+  function warmCoverThumbs() {
+    const pending = books.map(book => book.coverData).filter(data => typeof data === 'string' && data.startsWith('data:') && !(setCover.thumbs ||= new Map()).has(data));
+    const step = () => {
+      const data = pending.shift();
+      if (!data) return;
+      queueCoverThumb(data);
+      setCover.queue.then(() => (window.requestIdleCallback || setTimeout)(step));
+    };
+    (window.requestIdleCallback || setTimeout)(step);
+  }
+
   function catalogueCover(book) {
     if (book.coverData) {
       const cover = el('img', 'elp-cover');
-      cover.src = book.coverData;
+      setCover(cover, book.coverData);
       cover.alt = '';
       cover.loading = 'lazy';
       cover.decoding = 'async';
@@ -3688,7 +3755,7 @@ async function activateLibrary(root) {
       const image = coverHost.querySelector('img') || coverHost.appendChild(el('img'));
       image.alt = '';
       image.decoding = 'async';
-      if (image.getAttribute('src') !== book.coverData) image.src = book.coverData;
+      setCover(image, book.coverData);
     } else coverHost.replaceChildren();
     round.classList.toggle('has-cover', Boolean(book?.coverData));
     round.classList.toggle('has-book', Boolean(book));
@@ -3992,7 +4059,7 @@ async function activateLibrary(root) {
 
   function makeCoverImage(book) {
     const image = el('img','official-cover');
-    image.src = book.coverData;
+    setCover(image, book.coverData);
     image.alt = `Couverture de ${book.title}`;
     image.decoding = 'async';
     return image;
@@ -4038,7 +4105,7 @@ async function activateLibrary(root) {
     find('.reading-progress', reading).hidden = !book;
     const cover = book?.coverData;
     picture.hidden = !cover;
-    if (cover) picture.src = cover;
+    if (cover) setCover(picture, cover);
     else picture.removeAttribute('src');
     find('[data-cover-empty]', reading).hidden = Boolean(cover);
     reading.disabled = !book;
@@ -4385,7 +4452,7 @@ async function activateLibrary(root) {
     const cover = el('span', 'acc-cover');
     if (image) {
       const img = el('img', 'elp-cover');
-      img.src = image; img.alt = ''; img.loading = 'lazy'; img.decoding = 'async'; img.referrerPolicy = 'no-referrer';
+      setCover(img, image); img.alt = ''; img.loading = 'lazy'; img.decoding = 'async'; img.referrerPolicy = 'no-referrer';
       img.addEventListener('error', () => img.replaceWith(Object.assign(el('span', 'elp-cover elp-cover-placeholder'), {textContent: ''})));
       cover.append(img);
     } else cover.append(el('span', 'elp-cover elp-cover-placeholder acc-remote-title', label));
@@ -5309,6 +5376,7 @@ async function activateLibrary(root) {
 
   renderContent();
   refreshIcons();
+  warmCoverThumbs();
   releaseWatch.start();
   delete root.dataset.storageState;
   toolbar.inert = false;
@@ -5348,6 +5416,7 @@ async function activateLibrary(root) {
       : state === 'online-only' ? 'Lecture en ligne · Le stockage de cet appareil est indisponible.' : '';
     if (!library) return;
     updateStoredLibrary(library);
+    warmCoverThumbs();
     if (openWindow === 'remove') renderRemovalItems();
     if (other.hidden && !root.hasAttribute('data-book-open')) renderContent();
     else if (root.dataset.sidebarOpen === 'true') renderSidebarCounts();
