@@ -587,52 +587,53 @@ function mountAddBook(stage, {initialBook, finishing=false, engine, veille, fold
   const folderPicker=mountBookFolders({host:stage, ...folderOptions, initialFolder, signal,
     triggerClass:"ep-icon-button cursor-interaction"});
   const readingFields=mountReadingFields(following,pickers);
-  // L'édition : date de sortie et nombre de pages, modifiables pour tous les livres.
-  // Pour un livre de la pile, les pages restent dans « Ce qu'il me promet ».
+  // L'édition : date de sortie et nombre de pages d'un livre lu ou en cours.
+  // Pour un livre de la pile, « Mes repères de lecture » les montre déjà : la section se cache.
+  // Chaque saisie est écrite tout de suite dans le livre, comme dans « Mes repères de lecture » :
+  // les deux endroits restent d'accord quand on change de statut.
   const edition=(()=>{
-    const pagesField=following.querySelector("[data-edition-pages]");
+    const section=following.querySelector("[data-edition-section]");
     const pagesInput=following.querySelector("[data-edition-pages-input]");
     const mark=name=>{
-      if (!currentBook) return;
+      if (!currentBook) return false;
       if (!editedFields.has(currentBook)) editedFields.set(currentBook,new Set());
       editedFields.get(currentBook).add(name);
       unsaved=true;
+      return true;
     };
-    const release=mountReadingDate(following.querySelector('[data-reading-date="release"]'),pickers.setOptions,{futureYears:3,onChange:()=>mark("publicationDate")});
-    pagesInput.addEventListener("input",()=>mark("pageCount"));
+    const release=mountReadingDate(following.querySelector('[data-reading-date="release"]'),pickers.setOptions,{futureYears:3,onChange(){
+      if (!mark("publicationDate")) return;
+      const parts=release.parts() || {};
+      const pad=value=>String(Number(value)).padStart(2,"0");
+      currentBook.publicationDate=Number(parts.year)>0
+        ? [parts.year,Number(parts.month)>0 ? pad(parts.month) : "",Number(parts.month)>0 && Number(parts.day)>0 ? pad(parts.day) : ""].filter(Boolean).join("-")
+        : "";
+      // « Mes repères de lecture » garde sa propre copie de la date : elle suit la même valeur.
+      currentBook.publicationDateParts={jour:Number(parts.day)||0,mois:Number(parts.month)||0,annee:Number(parts.year)||0};
+    }});
+    pagesInput.addEventListener("input",()=>{
+      if (!mark("pageCount")) return;
+      const pages=Number(pagesInput.value);
+      currentBook.pageCount=Number.isInteger(pages) && pages>0 ? pages : null;
+      // La fiche lit d'abord les pages de « Ce qu'il me promet » : les deux restent identiques.
+      if (currentBook.promesse && typeof currentBook.promesse==="object") currentBook.promesse={...currentBook.promesse,pages:currentBook.pageCount};
+    });
     const statusInputs=[...following.querySelectorAll('input[name="ep-statut-lecture"]')];
-    const syncStatus=()=>{pagesField.hidden=(statusInputs.find(input=>input.checked)?.value || "to-read")==="to-read";};
+    const syncStatus=()=>{
+      const wasHidden=section.hidden;
+      section.hidden=(statusInputs.find(input=>input.checked)?.value || "to-read")==="to-read";
+      if (wasHidden && !section.hidden && currentBook) show(currentBook);
+    };
     for (const input of statusInputs) input.addEventListener("change",syncStatus);
-    syncStatus();
     function show(book) {
-      const edited=editedFields.get(book);
-      if (!edited?.has("publicationDate")) {
-        const date=String(book.publicationDate || "").match(/^(\d{4})(?:-(\d{2}))?(?:-(\d{2}))?/);
-        release.set(date ? {year:date[1],month:date[2] || "",day:date[3] || ""} : null);
-      }
-      if (!edited?.has("pageCount")) {
-        const pages=Number(book.promesse?.pages || book.pageCount);
-        pagesInput.value=Number.isInteger(pages) && pages>0 ? String(pages) : "";
-      }
+      const date=String(book.publicationDate || "").match(/^(\d{4})(?:-(\d{2}))?(?:-(\d{2}))?/);
+      release.set(date ? {year:date[1],month:date[2] || "",day:date[3] || ""} : null);
+      const pages=Number(book.promesse?.pages || book.pageCount);
+      pagesInput.value=Number.isInteger(pages) && pages>0 ? String(pages) : "";
       syncStatus();
     }
-    function apply(book) {
-      const edited=editedFields.get(book);
-      if (edited?.has("publicationDate")) {
-        const parts=release.parts() || {};
-        const pad=value=>String(Number(value)).padStart(2,"0");
-        book.publicationDate=Number(parts.year)>0
-          ? [parts.year,Number(parts.month)>0 ? pad(parts.month) : "",Number(parts.month)>0 && Number(parts.day)>0 ? pad(parts.day) : ""].filter(Boolean).join("-")
-          : "";
-      }
-      if (edited?.has("pageCount") && !pagesField.hidden) {
-        const pages=Number(pagesInput.value);
-        book.pageCount=Number.isInteger(pages) && pages>0 ? pages : null;
-        // La fiche lit d'abord les pages de « Ce qu'il me promet » : les deux restent identiques.
-        if (book.promesse && typeof book.promesse==="object") book.promesse={...book.promesse,pages:book.pageCount};
-      }
-    }
-    return {show,apply};
+    syncStatus();
+    return {show};
   })();
   // « Ce qu'il me promet » : seulement pour un livre de la pile, pré-rempli par l'app
   const promesseSection=following.querySelector("[data-promesse]");
@@ -1675,7 +1676,6 @@ function mountAddBook(stage, {initialBook, finishing=false, engine, veille, fold
     const book=currentBook;
     const reading=readingFields.values();
     if (!reading) return false;
-    edition.apply(book);
     // En modification, la fiche fusionne la promesse enregistrée : les pages saisies doivent y passer aussi.
     if (initialBook && selectedStatus!=="to-read" && editedFields.get(book)?.has("pageCount")) reading.promesse={pages:book.pageCount};
     if (selectedStatus==='finished' && tomeRecap) reading.tomeRecap=tomeRecap;
