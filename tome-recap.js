@@ -182,11 +182,12 @@
 
   // Mise en forme du texte, gardée dans le texte lui-même : **gras**, __italique__ et
   // {#clair|#nuit}couleur{/} (une couleur pour le thème Clair, une pour le thème Nuit).
-  // Une ligne peut commencer par {=l} {=c} {=r} : alignée à gauche, au centre ou à droite.
+  // Une ligne peut commencer par {=l} {=c} {=r} {=j} : alignée à gauche, au centre, à droite ou justifiée.
+  // Sans code, une ligne est alignée à gauche.
   // Les caractères * _ { \ écrits à la main sont protégés par une barre oblique inversée.
   const hexColor = /^#[0-9a-f]{6}$/i;
-  const aligns = {l: 'left', c: 'center', r: 'right'};
-  const alignCode = {left: 'l', center: 'c', right: 'r'};
+  const aligns = {l: 'left', c: 'center', r: 'right', j: 'justify'};
+  const alignCode = {left: 'l', center: 'c', right: 'r', justify: 'j'};
   const sameLook = (a, b) => a.b === b.b && a.i === b.i && (a.a || '') === (b.a || '') && (a.c?.[0] || '') === (b.c?.[0] || '') && (a.c?.[1] || '') === (b.c?.[1] || '');
 
   function parseRich(text) {
@@ -202,7 +203,7 @@
       const char = source[index];
       const two = source.slice(index, index + 2);
       const lineStart = index === 0 || source[index - 1] === '\n';
-      const align = lineStart && source.slice(index, index + 4).match(/^\{=([lcr])\}/);
+      const align = lineStart && source.slice(index, index + 4).match(/^\{=([lcrj])\}/);
       if (align) {
         flush();
         look.a = aligns[align[1]];
@@ -651,6 +652,7 @@
         <button type="button" class="pl-round" data-pl-menu aria-label="Ouvrir la barre latérale" aria-haspopup="dialog">${icons.menu}</button>
         <button type="button" class="pl-round" data-pl-back>${icons.back}</button>
         <span class="pl-nav-space"></span>
+        <span class="pl-nav-title" aria-hidden="true">${story}</span>
         <button type="button" class="pl-round" data-pl-edit></button>
       </nav>
       <div class="pl-pages" tabindex="-1"></div>
@@ -874,7 +876,8 @@
         on(role, 'input', () => {person.role = readEditable(role, true);});
         top.append(role);
       } else if (person.role) top.append(element('p', 'pl-role', person.role));
-      column.append(top);
+      // Petit titre de page, comme « Le moment qui m'a marquée ».
+      column.append(element('p', 'pl-label', 'Qui est qui'), top);
       if (!writing() && list.length < 2) return;
       const strip = element('div', 'pl-strip');
       const track = element('div', 'pl-meds');
@@ -1110,14 +1113,14 @@
       + {left: 'M4 6h16M4 10h10M4 14h16M4 18h10', center: 'M4 6h16M7 10h10M4 14h16M7 18h10',
         right: 'M4 6h16M10 10h10M4 14h16M10 18h10', justify: 'M4 6h16M4 10h16M4 14h16M4 18h16'}[kind] + '"/></svg>';
     alignPanel.querySelectorAll('button').forEach(button => {button.innerHTML = alignIcon(button.dataset.f);});
-    alignButton.innerHTML = alignIcon('justify');
+    alignButton.innerHTML = alignIcon('left');
     // L'alignement de la ligne où est le curseur, montré sur le bouton.
     function syncAlign() {
       if (!memo?.field?.isConnected) return;
       const chars = domRuns(memo.field).chars;
       let start = memo.a;
       while (start > 0 && chars[start - 1].t !== '\n') start--;
-      const current = chars[start] && chars[start].t !== '\n' ? chars[start].a || 'justify' : 'justify';
+      const current = chars[start] && chars[start].t !== '\n' ? chars[start].a || 'left' : 'left';
       alignButton.innerHTML = alignIcon(current);
       alignPanel.querySelectorAll('button').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.f === current)));
     }
@@ -1226,7 +1229,7 @@
         while (end < chars.length && chars[end].t !== '\n') end++;
         for (let index = start; index < end; index++) {
           // Le '\n' qui finit une ligne garde l'alignement de cette ligne.
-          chars[index].a = color === 'justify' ? null : color;
+          chars[index].a = color === 'left' ? null : color;
         }
         for (let index = start; index <= end && index < chars.length; index++) {
           if (chars[index].t === '\n' && index > start) chars[index].a = chars[index - 1].a;

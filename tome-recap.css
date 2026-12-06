@@ -47,28 +47,62 @@
   flex: none;
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: calc(clamp(12px, 2.6vw, 22px) + env(safe-area-inset-top, 0px)) clamp(13px, 3vw, 24px) clamp(12px, 2.6vw, 22px);
+  /* Mêmes marges que la barre de la fiche : rien ne bouge en passant de l'une à l'autre. */
+  gap: 7px;
+  padding: calc(12px + env(safe-area-inset-top, 0px)) 12px 8px;
   border-block-end: 1px solid var(--rule);
   background: var(--paper);
 }
 #bibliotheque-app .pl-nav-space {flex: 1}
+/* Sur tablette, le nom de l'écran au centre, comme « Fiche du livre » (le titre lu par VoiceOver reste celui de la page). */
+#bibliotheque-app .pl-nav-title {display: none}
+#bibliotheque-app[data-format="tablet"] .pl-nav {position: relative}
+#bibliotheque-app[data-format="tablet"] .pl-nav-title {
+  display: block;
+  position: absolute;
+  inset-inline-start: 50%;
+  transform: translateX(-50%);
+  pointer-events: none;
+  color: var(--title);
+  font: 600 clamp(14px, 4.25vw, 22px)/1.2 Baskervville, Georgia, serif;
+  font-variant-caps: small-caps;
+  letter-spacing: .035em;
+  white-space: nowrap;
+}
+/* Boutons ronds comme ceux de la fiche : un disque sans contour dans une zone de toucher plus grande. */
 #bibliotheque-app .petit-livre .pl-round {
   display: grid;
   place-items: center;
-  inline-size: 42px;
-  block-size: 42px;
+  inline-size: 44px;
+  block-size: 44px;
   padding: 0;
-  border: 1px solid var(--rule);
+  border: 0;
   border-radius: 50%;
-  background: var(--tint);
-  color: var(--title);
+  background: transparent;
+  color: var(--accent);
   cursor: pointer;
   transition: transform 160ms var(--pl-ease);
 }
+#bibliotheque-app .petit-livre .pl-round::before {
+  content: '';
+  grid-area: 1 / 1;
+  inline-size: 34px;
+  block-size: 34px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--tint) 58%, var(--paper));
+}
+#bibliotheque-app .petit-livre .pl-round[data-pl-menu]::before {background: var(--tint)}
+#bibliotheque-app .petit-livre .pl-round[aria-expanded="true"]::before {background: color-mix(in srgb, var(--tint) 86%, var(--accent) 14%)}
+@media (hover: hover) and (pointer: fine) {
+  #bibliotheque-app .petit-livre .pl-round:hover::before {background: color-mix(in srgb, var(--tint) 86%, var(--accent) 14%)}
+}
 #bibliotheque-app .petit-livre .pl-round:active {transform: scale(.96)}
 #bibliotheque-app .petit-livre .pl-round:disabled {opacity: .55; cursor: default}
-#bibliotheque-app .pl-round svg {inline-size: 19px; block-size: 19px}
+#bibliotheque-app .pl-round svg {grid-area: 1 / 1; position: relative; inline-size: 19px; block-size: 19px}
+#bibliotheque-app[data-format="tablet"] .pl-nav {gap: 10px; padding: calc(25px + env(safe-area-inset-top, 0px)) 24.6px 12px}
+#bibliotheque-app[data-format="tablet"] .petit-livre .pl-round {inline-size: 54px; block-size: 54px}
+#bibliotheque-app[data-format="tablet"] .petit-livre .pl-round::before {inline-size: 42px; block-size: 42px}
+#bibliotheque-app[data-format="tablet"] .pl-round svg {inline-size: 23px; block-size: 23px}
 
 /* Les pages se feuillettent au doigt ; chaque page défile vers le bas si elle est longue. */
 #bibliotheque-app .pl-pages {
@@ -128,7 +162,8 @@
   margin: 0;
   font-size: .78em;
   line-height: 1.55;
-  text-align: justify;
+  /* Aligné à gauche : sur une colonne étroite, le justifié laissait de grands blancs entre les mots. */
+  text-align: start;
   hyphens: auto;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -324,6 +359,10 @@
   justify-content: safe center;
   gap: 5px;
   padding: .3em .2em .4em;
+  /* Les médaillons défilent jusqu'au bord de l'écran, pas jusqu'au bord de la colonne. */
+  margin-inline: calc((100% - 100cqi) / 2);
+  padding-inline: calc((100cqi - 100%) / 2);
+  scroll-padding-inline: calc((100cqi - 100%) / 2);
   overflow-x: auto;
   overscroll-behavior-x: contain;
   scrollbar-width: none;
@@ -432,6 +471,9 @@
   justify-content: center;
   gap: 7px;
   padding: 12px 0 calc(14px + env(safe-area-inset-bottom, 0px));
+  /* Un filet fin encadre la page en bas, comme la ligne sous la barre du haut. */
+  margin-inline: 24px;
+  border-block-start: 1px solid var(--rule);
 }
 #bibliotheque-app .pl-dots[hidden] {display: flex !important; visibility: hidden}
 #bibliotheque-app .petit-livre .pl-dot {
