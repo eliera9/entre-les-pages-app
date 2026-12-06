@@ -2788,3 +2788,85 @@ body { margin: 0; }
 #app-lecture #bibliotheque-app[data-accueil-page][data-bilans-page]:not([data-book-open]) .toolbar .round[data-catalogue-back] :is(svg, i) {
   inline-size: var(--acc-button-icon); block-size: var(--acc-button-icon);
 }
+
+/* Barre latérale · en-tête du profil : photo ronde au badge livre, prénom en capitales espacées,
+   et sous le prénom l'année de lecture (phrase + barre) qui ouvre les Bilans. */
+#app-lecture .eli-bibliotheque .library-sidebar .sidebar-profile {
+  --avatar-size: 68px;
+  align-items: center;
+  gap: 16px;
+  margin-block-end: 14px;
+  padding: 12px 6px 18px;
+}
+#app-lecture .eli-bibliotheque[data-format="tablet"] .library-sidebar .sidebar-profile {--avatar-size: 76px; gap: 18px}
+#app-lecture .library-sidebar .profile-photo {
+  position: relative;
+  flex: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 120ms cubic-bezier(.23, 1, .32, 1);
+}
+#app-lecture .library-sidebar .profile-photo:active {transform: scale(.97)}
+#app-lecture .library-sidebar .profile-photo:focus-visible {outline: 2px solid var(--accent); outline-offset: 4px}
+#app-lecture .library-sidebar .profile-avatar {
+  overflow: hidden;
+  border: 0;
+  box-shadow: 0 0 0 2px var(--paper), 0 0 0 3px var(--quiet-line);
+  font-size: calc(var(--avatar-size) * .5);
+}
+#app-lecture .library-sidebar .profile-avatar img {display: block; inline-size: 100%; block-size: 100%; object-fit: cover}
+#app-lecture .library-sidebar .profile-badge {
+  position: absolute;
+  inset-inline-end: -3px;
+  inset-block-end: -3px;
+  display: grid;
+  place-items: center;
+  inline-size: 26px;
+  block-size: 26px;
+  border-radius: 50%;
+  background: var(--paper);
+  box-shadow: 0 0 0 1px var(--quiet-line);
+  color: var(--accent);
+}
+#app-lecture .library-sidebar .profile-badge svg {inline-size: 15px; block-size: 15px}
+#app-lecture .eli-bibliotheque .library-sidebar .profile-copy {flex: 1; min-inline-size: 0; gap: 8px}
+#app-lecture .eli-bibliotheque .library-sidebar .profile-name {
+  font: 500 19px/1 "Cormorant Garamond", Baskervville, Georgia, serif;
+  letter-spacing: .34em;
+  text-transform: uppercase;
+  color: var(--title);
+}
+#app-lecture .eli-bibliotheque[data-format="tablet"] .library-sidebar .profile-name {font-size: 22px}
+#app-lecture .eli-bibliotheque .library-sidebar .profile-year {
+  display: grid;
+  gap: 7px;
+  inline-size: 100%;
+  min-block-size: 0;
+  margin: 0;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font: italic 400 14px/1.3 Baskervville, Georgia, serif;
+  text-align: start;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+#app-lecture .eli-bibliotheque[data-format="tablet"] .library-sidebar .profile-year {font-size: 16px}
+#app-lecture .library-sidebar .profile-year strong {font: normal 400 1.25em/1 var(--section); color: var(--title)}
+#app-lecture .library-sidebar .profile-year-bar {
+  display: block;
+  block-size: 5px;
+  border-radius: 3px;
+  background: var(--quiet-line);
+  overflow: hidden;
+}
+#app-lecture .library-sidebar .profile-year-bar span {display: block; block-size: 100%; inline-size: 0; border-radius: inherit; background: var(--accent)}
+#app-lecture .library-sidebar .profile-year:focus-visible {outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 4px}

@@ -1158,6 +1158,7 @@ async function activateLibrary(root) {
     if (open) {
       sidebarOpener = opener;
       sidebarOpener.setAttribute('aria-expanded', 'true');
+      renderProfileYear();
       closeFolderForm();
       showWindow();
       sidebarLayer.hidden = false;
@@ -4447,7 +4448,57 @@ async function activateLibrary(root) {
     const unit = count > 1 ? 'livres lus' : 'livre lu';
     accGoal.setAttribute('aria-label', `Objectif de lecture ${year}, ${count} ${unit} sur ${annualReadingGoal}`);
     accGoal.hidden = false;
+    renderProfileYear(now);
   }
+
+  // En-tête de la barre latérale : l'année de lecture sous le prénom, et la photo du profil.
+  function renderProfileYear(now = new Date()) {
+    const year = now.getFullYear();
+    const count = books.filter(book => finishedInYear(book, year)).length;
+    const unit = count > 1 ? 'livres lus' : 'livre lu';
+    const text = find('[data-profile-year-text]', sidebar);
+    text.replaceChildren(el('strong', '', String(count)), `\u00a0${unit} sur\u00a0`, el('strong', '', String(annualReadingGoal)), ` en\u00a0${year}`);
+    find('[data-profile-year-fill]', sidebar).style.inlineSize = `${Math.min(count / annualReadingGoal, 1) * 100}%`;
+    find('[data-profile-year]', sidebar).setAttribute('aria-label', `${count} ${unit} sur ${annualReadingGoal} en ${year}, voir les bilans`);
+  }
+  const profileAvatar = find('[data-profile-avatar]', sidebar);
+  const profileInput = find('[data-profile-photo-input]', sidebar);
+  function showProfilePhoto(src) {
+    if (!src) return;
+    const image = el('img');
+    image.src = src;
+    image.alt = '';
+    profileAvatar.replaceChildren(image);
+    profileAvatar.dataset.photo = '';
+  }
+  try { showProfilePhoto(localStorage.getItem('elp-profile-photo')); } catch {}
+  globalThis.ElpProfilePhoto?.load().then(src => {
+    if (!src) return;
+    showProfilePhoto(src);
+    try { localStorage.setItem('elp-profile-photo', src); } catch {}
+  }).catch(() => {});
+  find('[data-profile-photo]', sidebar).addEventListener('click', () => profileInput.click());
+  profileInput.addEventListener('change', async () => {
+    const file = profileInput.files?.[0];
+    profileInput.value = '';
+    if (!file) return;
+    try {
+      // Carré centré de 320 px : net sur tablette, léger à garder.
+      const bitmap = await createImageBitmap(file);
+      const side = Math.min(bitmap.width, bitmap.height);
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = 320;
+      const context = canvas.getContext('2d');
+      context.imageSmoothingQuality = 'high';
+      context.drawImage(bitmap, (bitmap.width - side) / 2, (bitmap.height - side) / 2, side, side, 0, 0, 320, 320);
+      const src = canvas.toDataURL('image/webp', .9);
+      showProfilePhoto(src);
+      try { localStorage.setItem('elp-profile-photo', src); } catch {}
+      await globalThis.ElpProfilePhoto?.save(src);
+    } catch {
+      showStorageError(new Error('La photo n’a pas pu être enregistrée.'));
+    }
+  });
 
   document.addEventListener('visibilitychange', () => {
     if (document.hidden || scope !== 'home' || !other.hidden) return;
@@ -4852,7 +4903,7 @@ async function activateLibrary(root) {
     else openSecondary(view, null, choice);
   }));
   sidebar.addEventListener('click', event => {
-    if (event.target.closest('[data-menu-page]')) setSidebarOpen(false);
+    if (event.target.closest('[data-menu-page], [data-profile-year]')) setSidebarOpen(false);
   });
   // Bilans : garder la vue (année, mois, liste…) d'une ouverture à l'autre, et y revenir après un livre ouvert depuis là.
   const balancesState = {};

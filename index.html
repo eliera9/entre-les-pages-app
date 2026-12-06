@@ -17,12 +17,12 @@ html:has(#app-lecture[data-starting]):not(:has(#elp-connexion:not([hidden]))) bo
 <link rel="manifest" href="./app.webmanifest?v=accueil-direct" crossorigin="use-credentials">
 <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png?v=entre-les-pages" sizes="180x180">
 <link rel="icon" href="./icons/app-192.png?v=entre-les-pages" sizes="192x192" type="image/png">
-<link rel="stylesheet" href="./app.css?v=bilans-livres-1">
+<link rel="stylesheet" href="./app.css?v=profil-1">
 <script defer src="./vendor/lucide.min.js"></script>
 <link rel="stylesheet" href="./compte.css?v=accueil-direct">
 <script defer src="./vendor/supabase-2.119.1.js"></script>
 <script defer src="./compte.js?v=accueil-pret"></script>
-<script defer src="./bibliotheque-supabase.js?v=petit-livre-4k-1"></script>
+<script defer src="./bibliotheque-supabase.js?v=profil-1"></script>
 <script defer src="./storage.js?v=bibliotheque-organiser-1"></script>
 <script defer src="./library-sync.js?v=bibliotheque-organiser-1"></script>
 <link rel="stylesheet" href="./catalogue.css?v=bibliotheque-audit-1">
@@ -55,7 +55,7 @@ html:has(#app-lecture[data-starting]):not(:has(#elp-connexion:not([hidden]))) bo
 <script defer src="./decouverte.js?v=illustrations-lecture-1"></script>
 <link rel="stylesheet" href="./reading-balances.css?v=bilans-livres-1">
 <script defer src="./reading-balances.js?v=bilans-livres-1"></script>
-<script defer src="./app.js?v=saga-en-cours-1"></script>
+<script defer src="./app.js?v=profil-1"></script>
 <link rel="stylesheet" href="./mobile-surface.css?v=1">
 <script defer src="./mobile-surface.js?v=1"></script>
 </head>
@@ -118,10 +118,17 @@ html:has(#app-lecture[data-starting]):not(:has(#elp-connexion:not([hidden]))) bo
         <aside class="library-sidebar" aria-labelledby="bibliotheque-app-menu-brand">
       <div class="sidebar-compare-inner">
       <header class="sidebar-profile">
-        <span class="profile-avatar" aria-hidden="true">E</span>
+        <button type="button" class="profile-photo cursor-interaction" data-profile-photo aria-label="Changer ma photo">
+          <span class="profile-avatar" data-profile-avatar aria-hidden="true">E</span>
+          <span class="profile-badge" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" focusable="false"><path d="M3 6h6a3 3 0 0 1 3 3v10a2 2 0 0 0-2-2H3zM21 6h-6a3 3 0 0 0-3 3v10a2 2 0 0 1 2-2h7z"/></svg></span>
+        </button>
+        <input type="file" accept="image/*" hidden data-profile-photo-input>
         <div class="profile-copy">
-          <span class="profile-name">Eli</span>
-          <span class="profile-caption" id="bibliotheque-app-menu-brand">Mon profil</span>
+          <span class="profile-name" id="bibliotheque-app-menu-brand">Eli</span>
+          <button type="button" class="profile-year cursor-interaction" data-view-choice="balances" data-profile-year>
+            <span class="profile-year-text" data-profile-year-text></span>
+            <span class="profile-year-bar" aria-hidden="true"><span data-profile-year-fill></span></span>
+          </button>
         </div>
       </header>
       <nav class="sidebar-library-navigation" aria-label="Rubriques d’Entre les pages">

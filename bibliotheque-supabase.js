@@ -106,3 +106,35 @@ function createSupabaseLibrary() {
   }
   return {snapshot,submit,documentFile,tidy};
 }
+
+// Photo du profil (barre latérale) : rangée dans le stockage sous un nom tiré de l'image ;
+// la plus récente est celle affichée, sur tous les appareils.
+globalThis.ElpProfilePhoto = {
+  async load() {
+    const {db, owner} = typeof compteLecture === 'undefined' ? {} : compteLecture;
+    if (!db || !owner) return null;
+    const bucket = db.storage.from('livres');
+    const {data, error} = await bucket.list(owner, {search: 'profile-', limit: 20, sortBy: {column: 'created_at', order: 'desc'}});
+    const latest = !error && data?.find(item => item.name.startsWith('profile-'));
+    if (!latest) return null;
+    const {data: blob, error: failed} = await bucket.download(owner + '/' + latest.name);
+    if (failed || !blob) return null;
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(blob);
+    });
+  },
+  async save(src) {
+    const {db, owner} = typeof compteLecture === 'undefined' ? {} : compteLecture;
+    if (!db || !owner) return;
+    const encoded = /^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/]+=*)$/.exec(src);
+    if (!encoded) return;
+    const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(src)));
+    const path = owner + '/profile-' + [...digest.slice(0, 12)].map(byte => byte.toString(16).padStart(2, '0')).join('');
+    const bytes = Uint8Array.from(atob(encoded[2]), char => char.charCodeAt(0));
+    const {error} = await db.storage.from('livres').upload(path, new Blob([bytes], {type: encoded[1]}), {contentType: encoded[1], upsert: false});
+    if (error && Number(error.statusCode || error.status) !== 409 && error.error !== 'Duplicate') throw error;
+  },
+};
