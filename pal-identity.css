@@ -438,7 +438,8 @@
   & .ep-top-nav [data-add-home] { display:none; }
   & .ep-pal-identity .livre {
     --book-gap:clamp(24px,8vw,34px);
-    grid-template-columns: minmax(0,1fr) [cover] clamp(100px,34vw,140px) [divider] var(--book-gap) [copy] fit-content(44%) [end-copy] minmax(0,1fr);
+    /* Colonne du titre aussi large que sur la fiche : un genre courant tient sur une ligne. */
+    grid-template-columns: minmax(0,1fr) [cover] clamp(100px,34vw,140px) [divider] var(--book-gap) [copy] fit-content(56%) [end-copy] minmax(0,1fr);
     padding-top:14px;
     row-gap:22px;
   }
@@ -999,3 +1000,21 @@
   background: var(--rule);
 }
 #bibliotheque-app #elp-add-book .ep-spoiler-heading {margin-block-start: 14px}
+
+/* Genre long : sur deux lignes, la pastille devient une carte aux coins doux, comme sur la fiche ; sur une ligne elle reste une pilule. */
+#bibliotheque-app #elp-add-book .ep-pal-identity .rangee-genre-date .jeton {
+  justify-content: flex-start;
+  align-items: flex-start;
+  text-align: start;
+  padding-block: .36em;
+  border-radius: .9em;
+}
+#bibliotheque-app #elp-add-book .ep-pal-identity .rangee-genre-date .jeton::before { margin-block-start: .35em; }
+
+/* Saga vide : une seule ligne « + Ajouter une saga » ; en la touchant, « Tome n° de … » apparaît pour la remplir. */
+#bibliotheque-app #elp-add-book .ep-pal-identity .place-saga:has([data-texte="series"]:empty):has([data-texte="volume"]:empty):not(:focus-within) :is(.place-valeur, .place-numero, .place-lien) {
+  display: none;
+}
+#bibliotheque-app #elp-add-book .ep-pal-identity .place-saga:has([data-texte="series"]:empty):has([data-texte="volume"]:empty):not(:focus-within) [data-texte="series"]::before {
+  content: "+ Ajouter une saga";
+}

@@ -121,7 +121,8 @@ function mountPalIdentity(root, {tagOptions, change, coverOf, editCover, signal}
   const liste=boutons[c].querySelector('.valeurs');
   liste.replaceChildren();
   if(!valeurs.length){liste.textContent=c==='tropes'?'Ajouter un trope':'Ajouter un sous-genre';return}
-  valeurs.forEach((nom,i)=>{const groupe=el('span','item');if(i)groupe.append(el('span','puce','•'));groupe.append(el('span','mot',nom));liste.append(groupe)});
+  // Le « • » reste collé à l'élément qui le précède : une ligne ne commence jamais par un point.
+  valeurs.forEach((nom,i)=>{const groupe=el('span','item');groupe.append(el('span','mot',nom));if(i<valeurs.length-1)groupe.append(el('span','puce','•'));liste.append(groupe)});
  }
  const moisFrancais=new Intl.DateTimeFormat('fr',{month:'long'});
  const frMois=Array.from({length:12},(_,i)=>moisFrancais.format(new Date(2000,i,15)));

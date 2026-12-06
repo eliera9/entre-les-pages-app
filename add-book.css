@@ -1029,7 +1029,8 @@
 }
 #bibliotheque-app #elp-add-book .ep-edition-fields .ep-date-parts .ep-picker:nth-child(2) [data-value] { justify-self: end; }
 #bibliotheque-app #elp-add-book .ep-edition-fields .ep-date-parts .ep-picker:nth-child(3) [data-value] { justify-self: start; }
-#bibliotheque-app #elp-add-book .ep-edition-fields .ep-date-parts .ep-picker:nth-child(-n+2) .ep-picker-chevron { display: none; }
+/* Pas de flèche, quel que soit le statut : même allure que « Mes dates de lecture » d'un livre lu. */
+#bibliotheque-app #elp-add-book .ep-edition-fields .ep-date-parts .ep-picker-chevron { display: none; }
 #bibliotheque-app #elp-add-book .ep-edition-fields .ep-date-parts :is([data-date-part="day"], [data-picker][aria-expanded="true"]):hover { color: var(--ep-menu-accent); }
 #bibliotheque-app #elp-add-book .ep-edition-fields .ep-date-parts [data-date-part="day"] {
   font: 400 clamp(33px, 7cqi, 49px)/1 "Instrument Serif Formulaire", Georgia, serif;
