@@ -3005,3 +3005,63 @@ body { margin: 0; }
 #app-lecture .eli-bibliotheque[data-format="tablet"] .library-sidebar .sb-page.sb-sub {inline-size: calc(100% - 52px); min-block-size: 40px; margin-inline-start: 52px}
 #app-lecture .eli-bibliotheque[data-format="tablet"] .library-sidebar .sb-sub > .sb-icon {inline-size: 16px; block-size: 16px}
 #app-lecture .eli-bibliotheque[data-format="tablet"] .library-sidebar .sb-pages {margin-inline-start: 22px}
+
+/* Barre latérale · bas : filet et étoile, Réglages comme les pages, Déconnexion en bouton arrondi
+   en capitales espacées, puis la petite phrase. */
+#app-lecture .eli-bibliotheque .library-sidebar .sidebar-account {
+  display: grid;
+  gap: 8px;
+  padding-block-start: 0;
+  border-block-start: 0;
+}
+#app-lecture .library-sidebar .sb-ornament {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 14px 0 4px;
+  color: var(--accent);
+  font-size: 11px;
+  line-height: 1;
+}
+#app-lecture .library-sidebar .sb-ornament::before,
+#app-lecture .library-sidebar .sb-ornament::after {content: ""; flex: 1; block-size: 1px; background: var(--quiet-line)}
+#app-lecture .eli-bibliotheque .library-sidebar .sidebar-account [data-view-choice="settings"] {
+  gap: 12px;
+  min-block-size: 44px;
+  padding: 5px 8px 5px 4px;
+  border-radius: 0 12px 12px 0;
+  color: var(--text);
+  font: 400 17px/1.2 Baskervville, Georgia, serif;
+  letter-spacing: .06em;
+}
+#app-lecture .eli-bibliotheque .library-sidebar .sidebar-account .account-icon.sb-medal {inline-size: 34px; block-size: 34px}
+#app-lecture .eli-bibliotheque .library-sidebar .sidebar-account .sb-medal svg {inline-size: 18px; block-size: 18px}
+#app-lecture .library-sidebar .sidebar-account [data-view-choice="settings"][aria-current="page"] .sb-medal {background: var(--accent); color: var(--paper)}
+#app-lecture .library-sidebar .sidebar-account [data-view-choice="settings"][aria-current="page"] .sb-label {color: var(--title); font-weight: 600}
+#app-lecture .eli-bibliotheque .library-sidebar .sidebar-account [data-exit-trigger] {
+  justify-content: center;
+  gap: 10px;
+  min-block-size: 44px;
+  padding: 0 16px;
+  border-radius: 22px;
+  background: var(--tint);
+  color: var(--title);
+  font: 600 12px/1 "Cormorant Garamond", Baskervville, Georgia, serif;
+  letter-spacing: .32em;
+  text-transform: uppercase;
+  transition: transform 120ms cubic-bezier(.23, 1, .32, 1);
+}
+#app-lecture .eli-bibliotheque .library-sidebar .sidebar-account [data-exit-trigger]:active {transform: scale(.98)}
+#app-lecture .eli-bibliotheque .library-sidebar .sidebar-account [data-exit-trigger] .account-icon {inline-size: 18px; block-size: 18px}
+#app-lecture .library-sidebar .sb-motto {
+  margin: 16px 8px 2px;
+  color: var(--muted);
+  font: italic 500 17px/1.4 "Cormorant Garamond", Baskervville, Georgia, serif;
+  text-align: center;
+  text-wrap: balance;
+}
+#app-lecture .eli-bibliotheque[data-format="tablet"] .library-sidebar .sidebar-account [data-view-choice="settings"] {font-size: 19px; min-block-size: 50px}
+#app-lecture .eli-bibliotheque[data-format="tablet"] .library-sidebar .sidebar-account .account-icon.sb-medal {inline-size: 40px; block-size: 40px}
+#app-lecture .eli-bibliotheque[data-format="tablet"] .library-sidebar .sidebar-account .sb-medal svg {inline-size: 21px; block-size: 21px}
+#app-lecture .eli-bibliotheque[data-format="tablet"] .library-sidebar .sidebar-account [data-exit-trigger] {min-block-size: 48px; font-size: 13px}
+#app-lecture .eli-bibliotheque[data-format="tablet"] .library-sidebar .sb-motto {font-size: 19px}
