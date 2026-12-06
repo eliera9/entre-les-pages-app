@@ -919,6 +919,10 @@ async function activateLibrary(root) {
   const folderButton = find('[data-create-folder]');
   const filterNotice = find('[data-filter-notice]');
   const search = find('[data-library-search]');
+  // Toute la pastille de recherche ouvre le clavier : la loupe et le bord autour du champ aussi.
+  search.closest('.search')?.addEventListener('click', event => {
+    if (!event.target.closest('input, button')) search.focus();
+  });
   const sidebar = find('.library-sidebar');
   const sidebarLayer = find('[data-sidebar-layer]');
   const libraryMain = find('.library-main');
@@ -3360,10 +3364,17 @@ async function activateLibrary(root) {
   function catalogueBookTile(book, {showSaga = true, linkId, volumeOnly = false, action, movable = false} = {}) {
     const tile = el('li', 'elp-tile');
     tile.dataset.tileKey = `book:${book.id}`;
-    const saga = volumeOnly ? volumeLabel(book)
-      : showSaga && book.saga ? [book.saga, volumeLabel(book)].filter(Boolean).join(' • ') : '';
+    const sagaName = !volumeOnly && showSaga && book.saga ? book.saga : '';
+    const volume = volumeOnly || sagaName ? volumeLabel(book) : '';
+    const saga = [sagaName, volume].filter(Boolean).join(' • ');
     const copy = el('span', 'elp-book-copy');
-    if (saga) copy.append(el('span', 'elp-book-meta', saga));
+    if (saga) {
+      // Le nom de la saga sur une ligne, le tome dessous : « Tome » ne se sépare jamais de son numéro.
+      const meta = el('span', 'elp-book-meta');
+      if (sagaName) meta.append(el('span', 'elp-book-saga', sagaName));
+      if (volume) meta.append(el('span', 'elp-book-volume', volume));
+      copy.append(meta);
+    }
     if (action && book.readingOrderNote) copy.append(el('span', 'elp-book-meta', book.readingOrderNote));
     copy.append(el('span', 'elp-title', book.title));
     if (book.author) copy.append(el('span', 'elp-book-author', book.author));
@@ -3532,9 +3543,11 @@ async function activateLibrary(root) {
   function renderSearchEmpty(panel, noMatch, searching, filtered) {
     panel.hidden = !noMatch;
     if (!noMatch) return;
-    find('p', panel).textContent = filtered
-      ? (searching ? 'Essaie un autre titre ou modifie les filtres.' : 'Essaie de modifier les filtres.')
-      : 'Essaie un autre titre ou le nom de l’auteur.';
+    // Une phrase par ligne : le message ne se coupe pas au milieu d'une phrase.
+    const lines = filtered
+      ? [searching ? 'Essaie un autre titre ou modifie les filtres.' : 'Essaie de modifier les filtres.']
+      : ['Ce livre n’est pas encore dans ta bibliothèque.', 'Essaie un autre titre, une autrice ou une saga.'];
+    find('p', panel).replaceChildren(...lines.flatMap((line, i) => i ? [document.createElement('br'), line] : [line]));
     find('[data-clear-catalogue-search], [data-clear-search]', panel).hidden = !searching;
     find('[data-clear-result-filters]', panel).hidden = !filtered;
   }

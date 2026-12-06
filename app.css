@@ -2460,11 +2460,12 @@ body { margin: 0; }
   list-style: none; margin: 0; padding: 0 0 4px; scrollbar-width: none;
 }
 #bibliotheque-app .library-book-carousel-track[data-dragging] { scroll-snap-type: none; }
+/* Cartes entières : 3 sur téléphone, 5 sur tablette, écarts compris (aucune carte coupée au bord). */
 #bibliotheque-app .library-book-carousel-track li {
-  flex: 0 0 clamp(106px, 33cqi, 128px); min-inline-size: 0; scroll-snap-align: start;
+  flex: 0 0 calc((100% - 2 * 12px) / 3); min-inline-size: 0; scroll-snap-align: start;
 }
 #bibliotheque-app[data-format="tablet"] .library-book-carousel-track li {
-  flex-basis: clamp(132px, 20cqi, 158px);
+  flex-basis: calc((100% - 4 * 12px) / 5);
 }
 #bibliotheque-app .library-book-carousel-track .elp-book-main {
   font: 400 14px/1.15 var(--heading); color: var(--title);
@@ -2516,7 +2517,7 @@ body { margin: 0; }
 }
 #app-lecture #bibliotheque-app .library-toggle::before {
   content: ''; grid-area: 1 / 1; inline-size: calc(100% - 6px); aspect-ratio: 1;
-  border: 1px solid var(--accent); border-radius: 50%;
+  border: 0; border-radius: 50%; background: var(--tint); /* pastille pleine, comme ☰ et + */
 }
 #app-lecture #bibliotheque-app .library-toggle > span { grid-area: 1 / 1; }
 #app-lecture #bibliotheque-app .library-toggle span { display: grid; }
@@ -2715,8 +2716,12 @@ body { margin: 0; }
 #app-lecture #bibliotheque-app[data-library-organise-toolbar] .toolbar > .library-organise-button {
   position: absolute; inset-inline-end: var(--library-right); min-block-size: 36px;
   inline-size: var(--library-organise-width); box-sizing: border-box; padding: 5px 4px;
-  border: 1px solid var(--rule); border-radius: 999px; background: var(--card); color: var(--title);
+  border: 1px solid transparent; border-radius: 999px; background: var(--tint); color: var(--title);
   font: 600 15px/1 Baskervville, Georgia, serif; cursor: pointer;
+}
+/* « Terminé » (mode Modifier en cours) : la même teinte active que les boutons ronds ouverts. */
+#app-lecture #bibliotheque-app[data-library-organise-toolbar] .toolbar > .library-organise-button[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--tint) 86%, var(--accent) 14%);
 }
 #bibliotheque-app .library-organise-button[aria-pressed="true"],
 #bibliotheque-app [data-library-drop-here] { background: var(--filter-tint, var(--card)); }
@@ -3450,3 +3455,19 @@ body { margin: 0; }
 #app-lecture #bibliotheque-app .acc-band-long { display: none; }
 #app-lecture #bibliotheque-app[data-format="tablet"] .acc-band-long { display: inline; }
 #app-lecture #bibliotheque-app[data-format="tablet"] .acc-band-short { display: none; }
+/* Ma bibliothèque : zones à toucher d'au moins 44 px, sans rien changer à l'apparence. */
+#app-lecture #bibliotheque-app[data-library-organise-toolbar] .toolbar > .library-organise-button::after {
+  content: ''; position: absolute; inset: -5px 0; z-index: 1; /* bord de 1 px compris : 36 + 2 × 4 = 44 px */
+}
+#app-lecture #bibliotheque-app #bibliotheque-app-search { position: relative; cursor: text; }
+#app-lecture #bibliotheque-app #bibliotheque-app-search::before,
+#app-lecture #bibliotheque-app #bibliotheque-app-search::after {
+  content: ''; position: absolute; inset-inline: 0; block-size: 4px; z-index: 1;
+}
+#app-lecture #bibliotheque-app #bibliotheque-app-search::before { inset-block-start: -4px; }
+#app-lecture #bibliotheque-app #bibliotheque-app-search::after { inset-block-end: -4px; }
+#app-lecture #bibliotheque-app #bibliotheque-app-search .search-clear { position: relative; }
+#app-lecture #bibliotheque-app #bibliotheque-app-search .search-clear::after { content: ''; position: absolute; inset: -9px; }
+/* Safari ajoutait son propre bouton ⌫ à côté de la croix de l'app : une seule croix. */
+#app-lecture #bibliotheque-app #bibliotheque-app-search input::-webkit-search-cancel-button { -webkit-appearance: none; appearance: none; display: none; }
+#app-lecture #bibliotheque-app #bibliotheque-app-search input::-webkit-search-decoration { -webkit-appearance: none; appearance: none; }

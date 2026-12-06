@@ -18,7 +18,7 @@ html:has(#app-lecture[data-starting]):not(:has(#elp-connexion:not([hidden]))) bo
 <link rel="manifest" href="./app.webmanifest?v=accueil-direct" crossorigin="use-credentials">
 <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png?v=entre-les-pages" sizes="180x180">
 <link rel="icon" href="./icons/app-192.png?v=entre-les-pages" sizes="192x192" type="image/png">
-<link rel="stylesheet" href="./app.css?v=accueil-audit-2">
+<link rel="stylesheet" href="./app.css?v=bibliotheque-audit-4">
 <script defer src="./vendor/lucide.min.js"></script>
 <link rel="stylesheet" href="./compte.css?v=accueil-direct">
 <script defer src="./vendor/supabase-2.119.1.js"></script>
@@ -26,7 +26,7 @@ html:has(#app-lecture[data-starting]):not(:has(#elp-connexion:not([hidden]))) bo
 <script defer src="./bibliotheque-supabase.js?v=sync-legere-1"></script>
 <script defer src="./storage.js?v=couvertures-fichiers-1"></script>
 <script defer src="./library-sync.js?v=sync-legere-1"></script>
-<link rel="stylesheet" href="./catalogue.css?v=bibliotheque-audit-1">
+<link rel="stylesheet" href="./catalogue.css?v=bibliotheque-audit-4">
 <link rel="stylesheet" href="./add-book.css?v=fiche-a-lire-1">
 <link rel="stylesheet" href="./questionnaire.css?v=quiz-carnet-1">
 <script defer src="./book-metadata.js?v=couvertures-decouverte-1"></script>
@@ -56,7 +56,7 @@ html:has(#app-lecture[data-starting]):not(:has(#elp-connexion:not([hidden]))) bo
 <script defer src="./decouverte.js?v=decouverte-new-1"></script>
 <link rel="stylesheet" href="./reading-balances.css?v=bilans-livres-1">
 <script defer src="./reading-balances.js?v=fil-lectures-1"></script>
-<script defer src="./app.js?v=accueil-audit-2"></script>
+<script defer src="./app.js?v=bibliotheque-audit-3"></script>
 <link rel="stylesheet" href="./mobile-surface.css?v=1">
 <script defer src="./mobile-surface.js?v=1"></script>
 </head>
@@ -406,7 +406,7 @@ html:has(#app-lecture[data-starting]):not(:has(#elp-connexion:not([hidden]))) bo
             <section class="library-search-empty catalogue-illustrated-empty" data-catalogue-no-results aria-labelledby="catalogue-no-results-title" hidden>
               <span class="library-search-art" aria-hidden="true"></span>
               <h2 id="catalogue-no-results-title">Aucun résultat</h2>
-              <p>Essaie un autre titre ou le nom de l’auteur.</p>
+              <p>Ce livre n’est pas encore dans ta bibliothèque.<br>Essaie un autre titre, une autrice ou une saga.</p>
               <div class="library-search-empty-actions">
                 <button class="search-empty-clear cursor-interaction" type="button" data-clear-catalogue-search><i data-lucide="rotate-ccw" aria-hidden="true"></i> Effacer la recherche</button>
                 <button class="search-empty-clear cursor-interaction" type="button" data-clear-result-filters hidden><i data-lucide="rotate-ccw" aria-hidden="true"></i> Effacer les filtres</button>
@@ -551,7 +551,7 @@ html:has(#app-lecture[data-starting]):not(:has(#elp-connexion:not([hidden]))) bo
           <section class="library-search-empty" data-search-empty aria-labelledby="library-search-empty-title" hidden>
             <span class="library-search-art" aria-hidden="true"></span>
             <h2 id="library-search-empty-title">Aucun résultat</h2>
-            <p>Essaie un autre titre ou le nom de l’auteur.</p>
+            <p>Ce livre n’est pas encore dans ta bibliothèque.<br>Essaie un autre titre, une autrice ou une saga.</p>
             <div class="library-search-empty-actions">
               <button class="search-empty-clear cursor-interaction" type="button" data-clear-search><i data-lucide="rotate-ccw" aria-hidden="true"></i> Effacer la recherche</button>
               <button class="search-empty-clear cursor-interaction" type="button" data-clear-result-filters hidden><i data-lucide="rotate-ccw" aria-hidden="true"></i> Effacer les filtres</button>

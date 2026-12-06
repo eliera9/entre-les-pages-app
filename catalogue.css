@@ -33,7 +33,7 @@
 #bibliotheque-app .elp-books h1,
 #bibliotheque-app .elp-books p { margin: 0; }
 #bibliotheque-app .elp-books :is(i, svg)[data-lucide],
-#bibliotheque-app .library-scroll-top svg { inline-size: 16px; block-size: 16px; stroke-width: 1.55; }
+#bibliotheque-app .library-scroll-top svg { inline-size: 14px; block-size: 14px; stroke-width: 1.55; }
 #bibliotheque-app .elp-books .elp-page-heading p { margin-block-start: 5px; }
 #bibliotheque-app .elp-books .catalogue-empty {
   padding: 16px 0;
@@ -177,6 +177,9 @@
   color: light-dark(#784b5b, #c0a8be);
   font: 400 clamp(11px, 3.1cqi, 13px)/1.2 var(--elp-serif);
 }
+#bibliotheque-app .elp-book-meta { min-inline-size: 0; max-inline-size: 100%; }
+#bibliotheque-app .elp-book-meta > :is(.elp-book-saga, .elp-book-volume) { display: block; }
+#bibliotheque-app .elp-book-meta > .elp-book-saga { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 #bibliotheque-app .elp-book-author {
   color: light-dark(#6e5258, #c0a8be);
   font: italic 400 clamp(12px, 3.5cqi, 15px)/1.2 var(--elp-heading);
@@ -205,6 +208,8 @@
   border-radius: 2px;
 }
 #bibliotheque-app .elp-saga-miniatures.is-dense .elp-cover { inline-size: calc((100% - 10px) / 3); }
+/* Saga de 3 livres : le paquet (2 en haut, 1 dessous) un peu plus petit, centré, à distance de la pastille du nombre. */
+#bibliotheque-app .elp-saga-miniatures:has(> :nth-child(3)):not(:has(> :nth-child(4))) { inline-size: 58%; margin-block-end: 26%; }
 #bibliotheque-app .elp-saga-miniatures .elp-cover:only-child { inline-size: 65%; }
 #bibliotheque-app .elp-saga-miniatures .elp-cover-placeholder svg { inline-size: 45%; block-size: auto; }
 #bibliotheque-app .elp-saga-total {
@@ -281,13 +286,18 @@
   inset-inline-end: max(13px, env(safe-area-inset-right));
   inset-block-end: calc(76px + env(safe-area-inset-bottom));
   z-index: 2;
-  inline-size: 44px;
-  block-size: 44px;
+  /* Plus petit et discret, pour ne pas cacher les couvertures ; la zone à toucher garde 44 px. */
+  inline-size: 34px;
+  block-size: 34px;
+  min-block-size: 34px;
   border-color: light-dark(#dac4c2, #685268);
   color: light-dark(#784b5b, #d5bedc);
-  background: light-dark(#f7eeeb, #342a35);
+  background: color-mix(in srgb, light-dark(#f7eeeb, #342a35) 72%, transparent);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
   box-shadow: 0 2px 7px light-dark(#52233316, #09050940);
 }
+#app-lecture #bibliotheque-app .library-scroll-top::after { content: ''; position: absolute; inset: -6px; border-radius: 50%; }
 #app-lecture #bibliotheque-app[data-accueil-page] .library-scroll-top {
   inset-inline-start: max(13px, env(safe-area-inset-left));
   inset-inline-end: auto;
