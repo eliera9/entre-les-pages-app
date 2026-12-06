@@ -3735,12 +3735,56 @@ async function activateLibrary(root) {
     if (!current || !navDock.offsetWidth) return;
     if (instant) navMedallion.classList.add('no-motion');
     const x = current.offsetLeft + current.offsetWidth / 2;
-    const half = navDock.clientHeight * 52 / 61;
-    const corner = navDock.clientHeight * .5 * .75;
-    navMedallion.style.setProperty('--wave-l', `${Math.round(Math.min(half, x - corner))}px`);
-    navMedallion.style.setProperty('--wave-r', `${Math.round(Math.min(half, navDock.clientWidth - x - corner))}px`);
+    drawNavWave(x);
     navMedallion.style.transform = `translateX(${Math.round(x)}px)`;
     if (instant) requestAnimationFrame(() => requestAnimationFrame(() => navMedallion.classList.remove('no-motion')));
+  }
+  /* Vague en berceau : un arc concentrique au médaillon, raccordé à la barre par deux congés
+     tangents, au bord droit de la barre ou à son arrondi pour les onglets du bout. */
+  function drawNavWave(x) {
+    const h = navDock.offsetHeight;
+    const width = navDock.clientWidth;
+    const top = -.25;
+    const cy = h * .05;
+    const bump = h * .35 + h * .09;
+    const fillet = h * .2;
+    const corner = h / 2 - .25;
+    const side = dir => {
+      // Congé tangent à la ligne du haut…
+      let a = Math.sqrt((bump + fillet) ** 2 - (cy - top + fillet) ** 2);
+      let center = [dir * a, top - fillet];
+      let start = [dir * a, top];
+      const cornerX = dir < 0 ? -x + h / 2 - .5 : width + .5 - x - h / 2;
+      if (dir * (center[0] - cornerX) > 0) {
+        // …ou, trop près du bout, tangent à l'arrondi de la barre.
+        const k = [cornerX, h / 2 - .5];
+        const r1 = bump + fillet, r2 = corner + fillet;
+        const dx = k[0], dy = k[1] - cy, d = Math.hypot(dx, dy);
+        const along = (r1 * r1 - r2 * r2 + d * d) / (2 * d);
+        const off = Math.sqrt(Math.max(0, r1 * r1 - along * along));
+        const ux = dx / d, uy = dy / d;
+        const options = [[along * ux - off * uy, cy + along * uy + off * ux], [along * ux + off * uy, cy + along * uy - off * ux]];
+        center = options[0][1] < options[1][1] ? options[0] : options[1];
+        start = [k[0] + (center[0] - k[0]) * corner / r2, k[1] + (center[1] - k[1]) * corner / r2];
+      }
+      const touch = [center[0] * bump / (bump + fillet), cy + (center[1] - cy) * bump / (bump + fillet)];
+      return {start, touch};
+    };
+    const left = side(-1), right = side(1);
+    const n = value => Math.round(value * 100) / 100;
+    const angle = point => Math.atan2(point[1] - cy, point[0]);
+    let span = angle(right.touch) - angle(left.touch);
+    if (span < 0) span += Math.PI * 2;
+    const outline = `M${n(left.start[0])} ${n(left.start[1])}A${n(fillet)} ${n(fillet)} 0 0 0 ${n(left.touch[0])} ${n(left.touch[1])}`
+      + `A${n(bump)} ${n(bump)} 0 ${span > Math.PI ? 1 : 0} 1 ${n(right.touch[0])} ${n(right.touch[1])}`
+      + `A${n(fillet)} ${n(fillet)} 0 0 0 ${n(right.start[0])} ${n(right.start[1])}`;
+    const floor = n(Math.max(2, left.start[1], right.start[1]) + 1);
+    const fill = `${outline}L${n(right.start[0])} ${floor}L${n(left.start[0])} ${floor}Z`;
+    for (const [selector, d] of [['[data-nav-wave-line]', outline], ['[data-nav-wave-fill]', fill]]) {
+      const path = find(selector, navMedallion);
+      path.setAttribute('d', d);
+      path.style.d = `path("${d}")`;
+    }
   }
   new ResizeObserver(() => placeNavMedallion({instant: true})).observe(navDock);
 
