@@ -117,6 +117,7 @@ globalThis.ElpProfilePhoto = {
     const {data, error} = await bucket.list(owner, {search: 'profile-', limit: 20, sortBy: {column: 'created_at', order: 'desc'}});
     const latest = !error && data?.find(item => item.name.startsWith('profile-'));
     if (!latest) return null;
+    if (latest.name.startsWith('profile-none-')) return '';
     const {data: blob, error: failed} = await bucket.download(owner + '/' + latest.name);
     if (failed || !blob) return null;
     return new Promise((resolve, reject) => {
@@ -136,5 +137,14 @@ globalThis.ElpProfilePhoto = {
     const bytes = Uint8Array.from(atob(encoded[2]), char => char.charCodeAt(0));
     const {error} = await db.storage.from('livres').upload(path, new Blob([bytes], {type: encoded[1]}), {contentType: encoded[1], upsert: false});
     if (error && Number(error.statusCode || error.status) !== 409 && error.error !== 'Duplicate') throw error;
+  },
+  // Retirer la photo : un petit repère « profile-none » plus récent que la dernière photo, pour tous les appareils.
+  async remove() {
+    const {db, owner} = typeof compteLecture === 'undefined' ? {} : compteLecture;
+    if (!db || !owner) return;
+    const pixel = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII='), char => char.charCodeAt(0));
+    const path = owner + '/profile-none-' + Date.now().toString(16) + Math.random().toString(16).slice(2, 8);
+    const {error} = await db.storage.from('livres').upload(path, new Blob([pixel], {type: 'image/png'}), {contentType: 'image/png', upsert: false});
+    if (error) throw error;
   },
 };

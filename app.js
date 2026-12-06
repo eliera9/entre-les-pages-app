@@ -966,9 +966,20 @@ async function activateLibrary(root) {
   const collections = [{name: 'Mes prochaines lectures', ids: books.filter(book => book.status === 'À lire').map(book => book.id)}];
   const filterLabelOrder = ['genre', 'subgenre', 'status', 'trope', 'author'];
   const savedFilters = [{genre: ['Romantasy'], subgenre: [], trope: ['Slow burn'], status: ['À lire'], author: []}];
+  // Dire au navigateur que l'app gère elle-même Clair et Nuit : sinon le mode sombre automatique
+  // de Chrome ou de Samsung Internet repeint certaines zones (fond lavande de la barre…).
+  const schemeMeta = document.querySelector('meta[name="color-scheme"]');
   function setTheme(theme) {
     root.dataset.theme = theme;
+    schemeMeta?.setAttribute('content', theme === 'dark' ? 'dark' : 'only light');
+    document.documentElement.style.colorScheme = theme === 'dark' ? 'dark' : 'only light';
+    root.querySelector('[data-theme-switch]')?.setAttribute('aria-checked', String(theme === 'dark'));
   }
+  // Barre latérale : l'interrupteur Clair/Nuit au bout de la ligne Réglages.
+  root.querySelector('[data-theme-switch]')?.addEventListener('click', () => {
+    setTheme(root.dataset.theme === 'dark' ? 'light' : 'dark');
+    savePreferences().catch(showStorageError);
+  });
   setTheme(preferences.theme === 'dark' ? 'dark' : 'light');
   if (Array.isArray(preferences.savedFilters)) savedFilters.splice(0, savedFilters.length, ...preferences.savedFilters);
   const DEFAULT_ANNUAL_READING_GOAL = 30;
@@ -1101,7 +1112,7 @@ async function activateLibrary(root) {
       title.hidden = false;
     }
     libraryContent.hidden = discovering || Boolean(catalogue) || !other.hidden;
-    // Bilans : la flèche n'apparaît que dans « Bilans des livres », au style du bouton de la barre latérale.
+    // Bilans : la flèche n'apparaît que dans « Le fil de mes lectures », au style du bouton de la barre latérale.
     const balancesList = balances && balancesApi?.view === 'books';
     catalogueBack.hidden = balances ? !balancesList : (other.hidden && (scope === 'home' || discovering));
     catalogueBack.classList.toggle('toolbar-action', !balancesList);
@@ -1228,7 +1239,12 @@ async function activateLibrary(root) {
     return currentTab;
   }
   function renderSidebarTabs() {
-    openSidebarTab(refreshSidebarPage());
+    // Depuis une page qui n'est pas dans la barre (l'accueil…), Bibliothèque est dépliée.
+    openSidebarTab(refreshSidebarPage() ?? find('[data-sb-tab="library"]', sidebar));
+    renderSidebarCounts();
+  }
+  // Les nombres suivent les changements de la bibliothèque, même barre ouverte.
+  function renderSidebarCounts() {
     const counts = {
       all: books.length,
       pile: books.filter(libraryLists.pile.includes).length,
@@ -1236,11 +1252,18 @@ async function activateLibrary(root) {
       finished: books.filter(libraryLists.finished.includes).length,
       favorites: books.filter(libraryLists.favorites.includes).length,
       sagas: new Set(books.map(book => book.saga?.trim().toLocaleLowerCase('fr')).filter(Boolean)).size,
-      ...Object.fromEntries(Object.entries(discoveryPage.counts?.() ?? {}).map(([id, total]) => [`decouverte:${id}`, total])),
     };
+    // Découverte : seulement le nombre de nouveautés, dans une pastille.
+    let fresh = {};
+    try { fresh = discoveryPage.newCounts?.() ?? {}; } catch {}
     for (const count of all('[data-sb-count]', sidebar)) {
-      const value = counts[count.dataset.sbCount];
+      const key = count.dataset.sbCount;
+      const isNew = key.startsWith('decouverte:');
+      const value = isNew ? fresh[key.slice(11)] : counts[key];
+      count.classList.toggle('sb-new', isNew);
       count.textContent = Number.isFinite(value) && value > 0 ? String(value) : '';
+      if (isNew && value > 0) count.setAttribute('aria-label', `${value} nouveauté${value > 1 ? 's' : ''}`);
+      else count.removeAttribute('aria-label');
     }
   }
   for (const head of all('[data-sb-tab-head]', sidebar)) {
@@ -3636,6 +3659,7 @@ async function activateLibrary(root) {
   }
 
   function renderContent() {
+    if (root.dataset.sidebarOpen === 'true') renderSidebarCounts();
     updateLibraryOrganising();
     find('[data-search-caption]').hidden = true;
     const librarySearch = inLibraryCatalogue();
@@ -4515,39 +4539,134 @@ async function activateLibrary(root) {
   const profileAvatar = find('[data-profile-avatar]', sidebar);
   const profileInput = find('[data-profile-photo-input]', sidebar);
   function showProfilePhoto(src) {
-    if (!src) return;
+    if (!src) {
+      profileAvatar.replaceChildren('E');
+      delete profileAvatar.dataset.photo;
+      return;
+    }
     const image = el('img');
     image.src = src;
     image.alt = '';
     profileAvatar.replaceChildren(image);
     profileAvatar.dataset.photo = '';
   }
-  try { showProfilePhoto(localStorage.getItem('elp-profile-photo')); } catch {}
+  const PHOTO_KEY = 'elp-profile-photo', PHOTO_SOURCE_KEY = 'elp-profile-photo-source';
+  const storedPhoto = key => { try { return localStorage.getItem(key) || ''; } catch { return ''; } };
+  const keepPhoto = (key, value) => { try { value ? localStorage.setItem(key, value) : localStorage.removeItem(key); } catch {} };
+  showProfilePhoto(storedPhoto(PHOTO_KEY));
+  // '' : photo retirée sur un autre appareil ; null : aucune photo enregistrée.
   globalThis.ElpProfilePhoto?.load().then(src => {
-    if (!src) return;
+    if (src === null || src === storedPhoto(PHOTO_KEY)) return;
     showProfilePhoto(src);
-    try { localStorage.setItem('elp-profile-photo', src); } catch {}
+    keepPhoto(PHOTO_KEY, src);
+    if (!src) keepPhoto(PHOTO_SOURCE_KEY, '');
   }).catch(() => {});
-  find('[data-profile-photo]', sidebar).addEventListener('click', () => profileInput.click());
+
+  // Fenêtre de recadrage : on déplace la photo au doigt, on zoome, puis Changer, Retirer ou Valider.
+  const cropDialog = find('[data-photo-crop]');
+  const cropFrame = find('[data-photo-crop-frame]', cropDialog);
+  const cropImage = find('[data-photo-crop-image]', cropDialog);
+  const cropZoom = find('[data-photo-crop-zoom]', cropDialog);
+  const crop = {width: 0, height: 0, base: 1, zoom: 1, x: 0, y: 0, source: ''};
+  const frameSize = () => cropFrame.clientWidth || 240;
+  function placeCrop() {
+    const size = frameSize();
+    const scale = crop.base * crop.zoom;
+    const width = crop.width * scale, height = crop.height * scale;
+    crop.x = Math.min(0, Math.max(size - width, crop.x));
+    crop.y = Math.min(0, Math.max(size - height, crop.y));
+    cropImage.style.width = width + 'px';
+    cropImage.style.height = height + 'px';
+    cropImage.style.transform = `translate(${crop.x}px, ${crop.y}px)`;
+  }
+  function openCrop(source) {
+    crop.source = source;
+    cropImage.onload = () => {
+      const size = frameSize();
+      crop.width = cropImage.naturalWidth;
+      crop.height = cropImage.naturalHeight;
+      crop.base = size / Math.min(crop.width, crop.height);
+      crop.zoom = 1;
+      cropZoom.value = '1';
+      crop.x = (size - crop.width * crop.base) / 2;
+      crop.y = (size - crop.height * crop.base) / 2;
+      placeCrop();
+    };
+    cropImage.src = source;
+    find('[data-photo-crop-remove]', cropDialog).hidden = !storedPhoto(PHOTO_KEY);
+    if (!cropDialog.open) cropDialog.showModal();
+  }
+  cropZoom.addEventListener('input', () => {
+    const size = frameSize();
+    const before = crop.base * crop.zoom;
+    const centerX = (size / 2 - crop.x) / before, centerY = (size / 2 - crop.y) / before;
+    crop.zoom = Number(cropZoom.value);
+    const after = crop.base * crop.zoom;
+    crop.x = size / 2 - centerX * after;
+    crop.y = size / 2 - centerY * after;
+    placeCrop();
+  });
+  let cropDrag = null;
+  cropFrame.addEventListener('pointerdown', event => {
+    cropDrag = {id: event.pointerId, x: event.clientX - crop.x, y: event.clientY - crop.y};
+    cropFrame.setPointerCapture(event.pointerId);
+  });
+  cropFrame.addEventListener('pointermove', event => {
+    if (cropDrag?.id !== event.pointerId) return;
+    crop.x = event.clientX - cropDrag.x;
+    crop.y = event.clientY - cropDrag.y;
+    placeCrop();
+  });
+  const endDrag = event => { if (cropDrag?.id === event.pointerId) cropDrag = null; };
+  cropFrame.addEventListener('pointerup', endDrag);
+  cropFrame.addEventListener('pointercancel', endDrag);
+  cropDialog.addEventListener('click', event => { if (event.target === cropDialog) cropDialog.close(); });
+  find('[data-photo-crop-change]', cropDialog).addEventListener('click', () => profileInput.click());
+  find('[data-photo-crop-remove]', cropDialog).addEventListener('click', async () => {
+    cropDialog.close();
+    showProfilePhoto('');
+    keepPhoto(PHOTO_KEY, '');
+    keepPhoto(PHOTO_SOURCE_KEY, '');
+    try { await globalThis.ElpProfilePhoto?.remove(); } catch { showStorageError(new Error('La photo n’a pas pu être retirée partout.')); }
+  });
+  find('[data-photo-crop-save]', cropDialog).addEventListener('click', async () => {
+    // Carré de 320 px : net sur tablette, léger à garder.
+    const ratio = 320 / frameSize();
+    const scale = crop.base * crop.zoom;
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 320;
+    const context = canvas.getContext('2d');
+    context.imageSmoothingQuality = 'high';
+    context.drawImage(cropImage, crop.x * ratio, crop.y * ratio, crop.width * scale * ratio, crop.height * scale * ratio);
+    const src = canvas.toDataURL('image/webp', .9);
+    cropDialog.close();
+    showProfilePhoto(src);
+    keepPhoto(PHOTO_KEY, src);
+    keepPhoto(PHOTO_SOURCE_KEY, crop.source);
+    try { await globalThis.ElpProfilePhoto?.save(src); } catch { showStorageError(new Error('La photo n’a pas pu être enregistrée.')); }
+  });
+  find('[data-profile-photo]', sidebar).addEventListener('click', () => {
+    const source = storedPhoto(PHOTO_SOURCE_KEY) || storedPhoto(PHOTO_KEY);
+    if (source) openCrop(source);
+    else profileInput.click();
+  });
   profileInput.addEventListener('change', async () => {
     const file = profileInput.files?.[0];
     profileInput.value = '';
     if (!file) return;
     try {
-      // Carré centré de 320 px : net sur tablette, léger à garder.
+      // La photo d'origine est réduite à 1200 px pour pouvoir la recadrer plus tard.
       const bitmap = await createImageBitmap(file);
-      const side = Math.min(bitmap.width, bitmap.height);
+      const fit = Math.min(1, 1200 / Math.max(bitmap.width, bitmap.height));
       const canvas = document.createElement('canvas');
-      canvas.width = canvas.height = 320;
+      canvas.width = Math.round(bitmap.width * fit);
+      canvas.height = Math.round(bitmap.height * fit);
       const context = canvas.getContext('2d');
       context.imageSmoothingQuality = 'high';
-      context.drawImage(bitmap, (bitmap.width - side) / 2, (bitmap.height - side) / 2, side, side, 0, 0, 320, 320);
-      const src = canvas.toDataURL('image/webp', .9);
-      showProfilePhoto(src);
-      try { localStorage.setItem('elp-profile-photo', src); } catch {}
-      await globalThis.ElpProfilePhoto?.save(src);
+      context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      openCrop(canvas.toDataURL('image/webp', .86));
     } catch {
-      showStorageError(new Error('La photo n’a pas pu être enregistrée.'));
+      showStorageError(new Error('Cette photo n’a pas pu être ouverte.'));
     }
   });
 
@@ -5143,11 +5262,36 @@ async function activateLibrary(root) {
   delete root.dataset.storageState;
   toolbar.inert = false;
   const syncStatus = find('[data-library-sync-status]');
+  // Barre latérale : un point près du prénom dit si tout est à jour ; son texte s'affiche au toucher.
+  const syncDot = find('[data-sync-dot]', sidebar);
+  const syncText = find('[data-sync-text]', sidebar);
+  let syncState = 'synced', lastSync = Date.now(), syncHide = 0;
+  const since = () => {
+    const minutes = Math.round((Date.now() - lastSync) / 60000);
+    return minutes < 1 ? 'à l’instant' : minutes < 60 ? `il y a ${minutes} min` : `il y a ${Math.round(minutes / 60)} h`;
+  };
+  const syncLabel = () => syncState === 'offline' ? 'Hors connexion · tes changements seront envoyés plus tard'
+    : syncState === 'pending' ? 'Synchronisation en attente…'
+    : syncState === 'online-only' ? 'Stockage de cet appareil indisponible' : `Tout est à jour · ${since()}`;
+  function showSync(state) {
+    if (state) syncState = state;
+    if (syncState === 'synced' && state) lastSync = Date.now();
+    syncDot.dataset.state = syncState;
+    syncDot.setAttribute('aria-label', syncLabel());
+    if (!syncText.hidden) syncText.textContent = syncLabel();
+  }
+  syncDot.addEventListener('click', () => {
+    clearTimeout(syncHide);
+    syncText.textContent = syncLabel();
+    syncText.hidden = !syncText.hidden;
+    if (!syncText.hidden) syncHide = setTimeout(() => { syncText.hidden = true; }, 3500);
+  });
   storage.subscribe?.((state, library) => {
     if (state === 'arrangement-conflict') {
       announce('Un dossier ou un livre a changé sur un autre appareil. La bibliothèque a été actualisée.');
       return;
     }
+    showSync(state);
     syncStatus.hidden = state === 'synced';
     syncStatus.textContent = state === 'offline' ? 'Hors connexion' : state === 'pending' ? 'Synchronisation en attente'
       : state === 'online-only' ? 'Lecture en ligne · Le stockage de cet appareil est indisponible.' : '';
@@ -5155,6 +5299,7 @@ async function activateLibrary(root) {
     updateStoredLibrary(library);
     if (openWindow === 'remove') renderRemovalItems();
     if (other.hidden && !root.hasAttribute('data-book-open')) renderContent();
+    else if (root.dataset.sidebarOpen === 'true') renderSidebarCounts();
   });
   if (typeof createReadingStorage === 'function' && 'serviceWorker' in navigator && navigator.onLine) {
     navigator.serviceWorker.register('./service-worker.js').catch(() => {});

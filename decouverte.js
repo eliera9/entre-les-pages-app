@@ -801,9 +801,12 @@ const Decouverte = (() => {
         active = id;
         render();
       },
-      // Nombre de livres de chaque onglet, tel qu'affiché sur ses pastilles.
-      counts() {
-        return Object.fromEntries(controls.map(control => [control.id, Number.parseInt(control.total.textContent, 10) || 0]));
+      // Nouveautés de chaque onglet depuis la dernière visite, même si la page n'a pas encore été ouverte.
+      newCounts() {
+        const seen = readSeen();
+        if (!seen) return {};
+        const fresh = list().filter(book => Number(book.addedAt) > seen);
+        return Object.fromEntries(controls.map(({id}) => [id, fresh.filter(book => id === 'all' || book.categories.has(id)).length]));
       },
       setOrder(value) { order = value; render(); },
     };

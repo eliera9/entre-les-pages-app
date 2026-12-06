@@ -306,7 +306,7 @@ function mountReadingBalances(host, {books, goal, saveGoal, onBook, onSaga, save
     const total = uniqueBooks(annual).length;
     renderTabs(annual);
     const header = node(container,'header',view === 'books' ? 'rb-header' : 'rb-header rb-header-hidden');
-    const title = node(header,'h2','',view === 'books' ? 'Bilans des livres' : 'Bilans de lecture');
+    const title = node(header,'h2','',view === 'books' ? 'Le fil de mes lectures' : 'Bilans de lecture');
     title.tabIndex = -1;
     if (view === 'books') {
       node(header,'strong','rb-year-display',String(year));
@@ -508,7 +508,7 @@ function mountReadingBalances(host, {books, goal, saveGoal, onBook, onSaga, save
       more.setAttribute('aria-expanded',String(rest<=0));
     }
     const access=button(container,'',() => go('books'),'rb-access');
-    node(access,'strong','','Bilans des livres');
+    node(access,'strong','','Le fil de mes lectures');
     node(access,'small','','Livres lus de l’année');
   }
   render();
