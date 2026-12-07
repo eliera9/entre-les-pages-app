@@ -1149,29 +1149,33 @@
 
 /* Crayon d'un livre en cours ou lu, onglet « En bref » : les mêmes petites cases que la fiche, modifiables. */
 #bibliotheque-app #elp-add-book .ep-brief-extras { display: none; }
-#bibliotheque-app #elp-add-book[data-crayon]:is([data-in-progress],[data-finished]) .ep-edition-section {
+#bibliotheque-app #elp-add-book[data-crayon][data-pal] .ep-edition-section {
   display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-block-start: 6px;
 }
-#bibliotheque-app[data-format="tablet"] #elp-add-book[data-crayon]:is([data-in-progress],[data-finished]) .ep-edition-section { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-#bibliotheque-app #elp-add-book[data-crayon]:is([data-in-progress],[data-finished]) .ep-edition-section.ep-slide-off { display: none !important; }
-#bibliotheque-app #elp-add-book[data-crayon]:is([data-in-progress],[data-finished]) :is(.ep-edition-fields, .ep-brief-extras) { display: contents; }
-#bibliotheque-app #elp-add-book[data-crayon]:is([data-in-progress],[data-finished]) :is(.ep-edition-fields > .ep-reading-field, .ep-brief-tile) {
+#bibliotheque-app[data-format="tablet"] #elp-add-book[data-crayon][data-pal] .ep-edition-section { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+#bibliotheque-app #elp-add-book[data-crayon][data-pal] .ep-edition-section.ep-slide-off { display: none !important; }
+#bibliotheque-app #elp-add-book[data-crayon][data-pal] :is(.ep-edition-fields, .ep-brief-extras) { display: contents; }
+#bibliotheque-app #elp-add-book[data-crayon][data-pal] :is(.ep-edition-fields > .ep-reading-field, .ep-brief-tile) {
   display: grid; align-content: start; justify-items: center; gap: 8px; min-inline-size: 0;
   padding: 14px 10px; border: 0; border-radius: 12px; background: light-dark(#f0e3e2, #382f39); text-align: center;
 }
-#bibliotheque-app #elp-add-book[data-crayon]:is([data-in-progress],[data-finished]) :is(.ep-edition-fields .ep-field-label, .ep-brief-label) {
+#bibliotheque-app #elp-add-book[data-crayon][data-pal] :is(.ep-edition-fields .ep-field-label, .ep-brief-label) {
   color: var(--ep-muted); font: 500 10.5px/1.2 "Source Sans 3 Formulaire", Arial, sans-serif; letter-spacing: .16em; text-transform: uppercase;
 }
-#bibliotheque-app #elp-add-book[data-crayon]:is([data-in-progress],[data-finished]) .ep-edition-fields .ep-date-parts [data-date-part="day"] { font-size: 30px; }
-#bibliotheque-app #elp-add-book[data-crayon]:is([data-in-progress],[data-finished]) .ep-edition-fields .ep-date-parts .ep-picker-trigger:not([data-date-part="day"]) { font-size: 15px; min-block-size: 36px; }
-#bibliotheque-app #elp-add-book[data-crayon]:is([data-in-progress],[data-finished]) .ep-edition-pages input { font-size: 30px; }
+#bibliotheque-app #elp-add-book[data-crayon][data-pal] .ep-edition-fields .ep-date-parts [data-date-part="day"] { font-size: 30px; }
+#bibliotheque-app #elp-add-book[data-crayon][data-pal] .ep-edition-fields .ep-date-parts .ep-picker-trigger:not([data-date-part="day"]) { font-size: 15px; min-block-size: 36px; }
+#bibliotheque-app #elp-add-book[data-crayon][data-pal] .ep-edition-pages input { font-size: 30px; }
 #bibliotheque-app #elp-add-book .ep-brief-art { display: block; inline-size: 28px; block-size: 28px; color: light-dark(#784B5B, #C8B9CC); }
 #bibliotheque-app #elp-add-book .ep-brief-art svg { display: block; inline-size: 100%; block-size: 100%; }
 #bibliotheque-app #elp-add-book .ep-brief-piment .piment-body { fill: currentColor; }
-#bibliotheque-app #elp-add-book .ep-brief-dark .ep-picker-trigger {
-  min-block-size: 40px; padding: 0 4px; border: 0; background: transparent; color: var(--ep-title);
-  font: 400 16px/1.2 "Baskervville Formulaire", Georgia, serif;
+/* Côté sombre : réglé sous son nom, comme le piment. */
+#bibliotheque-app #elp-add-book .ep-brief-dark-control { display: flex; justify-content: center; align-items: center; gap: 0; }
+#bibliotheque-app #elp-add-book .ep-brief-moon {
+  display: grid; place-items: center; inline-size: 30px; block-size: 34px; padding: 0; border: 0; background: none; cursor: pointer;
+  color: light-dark(#784B5B, #C8B9CC); touch-action: manipulation;
 }
+#bibliotheque-app #elp-add-book .ep-brief-moon svg { inline-size: 19px; block-size: 19px; opacity: .55; transition: opacity 140ms ease-out; }
+#bibliotheque-app #elp-add-book .ep-brief-moon[aria-pressed="true"] svg { fill: currentColor; opacity: 1; }
 #bibliotheque-app #elp-add-book .ep-brief-text { color: var(--ep-title); font: 400 16px/1.2 "Baskervville Formulaire", Georgia, serif; }
 #bibliotheque-app #elp-add-book .ep-brief-dots { display: flex; gap: 0; }
 #bibliotheque-app #elp-add-book .ep-brief-dot {
@@ -1211,3 +1215,10 @@
 #bibliotheque-app #elp-add-book[data-crayon][data-finished]:has(.ep-jump-bar:not([hidden])) .ep-finished-evaluation {
   margin-block-start: 16px; padding-block-start: 16px; border-block-start: 1px solid var(--ep-line);
 }
+
+/* Livre à lire, onglet « En bref » : « Mes repères de lecture » donne la sortie et les pages, les cases donnent le reste. */
+#bibliotheque-app #elp-add-book[data-crayon][data-pal]:not([data-in-progress],[data-finished]) .ep-edition-fields { display: none !important; }
+#bibliotheque-app #elp-add-book[data-crayon][data-pal]:not([data-in-progress],[data-finished]) .ep-edition-section { margin-block-start: 12px; }
+/* Livre à lire : les onglets passent dans l'en-tête, juste avant « Mes repères de lecture », sur toute la largeur. */
+#bibliotheque-app #elp-add-book .ep-pal-identity .ep-jump-bar { grid-column: 1 / -1; }
+#bibliotheque-app[data-format="tablet"] #elp-add-book[data-crayon][data-pal]:not([data-in-progress],[data-finished]) .ep-edition-section { grid-template-columns: repeat(2, minmax(0, 1fr)); }

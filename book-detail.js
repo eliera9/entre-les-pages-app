@@ -313,13 +313,13 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
   const detail = document.createElement('article');
   detail.className = 'pal-saved-detail';
   sagaReading.before(detail);
-  // Fiche d'un livre en cours ou lu : une partie à la fois (Résumé, En bref, Progression ou Avis, Du même auteur).
+  // Fiche en onglets : une partie à la fois (Résumé, En bref, Progression, Avis ou Promesse, Du même auteur).
   // Les onglets, ou un glissé du doigt, passent de l'une à l'autre ; « Tome 1 / Tome 3 » reste tout en bas.
   const detailTabs = document.createElement('nav');
   detailTabs.className = 'pal-detail-tabs';
   detailTabs.setAttribute('aria-label', 'Parties de la fiche');
   detailTabs.hidden = true;
-  const partNames = {resume: 'Résumé', bref: 'En bref', progression: 'Progression', avis: 'Avis', auteur: 'Du même auteur'};
+  const partNames = {resume: 'Résumé', bref: 'En bref', progression: 'Progression', avis: 'Avis', promesse: 'Promesse', auteur: 'Du même auteur'};
   let partKey = 'resume';
   let partKeys = [];
   function detailParts() {
@@ -429,7 +429,7 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
   recapLink.type = 'button';
   recapLink.className = 'pal-detail-sheet-link pal-detail-recap-link cursor-interaction';
   recapLink.innerHTML = '<span class="pal-row-label"><span>Rappel</span> <span></span></span><span class="pal-row-value">Ouvrir <span aria-hidden="true">›</span></span>';
-  const detailModule = import('./promesse-form.js?v=zones-4');
+  const detailModule = import('./promesse-form.js?v=zones-5');
   function renderStatus() {
     const key = Object.keys(statuses).find(id => statuses[id][0] === book.status);
     const label = statuses[key]?.[1] || book.status || statuses.pile[1];

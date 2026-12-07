@@ -95,7 +95,8 @@ export async function findPromesse(book, signal) {
   return {promesse: fromServer, romance: Boolean(server?.romance), sources};
 }
 
-export function mountPromesse(section, {onPages, signal} = {}) {
+// moodElsewhere : le côté sombre et le piment se règlent ailleurs (« En bref » du crayon) ; onMood suit leurs valeurs.
+export function mountPromesse(section, {onPages, signal, moodElsewhere = false, onMood} = {}) {
   let state = emptyPromesse();
   let touched = new Set();
   let loading = false;
@@ -333,7 +334,7 @@ export function mountPromesse(section, {onPages, signal} = {}) {
   }
 
   function render() {
-    const list = SLIDES;
+    const list = moodElsewhere ? SLIDES.filter(slide => slide.list) : SLIDES;
     const keep = track.scrollLeft;
     observer.disconnect();
     track.replaceChildren(...list.map((slide, index) => {
@@ -360,6 +361,7 @@ export function mountPromesse(section, {onPages, signal} = {}) {
     for (const slide of track.children) observer.observe(slide,{box:'border-box'});
     track.scrollLeft = keep;
     updateDots();
+    onMood?.({noirceur: state.noirceur, spice: state.spice});
   }
 
   function updateDots() {
@@ -469,9 +471,15 @@ export function mountPromesse(section, {onPages, signal} = {}) {
     return filled || touched.size ? result : null;
   }
 
+  // Réglé depuis « En bref » : la valeur part avec le reste de la promesse.
+  function setMood(name, value) {
+    touched.add(name);
+    state = {...state, [name]: value};
+  }
+
   render();
   const isTouched = () => touched.size > 0;
-  return {collect, prefill, retry, clear, values, setVisible, isTouched};
+  return {collect, prefill, retry, clear, values, setVisible, isTouched, setMood};
 }
 
 export function renderPalDetail(root,book,save,statusChange,favorite,sheetLink) {
@@ -496,8 +504,8 @@ export function renderPalDetail(root,book,save,statusChange,favorite,sheetLink) 
     return month ? `Paru en ${month} ${m[1]}` : `Paru en ${m[1]}`;
   })();
   const edition = [released,pages && pages+' pages'].filter(Boolean);
-  // Livre en cours ou lu : la fiche passe en onglets, et « En bref » donne déjà la sortie et les pages.
-  const tabbed = book.status === 'En cours' || book.status === 'Terminé';
+  // La fiche passe en onglets (livre en cours, lu ou à lire), et « En bref » donne déjà la sortie et les pages.
+  const tabbed = ['En cours','Terminé','À lire'].includes(book.status);
   if (edition.length && !tabbed) {
     info.append(icon,node('div','',edition.join('\n')));
     title.append(info);
@@ -727,9 +735,31 @@ export function renderPalDetail(root,book,save,statusChange,favorite,sheetLink) 
     return;
   }
   const promise=book.promesse || {},rows=node('div','pal-detail-rows');
+  // Onglet « Promesse » : l'image du décor en grand, puis l'humeur et le ressenti côte à côte, avec leurs dessins.
+  function promesseView(){
+    const picked=(list,key)=>{const value=key==='humeur'?normalizeHumeurs(promise.humeur):promise[key];return Array.isArray(value)?list.filter(([id])=>value.includes(id)):[];};
+    const moods=picked(HUMEURS,'humeur'),feelings=picked(EMOTIONS,'emotions'),decors=picked(DECORS,'decor');
+    const small=text=>node('span','pal-prom-label',text);
+    const drawn=(items,group)=>items.map(([id,label])=>{const one=node('span','pal-prom-item');one.append(makeReadingArt(group,id,'pal-prom-art'),node('span','pal-prom-value',label));return one;});
+    const box=node('div','pal-prom');
+    if(decors.length){
+      const top=node('div','pal-prom-top');
+      top.append(small('✦ En le lisant, je serai ✦'));
+      for(const [id,label] of decors){const fig=node('figure','pal-prom-decor'),img=node('img');img.src='./art/pal-decors/'+id+'.webp';img.alt='';fig.append(img,node('figcaption','',label));top.append(fig);}
+      box.append(top);
+    }
+    const pair=node('div','pal-prom-pair');
+    for(const [label,items,group] of [['Son humeur',moods,'moods'],['En le refermant',feelings,'feelings']])if(items.length){
+      const column=node('div','pal-prom-col');column.append(small(label),...drawn(items,group));pair.append(column);
+    }
+    if(pair.childElementCount)box.append(pair);
+    return box;
+  }
   for(const slide of [...SLIDES,SPICE_SLIDE]){
     const key=slide.key,value=key==="humeur"?normalizeHumeurs(promise.humeur):promise[key];
     if(value==null)continue;
+    // En onglets, le côté sombre et le piment sont dans « En bref ».
+    if(tabbed&&(key==='noirceur'||key==='spice'))continue;
     const row=node('section'),h=node('h3');h.innerHTML=ICONS[key];h.append(node('span','',slide.title));row.append(h);
     if(slide.list){
       const selected=slide.list.filter(([id])=>Array.isArray(value)&&value.includes(id));
@@ -745,5 +775,10 @@ export function renderPalDetail(root,book,save,statusChange,favorite,sheetLink) 
     }
     rows.append(row);
   }
-  if(rows.childElementCount)root.append(heading('Ce qu’il me promet',ICONS.pages),rows);
+  if(rows.childElementCount&&tabbed){
+    const part=node('section','pal-detail-part');
+    part.dataset.detailPart='promesse';
+    part.append(heading('Ce qu’il me promet',ICONS.pages),promesseView());
+    root.append(part);
+  } else if(rows.childElementCount)root.append(heading('Ce qu’il me promet',ICONS.pages),rows);
 }

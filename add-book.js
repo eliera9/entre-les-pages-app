@@ -610,26 +610,14 @@ function mountAddBook(stage, {initialBook, finishing=false, engine, veille, fold
   const briefBox=document.createElement("div");
   briefBox.className="ep-brief-extras";
   briefBox.innerHTML='<div class="ep-brief-tile ep-brief-dark"><span class="ep-brief-label" id="ep-dark-label">Côté sombre</span>'
-    +'<span class="ep-brief-art" aria-hidden="true">'+"<svg viewBox=\"0 0 32 32\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.3\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M20 6a10 10 0 1 0 6.5 15.5A8 8 0 0 1 20 6z\"/><path d=\"M24 9l.6 1.2 1.2.6-1.2.6-.6 1.2-.6-1.2-1.2-.6 1.2-.6z\"/><path d=\"M27 15l.4.8.8.4-.8.4-.4.8-.4-.8-.8-.4.8-.4z\"/></svg>"+'</span></div>'
+    +'<span class="ep-brief-art" aria-hidden="true">'+"<svg viewBox=\"0 0 32 32\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.3\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M20 6a10 10 0 1 0 6.5 15.5A8 8 0 0 1 20 6z\"/><path d=\"M24 9l.6 1.2 1.2.6-1.2.6-.6 1.2-.6-1.2-1.2-.6 1.2-.6z\"/><path d=\"M27 15l.4.8.8.4-.8.4-.4.8-.4-.8-.8-.4.8-.4z\"/></svg>"+'</span><span class="ep-brief-text" data-dark-name></span><span class="ep-brief-dark-control" role="group" aria-labelledby="ep-dark-label"></span></div>'
     +'<div class="ep-brief-tile ep-brief-spice"><span class="ep-brief-label" id="ep-spice-label">Ça chauffe</span>'
     +'<span class="ep-brief-art ep-brief-piment" aria-hidden="true">'+"<svg viewBox=\"0 0 32 32\" aria-hidden=\"true\"><path d=\"M16 9c0-2.5 1.8-4 4-4\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\"/><path class=\"piment-body\" d=\"M10.5 11.5c3.5-2.6 9-2.1 11 1.4 2.5 4.2-.7 12-7.5 16.9-1.4 1-3.2 0-2.8-1.6.9-4.6-.7-8.1-2.8-10.9-1.4-1.9-.4-4.6 2.1-5.8z\" stroke=\"currentColor\" stroke-width=\"1.3\" stroke-linejoin=\"round\"/></svg>"+'</span>'
     +'<span class="ep-brief-text" data-spice-name></span><span class="ep-brief-dots" role="group" aria-labelledby="ep-spice-label"></span></div>'
     +'<div class="ep-brief-tile ep-brief-wide"><span class="ep-brief-label">✦ L’univers ✦</span>'
     +'<label class="ep-brief-field"><span>Époque</span><input type="text" data-brief-epoque autocomplete="off" placeholder="Monde imaginaire, Régence, de nos jours…"></label>'
     +'<label class="ep-brief-field"><span>Ambiance</span><textarea rows="2" data-brief-ambiance placeholder="En quelques mots…"></textarea></label></div>';
-  {
-    const picker=copy(".ep-date-picker-template");
-    const trigger=picker.querySelector("[data-picker]");
-    trigger.dataset.briefDark="";
-    trigger.setAttribute("aria-labelledby","ep-dark-label ep-dark-value");
-    trigger.setAttribute("aria-controls","ep-dark-options");
-    picker.querySelector("[data-value]").id="ep-dark-value";
-    const list=picker.querySelector(".ep-picker-list");
-    list.id="ep-dark-options";
-    list.setAttribute("aria-label","Côté sombre");
-    briefBox.querySelector(".ep-brief-dark").append(picker);
-    following.querySelector("[data-edition-section]").append(briefBox);
-  }
+  following.querySelector("[data-edition-section]").append(briefBox);
   const pickers=mountPickers(following,form);
   const folderPicker=mountBookFolders({host:stage, ...folderOptions, initialFolder, signal,
     triggerClass:"ep-icon-button cursor-interaction"});
@@ -668,7 +656,8 @@ function mountAddBook(stage, {initialBook, finishing=false, engine, veille, fold
     const statusInputs=[...following.querySelectorAll('input[name="ep-statut-lecture"]')];
     const syncStatus=()=>{
       const wasHidden=section.hidden;
-      section.hidden=(statusInputs.find(input=>input.checked)?.value || "to-read")==="to-read";
+      // Livre à lire : la section n'apparaît que dans le crayon, pour les cases de « En bref ».
+      section.hidden=(statusInputs.find(input=>input.checked)?.value || "to-read")==="to-read" && !stage.hasAttribute("data-crayon");
       if (wasHidden && !section.hidden && currentBook) show(currentBook);
     };
     for (const input of statusInputs) input.addEventListener("change",syncStatus);
@@ -684,22 +673,50 @@ function mountAddBook(stage, {initialBook, finishing=false, engine, veille, fold
     // Les cases « Côté sombre », « Ça chauffe » et « L'univers » de l'onglet « En bref ».
     const darkNames=["Doux","Tendre","Nuancé","Sombre","Dark"];
     const spiceNames=["Pas de spice","Une étincelle","Tiède","Ça chauffe","Brûlant","Incendie"];
-    const darkTrigger=briefBox.querySelector("[data-brief-dark]");
+    const darkName=briefBox.querySelector("[data-dark-name]");
+    const darkControl=briefBox.querySelector(".ep-brief-dark-control");
+    const moonArt='<svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6a10 10 0 1 0 6.5 15.5A8 8 0 0 1 20 6z"/></svg>';
+    let shownDark=null;
+    // Côté sombre : cinq petites lunes sous le nom ; toucher la dernière allumée l'éteint, comme pour le piment.
+    const darkSteps=darkNames.map((name,index)=>{
+      const step=document.createElement("button");
+      step.type="button";
+      step.className="ep-brief-moon cursor-interaction";
+      step.innerHTML=moonArt;
+      step.setAttribute("aria-label",name);
+      step.addEventListener("click",()=>{
+        const level=(Number(shownDark) || 0)===index+1 ? index : index+1;
+        setPromise("noirceur",level || null);
+        paintDark(level || null);
+        darkControl.dispatchEvent(new Event("change",{bubbles:true}));
+      });
+      darkControl.append(step);
+      return step;
+    });
+    function paintDark(value){
+      const level=Number(value)>=1 && Number(value)<=5 ? Number(value) : null;
+      shownDark=level;
+      darkName.textContent=level===null ? "—" : darkNames[level-1];
+      darkSteps.forEach((step,index)=>step.setAttribute("aria-pressed",String(level!==null && index<level)));
+    }
     const spiceName=briefBox.querySelector("[data-spice-name]");
     const dots=briefBox.querySelector(".ep-brief-dots");
     const epoque=briefBox.querySelector("[data-brief-epoque]");
     const ambiance=briefBox.querySelector("[data-brief-ambiance]");
     const setPromise=(name,value)=>{
       if (!mark(name)) return;
+      // Livre à lire : la valeur rejoint « Ce qu'il me promet », enregistré avec le livre.
+      if (selectedStatus==="to-read") {promesseForm?.setMood?.(name,value);return;}
       currentBook.promesse={...(currentBook.promesse && typeof currentBook.promesse==="object" ? currentBook.promesse : {}),[name]:value};
     };
+    let shownSpice=null;
     const spiceDots=Array.from({length:5},(_,index)=>{
       const dot=document.createElement("button");
       dot.type="button";
       dot.className="ep-brief-dot cursor-interaction";
       dot.setAttribute("aria-label","Piment "+(index+1)+" sur 5");
       dot.addEventListener("click",()=>{
-        const current=Number(currentBook?.promesse?.spice) || 0;
+        const current=Number(shownSpice) || 0;
         const next=current===index+1 ? index : index+1;
         setPromise("spice",next);
         paintSpice(next);
@@ -710,19 +727,13 @@ function mountAddBook(stage, {initialBook, finishing=false, engine, veille, fold
     });
     function paintSpice(value){
       const level=Number.isInteger(value) ? value : null;
+      shownSpice=level;
       spiceName.textContent=level===null ? "—" : spiceNames[level];
       spiceDots.forEach((dot,index)=>dot.setAttribute("aria-pressed",String(level!==null && index<level)));
     }
-    function showDark(value){
-      const level=Number(value);
-      pickers.setOptions(darkTrigger,[["","—","Laisser vide"],...darkNames.map((name,index)=>[String(index+1),name])],level>=1 && level<=5 ? String(level) : "",id=>{
-        setPromise("noirceur",id ? Number(id) : null);
-        showDark(id);
-        darkTrigger.dispatchEvent(new Event("change",{bubbles:true}));
-      });
-    }
+
     function showBrief(book){
-      showDark(book.promesse?.noirceur);
+      paintDark(book.promesse?.noirceur);
       const spice=Number(book.promesse?.spice);
       paintSpice(Number.isInteger(spice) && spice>=0 && spice<=5 && book.promesse?.spice!=null ? spice : null);
       epoque.value=book.epoque || "";
@@ -730,8 +741,15 @@ function mountAddBook(stage, {initialBook, finishing=false, engine, veille, fold
     }
     epoque.addEventListener("input",()=>{if(mark("epoque"))currentBook.epoque=epoque.value.trim();});
     ambiance.addEventListener("input",()=>{if(mark("ambiance"))currentBook.ambiance=ambiance.value.trim();});
+    // Livre à lire : les cases suivent les valeurs de « Ce qu'il me promet » (celles du livre ou trouvées par l'analyse).
+    function mood({noirceur,spice}){
+      if (selectedStatus!=="to-read") return;
+      paintDark(noirceur);
+      const level=Number(spice);
+      paintSpice(spice!=null && Number.isInteger(level) && level>=0 && level<=5 ? level : null);
+    }
     syncStatus();
-    return {show};
+    return {show,sync:syncStatus,mood};
   })();
   // « Ce qu'il me promet » : seulement pour un livre de la pile, pré-rempli par l'app
   const promesseSection=following.querySelector("[data-promesse]");
@@ -743,7 +761,7 @@ function mountAddBook(stage, {initialBook, finishing=false, engine, veille, fold
     promesseForm.setVisible(pile);
     if (pile && currentBook) pendingPromesse=promesseForm.prefill(currentBook,prepareMetadata(currentBook));
   }
-  const analysisModule=import("./promesse-form.js?v=place-saga-1");
+  const analysisModule=import("./promesse-form.js?v=zones-5");
   // Vocabulaire de l'analyse : ses propres étiquettes (les plus utilisées d'abord), puis celles de l'app, sans doublons.
   {
     const id=value=>normTag(value).replace(/\s+(?:x|\/|&)\s+/g," x ");
@@ -758,7 +776,7 @@ function mountAddBook(stage, {initialBook, finishing=false, engine, veille, fold
   }
   const formReady=analysisModule.then(module=>{
     if (signal.aborted) return;
-    promesseForm=module.mountPromesse(promesseSection,{signal,onPages(book,pages) {
+    promesseForm=module.mountPromesse(promesseSection,{signal,moodElsewhere:true,onMood:mood=>edition.mood(mood),onPages(book,pages) {
       if (book!==currentBook || editedFields.get(book)?.has('pageCount') || !Number.isInteger(pages) || pages<1) return;
       book.pageCount ||= pages;
       if (!palHost.hidden) palIdentity.update(book);
@@ -909,9 +927,10 @@ function mountAddBook(stage, {initialBook, finishing=false, engine, veille, fold
     // « Remplir ma fin de lecture » : un livre déjà lu reprend le parcours Fin de lecture puis l’histoire du tome.
     const editing=initialBook && !finishing;
     stage.toggleAttribute('data-editing',Boolean(editing));
-    // Le crayon et l'ajout d'un livre en cours ou lu partagent la même présentation (onglets, « En bref », genres réunis).
-    stage.toggleAttribute('data-crayon',Boolean(editing) || inProgress || finished);
+    // Le crayon et l'ajout d'un livre (à lire, en cours ou lu) partagent la même présentation (onglets, « En bref », genres réunis).
+    stage.toggleAttribute('data-crayon',Boolean(editing) || useBookHeader);
     groupGenres(stage.hasAttribute('data-crayon'));
+    edition.sync();
     palTitle.textContent=editing?'Modifier ma fiche':inProgress?'Ma lecture en cours':finished?'Fin de lecture':'Ajouter dans ma PAL';
     const caption=addButton.querySelector('.collection-submit');
     caption.lastChild.textContent=editing?'Enregistrer les modifications':inProgress?'Ajouter à mes lectures en cours':finished?'Suivant':'Ajouter à ma PAL';
@@ -1741,11 +1760,14 @@ function mountAddBook(stage, {initialBook, finishing=false, engine, veille, fold
   get(".ep-pal-identity").after(tabs);
   let slideKeys=[];
   let slideKey=null;
+  const pileCrayon=()=>stage.hasAttribute("data-crayon") && stage.hasAttribute("data-pal") && !stage.hasAttribute("data-in-progress") && !stage.hasAttribute("data-finished");
   // Les morceaux du formulaire et la partie à laquelle chacun appartient.
   function slideUnits(){
     const units=[];
     const push=(element,key)=>{if(element)units.push([element,key]);};
     push(get(".ep-pal-summary"),"resume");
+    // Livre à lire : « Mes repères de lecture » (sortie, priorité, pages) ouvre l'onglet « En bref ».
+    if (pileCrayon()) push(get(".ep-pal-identity .reperes"),"edition");
     push(get(".ep-edition-section"),"edition");
     push(journalHost,"progression");
     // Livre lu : les dates, la note et le coup de cœur partagent un onglet, avant l'avis.
@@ -1767,8 +1789,13 @@ function mountAddBook(stage, {initialBook, finishing=false, engine, veille, fold
     if (!keys.includes(slideKey)) slideKey=keys[0] ?? null;
     tabs.hidden=keys.length<2;
     journalHost.toggleAttribute("data-in-tabs",!tabs.hidden);
-    if (!tabs.hidden) for (const [element,key] of units) element.classList.toggle("ep-slide-off",key!==slideKey);
-    const brief=stage.hasAttribute("data-in-progress") || stage.hasAttribute("data-finished");
+    // Une partie encore cachée (elle arrive plus tard, comme « Promesse ») n'est pas repliée : quand elle apparaît, son onglet s'ajoute.
+    if (!tabs.hidden) for (const [element,key] of units) element.classList.toggle("ep-slide-off",keys.includes(key) && key!==slideKey);
+    const brief=stage.hasAttribute("data-pal");
+    // Livre à lire : les onglets passent juste avant « Mes repères de lecture », qui fait partie de « En bref ».
+    const reperes=get(".ep-pal-identity .reperes");
+    if (pileCrayon() && reperes) {if (tabs.nextElementSibling!==reperes) reperes.before(tabs);}
+    else if (tabs.previousElementSibling!==get(".ep-pal-identity")) get(".ep-pal-identity").after(tabs);
     const tabsId=keys.join()+(brief ? ":en-bref" : "");
     if (tabs.dataset.keys!==tabsId) {
       tabs.dataset.keys=tabsId;
@@ -1802,7 +1829,7 @@ function mountAddBook(stage, {initialBook, finishing=false, engine, veille, fold
       element.classList.add(forward?"ep-slide-in-next":"ep-slide-in-prev");
     }
     // Si l'on était descendue, la page revient juste sous les onglets.
-    const under=get(".ep-pal-identity").getBoundingClientRect().bottom+scrollY;
+    const under=(tabs.previousElementSibling || get(".ep-pal-identity")).getBoundingClientRect().bottom+scrollY;
     if (scrollY>under) window.scrollTo({top:under,behavior:"instant"});
   }
   tabs.addEventListener("click",event=>goToSlide(event.target.closest("[data-slide]")?.dataset.slide));
