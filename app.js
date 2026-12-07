@@ -3367,18 +3367,26 @@ async function activateLibrary(root) {
     const sagaName = !volumeOnly && showSaga && book.saga ? book.saga : '';
     const volume = volumeOnly || sagaName ? volumeLabel(book) : '';
     const saga = [sagaName, volume].filter(Boolean).join(' • ');
+    // Quand le titre est le nom de la saga (« Starside »), le nom n'est pas écrit deux fois : « Tome 1 » suffit.
+    const plain = value => key(String(value || '')).replace(/[^\p{L}\p{N}]/gu, '');
+    const shownSaga = sagaName && plain(sagaName) !== plain(book.title) ? sagaName : '';
     const copy = el('span', 'elp-book-copy');
     if (saga) {
       // Le nom de la saga sur une ligne, le tome dessous : « Tome » ne se sépare jamais de son numéro.
       const meta = el('span', 'elp-book-meta');
-      if (sagaName) meta.append(el('span', 'elp-book-saga', sagaName));
+      if (shownSaga) meta.append(el('span', 'elp-book-saga', shownSaga));
       if (volume) meta.append(el('span', 'elp-book-volume', volume));
       copy.append(meta);
     }
     if (action && book.readingOrderNote) copy.append(el('span', 'elp-book-meta', book.readingOrderNote));
     copy.append(el('span', 'elp-title', book.title));
     if (book.author) copy.append(el('span', 'elp-book-author', book.author));
-    const label = [saga, book.title, book.author].filter(Boolean).join(', ');
+    // Statut sur la couverture : ✓ pour un livre lu, anneau de progression pour un livre en cours
+    // (pas dans « Mes livres lus », où tous les livres sont lus).
+    const progress = Math.max(0, Math.min(100, Math.round(Number(book.progress) || 0)));
+    const status = book.status === 'Terminé' && scope !== 'finished' ? 'done' : book.status === 'En cours' ? 'reading' : '';
+    const statusLabel = status === 'done' ? 'lu' : status === 'reading' ? `en cours, ${progress} %` : '';
+    const label = [saga, book.title, book.author, statusLabel].filter(Boolean).join(', ');
     // En mode Modifier, toucher la couverture prend le livre pour le déplacer : il ne s'ouvre pas dans la liseuse.
     const link = action ? button('', 'elp-book-main', () => action(link))
       : movable ? button('', 'elp-book-main', () => queueLibraryMove(book, find('img', link) ?? link.firstElementChild))
@@ -3386,6 +3394,14 @@ async function activateLibrary(root) {
     if (action) link.setAttribute('aria-label', label);
     if (movable && !action) link.setAttribute('aria-label', `Déplacer « ${book.title} »`);
     link.append(catalogueCover(book), copy);
+    if (status) {
+      const badge = el('span', `elp-status-badge is-${status}`);
+      badge.setAttribute('aria-hidden', 'true');
+      badge.innerHTML = status === 'done'
+        ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>'
+        : `<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-opacity=".25" stroke-width="3"/><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-dasharray="${(50.27 * Math.max(progress, 4) / 100).toFixed(1)} 99" transform="rotate(-90 12 12)"/></svg>`;
+      link.append(badge);
+    }
     if (linkId) link.id = linkId;
     tile.append(link);
     if (movable) {

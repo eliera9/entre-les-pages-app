@@ -195,21 +195,24 @@
   border-radius: clamp(20px, 7cqi, 28px);
   background: var(--elp-surface);
 }
+/* Les petites couvertures remplissent la carte de la saga. */
 #bibliotheque-app .elp-saga-miniatures {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  inline-size: 76%;
-  gap: 5px;
+  inline-size: 94%;
+  gap: 4px;
 }
 #bibliotheque-app .elp-saga-miniatures .elp-cover {
-  inline-size: calc((100% - 5px) / 2);
+  inline-size: calc((100% - 4px) / 2);
   block-size: auto;
   border-radius: 2px;
 }
-#bibliotheque-app .elp-saga-miniatures.is-dense .elp-cover { inline-size: calc((100% - 10px) / 3); }
+#bibliotheque-app .elp-saga-miniatures.is-dense .elp-cover { inline-size: calc((100% - 8px) / 3); }
+/* Saga de 5 tomes ou plus : la grille remonte un peu pour laisser la place à la pastille du nombre. */
+#bibliotheque-app .elp-saga-miniatures.is-dense { inline-size: 90%; margin-block-end: 22%; }
 /* Saga de 3 livres : le paquet (2 en haut, 1 dessous) un peu plus petit, centré, à distance de la pastille du nombre. */
-#bibliotheque-app .elp-saga-miniatures:has(> :nth-child(3)):not(:has(> :nth-child(4))) { inline-size: 58%; margin-block-end: 26%; }
+#bibliotheque-app .elp-saga-miniatures:has(> :nth-child(3)):not(:has(> :nth-child(4))) { inline-size: 74%; margin-block-end: 14%; }
 #bibliotheque-app .elp-saga-miniatures .elp-cover:only-child { inline-size: 65%; }
 #bibliotheque-app .elp-saga-miniatures .elp-cover-placeholder svg { inline-size: 45%; block-size: auto; }
 #bibliotheque-app .elp-saga-total {
@@ -809,3 +812,29 @@
   color: light-dark(#784b5b, #c0a8be);
   font: 400 clamp(11px, 3.1cqi, 13px)/1.2 var(--elp-serif);
 }
+
+/* Statut sur la couverture : ✓ pour un livre lu, anneau de progression pour un livre en cours. */
+#bibliotheque-app .elp-book-main:has(> .elp-status-badge) { position: relative; }
+#bibliotheque-app .elp-status-badge {
+  position: absolute;
+  inset-block-start: 6px;
+  inset-inline-end: 6px;
+  display: grid;
+  place-items: center;
+  inline-size: 24px;
+  block-size: 24px;
+  border-radius: 50%;
+  background: var(--paper);
+  color: var(--accent);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, .18);
+  pointer-events: none;
+}
+#bibliotheque-app .elp-status-badge svg { inline-size: 15px; block-size: 15px; }
+#bibliotheque-app[data-format="tablet"] .elp-status-badge { inline-size: 28px; block-size: 28px; }
+#bibliotheque-app[data-format="tablet"] .elp-status-badge svg { inline-size: 17px; block-size: 17px; }
+
+/* Saga et tome sur une seule ligne : le nom de la saga se coupe, « Tome 1 » reste entier. */
+#bibliotheque-app .elp-book-meta:has(> .elp-book-saga + .elp-book-volume) { display: flex; justify-content: center; white-space: nowrap; }
+#bibliotheque-app .elp-book-meta > .elp-book-saga { min-inline-size: 0; }
+#bibliotheque-app .elp-book-meta > .elp-book-saga + .elp-book-volume { flex: none; }
+#bibliotheque-app .elp-book-meta > .elp-book-saga + .elp-book-volume::before { content: "·\a0"; margin-inline-start: .22em; }
