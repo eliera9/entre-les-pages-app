@@ -85,3 +85,6 @@
   flex: 1;
   background: var(--rule);
 }
+
+/* Crayon en onglets : l'onglet « Progression » porte déjà le titre. */
+:host([data-in-tabs]) .ongoing-progress-form > legend { display: none; }

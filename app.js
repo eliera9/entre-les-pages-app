@@ -4173,7 +4173,7 @@ async function activateLibrary(root) {
       initialBook: existing, finishing,
       saveBook: existing ? async (draft, reading, folderId, current) => {
         const changes = {};
-        for (const field of ['title','author','series','volume','spinOffOf','sagaRelation','genres','subgenres','tropes','summary','summarySource','publicationDate','pageCount','readingPriority','coverData']) {
+        for (const field of ['title','author','series','volume','spinOffOf','sagaRelation','genres','subgenres','tropes','summary','summarySource','publicationDate','pageCount','readingPriority','coverData','epoque','ambiance']) {
           if (field in draft) changes[field] = draft[field];
         }
         // La couverture n’est renvoyée que si elle a changé : sinon chaque modification en déposait une copie de plus.

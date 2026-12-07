@@ -65,6 +65,7 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
   resumeCard.innerHTML = '<span class="ep-resume-percent"><span class="ep-resume-big"></span><span class="ep-resume-small">lu</span></span>'
     + '<span class="ep-resume-copy"><span class="ep-resume-small">Reprendre ma lecture</span><span class="ep-resume-title"></span>'
     + '<span class="ep-resume-bar" aria-hidden="true"><i></i></span><span class="ep-resume-left"></span></span>'
+    + '<span class="ep-resume-facts" hidden></span>'
     + '<span class="ep-resume-play" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13l10.5-6.5z"/></svg></span>';
   resumeCard.addEventListener('click', () => read.click());
   access.append(resumeCard);
@@ -92,6 +93,8 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
     const mark = resumeCard.querySelector('.ep-resume-percent > .ep-resume-small');
     const action = resumeCard.querySelector('.ep-resume-copy > .ep-resume-small');
     const left = resumeCard.querySelector('.ep-resume-left');
+    const factsBox = resumeCard.querySelector('.ep-resume-facts');
+    factsBox.hidden = true;
     resumeCard.querySelector('.ep-resume-title').textContent = book.title || '';
     if (ongoing) {
       const percent = Math.max(0, Math.min(100, Math.round(Number(book.progress) || 0)));
@@ -109,11 +112,39 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
       resumeCard.setAttribute('aria-label', `Relire le livre, ${book.title || ''}`);
     } else {
       const priority = {'En premier': 'en priorité', 'Plus tard': 'plus tard'}[book.readingPriority] || 'bientôt';
-      const pages = Number(book.promesse?.pages || book.pageCount);
+      // Le nombre de pages du livre (celui du crayon) passe avant celui de « Ce qu'il me promet ».
+      const pages = Number(book.pageCount || book.promesse?.pages);
+      const hasPages = Number.isInteger(pages) && pages > 0;
       big.textContent = '✦';
       mark.textContent = priority;
       action.textContent = 'Commencer ma lecture';
-      left.textContent = [book.author, Number.isInteger(pages) && pages > 0 ? `${pages}\u00a0pages` : ''].filter(Boolean).join(' · ');
+      left.replaceChildren(book.author || '');
+      if (hasPages) {
+        const count = document.createElement('span');
+        count.className = 'ep-resume-pages';
+        count.textContent = `${book.author ? ' · ' : ''}${pages}\u00a0pages`;
+        left.append(count);
+      }
+      // Sur tablette, la carte se remplit avec deux repères : le nombre de pages et la date de sortie.
+      const facts = [];
+      if (hasPages) facts.push(['Pages', String(pages)]);
+      const release = String(book.publicationDate || '').match(/^(\d{4})(?:-(\d{2}))?(?:-(\d{2}))?/);
+      if (release) {
+        const [, year, month, day] = release;
+        const options = Number(day) > 0 ? {day:'numeric', month:'short', year:'numeric'} : Number(month) > 0 ? {month:'short', year:'numeric'} : {year:'numeric'};
+        facts.push(['Sortie', new Intl.DateTimeFormat('fr-FR', {...options, timeZone:'UTC'}).format(new Date(Date.UTC(Number(year), Math.max(0, Number(month || 1) - 1), Number(day || 1))))]);
+      }
+      factsBox.replaceChildren(...facts.map(([label, value]) => {
+        const fact = document.createElement('span');
+        fact.className = 'ep-resume-fact';
+        const name = document.createElement('b');
+        name.textContent = label;
+        const text = document.createElement('span');
+        text.textContent = value;
+        fact.append(name, text);
+        return fact;
+      }));
+      factsBox.hidden = !facts.length;
       resumeCard.setAttribute('aria-label', `Commencer ma lecture, ${book.title || ''}, ${priority}`);
     }
   }
@@ -127,7 +158,8 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
   carnet.className = edit.className;
   carnet.setAttribute('aria-label','Mes annotations');
   carnet.title = 'Mes annotations';
-  carnet.innerHTML = '<svg class="navigation-icon" viewBox="0 0 24 24" aria-hidden="true"><image href="./art/carnet-etoile.webp" width="24" height="24"/></svg>';
+  // Le carnet prend la couleur des autres icônes de la barre (prune en clair, lilas en sombre).
+  carnet.innerHTML = '<span class="navigation-icon ep-carnet-icon" aria-hidden="true"></span>';
   edit.before(carnet);
   const trash = bar('[data-book-trash]');
   const homeButton = bar('[data-book-home]');
@@ -190,6 +222,94 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
   const detail = document.createElement('article');
   detail.className = 'pal-saved-detail';
   sagaReading.before(detail);
+  // Fiche d'un livre en cours : une partie à la fois (Résumé, En bref, Progression, Du même auteur).
+  // Les onglets, ou un glissé du doigt, passent de l'une à l'autre ; « Tome 1 / Tome 3 » reste tout en bas.
+  const detailTabs = document.createElement('nav');
+  detailTabs.className = 'pal-detail-tabs';
+  detailTabs.setAttribute('aria-label', 'Parties de la fiche');
+  detailTabs.hidden = true;
+  const partNames = {resume: 'Résumé', bref: 'En bref', progression: 'Progression', auteur: 'Du même auteur'};
+  let partKey = 'resume';
+  let partKeys = [];
+  function detailParts() {
+    const parts = [...detail.querySelectorAll('[data-detail-part]')].filter(part => part.childElementCount).map(part => [part.dataset.detailPart, part]);
+    if (parts.length && !authorSection.hidden) parts.push(['auteur', authorSection]);
+    return parts;
+  }
+  function showDetailParts() {
+    const parts = detailParts();
+    const tabbed = parts.length > 1;
+    authorSection.classList.remove('pal-part-off');
+    // En onglets, « Du même auteur » passe au-dessus de « Tome 1 / Tome 3 ».
+    if (tabbed && authorSection.nextElementSibling !== sagaReading) sagaReading.before(authorSection);
+    if (!tabbed && sagaReading.nextElementSibling !== authorSection) sagaReading.after(authorSection);
+    detailTabs.hidden = !tabbed;
+    authorSection.toggleAttribute('data-in-tabs', tabbed);
+    if (!tabbed) return;
+    const keys = parts.map(([key]) => key);
+    if (!keys.includes(partKey)) partKey = keys[0];
+    const anchor = detail.querySelector('.pal-detail-tags') || detail.querySelector('.ep-reader-access') || detail.querySelector('.pal-detail-hero');
+    if (anchor && detailTabs.previousElementSibling !== anchor) anchor.after(detailTabs);
+    for (const [key, part] of parts) part.classList.toggle('pal-part-off', key !== partKey);
+    if (partKeys.join() !== keys.join() || !detailTabs.childElementCount) {
+      partKeys = keys;
+      detailTabs.replaceChildren(...keys.flatMap((key, index) => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = partNames[key];
+        button.dataset.part = key;
+        if (!index) return [button];
+        const star = document.createElement('span');
+        star.setAttribute('aria-hidden', 'true');
+        star.textContent = '✦';
+        return [star, button];
+      }));
+    }
+    for (const button of detailTabs.querySelectorAll('button')) {
+      if (button.dataset.part === partKey) button.setAttribute('aria-current', 'true');
+      else button.removeAttribute('aria-current');
+    }
+  }
+  function goToPart(key) {
+    if (!key || key === partKey || !partKeys.includes(key)) return;
+    const forward = partKeys.indexOf(key) > partKeys.indexOf(partKey);
+    partKey = key;
+    showDetailParts();
+    const part = detailParts().find(([name]) => name === key)?.[1];
+    if (part) {
+      part.classList.remove('pal-part-in-next', 'pal-part-in-prev');
+      void part.offsetWidth;
+      part.classList.add(forward ? 'pal-part-in-next' : 'pal-part-in-prev');
+    }
+    // Si l'on était descendue, la page revient juste sous les onglets.
+    const under = (detailTabs.previousElementSibling?.getBoundingClientRect().bottom ?? 0) + scrollY;
+    if (scrollY > under) window.scrollTo({top: under, behavior: 'instant'});
+  }
+  detailTabs.addEventListener('click', event => goToPart(event.target.closest('[data-part]')?.dataset.part));
+  let partSwipe = null;
+  const swipeArea = detail.parentElement;
+  swipeArea.addEventListener('touchstart', event => {
+    const busy = event.target.closest('.pal-detail-hero, .ep-reader-access, .pal-detail-tabs, .ep-saga-reading, .ep-same-author ul, details, select, input, textarea');
+    partSwipe = detailTabs.hidden || event.touches.length !== 1 || busy ? null : {x: event.touches[0].clientX, y: event.touches[0].clientY};
+  }, {passive: true, signal: scope.signal});
+  swipeArea.addEventListener('touchend', event => {
+    if (!partSwipe) return;
+    const dx = event.changedTouches[0].clientX - partSwipe.x;
+    const dy = event.changedTouches[0].clientY - partSwipe.y;
+    partSwipe = null;
+    if (Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+    goToPart(partKeys[partKeys.indexOf(partKey) + (dx < 0 ? 1 : -1)]);
+  }, {passive: true, signal: scope.signal});
+  // Une fois collés en haut, les onglets couvrent aussi la zone de l'encoche.
+  let partFrame = 0;
+  window.addEventListener('scroll', () => {partFrame ||= requestAnimationFrame(() => {
+    partFrame = 0;
+    if (!detailTabs.hidden) detailTabs.toggleAttribute('data-stuck', detailTabs.getBoundingClientRect().top <= parseFloat(getComputedStyle(detailTabs).top) + 1 && scrollY > 0);
+  });}, {passive: true, signal: scope.signal});
+  // « Du même auteur » apparaît quand ses livres sont trouvés : l'onglet suit.
+  const authorWatch = new MutationObserver(() => showDetailParts());
+  authorWatch.observe(authorSection, {attributes: true, attributeFilter: ['hidden']});
+  scope.signal.addEventListener('abort', () => authorWatch.disconnect(), {once: true});
   const favoriteHome = favorite.parentElement;
   const sheetLink = document.createElement('button');
   sheetLink.type = 'button';
@@ -210,7 +330,7 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
   recapLink.type = 'button';
   recapLink.className = 'pal-detail-sheet-link pal-detail-recap-link cursor-interaction';
   recapLink.innerHTML = '<span class="pal-row-label"><span>Rappel</span> <span></span></span><span class="pal-row-value">Ouvrir <span aria-hidden="true">›</span></span>';
-  const detailModule = import('./promesse-form.js?v=fiche-idees-1');
+  const detailModule = import('./promesse-form.js?v=zones-3');
   function renderStatus() {
     const key = Object.keys(statuses).find(id => statuses[id][0] === book.status);
     const label = statuses[key]?.[1] || book.status || statuses.pile[1];
@@ -491,6 +611,7 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
         },readingStatusChange,finishedBook ? favorite : null,finishedBook ? sheetLink : null);
         // « Lire le livre » sous l'en-tête ; « Tome 1 » et « Tome 3 » restent en bas de la fiche.
         detail.querySelector('.pal-detail-hero')?.after(access);
+        showDetailParts();
         sagaReading.hidden = !adjacentVolumes.some(Boolean);
         const previous = previousRecap();
         recapLink.hidden = !previous;

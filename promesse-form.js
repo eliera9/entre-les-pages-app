@@ -496,13 +496,16 @@ export function renderPalDetail(root,book,save,statusChange,favorite,sheetLink) 
     return month ? `Paru en ${month} ${m[1]}` : `Paru en ${m[1]}`;
   })();
   const edition = [released,pages && pages+' pages'].filter(Boolean);
-  if (edition.length) {
+  // Livre en cours : la fiche passe en onglets, et « En bref » donne déjà la sortie et les pages.
+  const tabbed = book.status === 'En cours';
+  if (edition.length && !tabbed) {
     info.append(icon,node('div','',edition.join('\n')));
     title.append(info);
   }
   meta.append(title);
   const series=sagaLine(book);
-  for(const [cls,text] of [['pal-detail-author',book.author],['pal-detail-series',series],['pal-detail-genre',(book.genres || []).join(' · ')]])if(text)meta.append(node('div',cls,text));
+  // Le genre n'est plus une pastille dans l'en-tête : il ouvre le cadre « Sous-genres / Tropes ».
+  for(const [cls,text] of [['pal-detail-author',book.author],['pal-detail-series',series]])if(text)meta.append(node('div',cls,text));
   // En-tête en petit cadre : une ligne par info, libellé en petites capitales à gauche, valeur à droite.
   const controls=node('div','pal-detail-controls pal-detail-box');
   function select(label,choices,value,change){
@@ -576,7 +579,8 @@ export function renderPalDetail(root,book,save,statusChange,favorite,sheetLink) 
   if (sheetLink && book.status === 'Terminé') controls.append(sheetLink);
   meta.append(controls);root.replaceChildren(hero);
   const tags=node('div','pal-detail-tags');
-  for(const [label,values] of [['Sous-genres',book.subgenres],['Tropes',book.tropes]])if(values?.length){
+  const genres=(book.genres || []).filter(Boolean);
+  for(const [label,values] of [[genres.length>1?'Genres':'Genre',genres],['Sous-genres',book.subgenres],['Tropes',book.tropes]])if(values?.length){
     // Chaque élément reste entier en fin de ligne, et le « · » reste collé à celui qui le précède.
     const list=node('span');
     values.forEach((value,index)=>{
@@ -587,6 +591,42 @@ export function renderPalDetail(root,book,save,statusChange,favorite,sheetLink) 
     const row=node('div');row.append(node('i','',label),list);tags.append(row);
   }
   if(tags.childElementCount)root.append(tags);
+  // « En bref » : de petites cases (sortie, pages, côté sombre, ça chauffe) et une case large pour l'univers.
+  function briefPart(){
+    const part=node('section','pal-detail-part pal-detail-brief');
+    part.dataset.detailPart='bref';
+    const tiles=node('div','pal-brief-tiles');
+    const tile=(label,...children)=>{const box=node('div','pal-brief-tile');box.append(node('span','pal-brief-label',label),...children);tiles.append(box);return box;};
+    const months=['janvier','février','mars','avril','mai','juin','juillet','août','septembre','octobre','novembre','décembre'];
+    const date=String(book.publicationDate||'').match(/^(\d{4})(?:-(\d{2}))?(?:-(\d{2}))?/);
+    if(date){
+      const [,year,month,day]=date;const monthName=months[Number(month)-1];
+      if(Number(day)>0&&monthName)tile('Sortie',node('strong','',day==='01'?'1er':String(Number(day))),node('span','pal-brief-text',monthName+' '+year));
+      else tile('Sortie',node('strong','',year),...(monthName?[node('span','pal-brief-text',monthName)]:[]));
+    }
+    const count=Number(book.pageCount||book.promesse?.pages);
+    if(Number.isInteger(count)&&count>0)tile('Pages',node('strong','',String(count)),node('span','pal-brief-text','pages'));
+    const promise=book.promesse||{};
+    const dark=NOIRCEUR.find(([level])=>level===Number(promise.noirceur));
+    if(promise.noirceur!=null&&dark){const art=node('span','pal-brief-art');art.innerHTML=ICONS.noirceur;tile('Côté sombre',art,node('span','pal-brief-text',dark[1]));}
+    const spice=SPICE.find(([level])=>level===Number(promise.spice));
+    if(promise.spice!=null&&spice){
+      const art=node('span','pal-brief-art pal-brief-piment');art.innerHTML=ICONS.piment;
+      const dots=node('span','pal-brief-dots');dots.setAttribute('aria-hidden','true');
+      for(let i=1;i<=5;i++)dots.append(node('i',i<=spice[0]?'on':''));
+      tile('Ça chauffe',art,node('span','pal-brief-text',spice[1]),dots);
+    }
+    const epoque=String(book.epoque||'').trim(),ambiance=String(book.ambiance||'').trim();
+    if(epoque||ambiance){
+      const wide=tile(epoque?'✦ '+epoque+' ✦':'✦ L’univers ✦');
+      wide.classList.add('pal-brief-wide');
+      if(ambiance)wide.append(node('p','',ambiance));
+    }
+    if(tiles.childElementCount)part.append(heading2('En bref'),tiles);
+    return part;
+  }
+  // Titre centré entre deux filets, sans dessin.
+  function heading2(label){const h=node('h2','pal-brief-heading');h.append(node('span','',label));return h;}
   function heading(label,art){const h=node('h2');h.innerHTML=art;h.append(document.createTextNode(label));return h;}
   function illustratedHeading(label, illustration) {
     const heading = node('h2');
@@ -597,7 +637,15 @@ export function renderPalDetail(root,book,save,statusChange,favorite,sheetLink) 
     heading.append(group);
     return heading;
   }
-  if(book.summary?.trim()){
+  if(book.summary?.trim() && tabbed){
+    // Dans son onglet, le résumé se lit en entier.
+    const part=node('section','pal-detail-part');
+    part.dataset.detailPart='resume';
+    part.append(illustratedHeading('Résumé','resume'),node('p','pal-detail-summary',book.summary));
+    root.append(part);
+  }
+  if(tabbed) root.append(briefPart());
+  if(book.summary?.trim() && !tabbed){
     // Résumé replié sur 6 lignes ; « Lire la suite » n'apparaît que s'il est plus long.
     const summary=node('p','pal-detail-summary pal-detail-summary-folded',book.summary);
     summary.id='pal-summary-'+String(book.id||'livre').replace(/[^\w-]/g,'');
@@ -622,26 +670,22 @@ export function renderPalDetail(root,book,save,statusChange,favorite,sheetLink) 
   }
   if(ongoing){
     const progress = node('section','ongoing-progress');
+    progress.dataset.detailPart = 'progression';
     const title = heading('Ma progression',svg('<path d="M16 4l3 9 9 3-9 3-3 9-3-9-9-3 9-3z"/>'));
     progress.append(title);
     const pos = book.readingPosition || {};
     const initial = book.readingJournal || {};
     const tracked = Number.isFinite(pos.percent);
-    const percent = tracked ? pos.percent : initial.percent ?? book.progress;
     const page = tracked ? pos.page : initial.page ?? (pos.unit === 'page' ? pos.value : null);
     const chapter = tracked ? pos.chapter : initial.chapter ?? book.chapter ?? (pos.unit === 'chapter' ? pos.value : null);
-    const numbers = node('div','progress-values');
-    for (const [label,value] of [['Page',page],['Chapitre',chapter],['Pourcentage',percent == null ? null : percent + ' %']]) {
+    // Le pourcentage et la barre sont déjà dans la carte « Reprendre ma lecture » : ici, la page et le chapitre.
+    const numbers = node('div','progress-values progress-values-pair');
+    for (const [label,value] of [['Page',page],['Chapitre',chapter]]) {
       const column = node('div');
       column.append(node('div','',label),node('span','progress-value',String(value ?? '—')));
       numbers.append(column);
     }
-    const ribbon = node('div','progress-ribbon');
-    const level = Math.max(0, Math.min(100, Number(percent) || 0));
-    ribbon.style.setProperty('--reading-percent', level + '%');
-    ribbon.setAttribute('aria-hidden','true');
-    ribbon.append(node('div','progress-fill'));
-    progress.append(numbers,ribbon);
+    progress.append(numbers);
     root.append(progress);
     return;
   }

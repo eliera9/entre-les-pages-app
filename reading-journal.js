@@ -1,7 +1,7 @@
 function mountReadingJournal(host) {
   const root = host.attachShadow({mode:'open'});
   root.innerHTML = `
-    <link rel="stylesheet" href="./reading-journal.css?v=ruban-satine-1">
+    <link rel="stylesheet" href="./reading-journal.css?v=zones-1">
     <fieldset class="ongoing-progress ongoing-progress-form">
       <legend><span>✧ Ma progression</span></legend>
       <div class="progress-values">
@@ -33,7 +33,10 @@ function mountReadingJournal(host) {
       for (const input of positions) {
         const name = input.name;
         const legacy = name === 'chapter' ? book.chapter : name === 'percent' ? book.progress : null;
-        input.value = previous?.[name] ?? data[name] ?? (previous?.unit === name ? previous.value : legacy) ?? '';
+        // Quand la liseuse a noté ce champ, même vide (chapitre inconnu), on ne le remplace pas par son
+        // compteur de position : le crayon affiche alors « — » comme la fiche.
+        const counted = previous && name in previous ? null : previous?.unit === name ? previous.value : legacy;
+        input.value = previous?.[name] ?? data[name] ?? counted ?? '';
       }
       initialPositions = positions.map(input => input.value);
       updateRibbon();

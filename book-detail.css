@@ -1429,3 +1429,127 @@ html[data-reading-sheet-fade]::view-transition-new(root) {
 #bibliotheque-app #elp-saved-book .ep-resume-card:not([data-mode="reading"]) .ep-resume-big { font: 400 32px/1 Georgia, serif; }
 #bibliotheque-app:not([data-format="tablet"]) #elp-saved-book .ep-resume-card:not([data-mode="reading"]) .ep-resume-big { font-size: 28px; }
 #bibliotheque-app #elp-saved-book .ep-resume-card[data-mode="pile"] .ep-resume-percent > .ep-resume-small { white-space: nowrap; }
+
+/* « Mes annotations » : le carnet dessiné prend la couleur des autres icônes de la barre. */
+#bibliotheque-app .ep-carnet-icon {
+  display:block; background:currentColor;
+  -webkit-mask:url(./art/carnet-etoile.webp) center / contain no-repeat;
+  mask:url(./art/carnet-etoile.webp) center / contain no-repeat;
+}
+
+/* Tablette : le bloc Statut prend toute la largeur de la colonne de texte. */
+#bibliotheque-app[data-format=tablet] .pal-detail-controls.pal-detail-box { inline-size: 100%; }
+
+/* Tablette, livre à lire : deux repères (pages, sortie) remplissent la carte, entre le texte et ▶. */
+#bibliotheque-app #elp-saved-book .ep-resume-facts { display: none; }
+#bibliotheque-app[data-format="tablet"] #elp-saved-book .ep-resume-card:has(> .ep-resume-facts:not([hidden])) {
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+}
+#bibliotheque-app[data-format="tablet"] #elp-saved-book .ep-resume-facts:not([hidden]) {
+  display: flex; align-items: center; align-self: stretch; margin-inline-end: 4px;
+}
+#bibliotheque-app[data-format="tablet"] #elp-saved-book .ep-resume-fact {
+  display: grid; justify-items: center; gap: 7px; padding: 6px 20px; border-inline-start: 1px solid var(--resume-line);
+}
+#bibliotheque-app #elp-saved-book .ep-resume-fact b {
+  color: var(--resume-muted); font: 500 10.5px/1 "Source Sans 3 Formulaire", Arial, sans-serif; letter-spacing: .16em; text-transform: uppercase;
+}
+#bibliotheque-app #elp-saved-book .ep-resume-fact span {
+  color: var(--resume-ink); font: 400 22px/1 "Baskervville Formulaire", Georgia, serif; white-space: nowrap;
+}
+/* Les pages sont déjà dans les repères : la ligne sous le titre garde seulement l'autrice. */
+#bibliotheque-app[data-format="tablet"] #elp-saved-book .ep-resume-card:has(> .ep-resume-facts:not([hidden])) .ep-resume-pages { display: none; }
+
+/* « Ma progression » dans la fiche : page et chapitre seulement, sur deux colonnes. */
+#bibliotheque-app #elp-saved-book .progress-values.progress-values-pair { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
+/* Fiche en onglets (livre en cours) : petites capitales séparées par ✦, collées en haut en descendant. */
+#bibliotheque-app #elp-saved-book .pal-detail-tabs {
+  position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5;
+  display: flex; align-items: center; overflow-x: auto; scrollbar-width: none;
+  margin: 18px calc(-1 * clamp(12px, 4vw, 24px)) 8px; padding: 4px 6px;
+  background: var(--paper, #f6ecea); border-block: 1px solid var(--rule);
+}
+#bibliotheque-app #elp-saved-book .pal-detail-tabs::-webkit-scrollbar { display: none; }
+#bibliotheque-app #elp-saved-book .pal-detail-tabs[hidden] { display: none; }
+#bibliotheque-app #elp-saved-book .pal-detail-tabs[data-stuck] {
+  box-shadow: 0 calc(-1 * env(safe-area-inset-top, 0px)) 0 env(safe-area-inset-top, 0px) var(--paper, #f6ecea);
+}
+#bibliotheque-app #elp-saved-book .pal-detail-tabs > :first-child { margin-inline-start: auto; }
+#bibliotheque-app #elp-saved-book .pal-detail-tabs > :last-child { margin-inline-end: auto; }
+#bibliotheque-app #elp-saved-book .pal-detail-tabs button {
+  flex: none; min-block-size: 40px; padding: 6px 7px; border: 0; background: none; cursor: pointer;
+  color: light-dark(#452c35, #d5bedc); font: 500 11.5px/1 "Source Sans 3 Formulaire", Arial, sans-serif; letter-spacing: .14em; text-transform: uppercase;
+  touch-action: manipulation; -webkit-user-select: none; user-select: none;
+}
+#bibliotheque-app #elp-saved-book .pal-detail-tabs button[aria-current] {
+  color: var(--text); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 5px;
+}
+#bibliotheque-app #elp-saved-book .pal-detail-tabs > span { flex: none; color: var(--rule); font-size: 10px; }
+#bibliotheque-app #elp-saved-book .pal-part-off { display: none !important; }
+@keyframes pal-part-in-next { from { opacity: 0; transform: translateX(18px); } }
+@keyframes pal-part-in-prev { from { opacity: 0; transform: translateX(-18px); } }
+#bibliotheque-app #elp-saved-book .pal-part-in-next { animation: pal-part-in-next 220ms cubic-bezier(.2, .8, .2, 1); }
+#bibliotheque-app #elp-saved-book .pal-part-in-prev { animation: pal-part-in-prev 220ms cubic-bezier(.2, .8, .2, 1); }
+@media (prefers-reduced-motion: reduce) {
+  #bibliotheque-app #elp-saved-book :is(.pal-part-in-next, .pal-part-in-prev) { animation: none; }
+}
+
+/* « En bref » : petites cases, et une case large pour l'univers. */
+#bibliotheque-app #elp-saved-book .pal-brief-tiles {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-block: 4px 6px;
+}
+#bibliotheque-app[data-format="tablet"] #elp-saved-book .pal-brief-tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+#bibliotheque-app #elp-saved-book .pal-brief-tile {
+  display: grid; align-content: start; justify-items: center; gap: 8px; padding: 14px 10px;
+  border-radius: 12px; background: light-dark(#f0e3e2, #382f39); color: var(--text); text-align: center;
+}
+#bibliotheque-app #elp-saved-book .pal-brief-label {
+  color: var(--muted); font: 500 10.5px/1.2 "Source Sans 3 Formulaire", Arial, sans-serif; letter-spacing: .16em; text-transform: uppercase;
+}
+#bibliotheque-app #elp-saved-book .pal-brief-tile strong { font: 400 30px/1 "Instrument Serif Formulaire", Georgia, serif; }
+#bibliotheque-app #elp-saved-book .pal-brief-text { font: 400 16px/1.2 "Baskervville Formulaire", Georgia, serif; }
+#bibliotheque-app #elp-saved-book .pal-brief-art { display: block; inline-size: 28px; block-size: 28px; color: light-dark(#784B5B, #C8B9CC); }
+#bibliotheque-app #elp-saved-book .pal-brief-art svg { inline-size: 100%; block-size: 100%; }
+#bibliotheque-app #elp-saved-book .pal-brief-piment .piment-body { fill: currentColor; }
+#bibliotheque-app #elp-saved-book .pal-brief-dots { display: flex; gap: 5px; }
+#bibliotheque-app #elp-saved-book .pal-brief-dots i { inline-size: 6px; block-size: 6px; border-radius: 50%; background: var(--rule); }
+#bibliotheque-app #elp-saved-book .pal-brief-dots i.on { background: light-dark(#784B5B, #C8B9CC); }
+#bibliotheque-app #elp-saved-book .pal-brief-wide { grid-column: 1 / -1; padding: 16px 18px; }
+#bibliotheque-app #elp-saved-book .pal-brief-wide p { margin: 0; font: italic 400 17px/1.45 "Baskervville Formulaire", Georgia, serif; }
+
+/* Onglet « Du même auteur » : sans cadre, bulles plus grandes, la rangée défile de côté. */
+#bibliotheque-app #elp-saved-book .ep-same-author[data-in-tabs] {
+  margin-block-start: 6px; padding: 0; border: 0; border-radius: 0; background: none;
+}
+#bibliotheque-app #elp-saved-book .ep-same-author[data-in-tabs] [data-author-track] {
+  --author-visible: 2.8; --author-gap: 14px;
+  margin-inline: calc(-1 * clamp(12px, 4vw, 24px)); padding-inline: clamp(12px, 4vw, 24px);
+  scroll-padding-inline: clamp(12px, 4vw, 24px);
+}
+#bibliotheque-app[data-format="tablet"] #elp-saved-book .ep-same-author[data-in-tabs] [data-author-track] { --author-visible: 5.5; --author-gap: 18px; }
+#bibliotheque-app #elp-saved-book .ep-same-author[data-in-tabs] [data-author-entry] { font-size: 15px; }
+
+/* Fiche en onglets : chaque onglet porte déjà le nom de sa partie, les titres en double s'effacent. */
+#bibliotheque-app #elp-saved-book [data-detail-part] > h2:first-child,
+#bibliotheque-app #elp-saved-book .ep-same-author[data-in-tabs] > h2 { display: none; }
+#bibliotheque-app #elp-saved-book [data-detail-part] { padding-block-start: 6px; }
+
+/* Onglets plus lisibles. */
+#bibliotheque-app #elp-saved-book .pal-detail-tabs button { font-size: 13px; letter-spacing: .08em; padding-inline: 4px; }
+#bibliotheque-app[data-format="tablet"] #elp-saved-book .pal-detail-tabs button { font-size: 15px; letter-spacing: .12em; padding-inline: 10px; }
+
+/* Tome précédent / suivant : deux pastilles en dégradé, comme la carte de lecture. */
+#bibliotheque-app #elp-saved-book .ep-saga-reading[data-has-saga-links]:not(:has(.ep-reader-access)) {
+  display: flex; justify-content: space-between; align-items: center; gap: 10px;
+}
+#bibliotheque-app #elp-saved-book .ep-saga-volume {
+  justify-content: center; gap: 7px; padding: 0 16px;
+  border: 1px solid light-dark(#c6a8b2, #755d78); border-radius: 999px;
+  background: linear-gradient(116deg, light-dark(#e0c5ce, #604254), light-dark(#f3e6e1, #493747) 46%, light-dark(#ded3e9, #50445d));
+  color: light-dark(#51334d, #ebdcef); font: 400 16px/1 "Baskervville Formulaire", Georgia, serif;
+  transition: transform 140ms cubic-bezier(.23, 1, .32, 1);
+}
+#bibliotheque-app #elp-saved-book .ep-saga-volume[data-saga-next] { margin-inline-start: auto; }
+#bibliotheque-app #elp-saved-book .ep-saga-volume:active { transform: scale(.97); }
+#bibliotheque-app #elp-saved-book .ep-saga-volume[hidden] { display: none; }

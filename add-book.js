@@ -144,6 +144,8 @@ function mountAddBook(stage, {initialBook, finishing=false, engine, veille, fold
           feedback.hidden=!invalidDay;
           render();
           onChange?.();
+          // Un choix de date compte comme un changement (alerte en quittant, pastille Enregistrer).
+          row.dispatchEvent(new Event("change",{bubbles:true}));
         });
       }
     }
@@ -165,7 +167,7 @@ function mountAddBook(stage, {initialBook, finishing=false, engine, veille, fold
       return original !== undefined ? original : Object.values(date).some(Boolean) ? {...date} : null;
     }
 
-    return {set,parts};
+    return {set,parts,value:()=>({...date})};
   }
 
   function mountRating(following) {
@@ -182,6 +184,8 @@ function mountAddBook(stage, {initialBook, finishing=false, engine, veille, fold
       return star;
     });
     let score=0;
+    // Une note changée à la main compte comme un changement (alerte en quittant, pastille Enregistrer).
+    const changed=()=>controlGroup.dispatchEvent(new Event("change",{bubbles:true}));
 
     function setScore(next) {
       score=Math.min(5,Math.max(0,next));
@@ -202,6 +206,7 @@ function mountAddBook(stage, {initialBook, finishing=false, engine, veille, fold
       control.addEventListener("click",()=>{
         if (control.getAttribute("aria-disabled")==="true") return;
         setScore(score+Number(control.dataset.ratingStep));
+        changed();
       });
     }
     stars.forEach((star,index)=>{
@@ -210,6 +215,7 @@ function mountAddBook(stage, {initialBook, finishing=false, engine, veille, fold
         const half=event.detail>0 && event.clientX<box.left+(box.right-box.left)/2;
         const next=index+(half ? 0.5 : 1);
         setScore(next===score ? 0 : next);
+        changed();
       });
     });
     controlGroup.addEventListener("keydown",event=>{
@@ -219,6 +225,7 @@ function mountAddBook(stage, {initialBook, finishing=false, engine, veille, fold
       else if (event.key==="Home" || event.key==="Delete") setScore(0);
       else return;
       event.preventDefault();
+      changed();
       stars[Math.max(0,Math.ceil(score)-1)].focus({preventScroll:true});
     });
 
@@ -236,6 +243,20 @@ function mountAddBook(stage, {initialBook, finishing=false, engine, veille, fold
     const unitButton=following.querySelector("[data-progress-unit]");
     const startDate=mountReadingDate(panel.querySelector('[data-reading-date="start"]'),setOptions);
     const finishDate=mountReadingDate(panel.querySelector('[data-reading-date="finish"]'),setOptions);
+    // Crayon : « ✦ 5 jours de lecture ✦ » sous les dates, quand le début et la fin sont complets.
+    const duration=document.createElement("p");
+    duration.className="ep-reading-duration";
+    duration.setAttribute("aria-live","polite");
+    duration.hidden=true;
+    panel.querySelector('[data-reading-date="finish"]').after(duration);
+    function updateDuration() {
+      const utc=({day,month,year})=>day && month && year ? Date.UTC(Number(year),Number(month)-1,Number(day)) : NaN;
+      const days=Math.round((utc(finishDate.value())-utc(startDate.value()))/864e5)+1;
+      duration.hidden=!(days>=1);
+      if (duration.hidden) return;
+      duration.innerHTML='<span aria-hidden="true">✦</span> '+new Intl.NumberFormat("fr-FR").format(days)+(days>1?" jours":" jour")+' de lecture <span aria-hidden="true">✦</span>';
+    }
+    panel.addEventListener("change",updateDuration);
     const rating=mountRating(following);
     const favorite=following.querySelector("[data-favorite]");
     const opinion=following.querySelector("[data-reading-opinion]");
@@ -290,6 +311,7 @@ function mountAddBook(stage, {initialBook, finishing=false, engine, veille, fold
     function setFinishedDetails(book) {
       startDate.set(book.readingStart);
       finishDate.set(book.readingEnd);
+      updateDuration();
       rating.set(book.rating);
       favorite.checked=book.coupDeCoeur===true;
       const sheet=book.readingSheet;
@@ -583,6 +605,31 @@ function mountAddBook(stage, {initialBook, finishing=false, engine, veille, fold
   paper.id="ep-fiche-papier";
   for (const card of cards) card.setAttribute("aria-controls",card.dataset.book==="digital" ? digital.id : paper.id);
   for (const date of following.querySelectorAll("[data-reading-date]")) mountDatePickers(date);
+  // Crayon d'un livre en cours : l'onglet « En bref » réunit, comme celui de la fiche, la sortie, les pages,
+  // le côté sombre, le piment et l'univers (époque, ambiance), tous modifiables.
+  const briefBox=document.createElement("div");
+  briefBox.className="ep-brief-extras";
+  briefBox.innerHTML='<div class="ep-brief-tile ep-brief-dark"><span class="ep-brief-label" id="ep-dark-label">Côté sombre</span>'
+    +'<span class="ep-brief-art" aria-hidden="true">'+"<svg viewBox=\"0 0 32 32\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.3\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M20 6a10 10 0 1 0 6.5 15.5A8 8 0 0 1 20 6z\"/><path d=\"M24 9l.6 1.2 1.2.6-1.2.6-.6 1.2-.6-1.2-1.2-.6 1.2-.6z\"/><path d=\"M27 15l.4.8.8.4-.8.4-.4.8-.4-.8-.8-.4.8-.4z\"/></svg>"+'</span></div>'
+    +'<div class="ep-brief-tile ep-brief-spice"><span class="ep-brief-label" id="ep-spice-label">Ça chauffe</span>'
+    +'<span class="ep-brief-art ep-brief-piment" aria-hidden="true">'+"<svg viewBox=\"0 0 32 32\" aria-hidden=\"true\"><path d=\"M16 9c0-2.5 1.8-4 4-4\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\"/><path class=\"piment-body\" d=\"M10.5 11.5c3.5-2.6 9-2.1 11 1.4 2.5 4.2-.7 12-7.5 16.9-1.4 1-3.2 0-2.8-1.6.9-4.6-.7-8.1-2.8-10.9-1.4-1.9-.4-4.6 2.1-5.8z\" stroke=\"currentColor\" stroke-width=\"1.3\" stroke-linejoin=\"round\"/></svg>"+'</span>'
+    +'<span class="ep-brief-text" data-spice-name></span><span class="ep-brief-dots" role="group" aria-labelledby="ep-spice-label"></span></div>'
+    +'<div class="ep-brief-tile ep-brief-wide"><span class="ep-brief-label">✦ L’univers ✦</span>'
+    +'<label class="ep-brief-field"><span>Époque</span><input type="text" data-brief-epoque autocomplete="off" placeholder="Monde imaginaire, Régence, de nos jours…"></label>'
+    +'<label class="ep-brief-field"><span>Ambiance</span><textarea rows="2" data-brief-ambiance placeholder="En quelques mots…"></textarea></label></div>';
+  {
+    const picker=copy(".ep-date-picker-template");
+    const trigger=picker.querySelector("[data-picker]");
+    trigger.dataset.briefDark="";
+    trigger.setAttribute("aria-labelledby","ep-dark-label ep-dark-value");
+    trigger.setAttribute("aria-controls","ep-dark-options");
+    picker.querySelector("[data-value]").id="ep-dark-value";
+    const list=picker.querySelector(".ep-picker-list");
+    list.id="ep-dark-options";
+    list.setAttribute("aria-label","Côté sombre");
+    briefBox.querySelector(".ep-brief-dark").append(picker);
+    following.querySelector("[data-edition-section]").append(briefBox);
+  }
   const pickers=mountPickers(following,form);
   const folderPicker=mountBookFolders({host:stage, ...folderOptions, initialFolder, signal,
     triggerClass:"ep-icon-button cursor-interaction"});
@@ -628,10 +675,61 @@ function mountAddBook(stage, {initialBook, finishing=false, engine, veille, fold
     function show(book) {
       const date=String(book.publicationDate || "").match(/^(\d{4})(?:-(\d{2}))?(?:-(\d{2}))?/);
       release.set(date ? {year:date[1],month:date[2] || "",day:date[3] || ""} : null);
-      const pages=Number(book.promesse?.pages || book.pageCount);
+      // Le nombre de pages du livre passe avant celui de « Ce qu'il me promet », comme dans la fiche.
+      const pages=Number(book.pageCount || book.promesse?.pages);
       pagesInput.value=Number.isInteger(pages) && pages>0 ? String(pages) : "";
+      showBrief(book);
       syncStatus();
     }
+    // Les cases « Côté sombre », « Ça chauffe » et « L'univers » de l'onglet « En bref ».
+    const darkNames=["Doux","Tendre","Nuancé","Sombre","Dark"];
+    const spiceNames=["Pas de spice","Une étincelle","Tiède","Ça chauffe","Brûlant","Incendie"];
+    const darkTrigger=briefBox.querySelector("[data-brief-dark]");
+    const spiceName=briefBox.querySelector("[data-spice-name]");
+    const dots=briefBox.querySelector(".ep-brief-dots");
+    const epoque=briefBox.querySelector("[data-brief-epoque]");
+    const ambiance=briefBox.querySelector("[data-brief-ambiance]");
+    const setPromise=(name,value)=>{
+      if (!mark(name)) return;
+      currentBook.promesse={...(currentBook.promesse && typeof currentBook.promesse==="object" ? currentBook.promesse : {}),[name]:value};
+    };
+    const spiceDots=Array.from({length:5},(_,index)=>{
+      const dot=document.createElement("button");
+      dot.type="button";
+      dot.className="ep-brief-dot cursor-interaction";
+      dot.setAttribute("aria-label","Piment "+(index+1)+" sur 5");
+      dot.addEventListener("click",()=>{
+        const current=Number(currentBook?.promesse?.spice) || 0;
+        const next=current===index+1 ? index : index+1;
+        setPromise("spice",next);
+        paintSpice(next);
+        dot.dispatchEvent(new Event("change",{bubbles:true}));
+      });
+      dots.append(dot);
+      return dot;
+    });
+    function paintSpice(value){
+      const level=Number.isInteger(value) ? value : null;
+      spiceName.textContent=level===null ? "—" : spiceNames[level];
+      spiceDots.forEach((dot,index)=>dot.setAttribute("aria-pressed",String(level!==null && index<level)));
+    }
+    function showDark(value){
+      const level=Number(value);
+      pickers.setOptions(darkTrigger,[["","—","Laisser vide"],...darkNames.map((name,index)=>[String(index+1),name])],level>=1 && level<=5 ? String(level) : "",id=>{
+        setPromise("noirceur",id ? Number(id) : null);
+        showDark(id);
+        darkTrigger.dispatchEvent(new Event("change",{bubbles:true}));
+      });
+    }
+    function showBrief(book){
+      showDark(book.promesse?.noirceur);
+      const spice=Number(book.promesse?.spice);
+      paintSpice(Number.isInteger(spice) && spice>=0 && spice<=5 && book.promesse?.spice!=null ? spice : null);
+      epoque.value=book.epoque || "";
+      ambiance.value=book.ambiance || "";
+    }
+    epoque.addEventListener("input",()=>{if(mark("epoque"))currentBook.epoque=epoque.value.trim();});
+    ambiance.addEventListener("input",()=>{if(mark("ambiance"))currentBook.ambiance=ambiance.value.trim();});
     syncStatus();
     return {show};
   })();
@@ -717,6 +815,34 @@ function mountAddBook(stage, {initialBook, finishing=false, engine, veille, fold
       book[name]=value;
     }
   });
+  // Crayon (et ajout d'un livre en cours) : comme la fiche, Genre, Sous-genres et Tropes dans un même cadre.
+  const genreButton=palHost.querySelector('[data-champ="genre"]');
+  const genreHome=genreButton?.parentElement;
+  const subgenresBox=palHost.querySelector('.collection[data-champ="subgenres"]');
+  const tropesBox=palHost.querySelector('.collection[data-champ="tropes"]');
+  const genreFrame=document.createElement('div');
+  genreFrame.className='collection-groupe';
+  const genreRow=document.createElement('div');
+  genreRow.className='collection collection-genre';
+  if (subgenresBox) {
+    const label=subgenresBox.querySelector('.libelle-groupe').cloneNode(true);
+    label.lastChild.textContent='Genre';
+    genreRow.append(label);
+  }
+  // Toucher la ligne entière ouvre le choix du genre, comme pour les deux autres lignes.
+  genreRow.addEventListener('click',event=>{if(!genreButton.contains(event.target))genreButton.click();});
+  function groupGenres(grouped){
+    if (!genreButton || !subgenresBox || !tropesBox) return;
+    if (grouped && !genreFrame.isConnected) {
+      subgenresBox.before(genreFrame);
+      genreRow.append(genreButton);
+      genreFrame.append(genreRow,subgenresBox,tropesBox);
+    } else if (!grouped && genreFrame.isConnected) {
+      genreHome.append(genreButton);
+      genreFrame.after(subgenresBox,tropesBox);
+      genreFrame.remove();
+    }
+  }
   const summaryFrame=get('.ep-pal-summary');
   const summaryToggle=get('#ep-pal-summary-toggle');
   const summaryCopy=get('#ep-pal-summary-copy');
@@ -782,6 +908,10 @@ function mountAddBook(stage, {initialBook, finishing=false, engine, veille, fold
     if(!journalHost.hidden && currentBook)journal.open(currentBook);
     // « Remplir ma fin de lecture » : un livre déjà lu reprend le parcours Fin de lecture puis l’histoire du tome.
     const editing=initialBook && !finishing;
+    stage.toggleAttribute('data-editing',Boolean(editing));
+    // Le crayon et l'ajout d'un livre en cours partagent la même présentation (onglets, « En bref », genres réunis).
+    stage.toggleAttribute('data-crayon',Boolean(editing) || inProgress);
+    groupGenres(stage.hasAttribute('data-crayon'));
     palTitle.textContent=editing?'Modifier ma fiche':inProgress?'Ma lecture en cours':finished?'Fin de lecture':'Ajouter dans ma PAL';
     const caption=addButton.querySelector('.collection-submit');
     caption.lastChild.textContent=editing?'Enregistrer les modifications':inProgress?'Ajouter à mes lectures en cours':finished?'Suivant':'Ajouter à ma PAL';
@@ -1585,6 +1715,118 @@ function mountAddBook(stage, {initialBook, finishing=false, engine, veille, fold
   };
   stage.addEventListener("input",markUnsaved,true);
   stage.addEventListener("change",markUnsaved,true);
+  // Crayon : dès qu'un changement est fait, la pastille « Enregistrer » flotte en bas de l'écran.
+  const isTouched=()=>Boolean(unsaved || tomeEditor?.dirty() || promesseForm?.isTouched?.());
+  const syncTouched=()=>setTimeout(()=>stage.toggleAttribute("data-touched",stage.dataset.step==="next" && isTouched()));
+  for (const type of ["input","change","click"]) stage.addEventListener(type,syncTouched);
+  // Sur téléphone, « Enregistrer » qui flotte devient un rond ; arrivé à sa place, en bas, il reprend sa largeur.
+  const confirmEnd=document.createElement("span");
+  confirmEnd.className="ep-confirm-end";
+  confirmEnd.setAttribute("aria-hidden","true");
+  let floatFrame=0;
+  const syncFloating=()=>{floatFrame ||= requestAnimationFrame(()=>{
+    floatFrame=0;
+    const zone=addButton.closest(".ep-confirm-zone");
+    if (zone.nextElementSibling!==confirmEnd) zone.after(confirmEnd);
+    stage.toggleAttribute("data-save-floating",stage.hasAttribute("data-touched") && confirmEnd.getBoundingClientRect().top>innerHeight-2);
+  });};
+  window.addEventListener("scroll",syncFloating,{passive:true,signal});
+  new MutationObserver(syncFloating).observe(stage,{attributes:true,attributeFilter:["data-touched"]});
+  // Crayon : chaque partie est une slide. Les onglets en haut, ou un glissé du doigt, passent de l'une à l'autre.
+  const slideNames={resume:"Résumé",progression:"Progression",edition:"Édition",dates:"Dates",note:"Note",avis:"Avis",promesse:"Promesse"};
+  const tabs=document.createElement("nav");
+  tabs.className="ep-jump-bar";
+  tabs.setAttribute("aria-label","Parties de la fiche");
+  tabs.hidden=true;
+  get(".ep-pal-identity").after(tabs);
+  let slideKeys=[];
+  let slideKey=null;
+  // Les morceaux du formulaire et la partie à laquelle chacun appartient.
+  function slideUnits(){
+    const units=[];
+    const push=(element,key)=>{if(element)units.push([element,key]);};
+    push(get(".ep-pal-summary"),"resume");
+    push(get(".ep-edition-section"),"edition");
+    push(journalHost,"progression");
+    const status=get(".ep-status-section");
+    const fields=status?.querySelector("[data-reading-fields]");
+    for (const child of status?.children || []) {
+      if (child!==fields) {push(child,"dates");continue;}
+      for (const field of child.children) push(field,field.matches(".lu-note-heading,.ep-finished-evaluation")?"note":field.matches(".ep-finished-opinion")?"avis":"dates");
+    }
+    push(get(".ep-promesse"),"promesse");
+    return units;
+  }
+  function showSlides(){
+    const units=slideUnits();
+    for (const [element] of units) element.classList.remove("ep-slide-off");
+    const keys=[];
+    if (stage.hasAttribute("data-crayon")) for (const [element,key] of units) if (!keys.includes(key) && element.getClientRects().length) keys.push(key);
+    if (!keys.includes(slideKey)) slideKey=keys[0] ?? null;
+    tabs.hidden=keys.length<2;
+    journalHost.toggleAttribute("data-in-tabs",!tabs.hidden);
+    if (!tabs.hidden) for (const [element,key] of units) element.classList.toggle("ep-slide-off",key!==slideKey);
+    const tabsId=keys.join()+(stage.hasAttribute("data-in-progress") ? ":en-cours" : "");
+    if (tabs.dataset.keys!==tabsId) {
+      tabs.dataset.keys=tabsId;
+      slideKeys=keys;
+      tabs.replaceChildren(...keys.flatMap((key,index)=>{
+        const button=document.createElement("button");
+        button.type="button";
+        button.textContent=key==="edition" && stage.hasAttribute("data-in-progress") ? "En bref" : slideNames[key];
+        button.dataset.slide=key;
+        if (!index) return [button];
+        const star=document.createElement("span");
+        star.setAttribute("aria-hidden","true");
+        star.textContent="✦";
+        return [star,button];
+      }));
+    }
+    for (const button of tabs.querySelectorAll("button")) {
+      if (button.dataset.slide===slideKey) button.setAttribute("aria-current","true");
+      else button.removeAttribute("aria-current");
+    }
+  }
+  function goToSlide(key){
+    if (!key || key===slideKey || !slideKeys.includes(key)) return;
+    const forward=slideKeys.indexOf(key)>slideKeys.indexOf(slideKey);
+    slideKey=key;
+    showSlides();
+    // La nouvelle partie arrive du côté où l'on va.
+    for (const [element,unitKey] of slideUnits()) if (unitKey===key) {
+      element.classList.remove("ep-slide-in-next","ep-slide-in-prev");
+      void element.offsetWidth;
+      element.classList.add(forward?"ep-slide-in-next":"ep-slide-in-prev");
+    }
+    // Si l'on était descendue, la page revient juste sous les onglets.
+    const under=get(".ep-pal-identity").getBoundingClientRect().bottom+scrollY;
+    if (scrollY>under) window.scrollTo({top:under,behavior:"instant"});
+  }
+  tabs.addEventListener("click",event=>goToSlide(event.target.closest("[data-slide]")?.dataset.slide));
+  let swipe=null;
+  following.addEventListener("touchstart",event=>{
+    const target=event.target;
+    const busy=target.closest(".ep-promesse,.ep-pal-identity,.ep-jump-bar,input,[contenteditable],.ep-picker-list,[data-rating-stars]")
+      || target.closest("textarea")===document.activeElement && document.activeElement;
+    swipe=tabs.hidden || event.touches.length!==1 || busy ? null : {x:event.touches[0].clientX,y:event.touches[0].clientY};
+  },{passive:true,signal});
+  following.addEventListener("touchend",event=>{
+    if (!swipe) return;
+    const dx=event.changedTouches[0].clientX-swipe.x;
+    const dy=event.changedTouches[0].clientY-swipe.y;
+    swipe=null;
+    if (Math.abs(dx)<60 || Math.abs(dx)<Math.abs(dy)*1.5) return;
+    goToSlide(slideKeys[slideKeys.indexOf(slideKey)+(dx<0?1:-1)]);
+  },{passive:true,signal});
+  // Une fois collés en haut, les onglets couvrent aussi la zone de l'encoche.
+  let stuckFrame=0;
+  window.addEventListener("scroll",()=>{stuckFrame ||= requestAnimationFrame(()=>{
+    stuckFrame=0;
+    if (!tabs.hidden) tabs.toggleAttribute("data-stuck",tabs.getBoundingClientRect().top<=parseFloat(getComputedStyle(tabs).top)+1 && scrollY>0);
+  });},{passive:true,signal});
+  const slideWatch=new ResizeObserver(()=>requestAnimationFrame(showSlides));
+  slideWatch.observe(following);
+  signal.addEventListener("abort",()=>slideWatch.disconnect(),{once:true});
   const leaveDialog=document.createElement("dialog");
   leaveDialog.className="finished-choice ep-quitter";
   leaveDialog.setAttribute("aria-labelledby","ep-quitter-titre");
@@ -1597,7 +1839,7 @@ function mountAddBook(stage, {initialBook, finishing=false, engine, veille, fold
     const choice=event.target.closest("[data-leave]")?.dataset.leave;
     if (!choice) return;
     leaveDialog.close();
-    if (choice==="quit") {unsaved=false;leaveThen?.();}
+    if (choice==="quit") {unsaved=false;stage.removeAttribute("data-touched");leaveThen?.();}
     else if (choice==="save") addButton.click();
     leaveThen=null;
   });
@@ -1677,7 +1919,15 @@ function mountAddBook(stage, {initialBook, finishing=false, engine, veille, fold
     const reading=readingFields.values();
     if (!reading) return false;
     // En modification, la fiche fusionne la promesse enregistrée : les pages saisies doivent y passer aussi.
-    if (initialBook && selectedStatus!=="to-read" && editedFields.get(book)?.has("pageCount")) reading.promesse={pages:book.pageCount};
+    if ((initialBook && selectedStatus!=="to-read") || (!initialBook && selectedStatus==="reading")) {
+      const edited=editedFields.get(book);
+      const promise={};
+      if (edited?.has("pageCount")) promise.pages=book.pageCount;
+      // « En bref » du crayon : le côté sombre et le piment vont dans « Ce qu'il me promet ».
+      if (edited?.has("noirceur")) promise.noirceur=book.promesse?.noirceur ?? null;
+      if (edited?.has("spice")) promise.spice=book.promesse?.spice ?? null;
+      if (Object.keys(promise).length) reading.promesse=promise;
+    }
     if (selectedStatus==='finished' && tomeRecap) reading.tomeRecap=tomeRecap;
     if(selectedStatus==='reading'){const values=journal.values();if(!values)return;Object.assign(reading,values);}
     const pile=selectedStatus==="to-read";
@@ -1723,6 +1973,7 @@ function mountAddBook(stage, {initialBook, finishing=false, engine, veille, fold
     }
   }else showStep("digital",false);
   unsaved=false;
+  stage.removeAttribute("data-touched");
   refreshIcons();
   exit.focus({preventScroll:true});
 
