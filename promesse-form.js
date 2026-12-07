@@ -550,27 +550,29 @@ export function renderPalDetail(root,book,save,statusChange,favorite,sheetLink) 
   });
   statusField.append(disclosure);
   controls.append(statusField);
-  const ongoing = book.status === 'En cours';
-  if (ongoing) {
-    // « Commencé le 3 décembre » : l'année seulement si ce n'est pas l'année en cours.
-    const start = book.readingStart;
-    const iso = typeof start==='string' && start.match(/^(\d{4})-(\d{2})-(\d{2})/);
-    const parts = iso ? {year:iso[1],month:iso[2],day:iso[3]} : (start && typeof start==='object' ? start : null);
+  // « Commencé le 3 décembre », « Lu le 13 novembre » : l'année seulement si ce n'est pas l'année en cours.
+  function dateRow(value, verb) {
+    const iso = typeof value==='string' && value.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    const parts = iso ? {year:iso[1],month:iso[2],day:iso[3]} : (value && typeof value==='object' ? value : null);
     const months = ['janvier','février','mars','avril','mai','juin','juillet','août','septembre','octobre','novembre','décembre'];
-    let label = 'Commencé le', date = '';
+    let label = verb+' le', date = '';
     if (parts) {
       const day = Number(parts.day), month = Number(parts.month), year = Number(parts.year);
       const monthName = months[month-1] || '';
       const yearText = year > 0 && year !== new Date().getFullYear() ? String(year) : '';
       if (day > 0 && monthName) date = [day === 1 ? '1er' : String(day), monthName, yearText].filter(Boolean).join(' ');
-      else if (monthName) { label = 'Commencé en'; date = [monthName, yearText].filter(Boolean).join(' '); }
-      else if (year > 0) { label = 'Commencé en'; date = String(year); }
-    } else if (typeof start === 'string') date = start;
+      else if (monthName) { label = verb+' en'; date = [monthName, yearText].filter(Boolean).join(' '); }
+      else if (year > 0) { label = verb+' en'; date = String(year); }
+    } else if (typeof value === 'string') date = value;
     if(date){
       const field=node('div','pal-row');
       field.append(node('span','pal-row-label',label),node('span','pal-row-value',date));controls.append(field);
     }
-  } else if (book.status === 'À lire') select('Priorité',[['Plus tard','Plus tard'],['Bientôt','Bientôt'],['En premier','En priorité']],book.readingPriority||'Bientôt',v=>({readingPriority:v}));
+  }
+  const ongoing = book.status === 'En cours';
+  if (ongoing) dateRow(book.readingStart, 'Commencé');
+  else if (book.status === 'Terminé') dateRow(book.readingEnd, 'Lu');
+  else if (book.status === 'À lire') select('Priorité',[['Plus tard','Plus tard'],['Bientôt','Bientôt'],['En premier','En priorité']],book.readingPriority||'Bientôt',v=>({readingPriority:v}));
   if (sheetLink && book.status === 'Terminé') controls.append(sheetLink);
   meta.append(controls);root.replaceChildren(hero);
   const tags=node('div','pal-detail-tags');

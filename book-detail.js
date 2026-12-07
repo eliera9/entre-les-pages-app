@@ -33,6 +33,8 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
   const authorSection = q('[data-same-author]');
   const authorTrack = q('[data-author-track]');
   let authorEntries;
+  let authorTiles = [];
+  const openSagas = new Set();
   let adjacentVolumes = [];
   volumeButtons.forEach((button, index) => on(button, 'click', () => {
     const volume = adjacentVolumes[index];
@@ -40,12 +42,83 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
   }));
   on(authorTrack, 'click', event => {
     const index = event.target.closest('[data-author-entry]')?.dataset.authorEntry;
-    const entry = authorEntries?.[index];
+    const entry = authorTiles[index];
     if (!entry) return;
+    // Toucher une bulle de saga la déplie dans la rangée ; le bouton « Replier » la referme.
+    if (entry.group || entry.fold) {
+      const id = relations.key((entry.group ? entry : entry.fold).saga);
+      if (entry.group) openSagas.add(id); else openSagas.delete(id);
+      drawAuthorTrack();
+      authorTrack.querySelector(`[data-author-entry="${index}"]`)?.focus({preventScroll:true});
+      return;
+    }
     if (entry.saved) relations.openSaved(entry.book);
     else relations.openDiscovery(entry.book, event.target.closest('button'));
   });
   const read = q('[data-open-reader]');
+  // Le livre a sa carte à la place du bouton (voir showReadingProgress) : le grand pourcentage, le titre,
+  // une vraie barre de progression et le bouton ▶ (comme la carte de l'Accueil). Elle ouvre la liseuse comme le bouton.
+  const resumeCard = document.createElement('button');
+  resumeCard.type = 'button';
+  resumeCard.className = 'ep-resume-card cursor-interaction';
+  resumeCard.hidden = true;
+  resumeCard.innerHTML = '<span class="ep-resume-percent"><span class="ep-resume-big"></span><span class="ep-resume-small">lu</span></span>'
+    + '<span class="ep-resume-copy"><span class="ep-resume-small">Reprendre ma lecture</span><span class="ep-resume-title"></span>'
+    + '<span class="ep-resume-bar" aria-hidden="true"><i></i></span><span class="ep-resume-left"></span></span>'
+    + '<span class="ep-resume-play" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13l10.5-6.5z"/></svg></span>';
+  resumeCard.addEventListener('click', () => read.click());
+  access.append(resumeCard);
+  // La même carte pour les trois statuts : en cours (pourcentage et barre), lu (✓ et la date de fin),
+  // à lire (✦ et la priorité). Les autres statuts gardent le bouton simple.
+  const months = ['janvier','février','mars','avril','mai','juin','juillet','août','septembre','octobre','novembre','décembre'];
+  function readDate(value) {
+    const iso = typeof value === 'string' && value.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    const parts = iso ? {year: iso[1], month: iso[2], day: iso[3]} : (value && typeof value === 'object' ? value : null);
+    if (!parts) return '';
+    const day = Number(parts.day), month = months[Number(parts.month) - 1] || '', year = Number(parts.year);
+    const yearText = year > 0 && year !== new Date().getFullYear() ? ' ' + year : '';
+    if (day > 0 && month) return `Lu le ${day === 1 ? '1er' : day} ${month}${yearText}`;
+    if (month) return `Lu en ${month}${yearText}`;
+    return year > 0 ? `Lu en ${year}` : '';
+  }
+  function showReadingProgress() {
+    const finished = ['Terminé', 'Lu'].includes(book.status);
+    const pile = book.status === 'À lire';
+    const ongoing = book.status === 'En cours';
+    resumeCard.hidden = !(ongoing || finished || pile);
+    if (resumeCard.hidden) return;
+    resumeCard.dataset.mode = ongoing ? 'reading' : finished ? 'finished' : 'pile';
+    const big = resumeCard.querySelector('.ep-resume-big');
+    const mark = resumeCard.querySelector('.ep-resume-percent > .ep-resume-small');
+    const action = resumeCard.querySelector('.ep-resume-copy > .ep-resume-small');
+    const left = resumeCard.querySelector('.ep-resume-left');
+    resumeCard.querySelector('.ep-resume-title').textContent = book.title || '';
+    if (ongoing) {
+      const percent = Math.max(0, Math.min(100, Math.round(Number(book.progress) || 0)));
+      big.textContent = `${percent}\u00a0%`;
+      mark.textContent = 'lu';
+      action.textContent = 'Reprendre ma lecture';
+      resumeCard.querySelector('.ep-resume-bar i').style.width = `${Math.max(percent, 1.5)}%`;
+      left.textContent = percent >= 100 ? 'Presque fini' : `Encore ${100 - percent}\u00a0% à lire`;
+      resumeCard.setAttribute('aria-label', `Reprendre ma lecture, ${book.title || ''}, ${percent} %`);
+    } else if (finished) {
+      big.textContent = '✓';
+      mark.textContent = 'lu';
+      action.textContent = 'Relire le livre';
+      left.textContent = readDate(book.readingEnd) || 'Déjà lu';
+      resumeCard.setAttribute('aria-label', `Relire le livre, ${book.title || ''}`);
+    } else {
+      const priority = {'En premier': 'en priorité', 'Plus tard': 'plus tard'}[book.readingPriority] || 'bientôt';
+      const pages = Number(book.promesse?.pages || book.pageCount);
+      big.textContent = '✦';
+      mark.textContent = priority;
+      action.textContent = 'Commencer ma lecture';
+      left.textContent = [book.author, Number.isInteger(pages) && pages > 0 ? `${pages}\u00a0pages` : ''].filter(Boolean).join(' · ');
+      resumeCard.setAttribute('aria-label', `Commencer ma lecture, ${book.title || ''}, ${priority}`);
+    }
+  }
+
+
   const edit = bar('[data-book-edit]');
   const folderPicker = mountBookFolders({host, ...folderOptions, signal:scope.signal, triggerClass:edit.className});
   edit.before(folderPicker.trigger);
@@ -137,7 +210,7 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
   recapLink.type = 'button';
   recapLink.className = 'pal-detail-sheet-link pal-detail-recap-link cursor-interaction';
   recapLink.innerHTML = '<span class="pal-row-label"><span>Rappel</span> <span></span></span><span class="pal-row-value">Ouvrir <span aria-hidden="true">›</span></span>';
-  const detailModule = import('./promesse-form.js?v=fiche-audit-5');
+  const detailModule = import('./promesse-form.js?v=fiche-idees-1');
   function renderStatus() {
     const key = Object.keys(statuses).find(id => statuses[id][0] === book.status);
     const label = statuses[key]?.[1] || book.status || statuses.pile[1];
@@ -192,23 +265,63 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
     const titles = new Set(local.map(titleKey));
     titles.add(titleKey(book));
     const isbns = new Set(local.map(isbn).filter(Boolean));
-    const entries = [
+    const singles = [
       ...local.filter(other => other.id !== book.id).map(book => ({book, saved: true})),
       ...discover().filter(other => byAuthor(other) && !titles.has(titleKey(other)) &&
         !(isbn(other) && isbns.has(isbn(other)))).map(book => ({book, saved: false})),
     ];
+    // Les tomes d'une même saga se rangent dans une bulle, comme dans la bibliothèque (à partir de 2 tomes).
+    const sagaName = other => String(other.saga || other.series || '').trim();
+    const groups = new Map();
+    for (const entry of singles) {
+      const name = sagaName(entry.book);
+      if (!name) continue;
+      const id = key(name);
+      if (!groups.has(id)) groups.set(id, {saga: name, items: []});
+      groups.get(id).items.push(entry);
+    }
+    const placed = new Set();
+    const entries = [];
+    for (const entry of singles) {
+      const name = sagaName(entry.book);
+      const group = name && groups.get(key(name));
+      if (group && group.items.length > 1) {
+        if (placed.has(group)) continue;
+        placed.add(group);
+        entries.push({group: true, saga: group.saga, items: group.items});
+      } else entries.push(entry);
+    }
+    const signature = list => list.map(entry => entry.group
+      ? 'g:' + entry.saga + ':' + entry.items.map(item => item.book.id || item.book.title).join(',')
+      : (entry.saved ? 's:' : 'd:') + ['id', 'coverData', 'title', 'status'].map(field => entry.book[field] ?? '').join('|')).join('§');
     authorSection.hidden = !entries.length;
-    if (!entries.length || (entries.length === authorEntries?.length && entries.every((entry, index) => {
-      const previous = authorEntries[index];
-      return entry.saved === previous.saved && ['id', 'coverData', 'title', 'status'].every(field => entry.book[field] === previous.book[field]);
-    }))) {
+    if (!entries.length || (authorEntries && signature(entries) === signature(authorEntries))) {
       authorEntries = entries;
       return;
     }
     authorEntries = entries;
+    drawAuthorTrack();
+  }
+
+  // Une bulle de saga se déplie dans la rangée : ses tomes prennent sa place, précédés d'un bouton pour la replier.
+  function drawAuthorTrack() {
+    const {cover, key} = relations;
     const scroll = authorTrack.scrollLeft;
     const active = document.activeElement?.dataset.authorEntry;
-    authorTrack.replaceChildren(...entries.map(({book, saved}, index) => {
+    authorTiles = [];
+    const cards = [];
+    for (const entry of authorEntries) {
+      if (entry.group && openSagas.has(key(entry.saga))) {
+        cards.push(foldCard(entry, authorTiles.push({fold: entry}) - 1));
+        for (const item of entry.items) cards.push(bookCard(item, authorTiles.push(item) - 1));
+      } else if (entry.group) cards.push(sagaBubble(entry, authorTiles.push(entry) - 1));
+      else cards.push(bookCard(entry, authorTiles.push(entry) - 1));
+    }
+    authorTrack.replaceChildren(...cards);
+    authorTrack.scrollLeft = scroll;
+    if (active != null) authorTrack.querySelector('[data-author-entry="' + active + '"]')?.focus({preventScroll:true});
+
+    function bookCard({book, saved}, index) {
       const card = document.createElement('li');
       const button = document.createElement('button');
       button.type = 'button';
@@ -233,9 +346,61 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
         finished ? 'Lu' : 'Dans ma bibliothèque'].join(' · '));
       card.append(button);
       return card;
-    }));
-    authorTrack.scrollLeft = scroll;
-    if (active != null) authorTrack.querySelector('[data-author-entry="' + active + '"]')?.focus({preventScroll:true});
+    }
+  }
+
+  function foldCard({saga, items}, index) {
+    const card = document.createElement('li');
+    card.className = 'ep-author-fold';
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'cursor-interaction';
+    button.dataset.authorEntry = index;
+    button.setAttribute('aria-expanded', 'true');
+    button.setAttribute('aria-label', `Replier ${saga}`);
+    const mark = document.createElement('span');
+    mark.className = 'ep-author-fold-mark';
+    mark.setAttribute('aria-hidden', 'true');
+    mark.textContent = String(items.length);
+    const name = document.createElement('span');
+    name.className = 'ep-author-title';
+    name.textContent = saga;
+    const hint = document.createElement('span');
+    hint.className = 'ep-author-fold-hint';
+    hint.setAttribute('aria-hidden', 'true');
+    hint.textContent = 'Replier ‹';
+    button.append(mark, name, hint);
+    card.append(button);
+    return card;
+  }
+
+  // Bulle de saga : les petites couvertures des tomes et leur nombre, le nom de la saga dessous.
+  function sagaBubble({saga, items}, index) {
+    const {cover} = relations;
+    const card = document.createElement('li');
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'cursor-interaction';
+    button.dataset.authorEntry = index;
+    const art = document.createElement('span');
+    art.className = 'elp-saga-art ep-author-saga';
+    const miniatures = document.createElement('span');
+    miniatures.className = 'elp-saga-miniatures';
+    miniatures.classList.toggle('is-dense', items.length > 4);
+    for (const item of items.slice(0, 6)) miniatures.append(cover(item.book));
+    const total = document.createElement('span');
+    total.className = 'elp-saga-total';
+    total.textContent = String(items.length);
+    art.append(miniatures, total);
+    const title = document.createElement('span');
+    title.className = 'ep-author-title';
+    title.textContent = saga;
+    button.append(art, title);
+    const read = items.filter(item => item.saved && ['Terminé', 'Lu'].includes(item.book.status)).length;
+    button.setAttribute('aria-expanded', 'false');
+    button.setAttribute('aria-label', `${saga}, saga, ${items.length} tomes` + (read ? `, ${read} lu${read > 1 ? 's' : ''}` : ''));
+    card.append(button);
+    return card;
   }
 
   function render() {
@@ -302,7 +467,8 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
     renderStatus();
     const ongoing = book.status === 'En cours';
     carnet.hidden = !viewing || !ongoing || access.hidden;
-    setText('[data-reader-label]', ongoing ? 'Reprendre ma lecture' : 'Lire le livre');
+    setText('[data-reader-label]', ongoing ? 'Reprendre ma lecture' : ['Terminé', 'Lu'].includes(book.status) ? 'Relire le livre' : 'Lire le livre');
+    showReadingProgress();
     const pal = viewing && (ongoing || finishedBook || book.status === 'À lire');
     labelSheetLink();
     if (!finishedBook && favorite.parentElement !== favoriteHome) favoriteHome.append(favorite);
