@@ -1889,6 +1889,22 @@ body { margin: 0; }
   background:light-dark(#99666b,#584754); color:light-dark(#ffe2d7,#e1c3df);
 }
 #app-lecture .acc-heart svg {display:block;inline-size:72%;block-size:72%;}
+/* Lus récemment : la note en étoiles, sous le titre. */
+#app-lecture .acc-stars { display: flex; justify-content: center; gap: 1px; margin-block-start: 3px; }
+#app-lecture .acc-stars i { inline-size: 13px; block-size: 13px; background: url("./art/add-book/star-light-full.png") center / contain no-repeat; }
+#app-lecture .acc-stars i[data-fill="half"] { background-image: url("./art/add-book/star-light-half.png"); }
+#app-lecture .acc-stars i[data-fill="empty"] { background-image: url("./art/add-book/star-light-empty.png"); }
+#app-lecture #bibliotheque-app[data-theme="dark"] .acc-stars i { background-image: url("./art/add-book/star-dark-full.png"); }
+#app-lecture #bibliotheque-app[data-theme="dark"] .acc-stars i[data-fill="half"] { background-image: url("./art/add-book/star-dark-half.png"); }
+#app-lecture #bibliotheque-app[data-theme="dark"] .acc-stars i[data-fill="empty"] { background-image: url("./art/add-book/star-dark-empty.png"); }
+#app-lecture .eli-bibliotheque[data-format="tablet"] .acc-stars i { inline-size: 16px; block-size: 16px; }
+/* Pile à lire : petite étoile des livres « En priorité ». */
+#app-lecture .acc-prio {
+  position:absolute; inset-block-start:5px; inset-inline-end:5px; inline-size:22px; block-size:22px;
+  display:grid; place-items:center; border-radius:50%; pointer-events:none;
+  background:var(--paper); color:var(--accent); font-size:12px; line-height:1;
+  box-shadow:0 1px 3px rgba(0,0,0,.15);
+}
 #app-lecture .acc-status { display: flex; flex-direction: column; align-items: center; gap: 4px; }
 #app-lecture .acc-pill-tag { font: 600 10.5px var(--body); padding: 2px 8px; border-radius: 9px; }
 #app-lecture .acc-pill-tag.pile { background: var(--button); color: var(--button-text); }

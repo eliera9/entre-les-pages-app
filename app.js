@@ -3882,20 +3882,16 @@ async function activateLibrary(root) {
   }
   new ResizeObserver(() => placeNavMedallion({instant: true})).observe(navDock);
 
-  /* Rond Lecture : couverture du livre en cours et anneau de progression ; livre ouvert s'il n'y a rien en cours. */
+  /* Rond Lecture : le livre ouvert et l'anneau de progression. La couverture du livre en cours
+     n'y est plus : la carte flottante de l'accueil la montre déjà. */
   function refreshNavReading() {
     const book = importedReading();
     const round = find('[data-nav-reading]', navDock);
     const coverHost = find('[data-nav-reading-cover]', round);
     const button = round.closest('button');
     const progress = Math.max(0, Math.min(100, Number(book?.progress) || 0));
-    if (book?.coverData) {
-      const image = coverHost.querySelector('img') || coverHost.appendChild(el('img'));
-      image.alt = '';
-      image.decoding = 'async';
-      setCover(image, book.coverData);
-    } else coverHost.replaceChildren();
-    round.classList.toggle('has-cover', Boolean(book?.coverData));
+    coverHost.replaceChildren();
+    round.classList.remove('has-cover');
     round.classList.toggle('has-book', Boolean(book));
     find('[data-nav-reading-ring]', round).setAttribute('stroke-dasharray', `${(2 * Math.PI * 29 * progress / 100).toFixed(1)} 999`);
     button.setAttribute('aria-label', book ? `Lecture : reprendre ${book.title}, ${progress} %` : 'Lecture');
@@ -4320,15 +4316,22 @@ async function activateLibrary(root) {
     }
     return next.sort((a, b) => b.readAt - a.readAt);
   }
-  function accCard(book, {label, sub, volumeLabel, extra, heart, homeCover} = {}) {
+  function accCard(book, {label, sub, volumeLabel, extra, heart, homeCover, priority, stars} = {}) {
     const card = el('button', 'acc-card cursor-interaction');
     card.type = 'button';
     card.setAttribute('role', 'listitem');
     card.dataset.book = book.id;
-    card.setAttribute('aria-label', [label || book.title, volumeLabel || sub].filter(Boolean).join(', '));
+    const score = stars ? Math.max(0, Math.min(5, Number(book.rating) || 0)) : 0;
+    card.setAttribute('aria-label', [label || book.title, score && `noté ${String(score).replace('.', ',')} sur 5`, volumeLabel || sub, priority && 'en priorité'].filter(Boolean).join(', '));
     const cover = el('span', 'acc-cover');
     cover.append(catalogueCover(book));
     if (volumeLabel) cover.append(el('span', 'acc-band', volumeLabel));
+    // Pile à lire : une petite étoile sur les livres « En priorité ».
+    if (priority) {
+      const star = el('span', 'acc-prio', '✦');
+      star.setAttribute('aria-hidden', 'true');
+      cover.append(star);
+    }
     if (heart) {
       const mark = el('span', 'acc-heart');
       mark.innerHTML = '<svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19.6 28C12.8 22.1 3.2 15.6 3.2 9.8c0-6.7 8.2-8.5 12.4.9C17.9.9 28.1.6 28.1 8.2c0 6.1-7.4 13.1-15.7 20.1"/></svg>';
@@ -4336,6 +4339,18 @@ async function activateLibrary(root) {
       cover.append(mark);
     }
     card.append(cover, el('b', 'acc-name', label || book.title));
+    // Lus récemment : la note en étoiles (les mêmes que dans « Fin de lecture »), sous le titre.
+    if (score) {
+      const row = el('span', 'acc-stars');
+      row.setAttribute('aria-hidden', 'true');
+      for (let index = 0; index < 5; index++) {
+        const star = el('i');
+        const fill = score - index;
+        star.dataset.fill = fill >= 1 ? 'full' : fill >= .5 ? 'half' : 'empty';
+        row.append(star);
+      }
+      card.append(row);
+    }
     if (sub) card.append(el('small', 'acc-sub', sub));
     if (extra) card.append(extra);
     if (homeCover) {
@@ -4693,7 +4708,7 @@ async function activateLibrary(root) {
     const priority = book => ({'En premier': 0, 'Bientôt': 1})[book.readingPriority] ?? 2;
     const pile = books.filter(book => book.status === 'À lire').sort((a,b) =>
       priority(a) - priority(b) || publicationRank(b) - publicationRank(a) || accAddedRank(b) - accAddedRank(a));
-    accFill('pile', pile.slice(0,10).map(book => accCard(book, {homeCover:true})), pile.length);
+    accFill('pile', pile.slice(0,10).map(book => accCard(book, {homeCover:true, priority: book.readingPriority === 'En premier'})), pile.length);
     const sagaCards = nextVolumes.map(({book, reading, readVolumes, total, readAt, preferred}) => ({
       readAt, preferred,
       card: accCard(book, {
@@ -4710,7 +4725,7 @@ async function activateLibrary(root) {
     const since = Date.now() - 30 * 86400000;
     const lus = books.filter(book => book.status === 'Terminé' && accFinishedAt(book) >= since)
       .sort((a, b) => accFinishedAt(b) - accFinishedAt(a));
-    accFill('lus', lus.map(book => accCard(book, {sub: accAgo(accFinishedAt(book)), heart: book.coupDeCoeur === true})),
+    accFill('lus', lus.map(book => accCard(book, {sub: accAgo(accFinishedAt(book)), heart: book.coupDeCoeur === true, stars: true})),
       lus.length, {label: 'Tout voir', open: accOpenList('finished')}, n => n === 1 ? 'autre livre' : 'autres livres');
   }
   for (const more of all('[data-acc-more]')) {
@@ -4741,12 +4756,17 @@ async function activateLibrary(root) {
     find('[data-acc-resume]', accPill).setAttribute('aria-label', `Reprendre ${book.title}, ${progress} %`);
     accPill.classList.toggle('mini', accPillMini);
   }
+  // La carte se réduit quand on descend et redevient grande dès qu'on remonte un peu.
+  let accPillLastY = window.scrollY;
   window.addEventListener('scroll', () => {
     if (accPill.hidden) return;
     const y = window.scrollY;
-    if (!accPillMini && y > 40) accPillMini = true;
-    else if (accPillMini && y <= 4) accPillMini = false;
-    else return;
+    const delta = y - accPillLastY;
+    if (Math.abs(delta) < 8 && y > 4) return;
+    accPillLastY = y;
+    const mini = y > 40 && delta > 0;
+    if (mini === accPillMini) return;
+    accPillMini = mini;
     accPill.classList.toggle('mini', accPillMini);
   }, {passive: true});
   const resumeReading = find('[data-acc-resume]', accPill);
@@ -4766,16 +4786,19 @@ async function activateLibrary(root) {
     title.replaceChildren(el('span', 'acc-hello-initial', word[0]), `${word.slice(1)} ${PRENOM}`);
     title.setAttribute('aria-label', `${word} ${PRENOM}`);
     const moment = evening ? 'Belle soirée de lecture' : hour < 12 ? 'Belle matinée de lecture' : 'Bel après-midi de lecture';
-    const pile = books.filter(book => book.status === 'À lire').length;
+    // Les livres finis ce mois-ci (la pile a déjà son compte juste en dessous, dans « Ma pile à lire »).
+    const month = books.filter(book => {
+      if (book.status !== 'Terminé') return false;
+      const end = new Date(accFinishedAt(book));
+      return end.getFullYear() === now.getFullYear() && end.getMonth() === now.getMonth();
+    }).length;
     const subtitle = find('[data-acc-hello-sub]', accHello);
     subtitle.replaceChildren(el('em', '', moment));
-    if (pile) {
-      // Téléphone : le moment sur la 1re ligne, la pile sur la 2e (le point est masqué en CSS).
-      const line = el('span', 'acc-hello-pile');
-      line.append(el('strong', '', `${pile}\u00a0livre${pile > 1 ? 's' : ''}`),
-        ` t’attend${pile > 1 ? 'ent' : ''} dans ta pile`);
-      subtitle.append(el('span', 'acc-hello-sep', ' · '), line);
-    }
+    // Téléphone : le moment sur la 1re ligne, le mois sur la 2e (le point est masqué en CSS).
+    const line = el('span', 'acc-hello-pile');
+    if (month) line.append(el('strong', '', `${month}\u00a0livre${month > 1 ? 's' : ''}`), ` lu${month > 1 ? 's' : ''} ce mois-ci`);
+    else line.append('Pas encore de livre lu ce mois-ci');
+    subtitle.append(el('span', 'acc-hello-sep', ' · '), line);
   }
 
   function renderAnnualGoal(now) {
