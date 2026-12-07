@@ -496,8 +496,8 @@ export function renderPalDetail(root,book,save,statusChange,favorite,sheetLink) 
     return month ? `Paru en ${month} ${m[1]}` : `Paru en ${m[1]}`;
   })();
   const edition = [released,pages && pages+' pages'].filter(Boolean);
-  // Livre en cours : la fiche passe en onglets, et « En bref » donne déjà la sortie et les pages.
-  const tabbed = book.status === 'En cours';
+  // Livre en cours ou lu : la fiche passe en onglets, et « En bref » donne déjà la sortie et les pages.
+  const tabbed = book.status === 'En cours' || book.status === 'Terminé';
   if (edition.length && !tabbed) {
     info.append(icon,node('div','',edition.join('\n')));
     title.append(info);
@@ -573,8 +573,8 @@ export function renderPalDetail(root,book,save,statusChange,favorite,sheetLink) 
     }
   }
   const ongoing = book.status === 'En cours';
+  // Livre lu : la date de fin est déjà sur la carte « Relire le livre », le cadre ne la répète pas.
   if (ongoing) dateRow(book.readingStart, 'Commencé');
-  else if (book.status === 'Terminé') dateRow(book.readingEnd, 'Lu');
   else if (book.status === 'À lire') select('Priorité',[['Plus tard','Plus tard'],['Bientôt','Bientôt'],['En premier','En priorité']],book.readingPriority||'Bientôt',v=>({readingPriority:v}));
   if (sheetLink && book.status === 'Terminé') controls.append(sheetLink);
   meta.append(controls);root.replaceChildren(hero);
@@ -690,63 +690,7 @@ export function renderPalDetail(root,book,save,statusChange,favorite,sheetLink) 
     return;
   }
   if (book.status === 'Terminé') {
-    const dates = node('div','pal-detail-reading-dates');
-    const monthName = new Intl.DateTimeFormat('fr',{month:'long',timeZone:'UTC'});
-    let finishDate;
-    for (const [label,value] of [['Début de lecture',book.readingStart],['Fin de lecture',book.readingEnd]]) {
-      const iso = typeof value === 'string' && value.match(/^(\d{4})-(\d{2})-(\d{2})(?:$|T)/);
-      const parts = iso ? {year:iso[1],month:iso[2],day:iso[3]} : value;
-      if (!parts || parts.unknown) continue;
-      const day = Number(parts.day);
-      const month = Number(parts.month);
-      const year = Number(parts.year);
-      const monthLabel = Number.isInteger(month) && month >= 1 && month <= 12
-        ? monthName.format(new Date(Date.UTC(2000,month-1,1))) : '';
-      const detail = [monthLabel,year > 0 ? year : ''].filter(Boolean).join(' ');
-      if (!(day > 0) && !detail) continue;
-      const column = node('div','pal-detail-reading-date');
-      column.append(node('span','',label));
-      if (day > 0) column.append(node('strong','',String(day)));
-      if (detail) column.append(node('span','',detail));
-      dates.append(column);
-      if (label === 'Fin de lecture') finishDate = column;
-    }
-    if (dates.childElementCount) {
-      const section = node('section');
-      const finishOnly = dates.childElementCount === 1 && finishDate;
-      if (finishOnly) {
-        finishDate.firstElementChild.remove();
-        dates.classList.add('pal-detail-finish-date');
-      }
-      section.append(illustratedHeading(finishOnly ? 'Fin de lecture' : 'Mes dates de lecture','dates'),dates);
-      root.append(section);
-    }
-    const evaluation = node('section');
-    const columns = node('div','pal-detail-evaluation');
-    const rating = Number(book.rating);
-    if (rating > 0 && rating <= 5) {
-      const score = node('div','pal-detail-score');
-      const stars = node('div','pal-detail-stars');
-      stars.setAttribute('aria-hidden','true');
-      for (let index=0;index<5;index++) {
-        const star = node('span','','☆');
-        star.style.setProperty('--star-fill',Math.max(0,Math.min(rating-index,1))*100+'%');
-        stars.append(star);
-      }
-      score.append(stars,node('span','',new Intl.NumberFormat('fr').format(rating)+' sur 5'));
-      columns.append(score);
-    }
-    if (favorite && book.coupDeCoeur === true) {
-      const heart = node('div','pal-detail-heart');
-      heart.append(favorite,node('span','','Coup de cœur'));
-      columns.append(heart);
-    }
-    if (columns.childElementCount) {
-      const label = columns.childElementCount === 2 ? 'Ma note et mon coup de cœur'
-        : columns.firstElementChild.classList.contains('pal-detail-score') ? 'Ma note' : 'Mon coup de cœur';
-      evaluation.append(illustratedHeading(label,'note'),columns);
-      root.append(evaluation);
-    }
+    // Livre lu : les dates, la note et le coup de cœur sont sur la carte « Relire le livre » ; l'avis a son onglet.
     const sheet = book.readingSheet;
     const opinion = (typeof sheet === 'string' ? sheet : sheet?.text) ?? book.readingOpinion;
     if (typeof opinion === 'string' && opinion.trim()) {
@@ -775,7 +719,10 @@ export function renderPalDetail(root,book,save,statusChange,favorite,sheetLink) 
         veil.append(text,show);
         card.append(heading,veil);
       }
-      root.append(illustratedHeading('Mon avis','avis'),card);
+      const part = node('section','pal-detail-part');
+      part.dataset.detailPart = 'avis';
+      part.append(illustratedHeading('Mon avis','avis'),card);
+      root.append(part);
     }
     return;
   }

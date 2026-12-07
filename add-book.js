@@ -909,8 +909,8 @@ function mountAddBook(stage, {initialBook, finishing=false, engine, veille, fold
     // « Remplir ma fin de lecture » : un livre déjà lu reprend le parcours Fin de lecture puis l’histoire du tome.
     const editing=initialBook && !finishing;
     stage.toggleAttribute('data-editing',Boolean(editing));
-    // Le crayon et l'ajout d'un livre en cours partagent la même présentation (onglets, « En bref », genres réunis).
-    stage.toggleAttribute('data-crayon',Boolean(editing) || inProgress);
+    // Le crayon et l'ajout d'un livre en cours ou lu partagent la même présentation (onglets, « En bref », genres réunis).
+    stage.toggleAttribute('data-crayon',Boolean(editing) || inProgress || finished);
     groupGenres(stage.hasAttribute('data-crayon'));
     palTitle.textContent=editing?'Modifier ma fiche':inProgress?'Ma lecture en cours':finished?'Fin de lecture':'Ajouter dans ma PAL';
     const caption=addButton.querySelector('.collection-submit');
@@ -1733,7 +1733,7 @@ function mountAddBook(stage, {initialBook, finishing=false, engine, veille, fold
   window.addEventListener("scroll",syncFloating,{passive:true,signal});
   new MutationObserver(syncFloating).observe(stage,{attributes:true,attributeFilter:["data-touched"]});
   // Crayon : chaque partie est une slide. Les onglets en haut, ou un glissé du doigt, passent de l'une à l'autre.
-  const slideNames={resume:"Résumé",progression:"Progression",edition:"Édition",dates:"Dates",note:"Note",avis:"Avis",promesse:"Promesse"};
+  const slideNames={resume:"Résumé",progression:"Progression",edition:"Édition",dates:"Dates",lecture:"Ma lecture",avis:"Avis",promesse:"Promesse"};
   const tabs=document.createElement("nav");
   tabs.className="ep-jump-bar";
   tabs.setAttribute("aria-label","Parties de la fiche");
@@ -1748,11 +1748,13 @@ function mountAddBook(stage, {initialBook, finishing=false, engine, veille, fold
     push(get(".ep-pal-summary"),"resume");
     push(get(".ep-edition-section"),"edition");
     push(journalHost,"progression");
+    // Livre lu : les dates, la note et le coup de cœur partagent un onglet, avant l'avis.
+    const dates=stage.hasAttribute("data-finished") ? "lecture" : "dates";
     const status=get(".ep-status-section");
     const fields=status?.querySelector("[data-reading-fields]");
     for (const child of status?.children || []) {
-      if (child!==fields) {push(child,"dates");continue;}
-      for (const field of child.children) push(field,field.matches(".lu-note-heading,.ep-finished-evaluation")?"note":field.matches(".ep-finished-opinion")?"avis":"dates");
+      if (child!==fields) {push(child,dates);continue;}
+      for (const field of child.children) push(field,field.matches(".ep-finished-opinion")?"avis":dates);
     }
     push(get(".ep-promesse"),"promesse");
     return units;
@@ -1766,14 +1768,15 @@ function mountAddBook(stage, {initialBook, finishing=false, engine, veille, fold
     tabs.hidden=keys.length<2;
     journalHost.toggleAttribute("data-in-tabs",!tabs.hidden);
     if (!tabs.hidden) for (const [element,key] of units) element.classList.toggle("ep-slide-off",key!==slideKey);
-    const tabsId=keys.join()+(stage.hasAttribute("data-in-progress") ? ":en-cours" : "");
+    const brief=stage.hasAttribute("data-in-progress") || stage.hasAttribute("data-finished");
+    const tabsId=keys.join()+(brief ? ":en-bref" : "");
     if (tabs.dataset.keys!==tabsId) {
       tabs.dataset.keys=tabsId;
       slideKeys=keys;
       tabs.replaceChildren(...keys.flatMap((key,index)=>{
         const button=document.createElement("button");
         button.type="button";
-        button.textContent=key==="edition" && stage.hasAttribute("data-in-progress") ? "En bref" : slideNames[key];
+        button.textContent=key==="edition" && brief ? "En bref" : slideNames[key];
         button.dataset.slide=key;
         if (!index) return [button];
         const star=document.createElement("span");
@@ -1919,7 +1922,7 @@ function mountAddBook(stage, {initialBook, finishing=false, engine, veille, fold
     const reading=readingFields.values();
     if (!reading) return false;
     // En modification, la fiche fusionne la promesse enregistrée : les pages saisies doivent y passer aussi.
-    if ((initialBook && selectedStatus!=="to-read") || (!initialBook && selectedStatus==="reading")) {
+    if ((initialBook && selectedStatus!=="to-read") || (!initialBook && ["reading","finished"].includes(selectedStatus))) {
       const edited=editedFields.get(book);
       const promise={};
       if (edited?.has("pageCount")) promise.pages=book.pageCount;

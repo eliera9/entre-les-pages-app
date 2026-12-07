@@ -1454,7 +1454,7 @@ html[data-reading-sheet-fade]::view-transition-new(root) {
 #bibliotheque-app #elp-saved-book .ep-resume-fact b {
   color: var(--resume-muted); font: 500 10.5px/1 "Source Sans 3 Formulaire", Arial, sans-serif; letter-spacing: .16em; text-transform: uppercase;
 }
-#bibliotheque-app #elp-saved-book .ep-resume-fact span {
+#bibliotheque-app #elp-saved-book .ep-resume-fact > span:not(.ep-resume-stars, .ep-resume-heart) {
   color: var(--resume-ink); font: 400 22px/1 "Baskervville Formulaire", Georgia, serif; white-space: nowrap;
 }
 /* Les pages sont déjà dans les repères : la ligne sous le titre garde seulement l'autrice. */
@@ -1467,7 +1467,7 @@ html[data-reading-sheet-fade]::view-transition-new(root) {
 #bibliotheque-app #elp-saved-book .pal-detail-tabs {
   position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5;
   display: flex; align-items: center; overflow-x: auto; scrollbar-width: none;
-  margin: 18px calc(-1 * clamp(12px, 4vw, 24px)) 8px; padding: 4px 6px;
+  margin: 18px calc(-1 * var(--library-right, 12px)) 8px calc(-1 * var(--library-left, 12px)); padding: 4px 6px;
   background: var(--paper, #f6ecea); border-block: 1px solid var(--rule);
 }
 #bibliotheque-app #elp-saved-book .pal-detail-tabs::-webkit-scrollbar { display: none; }
@@ -1524,8 +1524,9 @@ html[data-reading-sheet-fade]::view-transition-new(root) {
 }
 #bibliotheque-app #elp-saved-book .ep-same-author[data-in-tabs] [data-author-track] {
   --author-visible: 2.8; --author-gap: 14px;
-  margin-inline: calc(-1 * clamp(12px, 4vw, 24px)); padding-inline: clamp(12px, 4vw, 24px);
-  scroll-padding-inline: clamp(12px, 4vw, 24px);
+  margin-inline: calc(-1 * var(--library-left, 12px)) calc(-1 * var(--library-right, 12px));
+  padding-inline: var(--library-left, 12px) var(--library-right, 12px);
+  scroll-padding-inline: var(--library-left, 12px) var(--library-right, 12px);
 }
 #bibliotheque-app[data-format="tablet"] #elp-saved-book .ep-same-author[data-in-tabs] [data-author-track] { --author-visible: 5.5; --author-gap: 18px; }
 #bibliotheque-app #elp-saved-book .ep-same-author[data-in-tabs] [data-author-entry] { font-size: 15px; }
@@ -1538,6 +1539,7 @@ html[data-reading-sheet-fade]::view-transition-new(root) {
 /* Onglets plus lisibles. */
 #bibliotheque-app #elp-saved-book .pal-detail-tabs button { font-size: 13px; letter-spacing: .08em; padding-inline: 4px; }
 #bibliotheque-app[data-format="tablet"] #elp-saved-book .pal-detail-tabs button { font-size: 15px; letter-spacing: .12em; padding-inline: 10px; }
+#bibliotheque-app #elp-saved-book .pal-detail-tabs[data-tight] button { letter-spacing: .03em; padding-inline: 2px; }
 
 /* Tome précédent / suivant : deux pastilles en dégradé, comme la carte de lecture. */
 #bibliotheque-app #elp-saved-book .ep-saga-reading[data-has-saga-links]:not(:has(.ep-reader-access)) {
@@ -1553,3 +1555,21 @@ html[data-reading-sheet-fade]::view-transition-new(root) {
 #bibliotheque-app #elp-saved-book .ep-saga-volume[data-saga-next] { margin-inline-start: auto; }
 #bibliotheque-app #elp-saved-book .ep-saga-volume:active { transform: scale(.97); }
 #bibliotheque-app #elp-saved-book .ep-saga-volume[hidden] { display: none; }
+
+/* Livre lu : dates, note et coup de cœur sur la carte « Relire le livre ». */
+#bibliotheque-app #elp-saved-book .ep-resume-stars { display: inline-flex; gap: 1px; color: var(--resume-accent); font: 15px/1 system-ui, sans-serif; letter-spacing: 0; }
+#bibliotheque-app #elp-saved-book .ep-resume-stars span { position: relative; color: color-mix(in srgb, var(--resume-accent) 55%, transparent); }
+#bibliotheque-app #elp-saved-book .ep-resume-stars span::before { content: "★"; position: absolute; inset-inline-start: 0; inline-size: var(--star-fill); overflow: hidden; color: var(--resume-accent); }
+#bibliotheque-app #elp-saved-book .ep-resume-heart { display: inline-grid; place-items: center; color: var(--resume-accent); }
+#bibliotheque-app #elp-saved-book .ep-resume-heart svg { inline-size: 18px; block-size: 18px; fill: currentColor; stroke: currentColor; stroke-width: 1.4; stroke-linejoin: round; }
+/* Téléphone : la note à la place du ✓, le cœur dessous, les dates sous le titre.
+   Tablette : l'autrice sous le titre, et trois repères entre le texte et ▶ (lecture, note, coup de cœur). */
+#bibliotheque-app[data-format="tablet"] #elp-saved-book .ep-resume-phone,
+#bibliotheque-app:not([data-format="tablet"]) #elp-saved-book .ep-resume-tablet { display: none; }
+#bibliotheque-app:not([data-format="tablet"]) #elp-saved-book .ep-resume-card[data-scored] .ep-resume-percent > :is(.ep-resume-big, .ep-resume-small) { display: none; }
+#bibliotheque-app #elp-saved-book .ep-resume-score { font: 400 28px/1 "Instrument Serif Formulaire", Georgia, serif; color: var(--resume-accent); white-space: nowrap; }
+#bibliotheque-app #elp-saved-book .ep-resume-percent > .ep-resume-stars { font-size: 11px; }
+#bibliotheque-app #elp-saved-book .ep-resume-percent > .ep-resume-heart svg { inline-size: 15px; block-size: 15px; }
+#bibliotheque-app[data-format="tablet"] #elp-saved-book .ep-resume-card[data-mode="finished"] .ep-resume-fact { padding-inline: 14px; }
+#bibliotheque-app[data-format="tablet"] #elp-saved-book .ep-resume-fact .ep-resume-stars { font-size: 18px; }
+#bibliotheque-app[data-format="tablet"] #elp-saved-book .ep-resume-fact .ep-resume-heart svg { inline-size: 22px; block-size: 22px; }

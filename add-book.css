@@ -1000,7 +1000,7 @@
 /* Le bouton d'enregistrement reste visible en bas de l'écran pendant qu'on remplit la fiche. */
 #bibliotheque-app #elp-add-book[data-pal]:not([data-finished]) .ep-confirm-zone {
   position:sticky; bottom:0; z-index:3;
-  margin-inline:calc(-1 * clamp(12px,4vw,24px)); padding:14px clamp(12px,4vw,24px) calc(12px + env(safe-area-inset-bottom));
+  margin-inline:calc(-1 * var(--page-left, 12px)) calc(-1 * var(--page-right, 12px)); padding:14px var(--page-right, 12px) calc(12px + env(safe-area-inset-bottom)) var(--page-left, 12px);
   background:linear-gradient(to bottom, transparent, var(--paper, #f6ecea) 38%);
 }
 
@@ -1091,7 +1091,7 @@
 #bibliotheque-app #elp-add-book .ep-jump-bar {
   position:sticky; top:env(safe-area-inset-top, 0px); z-index:5;
   display:flex; align-items:center; overflow-x:auto; scrollbar-width:none;
-  margin:14px calc(-1 * clamp(12px,4vw,24px)) 0; padding:4px 6px;
+  margin:14px calc(-1 * var(--page-right, 12px)) 0 calc(-1 * var(--page-left, 12px)); padding:4px 6px;
   background:var(--paper, #f6ecea); border-block:1px solid var(--ep-line);
 }
 #bibliotheque-app #elp-add-book .ep-jump-bar::-webkit-scrollbar { display:none; }
@@ -1147,24 +1147,24 @@
 }
 #bibliotheque-app[data-theme="light"] #elp-add-book[data-crayon][data-pal] .ep-confirm-zone .ep-access-primary img { filter: brightness(0) opacity(.72); }
 
-/* Crayon d'un livre en cours, onglet « En bref » : les mêmes petites cases que la fiche, modifiables. */
+/* Crayon d'un livre en cours ou lu, onglet « En bref » : les mêmes petites cases que la fiche, modifiables. */
 #bibliotheque-app #elp-add-book .ep-brief-extras { display: none; }
-#bibliotheque-app #elp-add-book[data-crayon][data-in-progress] .ep-edition-section {
+#bibliotheque-app #elp-add-book[data-crayon]:is([data-in-progress],[data-finished]) .ep-edition-section {
   display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-block-start: 6px;
 }
-#bibliotheque-app[data-format="tablet"] #elp-add-book[data-crayon][data-in-progress] .ep-edition-section { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-#bibliotheque-app #elp-add-book[data-crayon][data-in-progress] .ep-edition-section.ep-slide-off { display: none !important; }
-#bibliotheque-app #elp-add-book[data-crayon][data-in-progress] :is(.ep-edition-fields, .ep-brief-extras) { display: contents; }
-#bibliotheque-app #elp-add-book[data-crayon][data-in-progress] :is(.ep-edition-fields > .ep-reading-field, .ep-brief-tile) {
+#bibliotheque-app[data-format="tablet"] #elp-add-book[data-crayon]:is([data-in-progress],[data-finished]) .ep-edition-section { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+#bibliotheque-app #elp-add-book[data-crayon]:is([data-in-progress],[data-finished]) .ep-edition-section.ep-slide-off { display: none !important; }
+#bibliotheque-app #elp-add-book[data-crayon]:is([data-in-progress],[data-finished]) :is(.ep-edition-fields, .ep-brief-extras) { display: contents; }
+#bibliotheque-app #elp-add-book[data-crayon]:is([data-in-progress],[data-finished]) :is(.ep-edition-fields > .ep-reading-field, .ep-brief-tile) {
   display: grid; align-content: start; justify-items: center; gap: 8px; min-inline-size: 0;
   padding: 14px 10px; border: 0; border-radius: 12px; background: light-dark(#f0e3e2, #382f39); text-align: center;
 }
-#bibliotheque-app #elp-add-book[data-crayon][data-in-progress] :is(.ep-edition-fields .ep-field-label, .ep-brief-label) {
+#bibliotheque-app #elp-add-book[data-crayon]:is([data-in-progress],[data-finished]) :is(.ep-edition-fields .ep-field-label, .ep-brief-label) {
   color: var(--ep-muted); font: 500 10.5px/1.2 "Source Sans 3 Formulaire", Arial, sans-serif; letter-spacing: .16em; text-transform: uppercase;
 }
-#bibliotheque-app #elp-add-book[data-crayon][data-in-progress] .ep-edition-fields .ep-date-parts [data-date-part="day"] { font-size: 30px; }
-#bibliotheque-app #elp-add-book[data-crayon][data-in-progress] .ep-edition-fields .ep-date-parts .ep-picker-trigger:not([data-date-part="day"]) { font-size: 15px; min-block-size: 36px; }
-#bibliotheque-app #elp-add-book[data-crayon][data-in-progress] .ep-edition-pages input { font-size: 30px; }
+#bibliotheque-app #elp-add-book[data-crayon]:is([data-in-progress],[data-finished]) .ep-edition-fields .ep-date-parts [data-date-part="day"] { font-size: 30px; }
+#bibliotheque-app #elp-add-book[data-crayon]:is([data-in-progress],[data-finished]) .ep-edition-fields .ep-date-parts .ep-picker-trigger:not([data-date-part="day"]) { font-size: 15px; min-block-size: 36px; }
+#bibliotheque-app #elp-add-book[data-crayon]:is([data-in-progress],[data-finished]) .ep-edition-pages input { font-size: 30px; }
 #bibliotheque-app #elp-add-book .ep-brief-art { display: block; inline-size: 28px; block-size: 28px; color: light-dark(#784B5B, #C8B9CC); }
 #bibliotheque-app #elp-add-book .ep-brief-art svg { display: block; inline-size: 100%; block-size: 100%; }
 #bibliotheque-app #elp-add-book .ep-brief-piment .piment-body { fill: currentColor; }
@@ -1206,3 +1206,8 @@
 }
 #bibliotheque-app[data-format="phone"] #elp-add-book[data-editing][data-pal][data-touched][data-save-floating] .ep-confirm-zone .collection-submit { gap: 0; font-size: 0; }
 #bibliotheque-app[data-format="phone"] #elp-add-book[data-editing][data-pal][data-touched][data-save-floating] .ep-confirm-zone .collection-submit img { inline-size: 28px; block-size: auto; margin: 0; }
+
+/* Livre lu, onglet « Ma lecture » : un filet sépare les dates de la note et du coup de cœur. */
+#bibliotheque-app #elp-add-book[data-crayon][data-finished]:has(.ep-jump-bar:not([hidden])) .ep-finished-evaluation {
+  margin-block-start: 16px; padding-block-start: 16px; border-block-start: 1px solid var(--ep-line);
+}

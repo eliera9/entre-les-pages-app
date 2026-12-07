@@ -82,7 +82,97 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
     if (month) return `Lu en ${month}${yearText}`;
     return year > 0 ? `Lu en ${year}` : '';
   }
+  // Livre lu : les dates de lecture, la note et le coup de cœur vont sur la carte « Relire le livre ».
+  function dateParts(value) {
+    const iso = typeof value === 'string' && value.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    const parts = iso ? {year: iso[1], month: iso[2], day: iso[3]} : (value && typeof value === 'object' ? value : null);
+    if (!parts || parts.unknown) return null;
+    const day = Number(parts.day), month = Number(parts.month), year = Number(parts.year);
+    return month >= 1 && month <= 12 ? {day: day > 0 ? day : 0, month, year: year > 0 ? year : 0} : null;
+  }
+  function readingSpan(short) {
+    const start = dateParts(book.readingStart), end = dateParts(book.readingEnd);
+    const shortMonths = ['janv.','févr.','mars','avr.','mai','juin','juil.','août','sept.','oct.','nov.','déc.'];
+    const now = new Date().getFullYear();
+    const dayText = day => day === 1 ? '1er' : String(day);
+    if (start?.day && end?.day) {
+      const year = end.year && end.year !== now ? ' ' + end.year : '';
+      if (start.month === end.month && start.year === end.year) return short ? `${start.day} → ${end.day} ${shortMonths[end.month - 1]}${year}` : `Du ${dayText(start.day)} au ${dayText(end.day)} ${months[end.month - 1]}${year}`;
+      return `${short ? '' : 'Du '}${dayText(start.day)} ${shortMonths[start.month - 1]}${short ? ' → ' : ' au '}${dayText(end.day)} ${shortMonths[end.month - 1]}${year}`;
+    }
+    const text = readDate(book.readingEnd);
+    return short ? text.replace(/^Lu (le|en) /, '') : text;
+  }
+  function starsNode() {
+    const rating = Number(book.rating);
+    if (!(rating > 0 && rating <= 5)) return null;
+    const stars = document.createElement('span');
+    stars.className = 'ep-resume-stars';
+    stars.setAttribute('aria-label', `${new Intl.NumberFormat('fr').format(rating)} sur 5`);
+    for (let index = 0; index < 5; index++) {
+      const star = document.createElement('span');
+      star.textContent = '☆';
+      star.style.setProperty('--star-fill', Math.max(0, Math.min(rating - index, 1)) * 100 + '%');
+      stars.append(star);
+    }
+    return stars;
+  }
+  const heartArt = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 9.5a5.5 5.5 0 0 1 9.591-3.676.56.56 0 0 0 .818 0A5.49 5.49 0 0 1 22 9.5c0 2.29-1.5 4-3 5.5l-5.492 5.313a2 2 0 0 1-3 .019L5 15c-1.5-1.5-3-3.2-3-5.5"/></svg>';
+  function heartNode() {
+    if (book.coupDeCoeur !== true) return null;
+    const heart = document.createElement('span');
+    heart.className = 'ep-resume-heart';
+    heart.innerHTML = heartArt;
+    heart.setAttribute('aria-label', 'Coup de cœur');
+    return heart;
+  }
+  function showFinishedFacts() {
+    const left = resumeCard.querySelector('.ep-resume-left');
+    const column = resumeCard.querySelector('.ep-resume-percent');
+    const factsBox = resumeCard.querySelector('.ep-resume-facts');
+    // Sous le titre : les dates sur téléphone, l'autrice sur tablette (les dates sont alors dans les repères).
+    const phoneLine = document.createElement('span');
+    phoneLine.className = 'ep-resume-phone';
+    phoneLine.textContent = readingSpan(false) || 'Déjà lu';
+    const tabletLine = document.createElement('span');
+    tabletLine.className = 'ep-resume-tablet';
+    tabletLine.textContent = book.author || readingSpan(false) || 'Déjà lu';
+    left.replaceChildren(phoneLine, tabletLine);
+    // Téléphone : la note (4,5 et ses étoiles) à la place du ✓, le cœur dessous.
+    const rating = Number(book.rating);
+    const scored = rating > 0 && rating <= 5;
+    resumeCard.toggleAttribute('data-scored', scored);
+    const phone = [];
+    if (scored) {
+      const note = document.createElement('span');
+      note.className = 'ep-resume-score';
+      note.textContent = new Intl.NumberFormat('fr').format(rating);
+      phone.push(note, starsNode());
+    }
+    const heart = heartNode();
+    if (heart) phone.push(heart);
+    for (const node of phone) node.classList.add('ep-resume-phone');
+    column.append(...phone);
+    // Tablette : trois repères, comme les pages et la sortie d'un livre à lire.
+    const facts = [];
+    const span = readingSpan(true);
+    if (span) facts.push(['Lecture', span]);
+    if (scored) facts.push(['Ma note', starsNode()]);
+    if (heart) facts.push(['Coup de cœur', heartNode()]);
+    factsBox.replaceChildren(...facts.map(([label, value]) => {
+      const fact = document.createElement('span');
+      fact.className = 'ep-resume-fact';
+      const name = document.createElement('b');
+      name.textContent = label;
+      const text = typeof value === 'string' ? Object.assign(document.createElement('span'), {textContent: value}) : value;
+      fact.append(name, text);
+      return fact;
+    }));
+    factsBox.hidden = !facts.length;
+  }
   function showReadingProgress() {
+    resumeCard.querySelectorAll('.ep-resume-percent > .ep-resume-phone').forEach(node => node.remove());
+    resumeCard.removeAttribute('data-scored');
     const finished = ['Terminé', 'Lu'].includes(book.status);
     const pile = book.status === 'À lire';
     const ongoing = book.status === 'En cours';
@@ -110,6 +200,7 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
       action.textContent = 'Relire le livre';
       left.textContent = readDate(book.readingEnd) || 'Déjà lu';
       resumeCard.setAttribute('aria-label', `Relire le livre, ${book.title || ''}`);
+      showFinishedFacts();
     } else {
       const priority = {'En premier': 'en priorité', 'Plus tard': 'plus tard'}[book.readingPriority] || 'bientôt';
       // Le nombre de pages du livre (celui du crayon) passe avant celui de « Ce qu'il me promet ».
@@ -222,13 +313,13 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
   const detail = document.createElement('article');
   detail.className = 'pal-saved-detail';
   sagaReading.before(detail);
-  // Fiche d'un livre en cours : une partie à la fois (Résumé, En bref, Progression, Du même auteur).
+  // Fiche d'un livre en cours ou lu : une partie à la fois (Résumé, En bref, Progression ou Avis, Du même auteur).
   // Les onglets, ou un glissé du doigt, passent de l'une à l'autre ; « Tome 1 / Tome 3 » reste tout en bas.
   const detailTabs = document.createElement('nav');
   detailTabs.className = 'pal-detail-tabs';
   detailTabs.setAttribute('aria-label', 'Parties de la fiche');
   detailTabs.hidden = true;
-  const partNames = {resume: 'Résumé', bref: 'En bref', progression: 'Progression', auteur: 'Du même auteur'};
+  const partNames = {resume: 'Résumé', bref: 'En bref', progression: 'Progression', avis: 'Avis', auteur: 'Du même auteur'};
   let partKey = 'resume';
   let partKeys = [];
   function detailParts() {
@@ -269,7 +360,15 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
       if (button.dataset.part === partKey) button.setAttribute('aria-current', 'true');
       else button.removeAttribute('aria-current');
     }
+    fitTabs();
   }
+  // Beaucoup d'onglets sur un petit écran : on les resserre pour qu'ils tiennent tous sur la ligne.
+  function fitTabs() {
+    if (detailTabs.hidden) return;
+    detailTabs.removeAttribute('data-tight');
+    if (detailTabs.scrollWidth > detailTabs.clientWidth + 1) detailTabs.setAttribute('data-tight', '');
+  }
+  window.addEventListener('resize', fitTabs, {passive: true, signal: scope.signal});
   function goToPart(key) {
     if (!key || key === partKey || !partKeys.includes(key)) return;
     const forward = partKeys.indexOf(key) > partKeys.indexOf(partKey);
@@ -330,7 +429,7 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
   recapLink.type = 'button';
   recapLink.className = 'pal-detail-sheet-link pal-detail-recap-link cursor-interaction';
   recapLink.innerHTML = '<span class="pal-row-label"><span>Rappel</span> <span></span></span><span class="pal-row-value">Ouvrir <span aria-hidden="true">›</span></span>';
-  const detailModule = import('./promesse-form.js?v=zones-3');
+  const detailModule = import('./promesse-form.js?v=zones-4');
   function renderStatus() {
     const key = Object.keys(statuses).find(id => statuses[id][0] === book.status);
     const label = statuses[key]?.[1] || book.status || statuses.pile[1];
