@@ -311,7 +311,9 @@ function createReadingPace() {
   const key = 'elp-rythme-lecture-v1';
   let words = 0, minutes = 0, samples = 0, previous;
   try {
-    const stored = JSON.parse(localStorage.getItem(key) || '{}');
+    // Rythme partagé entre les appareils du compte (réglages synchronisés), sinon celui gardé sur l'appareil.
+    const shared = globalThis.ElpSharedPreferences?.get('readingPace');
+    const stored = shared && typeof shared === 'object' ? shared : JSON.parse(localStorage.getItem(key) || '{}');
     if (stored.words > 0 && stored.minutes > 0 && Number.isFinite(stored.words + stored.minutes)) {
       ({words, minutes} = stored);
       samples = Math.min(10, Number(stored.samples) || 0);
@@ -333,6 +335,7 @@ function createReadingPace() {
     minutes = minutes * .92 + elapsed / 60000;
     samples = Math.min(10, (Number(samples) || 0) + 1);
     try { localStorage.setItem(key, JSON.stringify({words, minutes, samples})); } catch {}
+    globalThis.ElpSharedPreferences?.put('readingPace', {words, minutes, samples});
   }
 
   return {

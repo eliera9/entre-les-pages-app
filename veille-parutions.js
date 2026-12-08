@@ -122,31 +122,72 @@ const EbookReleases = (() => {
         return saved;
       };
     }
+    // Réglages · Auteurs suivis (déc. 2026) : champ à plume avec un + rond, une carte avec un nom par ligne et une croix ;
+    // retirer est immédiat, avec une bulle « Annuler » quelques secondes. Même bloc dans Réglages et dans Réglages de Découverte.
+    const svg=(paths,size)=>`<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${paths}</svg>`;
+    const FEATHER='<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M5.1 19.2 16.7 7.3M7.5 16.8C5.7 11.8 11 5.1 18.8 4.8 18.7 12.3 13.5 18.1 7.5 16.8Z"/><path d="M12.5 11.5 12.2 8.7M15 9 17.3 9.3"/></svg>';
+    const alphabetical=list=>[...list].sort((a,b)=>a.localeCompare(b,'fr',{sensitivity:'base'}));
+    let undoTimer=0;
     function drawList(){
       if(!settings?.isConnected)return;
-      const list=settings.querySelector('ul');
-      list.replaceChildren(...names.map(name=>{
-        const li=create('li');li.append(create('span',name),button('Ne plus suivre',async e=>{
-          e.target.disabled=true;
-          try{await follow(name,false);}catch{settings.querySelector('[role=status]').textContent='Le suivi n’a pas pu être modifié.';}
-          finally{e.target.disabled=false;}
-        }));return li;
+      const list=settings.querySelector('.vs-list');
+      settings.querySelector('.vs-count').textContent=names.length?String(names.length):'';
+      settings.querySelector('.vs-empty').hidden=names.length>0;
+      list.hidden=!names.length;
+      list.replaceChildren(...alphabetical(names).map(name=>{
+        const li=create('li');li.className='vs-row';
+        const label=create('span',name);label.className='vs-name';
+        const remove=create('button');remove.type='button';remove.className='vs-remove cursor-interaction';
+        remove.setAttribute('aria-label','Ne plus suivre '+name);remove.innerHTML=svg('<path d="M6 6l12 12M18 6 6 18"/>',14);
+        remove.onclick=async()=>{
+          remove.disabled=true;li.hidden=true;
+          try{await follow(name,false);offerUndo(name);}
+          catch{li.hidden=false;remove.disabled=false;settings.querySelector('.vs-status').textContent='Le suivi n’a pas pu être modifié. Vérifie ta connexion et réessaie.';}
+        };
+        li.append(label,remove);return li;
       }));
     }
+    function offerUndo(name){
+      const bubble=settings?.querySelector('.vs-undo');
+      if(!bubble)return;
+      clearTimeout(undoTimer);
+      bubble.querySelector('span').textContent='Tu ne suis plus '+name;
+      const again=bubble.querySelector('button');
+      again.disabled=false;
+      again.onclick=async()=>{
+        clearTimeout(undoTimer);again.disabled=true;
+        try{await follow(name,true);bubble.hidden=true;}
+        catch{bubble.querySelector('span').textContent='Impossible d’annuler. Vérifie ta connexion.';again.disabled=false;}
+      };
+      bubble.hidden=false;
+      undoTimer=setTimeout(()=>{bubble.hidden=true;},5000);
+    }
     function authorSettings(){
-      settings=create('section');settings.className='veille-settings';
-      const h=create('h3','Auteurs suivis'),list=create('ul'),form=create('form'),input=create('input');
-      const status=create('p');status.setAttribute('role','status');
-      input.placeholder='Nom de l’auteur ou de l’autrice';input.setAttribute('aria-label',input.placeholder);input.maxLength=200;input.required=true;
-      const submit=create('button','Suivre');submit.type='submit';
-      form.append(input,submit);form.onsubmit=async e=>{
+      settings=create('section');settings.className='veille-settings vs';
+      const followCap=create('p');followCap.className='vs-cap';followCap.append(create('span','Suivre quelqu’un'));
+      const form=create('form');form.className='vs-card vs-field';
+      const medal=create('span');medal.className='vs-medal';medal.setAttribute('aria-hidden','true');medal.innerHTML=FEATHER;
+      const input=create('input');
+      input.placeholder='Une autrice, un auteur…';input.setAttribute('aria-label','Nom de l’autrice ou de l’auteur à suivre');input.maxLength=200;input.required=true;
+      input.autocomplete='off';input.enterKeyHint='done';
+      const submit=create('button');submit.type='submit';submit.className='vs-add cursor-interaction';submit.setAttribute('aria-label','Suivre');
+      submit.innerHTML=svg('<path d="M12 5v14M5 12h14"/>',18);
+      const status=create('p');status.className='vs-status';status.setAttribute('role','status');
+      form.append(medal,input,submit);form.onsubmit=async e=>{
         e.preventDefault();const name=input.value.trim();if(!name)return;
         submit.disabled=true;
         try{await follow(name,true);input.value='';status.textContent=name+' figure dans tes auteurs suivis.';}
         catch{status.textContent='Suivi non enregistré. Vérifie ta connexion et réessaie.';}
         finally{submit.disabled=false;}
       };
-      settings.append(h,form,status,list);queueMicrotask(drawList);return settings;
+      const listCap=create('p');listCap.className='vs-cap';
+      const count=create('span');count.className='vs-count';
+      listCap.append(create('span','Mes auteurs suivis'),count);
+      const list=create('ul');list.className='vs-card vs-list';
+      const empty=create('p','Aucun auteur suivi pour l’instant.');empty.className='vs-empty';
+      const bubble=create('div');bubble.className='vs-undo';bubble.hidden=true;
+      bubble.append(create('span'),button('Annuler',()=>{}));
+      settings.append(followCap,form,status,listCap,list,empty,bubble);queueMicrotask(drawList);return settings;
     }
     const ignoredKey = key => api.key + '-ignore-' + key;
     const releaseKey = item => normalize(item.title)+'|'+normalize(item.author);
@@ -386,7 +427,7 @@ const EbookReleases = (() => {
       void refresh(true);setInterval(tick,60000);document.addEventListener('visibilitychange',tick);
       window.addEventListener('online',()=>refresh(true));window.addEventListener('pageshow',tick);
     }
-    return {feed,ignore,lookup,discoveries,removedDiscoveries,correctDiscovery,hideDiscovery,restoreDiscovery,authorSettings,start,has,follow,refresh,
+    return {feed,ignore,lookup,discoveries,removedDiscoveries,correctDiscovery,hideDiscovery,restoreDiscovery,authorSettings,authors:()=>[...names],start,has,follow,refresh,
       syncStart:api.syncStart,syncStatus:api.syncStatus};
   }
   return {visible,today,accountApi,mount};

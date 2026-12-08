@@ -788,6 +788,7 @@ async function activateLibrary(root) {
       // Les tomes en français et les sorties viennent de la veille : l'Accueil se redessine quand elle change.
       if(!accueil.hidden) renderAccueil(true);
       discoveryPage.render();
+      if(!other.hidden && other.dataset.view === 'settings') settingsApi?.refresh();
     }
   });
   const collator = new Intl.Collator('fr', {sensitivity: 'base', numeric: true});
@@ -956,6 +957,8 @@ async function activateLibrary(root) {
   const catalogueOutput = find('[data-catalogue-books]');
   const catalogueBack = find('[data-catalogue-back]');
   let balancesApi = null;
+  let settingsApi = null, settingsRestoring = false;
+  const settingsState = {};
   const favoriteControl = find('[data-catalogue-favorite-template]').content.cloneNode(true);
   const catalogueFavorite = find('[data-catalogue-favorite]', favoriteControl);
   const favoriteCategory = {label: 'Coups de cœur', icon: 'heart', kinds: []};
@@ -988,6 +991,9 @@ async function activateLibrary(root) {
   root.querySelector('[data-theme-label]')?.addEventListener('click', () => root.querySelector('[data-theme-switch]')?.click());
   setTheme(preferences.theme === 'dark' ? 'dark' : 'light');
   if (Array.isArray(preferences.savedFilters)) savedFilters.splice(0, savedFilters.length, ...preferences.savedFilters);
+  // Nom donné à un filtre enregistré (Réglages · Filtres enregistrés), rangé à part selon ses critères.
+  const filterSignature = filters => JSON.stringify([...filterLabelOrder, 'priority'].map(kind => [...(filters[kind] ?? [])].sort()));
+  const filterNames = preferences.filterNames && typeof preferences.filterNames === 'object' ? {...preferences.filterNames} : {};
   const DEFAULT_ANNUAL_READING_GOAL = 30;
   const validReadingGoal = goal => Number.isSafeInteger(goal) && goal > 0;
   let annualReadingGoal = validReadingGoal(preferences.annualReadingGoal)
@@ -1012,10 +1018,62 @@ async function activateLibrary(root) {
       bookSort,
       annualReadingGoal,
       recentTags,
+      filterNames,
     });
   }
   let sort = preferences.genreSort === 'alpha' ? 'alpha' : 'custom';
   let bookSort = ['title', 'added', 'release', 'priority', 'read'].includes(preferences.bookSort) ? preferences.bookSort : 'author';
+  // Réglages partagés entre les appareils du compte : rythme de lecture et recherches récentes passent aussi par là.
+  const sharedPreferences = {...preferences};
+  let paceTimer = 0;
+  globalThis.ElpSharedPreferences = {
+    get: name => sharedPreferences[name],
+    put(name, value) {
+      sharedPreferences[name] = value;
+      const send = () => { clearTimeout(paceTimer); paceTimer = 0; storage.putPreferences({readingPace: sharedPreferences.readingPace}).catch(() => {}); };
+      // Le rythme change à chaque page : envoyé au plus une fois toutes les 20 secondes.
+      if (name === 'readingPace') { if (!paceTimer) paceTimer = setTimeout(send, 20000); return; }
+      storage.putPreferences({[name]: value}).catch(() => {});
+    },
+    flush() { if (paceTimer) { clearTimeout(paceTimer); paceTimer = 0; storage.putPreferences({readingPace: sharedPreferences.readingPace}).catch(() => {}); } },
+  };
+  document.addEventListener('visibilitychange', () => { if (document.hidden) globalThis.ElpSharedPreferences.flush(); });
+  // Réglages arrivés d'un autre appareil : appliqués tout de suite. Rend true si quelque chose a changé.
+  function applySharedPreferences(next) {
+    if (!next || typeof next !== 'object') return false;
+    let changed = false;
+    const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+    if ((next.theme === 'dark' || next.theme === 'light') && next.theme !== root.dataset.theme) { setTheme(next.theme); changed = true; }
+    if (validReadingGoal(next.annualReadingGoal) && next.annualReadingGoal !== annualReadingGoal) { annualReadingGoal = next.annualReadingGoal; changed = true; }
+    if (Array.isArray(next.savedFilters) && !same(next.savedFilters, savedFilters)) { savedFilters.splice(0, savedFilters.length, ...next.savedFilters.map(copy)); changed = true; }
+    if (Array.isArray(next.genreOrder) && !same(next.genreOrder, ownOrder.map(genre => genre.name))) {
+      const positions = new Map(next.genreOrder.map((name, rank) => [name, rank]));
+      ownOrder.sort((a, b) => (positions.get(a.name) ?? Infinity) - (positions.get(b.name) ?? Infinity));
+      changed = true;
+    }
+    if ((next.genreSort === 'alpha' || next.genreSort === 'custom') && next.genreSort !== sort) { sort = next.genreSort; changed = true; }
+    if (['author', 'title', 'added', 'release', 'priority', 'read'].includes(next.bookSort) && next.bookSort !== bookSort) { bookSort = next.bookSort; changed = true; }
+    if (next.recentTags && typeof next.recentTags === 'object') {
+      for (const field of Object.keys(recentTags)) {
+        if (Array.isArray(next.recentTags[field]) && !same(next.recentTags[field], recentTags[field])) { recentTags[field] = next.recentTags[field]; changed = true; }
+      }
+    }
+    if (next.readingPace && typeof next.readingPace === 'object') {
+      sharedPreferences.readingPace = next.readingPace;
+      try { localStorage.setItem('elp-rythme-lecture-v1', JSON.stringify(next.readingPace)); } catch {}
+    }
+    if (Array.isArray(next.recentSearches)) {
+      sharedPreferences.recentSearches = next.recentSearches;
+      try { localStorage.setItem('elp-recherches-recentes', JSON.stringify(next.recentSearches.slice(0, 3))); } catch {}
+    }
+    if (next.readerProfile) sharedPreferences.readerProfile = next.readerProfile;
+    if (next.filterNames && typeof next.filterNames === 'object' && !same(next.filterNames, filterNames)) {
+      for (const name of Object.keys(filterNames)) delete filterNames[name];
+      Object.assign(filterNames, next.filterNames);
+      changed = true;
+    }
+    return changed;
+  }
   const folderTrail = [];
   const libraryOrganise = find('[data-library-organise]');
   const libraryMoveBar = find('[data-library-move-bar]');
@@ -1109,6 +1167,7 @@ async function activateLibrary(root) {
       title.textContent = 'Découverte';
       title.hidden = false;
     }
+    root.toggleAttribute('data-settings-page', !other.hidden && other.dataset.view === 'settings');
     // Bilans : page principale de la barre du bas, avec son titre dans la barre du haut comme Ma bibliothèque.
     const balances = !other.hidden && other.dataset.view === 'balances';
     root.toggleAttribute('data-bilans-page', balances);
@@ -5103,6 +5162,7 @@ async function activateLibrary(root) {
     if (!src) {
       profileAvatar.replaceChildren('E');
       delete profileAvatar.dataset.photo;
+      queueMicrotask(() => settingsApi?.redraw());
       return;
     }
     const image = el('img');
@@ -5110,6 +5170,7 @@ async function activateLibrary(root) {
     image.alt = '';
     profileAvatar.replaceChildren(image);
     profileAvatar.dataset.photo = '';
+    queueMicrotask(() => settingsApi?.redraw());
   }
   const PHOTO_KEY = 'elp-profile-photo', PHOTO_SOURCE_KEY = 'elp-profile-photo-source';
   const storedPhoto = key => { try { return localStorage.getItem(key) || ''; } catch { return ''; } };
@@ -5238,43 +5299,105 @@ async function activateLibrary(root) {
     renderAnnualGoal(now);
   });
 
-  function annualGoalSetting() {
-    const form = el('form', 'library-goal-setting');
-    const title = el('label', '', 'Objectif annuel de lecture');
-    title.htmlFor = 'elp-annual-reading-goal';
-    const field = Object.assign(el('input'), {
-      id: title.htmlFor,
-      type: 'number',
-      min: '1',
-      max: String(Number.MAX_SAFE_INTEGER),
-      step: '1',
-      required: true,
-      value: String(annualReadingGoal),
-    });
-    const submit = el('button', 'plain cursor-interaction', 'Enregistrer');
-    submit.type = 'submit';
-    const feedback = el('p');
-    feedback.setAttribute('role', 'status');
-    form.append(title, field, submit, feedback);
-    form.addEventListener('submit', async event => {
-      event.preventDefault();
-      if (submit.disabled || !validReadingGoal(field.valueAsNumber)) return;
-      const previous = annualReadingGoal;
-      annualReadingGoal = field.valueAsNumber;
-      field.disabled = submit.disabled = true;
-      feedback.textContent = '';
-      try {
-        await savePreferences();
-        feedback.textContent = 'Objectif enregistré.';
-      } catch {
-        annualReadingGoal = previous;
-        feedback.textContent = 'Impossible d’enregistrer l’objectif. Réessaie.';
-      } finally {
-        field.disabled = submit.disabled = false;
-        if (scope === 'home') renderAnnualGoal(new Date());
-      }
-    });
-    return form;
+  // Réglages : ce que la page montre et ce que ses boutons font (reglages.js dessine).
+  const APP_VERSION = '8 décembre 2026';
+  const APP_NEWS = [{date: '8 décembre 2026', items: [
+    ['Réglages', 'Un sommaire en trois encadrés, le mode Nuit et ton objectif réglés sur leur ligne, une page pour tes auteurs suivis, tes filtres (à renommer ou supprimer) et ton compte.'],
+    ['Tes appareils', 'Tes réglages sont maintenant les mêmes sur ton téléphone et ta tablette : Nuit, objectif, filtres, tris, outils de la liseuse, rythme de lecture et recherches récentes.'],
+    ['Menu', 'Une petite bulle « À jour » à côté du point, le mot « Nuit » devant l’interrupteur, et le menu se ferme en le glissant vers la gauche.'],
+    ['Bilans', 'Pages lues et note moyenne avec l’objectif, un coup de cœur mis en avant, les sagas terminées repérées toutes seules, un résumé pour chaque mois et des flèches pour changer d’année.'],
+    ['Découverte', 'La couverture VO en attendant la française, ou une couverture prune à ton style, et les prochaines sorties rangées par mois.'],
+    ['Lecture', 'Les outils s’ouvrent par-dessus le texte, « J’apprends ton rythme » pendant que l’app apprend, et un texte plus grand sur tablette.'],
+    ['Ajouter un livre', 'L’app te prévient quand un livre est déjà dans ta bibliothèque, et « Voici ton livre » une fois le fichier choisi.'],
+  ]}];
+  const accountInfo = {email: '', since: ''};
+  (compteLecture.user?.() ?? Promise.resolve(null)).then(user => {
+    if (!user) return;
+    accountInfo.email = user.email || '';
+    const created = user.created_at ? new Date(user.created_at) : null;
+    if (created && !Number.isNaN(created.getTime())) {
+      accountInfo.since = created.toLocaleDateString('fr-FR', {day: 'numeric', month: 'long', year: 'numeric'}).replace(/^1 /, '1er ');
+    }
+  }).catch(() => {});
+  const filterLabel = filters => filterLabelOrder.flatMap(name => filters[name] ?? []).filter(Boolean).join(' · ');
+  const octets = bytes => {
+    if (!(bytes > 0)) return '';
+    const go = bytes / 1e9;
+    if (go >= 1) return go.toLocaleString('fr-FR', {maximumFractionDigits: 1}) + ' Go';
+    return Math.max(1, Math.round(bytes / 1e6)).toLocaleString('fr-FR') + ' Mo';
+  };
+  function settingsOptions() {
+    return {
+      state: settingsState,
+      onPage: () => syncCatalogueView(),
+      dark: () => root.dataset.theme === 'dark',
+      setTheme(dark) {
+        setTheme(dark ? 'dark' : 'light');
+        savePreferences().catch(showStorageError);
+      },
+      goal: () => annualReadingGoal,
+      async setGoal(value) {
+        if (!validReadingGoal(value)) return;
+        const previous = annualReadingGoal;
+        annualReadingGoal = value;
+        renderProfileYear();
+        try { await savePreferences(); } catch (error) { annualReadingGoal = previous; renderProfileYear(); showStorageError(); throw error; }
+      },
+      authors: () => releaseWatch.authorSettings(),
+      authorCount: () => releaseWatch.authors().length,
+      filters: () => savedFilters.map(filters => ({label: filterLabel(filters), name: filterNames[filterSignature(filters)] || ''})),
+      applyFilter(index) {
+        const filters = savedFilters[index];
+        if (!filters) return;
+        openCatalogue();
+        applyFilters(filters);
+      },
+      renameFilter(index, name) {
+        const filters = savedFilters[index];
+        if (!filters) return;
+        const signature = filterSignature(filters);
+        if (name && name !== filterLabel(filters)) filterNames[signature] = name.slice(0, 60);
+        else delete filterNames[signature];
+        savePreferences().catch(showStorageError);
+      },
+      removeFilter(index) {
+        const [removed] = savedFilters.splice(index, 1);
+        const signature = removed && filterSignature(removed);
+        const name = signature && filterNames[signature];
+        if (name) delete filterNames[signature];
+        savePreferences().catch(showStorageError);
+        return () => {
+          if (!removed) return;
+          savedFilters.splice(Math.min(index, savedFilters.length), 0, removed);
+          if (name) filterNames[signature] = name;
+          savePreferences().catch(showStorageError);
+        };
+      },
+      account: () => ({
+        name: find('.profile-name', sidebar)?.textContent.trim() || '',
+        email: accountInfo.email,
+        since: accountInfo.since,
+        photo: storedPhoto(PHOTO_KEY),
+        counts: {
+          all: books.length,
+          finished: books.filter(libraryLists.finished.includes).length,
+          pile: books.filter(libraryLists.pile.includes).length,
+        },
+        version: APP_VERSION,
+      }),
+      openList: key => find(`[data-sb-key="${key}"]`, sidebar)?.click(),
+      changePhoto: () => find('[data-profile-photo]', sidebar).click(),
+      syncState: () => ({state: syncState, text: syncShort()}),
+      syncNow: () => storage.syncNow?.() ?? Promise.resolve(),
+      async deviceSpace() {
+        const estimate = await navigator.storage?.estimate?.().catch(() => null);
+        const offline = await storage.offlineBook?.().catch(() => null);
+        const title = offline?.id ? books.find(item => item.id === offline.id)?.title : '';
+        return {used: octets(estimate?.usage), offline: title || ''};
+      },
+      news: () => APP_NEWS,
+      logout: () => find('[data-exit-trigger]').click(),
+    };
   }
 
   // Recherches récentes : 3 gardées sur l'appareil
@@ -5288,6 +5411,19 @@ async function activateLibrary(root) {
   }
   function writeRecent(list) {
     try { localStorage.setItem(RECENT_KEY, JSON.stringify(list.slice(0, 3))); } catch {}
+    globalThis.ElpSharedPreferences?.put('recentSearches', list.slice(0, 3));
+  }
+  // Recherches partagées : celles du compte remplacent celles de l'appareil ; sinon celles de l'appareil partent.
+  if (Array.isArray(preferences.recentSearches)) {
+    try { localStorage.setItem(RECENT_KEY, JSON.stringify(preferences.recentSearches.slice(0, 3))); } catch {}
+  } else if (readRecent().length) globalThis.ElpSharedPreferences?.put('recentSearches', readRecent());
+  if (!preferences.readingPace) {
+    try {
+      const pace = JSON.parse(localStorage.getItem('elp-rythme-lecture-v1') || 'null');
+      if (pace?.words > 0 && pace.minutes > 0) storage.putPreferences({readingPace: pace}).catch(() => {});
+    } catch {}
+  } else {
+    try { localStorage.setItem('elp-rythme-lecture-v1', JSON.stringify(preferences.readingPace)); } catch {}
   }
   function rememberSearch() {
     const q = search.value.trim();
@@ -5453,25 +5589,15 @@ async function activateLibrary(root) {
       return;
     }
     const title = space?.title ?? (view === 'add' ? 'Ajouter un livre' : view === 'collections' ? 'Mes collections' : book?.title ?? 'Aucune lecture en cours');
-    if (view !== 'add') otherBody.append(el('h2','',title));
+    if (view !== 'add' && view !== 'settings') otherBody.append(el('h2','',title));
     if (space?.empty) otherBody.append(el('p','',space.empty));
     if (view === 'settings') {
-      const theme = button('Mode sombre', 'plain', () => {
-        setTheme(root.dataset.theme === 'dark' ? 'light' : 'dark');
-        theme.setAttribute('aria-pressed', String(root.dataset.theme === 'dark'));
-        savePreferences().catch(showStorageError);
-      });
-      theme.setAttribute('aria-pressed', String(root.dataset.theme === 'dark'));
-      const settings = el('div', 'library-settings');
-      settings.append(theme, annualGoalSetting(), releaseWatch.authorSettings(), el('h3', '', 'Filtres enregistrés'));
-      for (const filters of savedFilters) {
-        const label = filterLabelOrder.flatMap(name => filters[name]).filter(Boolean).join(' · ');
-        settings.append(button(label, 'plain', () => {
-          openCatalogue();
-          applyFilters(filters);
-        }));
-      }
-      otherBody.append(settings);
+      if (!settingsRestoring) settingsState.page = 'home';
+      settingsApi = mountSettings(otherBody, settingsOptions());
+      syncCatalogueView();
+      window.scrollTo({top: 0, behavior: 'instant'});
+      catalogueBack.focus({preventScroll: true});
+      return;
     }
     if (view === 'add') {
       showAddBook(book, () => openSecondary('book',book,source,{fromLibrary}), {finishing, slide});
@@ -5777,6 +5903,10 @@ async function activateLibrary(root) {
       balancesApi.back();
       return;
     }
+    if (!other.hidden && other.dataset.view === 'settings' && settingsApi && settingsApi.page !== 'home') {
+      settingsApi.back();
+      return;
+    }
     if (!other.hidden) {
       returnFromSecondary();
       return;
@@ -5930,8 +6060,12 @@ async function activateLibrary(root) {
     syncStatus.hidden = state === 'synced';
     syncStatus.textContent = state === 'offline' ? 'Hors connexion' : state === 'pending' ? 'Synchronisation en attente'
       : state === 'online-only' ? 'Lecture en ligne · Le stockage de cet appareil est indisponible.' : '';
+    settingsApi?.sync();
     if (!library) return;
     updateStoredLibrary(library);
+    const preferencesChanged = applySharedPreferences(library.preferences);
+    if (preferencesChanged) renderProfileYear();
+    if (preferencesChanged && !other.hidden && other.dataset.view === 'settings') settingsApi?.refresh();
     warmCoverThumbs();
     if (openWindow === 'remove') renderRemovalItems();
     if (other.hidden && !root.hasAttribute('data-book-open')) renderContent();

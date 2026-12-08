@@ -12,6 +12,9 @@ function createReadingStorage(excludedBooks) {
   let syncing;
   let timer;
   let suspended = false;
+  // Réglages propres à chaque appareil : jamais envoyés. Tous les autres sont les mêmes partout.
+  const LOCAL_ONLY = ['activeLibraryTab'];
+  let preferencesChecked = false;
 
   function remember(value) {
     try {
@@ -102,7 +105,7 @@ function createReadingStorage(excludedBooks) {
       account = cachedAccount;
       device = createLibraryStorage('app-lecture-' + account, true);
     }
-    const library = remoteOnly ? {...remoteOnly, preferences: {}} : await device.load();
+    const library = remoteOnly ? {...remoteOnly, preferences: remoteOnly.preferences ?? {}} : await device.load();
     lastSnapshot = library.revision;
     if (remote || navigator.onLine) schedule();
     return library;
@@ -189,7 +192,9 @@ function createReadingStorage(excludedBooks) {
     syncing ??= (async () => {
       // Rien à envoyer : on demande d'abord le numéro de version (quelques octets) ;
       // la bibliothèque complète (environ 2 Mo) n'est téléchargée que s'il a changé.
-      if (device && account && !remoteOnly && !(await device.pending()).length) {
+      // Une fois par ouverture, tant que les réglages n'ont jamais été partagés : la bibliothèque complète est relue.
+      const shareCheck = !preferencesChecked && device && !(await device.loadMetadata('preferences-shared').catch(() => true));
+      if (device && account && !remoteOnly && !shareCheck && !(await device.pending()).length) {
         const current = await backend.revision().catch(() => null);
         if (Number.isSafeInteger(current) && current === lastSnapshot) {
           notify('synced');
@@ -201,8 +206,20 @@ function createReadingStorage(excludedBooks) {
       await connect(remote);
       if (remoteOnly) {
         remoteOnly = await withCoverUrls(remote);
-        notify('online-only', {...remote, preferences: {}});
+        notify('online-only', {...remote, preferences: remote.preferences ?? {}});
         return;
+      }
+      // Premier passage avec le partage des réglages : si le serveur n'en a encore aucun, ceux de l'appareil partent.
+      if (!preferencesChecked) preferencesChecked = remote.preferences && typeof remote.preferences === 'object' ? 'now' : true;
+      if (preferencesChecked === 'now') {
+        preferencesChecked = true;
+        if (!Object.keys(remote.preferences).length) {
+          const legacy = await device.loadMetadata('reader-profile').catch(() => null);
+          const local = await device.loadMetadata('library').catch(() => null);
+          if (legacy && !local?.readerProfile) await device.putPreferences({readerProfile: legacy}, LOCAL_ONLY);
+          await device.sharePreferences(LOCAL_ONLY);
+        }
+        await device.putMetadata('preferences-shared', true).catch(() => {});
       }
 
       const pending = await device.pending();
@@ -290,6 +307,17 @@ function createReadingStorage(excludedBooks) {
     return result;
   }
 
+  async function putPreferences(patch) {
+    if (remoteOnly) {
+      const shared = Object.fromEntries(Object.entries(patch).filter(([key]) => !LOCAL_ONLY.includes(key)));
+      remoteOnly.preferences = {...remoteOnly.preferences, ...shared};
+      if (Object.keys(shared).length) await submit({type: 'preferences', id: 'preferences', value: shared, requestId: crypto.randomUUID(), hasFile: false});
+      return;
+    }
+    await device.putPreferences(patch, LOCAL_ONLY);
+    schedule();
+  }
+
   async function getDocument(id) {
 
     const book = remoteOnly ? remoteOnly.books.find(item => item.id === id) : await device.getBook(id);
@@ -341,9 +369,17 @@ function createReadingStorage(excludedBooks) {
     createFolder: (...args) => write('createFolder', args),
     renameFolder: (...args) => write('renameFolder', args),
     moveBook: (...args) => write('moveBook', args),
-    putPreferences: preferences => remoteOnly ? Promise.resolve() : device.putPreferences(preferences),
-    getReaderProfile: () => device?.loadMetadata('reader-profile') || Promise.resolve(null),
-    putReaderProfile: value => device?.putMetadata('reader-profile',value) || Promise.resolve(),
+    putPreferences,
+    // Outils de la liseuse (épinglés, dernières couleurs) : partagés comme les autres réglages.
+    async getReaderProfile() {
+      const preferences = device ? await device.loadMetadata('library') : remoteOnly?.preferences;
+      return preferences?.readerProfile ?? (device ? await device.loadMetadata('reader-profile') : null) ?? null;
+    },
+    putReaderProfile: value => putPreferences({readerProfile: value}),
+    // Bouton ↻ du Compte : relance la synchronisation tout de suite.
+    syncNow: () => synchronize(),
+    // Livre gardé sur l'appareil pour la lecture hors connexion (le dernier ouvert).
+    offlineBook: () => device?.loadMetadata('library-sync-offline-document') ?? Promise.resolve(null),
     getDocument,
     subscribe(listener) {
       listeners.add(listener);

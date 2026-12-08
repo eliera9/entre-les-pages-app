@@ -1,0 +1,361 @@
+// Réglages (déc. 2026) : un sommaire en trois encadrés (Mes réglages, Mes listes, Mon compte),
+// puis une page par rubrique : Auteurs suivis, Filtres enregistrés, Compte (et ses Nouveautés).
+function mountSettings(host, o) {
+  const state = o.state;
+  state.page ??= 'home';
+  const stroke = (paths, width = 1.1) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${paths}</svg>`;
+  const ICON = {
+    moon: stroke('<path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z"/>'),
+    book: stroke('<path d="M3 6h6a3 3 0 0 1 3 3v10a2 2 0 0 0-2-2H3zM21 6h-6a3 3 0 0 0-3 3v10a2 2 0 0 1 2-2h7z"/>'),
+    feather: stroke('<path d="M5.1 19.2 16.7 7.3M7.5 16.8C5.7 11.8 11 5.1 18.8 4.8 18.7 12.3 13.5 18.1 7.5 16.8Z"/><path d="M12.5 11.5 12.2 8.7M15 9 17.3 9.3"/>'),
+    filter: stroke('<path d="M4 6h16M7 12h10M10 18h4"/>'),
+    user: stroke('<circle cx="12" cy="8" r="3.5"/><path d="M5 20c1.2-3.6 3.8-5.4 7-5.4s5.8 1.8 7 5.4"/>'),
+    sync: stroke('<path d="M20 12a8 8 0 0 1-14 5.3M4 12a8 8 0 0 1 14-5.3"/><path d="M18 3v4h-4M6 21v-4h4"/>'),
+    device: stroke('<rect x="6" y="3" width="12" height="18" rx="2.5"/><path d="M10.5 18h3"/>'),
+    star: stroke('<path d="M12 3.5 13.6 10l6.4 2-6.4 2L12 20.5 10.4 14 4 12l6.4-2Z"/>'),
+    out: stroke('<path d="m16 17 5-5-5-5M21 12H9M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>'),
+    sun: stroke('<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/>', 1.2),
+    knobMoon: stroke('<path d="M19.5 14.6A8 8 0 0 1 9.4 4.5a8 8 0 1 0 10.1 10.1Z"/>', 1.2),
+    dots: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false"><circle cx="6" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="18" cy="12" r="1.5"/></svg>',
+    pen: stroke('<path d="M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4"/>', 1.4),
+    trash: stroke('<path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12"/>', 1.4),
+    badge: stroke('<path d="M3 6h6a3 3 0 0 1 3 3v10a2 2 0 0 0-2-2H3zM21 6h-6a3 3 0 0 0-3 3v10a2 2 0 0 1 2-2h7z"/>', 1.5),
+    minus: stroke('<path d="M6 12h12"/>', 1.5),
+    plus: stroke('<path d="M12 6v12M6 12h12"/>', 1.5),
+  };
+  const node = (parent, tag, className, text) => {
+    const item = document.createElement(tag);
+    if (className) item.className = className;
+    if (text != null) item.textContent = text;
+    parent?.append(item);
+    return item;
+  };
+  const pressable = (parent, className, label, action) => {
+    const item = node(parent, 'button', className + ' cursor-interaction');
+    item.type = 'button';
+    if (label) item.setAttribute('aria-label', label);
+    item.addEventListener('click', action);
+    return item;
+  };
+  const medal = (parent, icon) => { const item = node(parent, 'span', 'rg-medal'); item.innerHTML = ICON[icon]; item.setAttribute('aria-hidden', 'true'); return item; };
+  const chevron = parent => node(parent, 'span', 'rg-chevron', '›').setAttribute('aria-hidden', 'true');
+  const TITLES = {home: 'Réglages', authors: 'Auteurs suivis', filters: 'Filtres enregistrés', account: 'Compte', news: 'Nouveautés'};
+  const PARENT = {authors: 'home', filters: 'home', account: 'home', news: 'account'};
+
+  const page = node(null, 'div', 'rg');
+  const bubble = node(null, 'div', 'rg-undo');
+  bubble.setAttribute('role', 'status');
+  bubble.hidden = true;
+  const bubbleText = node(bubble, 'span');
+  const bubbleUndo = pressable(bubble, 'rg-undo-button', '', () => {});
+  bubbleUndo.textContent = 'Annuler';
+  let bubbleTimer = 0;
+  function offerUndo(text, undo) {
+    clearTimeout(bubbleTimer);
+    bubbleText.textContent = text;
+    bubble.hidden = false;
+    bubbleUndo.onclick = () => { clearTimeout(bubbleTimer); bubble.hidden = true; undo(); };
+    bubbleTimer = setTimeout(() => { bubble.hidden = true; }, 5000);
+  }
+  host.append(page, bubble);
+
+  function header(title) {
+    const head = node(page, 'header', 'rg-head');
+    node(head, 'h2', '', title);
+    node(head, 'span', 'rg-star', '✦').setAttribute('aria-hidden', 'true');
+  }
+  const caption = (text, count) => {
+    const line = node(page, 'p', 'rg-cap');
+    node(line, 'span', '', text);
+    if (count != null) node(line, 'span', 'rg-cap-count', count);
+    return line;
+  };
+
+  function homePage() {
+    caption('Mes réglages');
+    const mine = node(page, 'div', 'rg-card');
+    const look = node(mine, 'div', 'rg-row');
+    medal(look, 'moon');
+    const lookText = node(look, 'span', 'rg-text');
+    node(lookText, 'span', 'rg-label', 'Apparence');
+    node(lookText, 'span', 'rg-hint', 'Clair ou Nuit');
+    const word = node(look, 'span', 'rg-night', 'Nuit');
+    word.setAttribute('aria-hidden', 'true');
+    const toggle = pressable(look, 'rg-switch', 'Mode Nuit', () => { o.setTheme(!o.dark()); paint(); });
+    toggle.setAttribute('role', 'switch');
+    const knob = node(toggle, 'span', 'rg-knob');
+    const paint = () => {
+      toggle.setAttribute('aria-checked', String(o.dark()));
+      knob.innerHTML = o.dark() ? ICON.knobMoon : ICON.sun;
+    };
+    paint();
+    word.addEventListener('click', () => toggle.click());
+
+    const reading = node(mine, 'div', 'rg-row');
+    medal(reading, 'book');
+    const readingText = node(reading, 'span', 'rg-text');
+    node(readingText, 'span', 'rg-label', 'Lecture').id = 'rg-goal-label';
+    node(readingText, 'span', 'rg-hint', 'Objectif de l’année');
+    const stepper = node(reading, 'span', 'rg-stepper');
+    stepper.setAttribute('role', 'group');
+    stepper.setAttribute('aria-labelledby', 'rg-goal-label');
+    const less = pressable(stepper, 'rg-step', 'Un livre de moins', () => change(-1));
+    less.innerHTML = ICON.minus;
+    const value = node(stepper, 'output', 'rg-goal', String(o.goal()));
+    value.setAttribute('aria-live', 'polite');
+    value.setAttribute('aria-label', `${o.goal()} livres cette année`);
+    const more = pressable(stepper, 'rg-step', 'Un livre de plus', () => change(1));
+    more.innerHTML = ICON.plus;
+    const refresh = () => {
+      const goal = o.goal();
+      value.textContent = String(goal);
+      value.setAttribute('aria-label', `${goal} livres cette année`);
+      less.disabled = goal <= 1;
+    };
+    refresh();
+    function change(step) {
+      const next = Math.min(999, Math.max(1, o.goal() + step));
+      if (next === o.goal()) return;
+      o.setGoal(next).catch(() => {}).finally(refresh);
+      refresh();
+    }
+
+    caption('Mes listes');
+    const lists = node(page, 'div', 'rg-card');
+    const authors = o.authorCount();
+    const filters = o.filters().length;
+    link(lists, 'feather', 'Auteurs suivis', authors ? String(authors) : '', 'authors');
+    link(lists, 'filter', 'Filtres enregistrés', filters ? String(filters) : '', 'filters');
+    caption('Mon compte');
+    link(node(page, 'div', 'rg-card'), 'user', 'Compte', '', 'account');
+  }
+  function link(parent, icon, label, count, target) {
+    const row = pressable(parent, 'rg-row rg-link', '', () => go(target, row));
+    row.dataset.rgOpen = target;
+    medal(row, icon);
+    node(row, 'span', 'rg-label rg-grow', label);
+    if (count) node(row, 'span', 'rg-value', count);
+    chevron(row);
+    return row;
+  }
+
+  function authorsPage() {
+    page.append(o.authors());
+  }
+
+  // Filtres enregistrés : une ligne par filtre (toucher l'applique), ⋯ ouvre Renommer et Supprimer ; renommer se fait sur place.
+  let renaming = -1;
+  function filtersPage() {
+    const list = o.filters();
+    caption('Mes filtres', list.length ? String(list.length) : '');
+    if (!list.length) {
+      node(page, 'p', 'rg-empty', 'Aucun filtre enregistré.');
+    } else {
+      const card = node(page, 'div', 'rg-card');
+      list.forEach((entry, index) => card.append(filterRow(entry, index)));
+    }
+    node(page, 'p', 'rg-help', 'Pour en ajouter un, filtre ta bibliothèque puis touche « Enregistrer ce filtre ».');
+  }
+  function filterRow(entry, index) {
+    const row = node(null, 'div', 'rg-row rg-filter');
+    if (renaming === index) {
+      medal(row, 'filter');
+      const form = node(row, 'form', 'rg-rename');
+      const field = node(form, 'input', 'rg-rename-field');
+      Object.assign(field, {value: entry.name || entry.label, maxLength: 60, enterKeyHint: 'done', autocomplete: 'off'});
+      field.setAttribute('aria-label', 'Nom du filtre');
+      const save = node(form, 'button', 'rg-rename-save cursor-interaction', 'OK');
+      save.type = 'submit';
+      let done = false;
+      const finish = keep => {
+        if (done) return;
+        done = true;
+        renaming = -1;
+        if (keep) o.renameFilter(index, field.value.trim());
+        render();
+        page.querySelectorAll('.rg-filter-open')[index]?.focus({preventScroll: true});
+      };
+      form.addEventListener('submit', event => { event.preventDefault(); finish(true); });
+      field.addEventListener('keydown', event => { if (event.key === 'Escape') { event.preventDefault(); finish(false); } });
+      field.addEventListener('blur', () => setTimeout(() => finish(true), 120));
+      requestAnimationFrame(() => { field.focus(); field.select(); });
+      return row;
+    }
+    const open = pressable(row, 'rg-filter-open', '', () => o.applyFilter(index));
+    medal(open, 'filter');
+    const text = node(open, 'span', 'rg-text');
+    node(text, 'span', 'rg-label', entry.name || entry.label);
+    node(text, 'span', 'rg-hint', entry.name ? entry.label : 'Toucher pour l’appliquer');
+    const more = pressable(row, 'rg-round', `Options du filtre ${entry.name || entry.label}`, () => toggleMenu());
+    more.innerHTML = ICON.dots;
+    more.setAttribute('aria-haspopup', 'menu');
+    more.setAttribute('aria-expanded', 'false');
+    const menu = node(row, 'div', 'rg-menu');
+    menu.setAttribute('role', 'menu');
+    menu.hidden = true;
+    const rename = pressable(menu, 'rg-menu-item', '', () => { closeMenu(); renaming = index; render(); });
+    rename.setAttribute('role', 'menuitem');
+    rename.innerHTML = ICON.pen + '<span>Renommer</span>';
+    const remove = pressable(menu, 'rg-menu-item', '', () => {
+      closeMenu();
+      const restore = o.removeFilter(index);
+      render();
+      offerUndo('Filtre supprimé', () => { restore(); render(); });
+    });
+    remove.setAttribute('role', 'menuitem');
+    remove.innerHTML = ICON.trash + '<span>Supprimer</span>';
+    const outside = event => { if (!row.contains(event.target)) closeMenu(); };
+    const escape = event => { if (event.key === 'Escape') { closeMenu(); more.focus(); } };
+    function toggleMenu() { menu.hidden ? openMenu() : closeMenu(); }
+    function openMenu() {
+      menu.hidden = false;
+      more.setAttribute('aria-expanded', 'true');
+      document.addEventListener('pointerdown', outside, true);
+      document.addEventListener('keydown', escape);
+      rename.focus({preventScroll: true});
+    }
+    function closeMenu() {
+      menu.hidden = true;
+      more.setAttribute('aria-expanded', 'false');
+      document.removeEventListener('pointerdown', outside, true);
+      document.removeEventListener('keydown', escape);
+    }
+    return row;
+  }
+
+  // Compte : la carte à bandeau (photo, prénom, e-mail, depuis quand, chiffres), puis l'appareil, puis la déconnexion.
+  function accountPage() {
+    const info = o.account();
+    const card = node(page, 'div', 'rg-card rg-id');
+    node(card, 'div', 'rg-band').setAttribute('aria-hidden', 'true');
+    const who = node(card, 'div', 'rg-who');
+    const photo = pressable(who, 'rg-photo', 'Changer ma photo', () => o.changePhoto());
+    const avatar = node(photo, 'span', 'rg-avatar');
+    if (info.photo) { const image = node(avatar, 'img'); image.src = info.photo; image.alt = ''; }
+    else avatar.textContent = (info.name || 'E').charAt(0).toLocaleUpperCase('fr');
+    const badge = node(photo, 'span', 'rg-badge');
+    badge.innerHTML = ICON.badge;
+    node(who, 'span', 'rg-name', info.name || '');
+    if (info.email) node(who, 'span', 'rg-mail', info.email);
+    if (info.since) {
+      const since = node(who, 'span', 'rg-since');
+      since.append('Entre les pages');
+      node(since, 'i', '', '✦').setAttribute('aria-hidden', 'true');
+      since.append('depuis le ' + info.since);
+    }
+    const stats = node(card, 'div', 'rg-stats');
+    for (const [key, count, label, aria] of [
+      ['all', info.counts.all, info.counts.all > 1 ? 'livres' : 'livre', 'Tous mes livres'],
+      ['finished', info.counts.finished, info.counts.finished > 1 ? 'terminés' : 'terminé', 'Mes livres lus'],
+      ['pile', info.counts.pile, 'à lire', 'Ma pile à lire'],
+    ]) {
+      const stat = pressable(stats, 'rg-stat', `${count} · ${aria}`, () => o.openList(key));
+      node(stat, 'b', '', String(count));
+      node(stat, 'small', '', label);
+    }
+
+    caption('Mon appareil');
+    const device = node(page, 'div', 'rg-card');
+    const sync = node(device, 'div', 'rg-row');
+    medal(sync, 'sync');
+    node(sync, 'span', 'rg-label rg-grow', 'Synchro');
+    const syncValue = node(sync, 'span', 'rg-value rg-sync');
+    syncValue.setAttribute('role', 'status');
+    const syncDot = node(syncValue, 'span', 'rg-dot');
+    syncDot.setAttribute('aria-hidden', 'true');
+    const syncText = node(syncValue, 'span', '', '');
+    const showSync = () => { const now = o.syncState(); syncDot.dataset.state = now.state; syncText.textContent = now.text; };
+    showSync();
+    const again = pressable(sync, 'rg-round rg-again', 'Synchroniser maintenant', async () => {
+      if (again.getAttribute('aria-busy') === 'true') return;
+      again.setAttribute('aria-busy', 'true');
+      try { await o.syncNow(); } catch {} finally { again.setAttribute('aria-busy', 'false'); showSync(); }
+    });
+    again.setAttribute('aria-busy', 'false');
+    again.innerHTML = ICON.sync;
+
+    const space = node(device, 'div', 'rg-row');
+    medal(space, 'device');
+    const spaceText = node(space, 'span', 'rg-text rg-grow');
+    node(spaceText, 'span', 'rg-label', 'Livres sur cet appareil');
+    const spaceHint = node(spaceText, 'span', 'rg-hint');
+    const spaceValue = node(space, 'span', 'rg-value');
+    o.deviceSpace().then(({used, offline}) => {
+      spaceValue.textContent = used;
+      spaceHint.textContent = offline ? 'Prêt hors connexion : ' + offline : 'Aucun livre gardé hors connexion';
+    }).catch(() => { spaceHint.textContent = ''; });
+
+    const version = pressable(device, 'rg-row rg-link', '', () => go('news', version));
+    version.dataset.rgOpen = 'news';
+    medal(version, 'star');
+    node(version, 'span', 'rg-label rg-grow', 'Version');
+    node(version, 'span', 'rg-value', info.version);
+    chevron(version);
+
+    const out = node(page, 'div', 'rg-card rg-out');
+    const leave = pressable(out, 'rg-row rg-link', '', () => o.logout(leave));
+    medal(leave, 'out');
+    node(leave, 'span', 'rg-label rg-grow', 'Se déconnecter');
+
+    const motto = node(page, 'p', 'rg-motto');
+    node(motto, 'i', '', '✦').setAttribute('aria-hidden', 'true');
+    motto.append('« Entre les pages, je suis chez moi. »');
+    accountSync = showSync;
+  }
+  let accountSync = null;
+
+  function newsPage() {
+    for (const release of o.news()) {
+      caption(release.date);
+      const card = node(page, 'div', 'rg-card rg-news');
+      for (const [title, text] of release.items) {
+        const item = node(card, 'div', 'rg-news-item');
+        node(item, 'span', 'rg-label', title);
+        node(item, 'span', 'rg-hint', text);
+      }
+    }
+  }
+
+  function render() {
+    accountSync = null;
+    page.replaceChildren();
+    page.dataset.rgPage = state.page;
+    header(TITLES[state.page]);
+    ({home: homePage, authors: authorsPage, filters: filtersPage, account: accountPage, news: newsPage})[state.page]();
+  }
+  function go(target, from) {
+    state.from = from?.dataset.rgOpen || '';
+    state.page = target;
+    bubble.hidden = true;
+    render();
+    window.scrollTo({top: 0, behavior: 'instant'});
+    o.onPage?.();
+    page.querySelector('h2')?.setAttribute('tabindex', '-1');
+    page.querySelector('h2')?.focus({preventScroll: true});
+  }
+  function back() {
+    const from = state.page;
+    state.page = PARENT[from] || 'home';
+    bubble.hidden = true;
+    render();
+    window.scrollTo({top: 0, behavior: 'instant'});
+    o.onPage?.();
+    page.querySelector(`[data-rg-open="${from}"]`)?.focus({preventScroll: true});
+  }
+  render();
+  return {
+    get page() { return state.page; },
+    back,
+    refresh() {
+      if (!page.isConnected || renaming !== -1) return;
+      if (state.page === 'account' && accountSync) { accountSync(); return; }
+      if (state.page === 'authors') return;
+      if (page.contains(document.activeElement) && state.page !== 'home') return;
+      const focused = document.activeElement?.closest?.('[data-rg-open]')?.dataset.rgOpen;
+      render();
+      if (focused) page.querySelector(`[data-rg-open="${focused}"]`)?.focus({preventScroll: true});
+    },
+    sync() { accountSync?.(); },
+    redraw() { if (page.isConnected && renaming === -1 && state.page === 'account') render(); },
+  };
+}

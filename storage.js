@@ -174,6 +174,12 @@ function createLibraryStorage(databaseName = 'app-lecture', sync = false) {
     const lookup = preferences.get(preferencesKey);
     lookup.onsuccess = () => {
       let pending = lookup.result ?? [];
+      // Réglages : un seul envoi en attente, qui regroupe tous les changements pas encore partis.
+      if (change.type === 'preferences') {
+        const earlier = pending.filter(op => op.type === 'preferences');
+        pending = pending.filter(op => op.type !== 'preferences');
+        change = {...change, value: Object.assign({}, ...earlier.map(op => op.value), change.value)};
+      }
       if (change.type === 'delete' || change.type === 'remove-selection') {
         const removed = new Set(change.type === 'delete' ? [change.id] : change.value.books);
         pending = pending.filter(op => {
@@ -506,9 +512,30 @@ function createLibraryStorage(databaseName = 'app-lecture', sync = false) {
         return () => result;
       });
     },
-    putPreferences(preferences) {
-      return transaction(['preferences'], 'readwrite', tx => {
-        tx.objectStore('preferences').put(preferences, 'library');
+    // Réglages : rangés sur l'appareil ; ceux qui changent partent aussi au serveur (sauf ceux propres à l'appareil).
+    putPreferences(patch, localOnly = []) {
+      return transaction(withJournal(['preferences']), 'readwrite', tx => {
+        const store = tx.objectStore('preferences');
+        const lookup = store.get('library');
+        lookup.onsuccess = () => {
+          const current = lookup.result || {};
+          const shared = {};
+          for (const [key, value] of Object.entries(patch)) {
+            if (!localOnly.includes(key) && JSON.stringify(current[key]) !== JSON.stringify(value)) shared[key] = value;
+          }
+          store.put({...current, ...patch}, 'library');
+          if (sync && Object.keys(shared).length) record(tx, {requestId: crypto.randomUUID(), type: 'preferences', id: 'preferences', value: structuredClone(shared)});
+        };
+      });
+    },
+    // Première fois avec le partage des réglages : tous ceux de l'appareil partent au serveur.
+    sharePreferences(localOnly = []) {
+      return transaction(withJournal(['preferences']), 'readwrite', tx => {
+        const lookup = tx.objectStore('preferences').get('library');
+        lookup.onsuccess = () => {
+          const shared = Object.fromEntries(Object.entries(lookup.result || {}).filter(([key]) => !localOnly.includes(key)));
+          if (sync && Object.keys(shared).length) record(tx, {requestId: crypto.randomUUID(), type: 'preferences', id: 'preferences', value: structuredClone(shared)});
+        };
       });
     },
     loadMetadata(key) {
@@ -563,7 +590,7 @@ function createLibraryStorage(databaseName = 'app-lecture', sync = false) {
         };
       });
     },
-    applyRemote({books, folders, revision}) {
+    applyRemote({books, folders, revision, preferences: remotePreferences}) {
       return transaction(['books', 'preferences', 'documents', 'covers'], 'readwrite', tx => {
         const preferences = tx.objectStore('preferences');
         const pending = preferences.get(preferencesKey);
@@ -591,6 +618,11 @@ function createLibraryStorage(databaseName = 'app-lecture', sync = false) {
           keys.onsuccess = () => { for (const key of keys.result) if (!kept.has(key)) covers.delete(key); };
           preferences.put(folders, 'folders');
           preferences.put(revision, revisionKey);
+          // Réglages venus du serveur (changés sur un autre appareil) : ils remplacent ceux de l'appareil.
+          if (remotePreferences && typeof remotePreferences === 'object' && !Array.isArray(remotePreferences) && Object.keys(remotePreferences).length) {
+            const local = preferences.get('library');
+            local.onsuccess = () => preferences.put({...(local.result || {}), ...remotePreferences}, 'library');
+          }
           cached.onsuccess = () => {
             const current = cached.result;
             if (current && !books.some(book => book.id === current.id && book.documentRevision === current.revision)) {

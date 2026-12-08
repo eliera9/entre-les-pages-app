@@ -97,5 +97,10 @@ const compteLecture = (() => {
     try { await auth.signOut({scope:'local'}); }
     finally { localStorage.removeItem(storageKey); location.reload(); }
   }
-  return {db, start, logout, get owner() {return owner;}};
+  // Réglages · Compte : l'adresse e-mail et la date de création du compte, lues dans la session de l'appareil.
+  async function user() {
+    const {data} = await auth.getSession();
+    return data.session?.user ?? null;
+  }
+  return {db, start, logout, user, get owner() {return owner;}};
 })();
