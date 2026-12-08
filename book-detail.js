@@ -1137,14 +1137,21 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
   });
 
   function pagesForExplorer() {
+    // Sans numéros de page imprimés, la miniature d’un chapitre porte « Chapitre n » (8 déc., N2),
+    // sauf quand le titre au-dessus le dit déjà ; couverture et pages de l’éditeur restent sans légende.
+    let chapterOrder = 0;
     return Array.from({length:pages.count},(_,position) => {
       const info = pages.sectionInfo?.[position];
       const label = info?.chapters[0]?.displayLabel || info?.label || pages.chapterTitles?.[position] || 'Page '+(position+1);
       const breaks = info?.pageBreaks || [];
       const chapter = pages.outline?.find(item => position >= item.position);
+      const opening = info?.kind === 'body' && !info.cover && info.chapters?.[0];
+      if (opening) chapterOrder++;
+      const chapterCaption = opening && 'Chapitre '+(opening.printedNumber || chapterOrder);
       return (breaks.length ? breaks : [{}]).map(entry => ({
         position, anchor:entry.id, cutBefore:entry.cutBefore, number:entry.number || (!pages.sectionInfo ? String(position+1) : ''), label:entry.number ? 'Page '+entry.number : label,
         group:pages.sectionInfo ? label : chapter?.label || (pages.outline?.length ? 'Ouverture du livre' : ''),
+        chapterCaption:chapterCaption && chapterCaption !== label ? chapterCaption : '',
       }));
     }).flat();
   }
@@ -1331,7 +1338,8 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
       const caption = document.createElement('span');
       if (number === origin) button.dataset.origine = '';
       caption.className = 'numero-page';
-      caption.textContent = item.number || (pages.sectionInfo && view === 'grid' ? 'Non paginée' : item.label);
+      caption.textContent = item.number || (pages.sectionInfo && view === 'grid' ? item.chapterCaption : item.label);
+      caption.hidden = !caption.textContent;
       button.append(sample,caption);
       (view === 'grid' ? rowGroup : group).append(button);
     }
@@ -1571,7 +1579,7 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
       : numbered ? 'Page '+leaf.number+' sur '+pages.printedTotal
       : unit() === 'page' ? [chapterNumber && 'Chapitre '+chapterNumber,'Page '+(index+1)+' sur '+pages.count].filter(Boolean).join(' · ') : location;
     const minutes = readingPace.remaining(remainingWords);
-    const duration = last ? 'Fin du livre' : minutes === null ? 'Estimation en cours'
+    const duration = last ? 'Fin du livre' : minutes === null ? 'J’apprends ton rythme'
       : 'Encore env. '+formatRemainingReadingTime(minutes);
     const label = progressLocation+' · '+duration;
     const shownPercent = percent;
