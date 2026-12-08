@@ -6,7 +6,7 @@ function canOpenBookReader(book) {
 
 function hasTomeRecap(recap) {
   if (typeof window.tomeRecapHasContent === 'function') return window.tomeRecapHasContent(recap);
-  return Boolean(recap && (recap.text || recap.characters?.length || Object.keys(recap.illustrations || {}).length));
+  return Boolean(recap?.text);
 }
 
 // La fiche (promesse-form.js) se charge une seule fois, dès le départ : chaque fiche s'affiche ensuite d'un coup,

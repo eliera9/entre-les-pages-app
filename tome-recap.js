@@ -63,6 +63,11 @@
     return Boolean(recap && (recap.text || recap.characters?.length || Object.keys(recap.illustrations || {}).length
       || recap.moment?.text || recap.moment?.art || recap.quote?.text || recap.quote?.art));
   }
+  // Le petit livre ne montre plus que le récit (« Précédemment » ou « L’histoire du livre ») :
+  // c'est lui qui dit s'il y a quelque chose à lire.
+  function recapHasStory(recap) {
+    return Boolean(recap?.text);
+  }
 
   function readTomeRecap(book) {
     if (book && Object.hasOwn(book, 'tomeRecap')) return normalizeRecap(book.tomeRecap);
@@ -674,7 +679,7 @@
     let saved = readTomeRecap(book);
     let draft = structuredClone(saved);
     let initialValue = JSON.stringify(draft);
-    let mode = readOnly ? 'read' : startMode === 'write' || !canRead || !recapHasContent(saved) ? 'write' : 'read';
+    let mode = readOnly ? 'read' : startMode === 'write' || !canRead || !recapHasStory(saved) ? 'write' : 'read';
     let current = 0;
     let shown = 'story';
     let pending = 0;
@@ -696,14 +701,9 @@
     }
 
     function visiblePages() {
-      // Les pages « Ma citation » et la couverture sont retirées du petit livre
-      // (ce qui y était déjà enregistré est gardé).
-      const all = ['story', 'people', 'moment'];
-      if (writing()) return all;
-      const keys = all.filter(key => key === 'story' && draft.text
-        || key === 'people' && draft.characters.length
-        || key === 'moment' && (draft.moment.text || draft.moment.art));
-      return keys.length ? keys : ['story'];
+      // Seul le récit reste : « Ma citation », la couverture, « Qui est qui » et « Le moment qui m’a marquée »
+      // sont retirées du petit livre (ce qui y était déjà enregistré est gardé).
+      return ['story'];
     }
 
     // ---- Pages ----
@@ -1056,7 +1056,7 @@
       node.dataset.mode = mode;
       editButton.innerHTML = writing() ? icons.done : icons.edit;
       editButton.setAttribute('aria-label', writing() ? saveLabel : 'Modifier ' + story.replace('L’', 'l’'));
-      backButton.setAttribute('aria-label', writing() && canRead && recapHasContent(saved) ? 'Revenir à la lecture' : backLabel);
+      backButton.setAttribute('aria-label', writing() && canRead && recapHasStory(saved) ? 'Revenir à la lecture' : backLabel);
     }
 
     // Remplace une seule page, sans bouger le livre.
@@ -1538,7 +1538,7 @@
         if (lifetime.signal.aborted) return;
         say('');
         saved = readTomeRecap(book);
-        if (canRead && recapHasContent(saved)) {
+        if (canRead && recapHasStory(saved)) {
           draft = structuredClone(saved);
           initialValue = JSON.stringify(draft);
           setMode('read');
@@ -1558,7 +1558,7 @@
         return;
       }
       if (writing() && confirmLeave && dirty() && !window.confirm('Quitter sans enregistrer ' + story.replace('L’', 'l’') + ' ?')) return;
-      if (writing() && canRead && recapHasContent(saved)) {
+      if (writing() && canRead && recapHasStory(saved)) {
         draft = structuredClone(saved);
         setMode('read');
         return;
@@ -1712,7 +1712,7 @@
   }
 
   window.readTomeRecap = readTomeRecap;
-  window.tomeRecapHasContent = recapHasContent;
+  window.tomeRecapHasContent = recapHasStory;
   window.mountTomeRecap = mountTomeRecap;
   window.openTomeReminder = openTomeReminder;
 })();
