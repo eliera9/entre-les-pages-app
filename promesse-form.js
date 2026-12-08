@@ -1,6 +1,8 @@
 // Partie « Ce qu'il me promet » du formulaire d'ajout : carrousel de quatre slides.
 import {HUMEURS, EMOTIONS, DECORS, NOIRCEUR, SPICE, emptyPromesse, normalizeHumeurs, fillGaps, readingPresentation, inferReadingFeelings, inferPreciseDecors} from "./promesse.js?v=promesse-litteraire-1";
 
+// La petite étoile des intitulés, la même que dans le crayon.
+const SPARKLE = '<svg class="pal-tags-star" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round" aria-hidden="true"><path d="m8 1 1.8 5.2L15 8l-5.2 1.8L8 15 6.2 9.8 1 8l5.2-1.8Z"/></svg>';
 const svg = (body, box = "0 0 32 32") => `<svg viewBox="${box}" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
 const ICONS = {
   humeur: svg('<path d="M7 14h15v4a7 7 0 0 1-7 7h-1a7 7 0 0 1-7-7z"/><path d="M22 15h2a2.5 2.5 0 0 1 0 5h-2.3"/><path d="M5 27h21"/><path d="M12 10c-1-1.5 1-2.5 0-4M16 10c-1-1.5 1-2.5 0-4"/><path d="M26 5l.6 1.2 1.2.6-1.2.6-.6 1.2-.6-1.2-1.2-.6 1.2-.6z"/>'),
@@ -333,7 +335,97 @@ export function mountPromesse(section, {onPages, signal, moodElsewhere = false, 
     draw();
   }
 
+  // Crayon et formulaire « à lire » : les choix s'affichent comme sur la fiche, à la suite et dans le même ordre.
+  let pickBox = null;
+  let stripWatch = null;
+  function renderPick() {
+    const order = ["decor", "humeur", "emotions"].map(key => SLIDES.find(slide => slide.key === key));
+    track.hidden = true;
+    dots.hidden = true;
+    pickBox?.remove();
+    pickBox = make("div", "ep-prom-pick");
+    body.insertBefore(pickBox, trace);
+    const choices = [];
+    const describe = (said, id) => {
+      const humeurs = HUMEURS.filter(([key]) => state.humeur.includes(key));
+      const shown = humeurs.find(([key]) => key === id) || humeurs[0];
+      if (shown) said.replaceChildren(make("b", "", shown[1]), ` · ${shown[2]}`);
+      else said.textContent = "Touche une humeur pour la voir en détail.";
+    };
+    const paint = () => {
+      for (const {node, key, id} of choices) node.setAttribute("aria-pressed", String(state[key].includes(id)));
+      pickBox.querySelectorAll("[data-count]").forEach(badge => {
+        const n = state[badge.dataset.count].length;
+        badge.textContent = n ? String(n) : "";
+        badge.hidden = !n;
+      });
+    };
+    const choice = (slide, [id, name]) => {
+      const node = make("button", "ep-prom-pick-choice cursor-interaction");
+      node.type = "button";
+      const art = slide.key === "decor" ? make("img", "ep-prom-pick-img") : makeReadingArt(slide.key === "humeur" ? "moods" : "feelings", id, "ep-prom-pick-art");
+      if (slide.key === "decor") { art.alt = ""; art.src = "./art/pal-decors/" + id + ".webp"; }
+      const tick = make("span", "ep-prom-pick-tick");
+      tick.innerHTML = ICONS.check;
+      node.append(art, tick, make("span", "ep-prom-pick-name", name));
+      node.addEventListener("click", () => {
+        touched.add(slide.key);
+        const list = state[slide.key];
+        state = {...state, [slide.key]: list.includes(id) ? list.filter(value => value !== id) : [...list, id]};
+        paint();
+        const said = slide.key === "humeur" && pickBox.querySelector(".ep-prom-pick-said");
+        if (said) describe(said, id);
+      });
+      choices.push({node, key: slide.key, id});
+      return node;
+    };
+    for (const slide of order) {
+      const block = make("section", `ep-prom-pick-block is-${slide.key}`);
+      block.setAttribute("role", "group");
+      block.setAttribute("aria-label", slide.title);
+      const head = make("p", "ep-prom-pick-label");
+      head.innerHTML = SPARKLE;
+      const count = make("span", "ep-prom-pick-count");
+      count.dataset.count = slide.key;
+      head.append(make("span", "", slide.title), count);
+      block.append(head);
+      const line = nothingLine(slide);
+      if (line) block.append(line);
+      const strip = slide.key === "decor";
+      const grid = make("div", strip ? "ep-prom-pick-strip" : "ep-prom-pick-grid");
+      if (loading && !touched.has(slide.key)) {
+        grid.classList.add("is-loading");
+        grid.setAttribute("aria-hidden", "true");
+        for (let i = 0; i < (strip ? 3 : 6); i += 1) grid.append(make("span", "ep-prom-pick-ghost"));
+      } else {
+        for (const item of slide.list) grid.append(choice(slide, item));
+      }
+      block.append(grid);
+      if (slide.key === "humeur" && !grid.classList.contains("is-loading")) {
+        const said = make("p", "ep-prom-pick-said");
+        said.setAttribute("aria-live", "polite");
+        describe(said);
+        block.append(said);
+      }
+      pickBox.append(block);
+      // Le premier décor choisi est amené dans le bandeau, dès que l'onglet s'affiche.
+      if (strip && !loading) {
+        stripWatch?.disconnect();
+        stripWatch = new ResizeObserver(() => {
+          if (!grid.clientWidth) return;
+          stripWatch.disconnect();
+          const first = choices.find(({key, id}) => key === "decor" && state.decor.includes(id));
+          if (first) grid.scrollLeft += first.node.getBoundingClientRect().left - grid.getBoundingClientRect().left;
+        });
+        stripWatch.observe(grid);
+      }
+    }
+    paint();
+    onMood?.({noirceur: state.noirceur, spice: state.spice});
+  }
+
   function render() {
+    if (moodElsewhere) { renderPick(); return; }
     const list = moodElsewhere ? SLIDES.filter(slide => slide.list) : SLIDES;
     const keep = track.scrollLeft;
     observer.disconnect();
@@ -482,7 +574,7 @@ export function mountPromesse(section, {onPages, signal, moodElsewhere = false, 
   return {collect, prefill, retry, clear, values, setVisible, isTouched, setMood};
 }
 
-export function renderPalDetail(root,book,save,statusChange,favorite,sheetLink) {
+export function renderPalDetail(root,book,save,statusChange,favorite,sheetLink,actions={}) {
   const node=(tag,cls,text)=>make(tag,cls,text);
   const hero=node('div','pal-detail-hero'), meta=node('div','pal-detail-meta');
   const cover=node('img','pal-detail-cover');cover.alt=book.title;
@@ -513,15 +605,9 @@ export function renderPalDetail(root,book,save,statusChange,favorite,sheetLink) 
   meta.append(title);
   const series=sagaLine(book);
   // Le genre n'est plus une pastille dans l'en-tête : il ouvre le cadre « Sous-genres / Tropes ».
-  for(const [cls,text] of [['pal-detail-author',book.author],['pal-detail-series',series]])if(text)meta.append(node('div',cls,text));
+  for(const [cls,text] of [['pal-detail-author',book.author&&'par '+book.author],['pal-detail-series',series]])if(text)meta.append(node('div',cls,text));
   // En-tête en petit cadre : une ligne par info, libellé en petites capitales à gauche, valeur à droite.
   const controls=node('div','pal-detail-controls pal-detail-box');
-  function select(label,choices,value,change){
-    const field=node('label','pal-row'), input=node('select');
-    field.append(node('span','pal-row-label',label));
-    for(const [key,name] of choices)input.add(new Option(name,key));
-    input.value=value;input.onchange=()=>save(change(input.value));field.append(input);controls.append(field);
-  }
   const statusField = node('div','pal-detail-status pal-row');
   const statusCaption = 'Statut';
   statusField.append(node('span','pal-row-label',statusCaption));
@@ -561,8 +647,54 @@ export function renderPalDetail(root,book,save,statusChange,favorite,sheetLink) 
   });
   statusField.append(disclosure);
   controls.append(statusField);
-  // « Commencé le 3 décembre », « Lu le 13 novembre » : l'année seulement si ce n'est pas l'année en cours.
-  function dateRow(value, verb) {
+  // Priorité : le même petit menu que le statut, avec une icône par priorité.
+  function priorityMenu() {
+    const star = (cx, cy, r) => `M${cx} ${cy-r}L${cx+r*.28} ${cy-r*.28}L${cx+r} ${cy}L${cx+r*.28} ${cy+r*.28}L${cx} ${cy+r}L${cx-r*.28} ${cy+r*.28}L${cx-r} ${cy}L${cx-r*.28} ${cy-r*.28}z`;
+    // La moitié gauche de l'étoile, remplie pour « Bientôt ».
+    const half = (cx, cy, r) => `M${cx} ${cy-r}L${cx} ${cy+r}L${cx-r*.28} ${cy+r*.28}L${cx-r} ${cy}L${cx-r*.28} ${cy-r*.28}z`;
+    // Une étoile qui se remplit : vide (plus tard), à moitié (bientôt), pleine (en priorité).
+    const arts = [svg(`<path d="${star(16,16,11)}"/>`), svg(`<path d="${star(16,16,11)}"/><path d="${half(16,16,11)}" fill="currentColor"/>`), svg(`<path d="${star(15,17,10)}" fill="currentColor"/><path d="${star(26,6,3)}"/>`)];
+    const choices = [['Plus tard','Plus tard'],['Bientôt','Bientôt'],['En premier','En priorité']].map(([value,label],i) => ({value,label,art:arts[i]}));
+    const current = choices.find(item => item.value === (book.readingPriority || 'Bientôt')) || choices[1];
+    const field = node('div','pal-detail-status pal-detail-priority pal-row');
+    field.append(node('span','pal-row-label','Priorité'));
+    const box = node('details');
+    const summary = node('summary');
+    summary.innerHTML = current.art;
+    summary.append(node('span','',current.label));
+    summary.dataset.palPriorityTrigger = '';
+    summary.setAttribute('aria-label','Priorité : '+current.label);
+    const menu = node('div','pal-detail-status-menu');
+    menu.setAttribute('role','group');
+    menu.setAttribute('aria-label','Priorités de lecture');
+    for (const item of choices) {
+      const option = node('button');
+      option.type = 'button';
+      option.innerHTML = item.art;
+      option.append(node('span','',item.label));
+      option.setAttribute('aria-pressed',String(item === current));
+      option.onclick = () => {
+        box.open = false;
+        summary.focus();
+        if (item !== current) void save({readingPriority:item.value});
+      };
+      menu.append(option);
+    }
+    box.append(summary,menu);
+    box.addEventListener('focusout',event => {
+      if (event.relatedTarget && !box.contains(event.relatedTarget)) box.open = false;
+    });
+    box.addEventListener('keydown',event => {
+      if (event.key !== 'Escape' || !box.open) return;
+      event.preventDefault();
+      box.open = false;
+      summary.focus();
+    });
+    field.append(box);
+    controls.append(field);
+  }
+  // « Commencé le 3 décembre », « Commencé en décembre » : l'année seulement si ce n'est pas l'année en cours.
+  function datePhrase(value, verb) {
     const iso = typeof value==='string' && value.match(/^(\d{4})-(\d{2})-(\d{2})/);
     const parts = iso ? {year:iso[1],month:iso[2],day:iso[3]} : (value && typeof value==='object' ? value : null);
     const months = ['janvier','février','mars','avril','mai','juin','juillet','août','septembre','octobre','novembre','décembre'];
@@ -575,15 +707,12 @@ export function renderPalDetail(root,book,save,statusChange,favorite,sheetLink) 
       else if (monthName) { label = verb+' en'; date = [monthName, yearText].filter(Boolean).join(' '); }
       else if (year > 0) { label = verb+' en'; date = String(year); }
     } else if (typeof value === 'string') date = value;
-    if(date){
-      const field=node('div','pal-row');
-      field.append(node('span','pal-row-label',label),node('span','pal-row-value',date));controls.append(field);
-    }
+    return [label, date];
   }
   const ongoing = book.status === 'En cours';
   // Livre lu : la date de fin est déjà sur la carte « Relire le livre », le cadre ne la répète pas.
-  if (ongoing) dateRow(book.readingStart, 'Commencé');
-  else if (book.status === 'À lire') select('Priorité',[['Plus tard','Plus tard'],['Bientôt','Bientôt'],['En premier','En priorité']],book.readingPriority||'Bientôt',v=>({readingPriority:v}));
+  // Livre en cours : la date de début est dans l'onglet « Progression ».
+  if (book.status === 'À lire') priorityMenu();
   if (sheetLink && book.status === 'Terminé') controls.append(sheetLink);
   meta.append(controls);root.replaceChildren(hero);
   const tags=node('div','pal-detail-tags');
@@ -596,15 +725,62 @@ export function renderPalDetail(root,book,save,statusChange,favorite,sheetLink) 
       if(index<values.length-1){item.append(' ');const dot=node('span','','·');dot.setAttribute('aria-hidden','true');item.append(dot);list.append(item,' ');}
       else list.append(item);
     });
-    const row=node('div');row.append(node('i','',label),list);tags.append(row);
+    const title=node('i');title.innerHTML=SPARKLE;title.append(label);
+    const row=node('div');row.append(title,list);tags.append(row);
+    // Une longue liste de tropes se replie après trois lignes ; « + 8 » montre le reste.
+    if(label==='Tropes'){
+      list.classList.add('pal-tags-folded');
+      const more=node('button','pal-tags-more cursor-interaction');
+      more.type='button';more.hidden=true;
+      const fit=()=>{
+        if(!list.isConnected||!list.classList.contains('pal-tags-folded'))return;
+        const bottom=list.getBoundingClientRect().bottom;
+        const hidden=[...list.querySelectorAll('.pal-detail-tag')].filter(tag=>tag.getBoundingClientRect().top>=bottom-1).length;
+        // Un ou deux tropes de plus : on les montre tout de suite, sans bouton.
+        if(hidden && hidden<=2){list.classList.remove('pal-tags-folded');more.hidden=true;return;}
+        more.hidden=!hidden;
+        more.textContent='+ '+hidden;
+        more.setAttribute('aria-label',hidden+' tropes de plus');
+      };
+      more.addEventListener('click',()=>{
+        const open=list.classList.toggle('pal-tags-folded');
+        if(!open){more.textContent='Réduire';more.removeAttribute('aria-label');}
+        else fit();
+      });
+      row.append(more);
+      requestAnimationFrame(fit);
+      if('ResizeObserver' in window)new ResizeObserver(fit).observe(list);
+    }
   }
   if(tags.childElementCount)root.append(tags);
+  // Livre à lire sans « Ce qu'il me promet » : une invitation à le remplir, qui ouvre le crayon sur l'onglet Promesse.
+  const pileBook=book.status==='À lire';
+  const promiseFilled=(()=>{const p=book.promesse||{};return ['humeur','emotions','decor'].some(key=>Array.isArray(p[key])&&p[key].length)||p.noirceur!=null||p.spice!=null;})();
+  const fillable=pileBook&&!promiseFilled&&typeof actions.fillPromesse==='function';
+  function fillLink(){
+    const link=node('button','pal-fill-promesse cursor-interaction');
+    link.type='button';
+    link.innerHTML=SPARKLE;
+    link.append(node('span','','Remplir ce qu’il me promet'),node('span','pal-fill-arrow','›'));
+    link.addEventListener('click',()=>actions.fillPromesse());
+    return link;
+  }
   // « En bref » : de petites cases (sortie, pages, côté sombre, ça chauffe) et une case large pour l'univers.
   function briefPart(){
     const part=node('section','pal-detail-part pal-detail-brief');
     part.dataset.detailPart='bref';
     const tiles=node('div','pal-brief-tiles');
     const tile=(label,...children)=>{const box=node('div','pal-brief-tile');box.append(node('span','pal-brief-label',label),...children);tiles.append(box);return box;};
+    // Une case pas encore remplie reste là, en pointillés ; la toucher ouvre le crayon sur « En bref ».
+    const emptyBrief=tabbed&&typeof actions.fillBrief==='function';
+    const emptyTile=(label,icon,artClass='',hint='À choisir')=>{
+      const box=node('button','pal-brief-tile pal-brief-empty cursor-interaction');box.type='button';
+      box.append(node('span','pal-brief-label',label));
+      if(icon){const art=node('span','pal-brief-art '+artClass);art.innerHTML=icon;box.append(art);}
+      box.append(node('span','pal-brief-hint',hint));
+      box.addEventListener('click',()=>actions.fillBrief());
+      tiles.append(box);return box;
+    };
     const months=['janvier','février','mars','avril','mai','juin','juillet','août','septembre','octobre','novembre','décembre'];
     const date=String(book.publicationDate||'').match(/^(\d{4})(?:-(\d{2}))?(?:-(\d{2}))?/);
     if(date){
@@ -612,11 +788,14 @@ export function renderPalDetail(root,book,save,statusChange,favorite,sheetLink) 
       if(Number(day)>0&&monthName)tile('Sortie',node('strong','',day==='01'?'1er':String(Number(day))),node('span','pal-brief-text',monthName+' '+year));
       else tile('Sortie',node('strong','',year),...(monthName?[node('span','pal-brief-text',monthName)]:[]));
     }
+    else if(emptyBrief)emptyTile('Sortie',null,'','À choisir');
     const count=Number(book.pageCount||book.promesse?.pages);
     if(Number.isInteger(count)&&count>0)tile('Pages',node('strong','',String(count)),node('span','pal-brief-text','pages'));
+    else if(emptyBrief)emptyTile('Pages',null,'','À choisir');
     const promise=book.promesse||{};
     const dark=NOIRCEUR.find(([level])=>level===Number(promise.noirceur));
     if(promise.noirceur!=null&&dark){const art=node('span','pal-brief-art');art.innerHTML=ICONS.noirceur;tile('Côté sombre',art,node('span','pal-brief-text',dark[1]));}
+    else if(emptyBrief)emptyTile('Côté sombre',ICONS.noirceur);
     const spice=SPICE.find(([level])=>level===Number(promise.spice));
     if(promise.spice!=null&&spice){
       const art=node('span','pal-brief-art pal-brief-piment');art.innerHTML=ICONS.piment;
@@ -624,12 +803,14 @@ export function renderPalDetail(root,book,save,statusChange,favorite,sheetLink) 
       for(let i=1;i<=5;i++)dots.append(node('i',i<=spice[0]?'on':''));
       tile('Ça chauffe',art,node('span','pal-brief-text',spice[1]),dots);
     }
+    else if(emptyBrief)emptyTile('Ça chauffe',ICONS.piment,'pal-brief-piment');
     const epoque=String(book.epoque||'').trim(),ambiance=String(book.ambiance||'').trim();
     if(epoque||ambiance){
       const wide=tile(epoque?'✦ '+epoque+' ✦':'✦ L’univers ✦');
       wide.classList.add('pal-brief-wide');
       if(ambiance)wide.append(node('p','',ambiance));
     }
+    else if(emptyBrief)emptyTile('✦ L’univers ✦',null,'','Une époque, une ambiance…').classList.add('pal-brief-wide');
     if(tiles.childElementCount)part.append(heading2('En bref'),tiles);
     return part;
   }
@@ -649,7 +830,15 @@ export function renderPalDetail(root,book,save,statusChange,favorite,sheetLink) 
     // Dans son onglet, le résumé se lit en entier.
     const part=node('section','pal-detail-part');
     part.dataset.detailPart='resume';
-    part.append(illustratedHeading('Résumé','resume'),node('p','pal-detail-summary',book.summary));
+    // Une première phrase courte, seule sur sa ligne, est l'accroche : elle passe en italique.
+    const text=book.summary.trim();
+    const cut=text.search(/\n\s*\n/);
+    const first=cut>0?text.slice(0,cut).trim():'';
+    const hook=first&&first.length<=110&&!first.includes('\n')&&(first.match(/[.!?…]/g)||[]).length<=2;
+    part.append(illustratedHeading('Résumé','resume'));
+    if(hook){
+      part.append(node('p','pal-summary-hook',first),node('p','pal-detail-summary',text.slice(cut).trim()));
+    } else part.append(node('p','pal-detail-summary',book.summary));
     root.append(part);
   }
   if(tabbed) root.append(briefPart());
@@ -686,14 +875,33 @@ export function renderPalDetail(root,book,save,statusChange,favorite,sheetLink) 
     const tracked = Number.isFinite(pos.percent);
     const page = tracked ? pos.page : initial.page ?? (pos.unit === 'page' ? pos.value : null);
     const chapter = tracked ? pos.chapter : initial.chapter ?? book.chapter ?? (pos.unit === 'chapter' ? pos.value : null);
-    // Le pourcentage et la barre sont déjà dans la carte « Reprendre ma lecture » : ici, la page et le chapitre.
-    const numbers = node('div','progress-values progress-values-pair');
-    for (const [label,value] of [['Page',page],['Chapitre',chapter]]) {
-      const column = node('div');
-      column.append(node('div','',label),node('span','progress-value',String(value ?? '—')));
-      numbers.append(column);
+    // « Commencé le 8 décembre », puis la page et le chapitre (le pourcentage est sur la carte « Reprendre ma lecture »).
+    const [startLabel, startText] = datePhrase(book.readingStart, 'Commencé');
+    if (startText) {
+      const line = node('p','pal-progress-start');
+      line.append(node('span','pal-prom-label','✦ '+startLabel+' ✦'),node('strong','',startText));
+      progress.append(line);
     }
-    progress.append(numbers);
+    // Une case vide reste en pointillés, « À noter » ; la toucher ouvre le crayon sur « Progression ».
+    const tiles = node('div','pal-brief-tiles pal-progress-tiles');
+    for (const [label,value] of [['Page',page],['Chapitre',chapter]]) {
+      if (value != null && value !== '') {
+        const box = node('div','pal-brief-tile');
+        box.append(node('span','pal-brief-label',label),node('strong','',String(value)));
+        tiles.append(box);
+      } else if (typeof actions.fillProgress === 'function') {
+        const box = node('button','pal-brief-tile pal-brief-empty cursor-interaction');
+        box.type = 'button';
+        box.append(node('span','pal-brief-label',label),node('span','pal-brief-hint','À noter'));
+        box.addEventListener('click',() => actions.fillProgress());
+        tiles.append(box);
+      } else {
+        const box = node('div','pal-brief-tile pal-brief-empty');
+        box.append(node('span','pal-brief-label',label),node('span','pal-brief-hint','À noter'));
+        tiles.append(box);
+      }
+    }
+    progress.append(tiles);
     root.append(progress);
     return;
   }
@@ -735,24 +943,24 @@ export function renderPalDetail(root,book,save,statusChange,favorite,sheetLink) 
     return;
   }
   const promise=book.promesse || {},rows=node('div','pal-detail-rows');
-  // Onglet « Promesse » : l'image du décor en grand, puis l'humeur et le ressenti côte à côte, avec leurs dessins.
+  // Onglet « Promesse » : les décors en vignettes qui défilent de côté, puis l'humeur et le ressenti en rangées de dessins.
   function promesseView(){
     const picked=(list,key)=>{const value=key==='humeur'?normalizeHumeurs(promise.humeur):promise[key];return Array.isArray(value)?list.filter(([id])=>value.includes(id)):[];};
     const moods=picked(HUMEURS,'humeur'),feelings=picked(EMOTIONS,'emotions'),decors=picked(DECORS,'decor');
     const small=text=>node('span','pal-prom-label',text);
-    const drawn=(items,group)=>items.map(([id,label])=>{const one=node('span','pal-prom-item');one.append(makeReadingArt(group,id,'pal-prom-art'),node('span','pal-prom-value',label));return one;});
     const box=node('div','pal-prom');
     if(decors.length){
       const top=node('div','pal-prom-top');
-      top.append(small('✦ En le lisant, je serai ✦'));
-      for(const [id,label] of decors){const fig=node('figure','pal-prom-decor'),img=node('img');img.src='./art/pal-decors/'+id+'.webp';img.alt='';fig.append(img,node('figcaption','',label));top.append(fig);}
+      const strip=node('div','pal-prom-strip'+(decors.length===1?' is-single':''));
+      for(const [id,label] of decors){const fig=node('figure','pal-prom-decor'),img=node('img');img.src='./art/pal-decors/'+id+'.webp';img.alt='';fig.append(img,node('figcaption','',label));strip.append(fig);}
+      top.append(small('✦ En le lisant, je serai ✦'),strip);
       box.append(top);
     }
-    const pair=node('div','pal-prom-pair');
-    for(const [label,items,group] of [['Son humeur',moods,'moods'],['En le refermant',feelings,'feelings']])if(items.length){
-      const column=node('div','pal-prom-col');column.append(small(label),...drawn(items,group));pair.append(column);
+    for(const [label,items,group] of [['Son humeur',moods,'moods'],['En le refermant, je vais…',feelings,'feelings']])if(items.length){
+      const row=node('div','pal-prom-row'),line=node('div','pal-prom-line');
+      for(const [id,name] of items){const one=node('span','pal-prom-item');one.append(makeReadingArt(group,id,'pal-prom-art'),node('span','pal-prom-value',name));line.append(one);}
+      row.append(small(label),line);box.append(row);
     }
-    if(pair.childElementCount)box.append(pair);
     return box;
   }
   for(const slide of [...SLIDES,SPICE_SLIDE]){
@@ -774,6 +982,27 @@ export function renderPalDetail(root,book,save,statusChange,favorite,sheetLink) 
       row.append(node('p','',key==='spice'?level[2]:level.slice(1).join(' · ')));
     }
     rows.append(row);
+  }
+  if(!rows.childElementCount&&tabbed&&fillable){
+    const part=node('section','pal-detail-part pal-promesse-empty');
+    part.dataset.detailPart='promesse';
+    part.append(heading('Ce qu’il me promet',ICONS.pages));
+    // Encore vide : la mise en page de l'onglet rempli, en pointillés. Toucher une partie ouvre le crayon sur Promesse.
+    const open=()=>actions.fillPromesse();
+    const icon=key=>{const art=node('span','pal-empty-icon');art.innerHTML=ICONS[key];return art;};
+    const small=text=>node('span','pal-prom-label',text);
+    const box=node('div','pal-empty');
+    const frame=node('button','pal-empty-frame cursor-interaction');frame.type='button';frame.onclick=open;
+    frame.append(small('✦ En le lisant, je serai ✦'),icon('decor'),node('span','pal-empty-hint','Un château, une ville, une forêt…'));
+    const pair=node('div','pal-prom-pair');
+    for(const [label,key] of [['Son humeur','humeur'],['En le refermant','emotions']]){
+      const col=node('button','pal-prom-col pal-empty-col cursor-interaction');col.type='button';col.onclick=open;
+      const ring=node('span','pal-empty-ring');ring.append(icon(key));
+      col.append(small(label),ring,node('span','pal-empty-hint','À choisir'));pair.append(col);
+    }
+    box.append(frame,pair,fillLink());
+    part.append(box);
+    root.append(part);
   }
   if(rows.childElementCount&&tabbed){
     const part=node('section','pal-detail-part');

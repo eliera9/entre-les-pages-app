@@ -1,4 +1,4 @@
-function mountAddBook(stage, {initialBook, finishing=false, engine, veille, folderOptions, initialFolder, saveBook, close, home, openSidebar, bookTagOptions, refreshIcons}) {
+function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, engine, veille, folderOptions, initialFolder, saveBook, close, home, openSidebar, bookTagOptions, refreshIcons}) {
   const root=stage;
   const copy=selector=>root.querySelector(selector).content.cloneNode(true);
   const lifecycle=new AbortController();
@@ -148,6 +148,15 @@ function mountAddBook(stage, {initialBook, finishing=false, engine, veille, fold
           row.dispatchEvent(new Event("change",{bubbles:true}));
         });
       }
+      // Date encore vide (sortie, début, fin) : « À choisir » comme les autres cases, le reste en petit.
+      {
+        const none=!date.day && !date.month && !date.year;
+        for (const button of buttons) {
+          const part=button.dataset.datePart;
+          button.toggleAttribute("data-empty",!date[part]);
+          if (!date[part]) button.querySelector("[data-value]").textContent=part==="day" && none ? "À choisir" : datePartLabels[part].toLowerCase();
+        }
+      }
     }
     function set(value) {
       original=value;
@@ -167,7 +176,7 @@ function mountAddBook(stage, {initialBook, finishing=false, engine, veille, fold
       return original !== undefined ? original : Object.values(date).some(Boolean) ? {...date} : null;
     }
 
-    return {set,parts,value:()=>({...date})};
+    return {set,parts,value:()=>({...date}),refresh:render};
   }
 
   function mountRating(following) {
@@ -338,7 +347,12 @@ function mountAddBook(stage, {initialBook, finishing=false, engine, veille, fold
       };
     }
 
-    return {clear,values,setFinishedDetails};
+    // Livre en cours, crayon : la date de début se modifie dans « Progression ».
+    function setStart(book) {
+      startDate.set(book.readingStart);
+    }
+
+    return {clear,values,setFinishedDetails,setStart,refreshStart:()=>startDate.refresh()};
   }
 
   // L'avis garde ses spoilers à la fin, après une ligne « ⚠️ Spoilers ».
@@ -547,7 +561,13 @@ function mountAddBook(stage, {initialBook, finishing=false, engine, veille, fold
   retryAnalysis.textContent="Relancer la recherche";
   retryAnalysis.className="ep-access";
   retryAnalysis.hidden=true;
-  lookupStatus.after(retryAnalysis);
+  // Le message de recherche et son bouton restent ensemble ; livre à lire avec onglets : une seule fois, au-dessus des onglets.
+  const analysisNote=document.createElement("div");
+  analysisNote.className="ep-analysis-note";
+  const analysisHome=document.createComment("message de recherche");
+  lookupStatus.before(analysisHome);
+  analysisHome.after(analysisNote);
+  analysisNote.append(lookupStatus,retryAnalysis);
   retryAnalysis.addEventListener("click",async()=>{
     const book=currentBook;
     retryAnalysis.hidden=true;
@@ -696,7 +716,8 @@ function mountAddBook(stage, {initialBook, finishing=false, engine, veille, fold
     function paintDark(value){
       const level=Number(value)>=1 && Number(value)<=5 ? Number(value) : null;
       shownDark=level;
-      darkName.textContent=level===null ? "—" : darkNames[level-1];
+      darkName.textContent=level===null ? emptyName() : darkNames[level-1];
+      darkName.toggleAttribute("data-empty",level===null);
       darkSteps.forEach((step,index)=>step.setAttribute("aria-pressed",String(level!==null && index<level)));
     }
     const spiceName=briefBox.querySelector("[data-spice-name]");
@@ -706,7 +727,7 @@ function mountAddBook(stage, {initialBook, finishing=false, engine, veille, fold
     const setPromise=(name,value)=>{
       if (!mark(name)) return;
       // Livre à lire : la valeur rejoint « Ce qu'il me promet », enregistré avec le livre.
-      if (selectedStatus==="to-read") {promesseForm?.setMood?.(name,value);return;}
+      if (selectedStatus==="to-read") {promesseForm?.setMood?.(name,value);promiseMood={...promiseMood,[name]:value};return;}
       currentBook.promesse={...(currentBook.promesse && typeof currentBook.promesse==="object" ? currentBook.promesse : {}),[name]:value};
     };
     let shownSpice=null;
@@ -728,21 +749,28 @@ function mountAddBook(stage, {initialBook, finishing=false, engine, veille, fold
     function paintSpice(value){
       const level=Number.isInteger(value) ? value : null;
       shownSpice=level;
-      spiceName.textContent=level===null ? "—" : spiceNames[level];
+      spiceName.textContent=level===null ? emptyName() : spiceNames[level];
+      spiceName.toggleAttribute("data-empty",level===null);
       spiceDots.forEach((dot,index)=>dot.setAttribute("aria-pressed",String(level!==null && index<level)));
     }
 
+    // Livre à lire : ce que « Ce qu'il me promet » contient déjà (trouvé par la recherche ou réglé ici).
+    let promiseMood=null;
     function showBrief(book){
-      paintDark(book.promesse?.noirceur);
-      const spice=Number(book.promesse?.spice);
-      paintSpice(Number.isInteger(spice) && spice>=0 && spice<=5 && book.promesse?.spice!=null ? spice : null);
+      const promesse=selectedStatus==="to-read" && promiseMood ? promiseMood : book.promesse;
+      paintDark(promesse?.noirceur);
+      const spice=Number(promesse?.spice);
+      paintSpice(Number.isInteger(spice) && spice>=0 && spice<=5 && promesse?.spice!=null ? spice : null);
       epoque.value=book.epoque || "";
       ambiance.value=book.ambiance || "";
     }
     epoque.addEventListener("input",()=>{if(mark("epoque"))currentBook.epoque=epoque.value.trim();});
     ambiance.addEventListener("input",()=>{if(mark("ambiance"))currentBook.ambiance=ambiance.value.trim();});
+    // « À choisir » quand rien n'est encore réglé, comme sur la fiche.
+    function emptyName(){return "À choisir";}
     // Livre à lire : les cases suivent les valeurs de « Ce qu'il me promet » (celles du livre ou trouvées par l'analyse).
     function mood({noirceur,spice}){
+      promiseMood={noirceur,spice};
       if (selectedStatus!=="to-read") return;
       paintDark(noirceur);
       const level=Number(spice);
@@ -761,7 +789,7 @@ function mountAddBook(stage, {initialBook, finishing=false, engine, veille, fold
     promesseForm.setVisible(pile);
     if (pile && currentBook) pendingPromesse=promesseForm.prefill(currentBook,prepareMetadata(currentBook));
   }
-  const analysisModule=import("./promesse-form.js?v=zones-5");
+  const analysisModule=import("./promesse-form.js?v=zones-6");
   // Vocabulaire de l'analyse : ses propres étiquettes (les plus utilisées d'abord), puis celles de l'app, sans doublons.
   {
     const id=value=>normTag(value).replace(/\s+(?:x|\/|&)\s+/g," x ");
@@ -908,6 +936,16 @@ function mountAddBook(stage, {initialBook, finishing=false, engine, veille, fold
   }
   const journalHost=document.createElement('section');
   summaryFrame.after(journalHost);
+  // Crayon d'un livre en cours : « Commencé le » en haut de « Progression », modifiable.
+  const progressStart=document.createElement('div');
+  progressStart.className='ep-progress-start';
+  progressStart.hidden=true;
+  journalHost.before(progressStart);
+  const startField=following.querySelector('[data-reading-date="start"]');
+  const startHome=document.createComment('début de lecture');
+  startField.before(startHome);
+  const startLabel=startField.querySelector('.ep-field-label');
+  const startCaption=startLabel.textContent;
   const journal=mountReadingJournal(journalHost);
   const confirmZone=addButton.closest('.ep-confirm-zone');
   const confirmAnchor=document.createComment('confirmation');
@@ -929,6 +967,27 @@ function mountAddBook(stage, {initialBook, finishing=false, engine, veille, fold
     stage.toggleAttribute('data-editing',Boolean(editing));
     // Le crayon et l'ajout d'un livre (à lire, en cours ou lu) partagent la même présentation (onglets, « En bref », genres réunis).
     stage.toggleAttribute('data-crayon',Boolean(editing) || useBookHeader);
+    // Livre à lire : Sortie et Pages sont des cases d'« En bref », sans le cadre « Mes repères de lecture ».
+    stage.toggleAttribute('data-brief-cases',isPal);
+    // La priorité passe dans l'en-tête, à côté de la couverture, dans un petit cadre comme sur la fiche.
+    {
+      const priority=palHost.querySelector('.repere-priorite');
+      const infos=palHost.querySelector('.texte-infos');
+      if (priority && infos) {
+        let head=palHost.querySelector('.ep-head-priority');
+        if (stage.hasAttribute('data-brief-cases')) {
+          if (!head) {head=document.createElement('div');head.className='ep-head-priority';infos.append(head);}
+          if (priority.parentElement!==head) head.append(priority);
+          const label=priority.querySelector('.intitule-sortie');
+          if (label) {label.dataset.full ||= label.textContent; label.textContent='Priorité';}
+        } else if (head && priority.parentElement===head) {
+          palHost.querySelector('.reperes-champs .bloc-parution')?.after(priority);
+          const label=priority.querySelector('.intitule-sortie');
+          if (label?.dataset.full) label.textContent=label.dataset.full;
+          head.remove();
+        }
+      }
+    }
     groupGenres(stage.hasAttribute('data-crayon'));
     edition.sync();
     palTitle.textContent=editing?'Modifier ma fiche':inProgress?'Ma lecture en cours':finished?'Fin de lecture':'Ajouter dans ma PAL';
@@ -1176,9 +1235,9 @@ function mountAddBook(stage, {initialBook, finishing=false, engine, veille, fold
         if (signal.aborted) return book.summary;
         const literary=result?.literature;
         if (!result || result.sources?.gemini && result.sources.gemini!=="ok")
-          analysisIssue.set(book,"Gemini est indisponible. Les informations récupérées sont conservées.");
+          analysisIssue.set(book,"Impossible de chercher plus loin pour l’instant. Les infos trouvées restent là.");
         else if (!literary?.summary && !literary?.genres?.length && !literary?.tropes?.length)
-          analysisIssue.set(book,"Les sources consultées ne donnent pas assez d’indices pour analyser ce livre.");
+          analysisIssue.set(book,"Ce livre se fait discret : pas assez d’infos pour remplir sa fiche.");
         if (literary) {
           const changed=editedFields.get(book);
           if (!changed?.has("publicationDate")) book.publicationDate=meta.refineDate(book.publicationDate,literary.publicationDate);
@@ -1760,6 +1819,8 @@ function mountAddBook(stage, {initialBook, finishing=false, engine, veille, fold
   get(".ep-pal-identity").after(tabs);
   let slideKeys=[];
   let slideKey=null;
+  // Ouvert depuis la fiche sur une partie précise (« Remplir ce qu'il me promet ») : on y va dès qu'elle apparaît.
+  let wantedSlide=initialSlide;
   const pileCrayon=()=>stage.hasAttribute("data-crayon") && stage.hasAttribute("data-pal") && !stage.hasAttribute("data-in-progress") && !stage.hasAttribute("data-finished");
   // Les morceaux du formulaire et la partie à laquelle chacun appartient.
   function slideUnits(){
@@ -1769,6 +1830,7 @@ function mountAddBook(stage, {initialBook, finishing=false, engine, veille, fold
     // Livre à lire : « Mes repères de lecture » (sortie, priorité, pages) ouvre l'onglet « En bref ».
     if (pileCrayon()) push(get(".ep-pal-identity .reperes"),"edition");
     push(get(".ep-edition-section"),"edition");
+    push(progressStart,"progression");
     push(journalHost,"progression");
     // Livre lu : les dates, la note et le coup de cœur partagent un onglet, avant l'avis.
     const dates=stage.hasAttribute("data-finished") ? "lecture" : "dates";
@@ -1782,11 +1844,16 @@ function mountAddBook(stage, {initialBook, finishing=false, engine, veille, fold
     return units;
   }
   function showSlides(){
+    const ongoingCrayon=stage.hasAttribute("data-crayon") && stage.hasAttribute("data-in-progress") && !journalHost.hidden;
+    if (ongoingCrayon && startField.parentElement!==progressStart) {progressStart.append(startField);startLabel.textContent="Commencé le";readingFields.refreshStart();}
+    else if (!ongoingCrayon && startField.parentElement===progressStart) {startHome.after(startField);startLabel.textContent=startCaption;readingFields.refreshStart();}
+    progressStart.hidden=!ongoingCrayon;
     const units=slideUnits();
     for (const [element] of units) element.classList.remove("ep-slide-off");
     const keys=[];
     if (stage.hasAttribute("data-crayon")) for (const [element,key] of units) if (!keys.includes(key) && element.getClientRects().length) keys.push(key);
-    if (!keys.includes(slideKey)) slideKey=keys[0] ?? null;
+    if (wantedSlide && keys.includes(wantedSlide)) {slideKey=wantedSlide;wantedSlide=null;}
+    else if (!keys.includes(slideKey)) slideKey=keys[0] ?? null;
     tabs.hidden=keys.length<2;
     journalHost.toggleAttribute("data-in-tabs",!tabs.hidden);
     // Une partie encore cachée (elle arrive plus tard, comme « Promesse ») n'est pas repliée : quand elle apparaît, son onglet s'ajoute.
@@ -1796,6 +1863,10 @@ function mountAddBook(stage, {initialBook, finishing=false, engine, veille, fold
     const reperes=get(".ep-pal-identity .reperes");
     if (pileCrayon() && reperes) {if (tabs.nextElementSibling!==reperes) reperes.before(tabs);}
     else if (tabs.previousElementSibling!==get(".ep-pal-identity")) get(".ep-pal-identity").after(tabs);
+    // Avec des onglets, le message de recherche passe une seule fois au-dessus d'eux.
+    if (!tabs.hidden) {if (tabs.previousElementSibling!==analysisNote) tabs.before(analysisNote);}
+    else if (analysisHome.nextSibling!==analysisNote) analysisHome.after(analysisNote);
+    analysisNote.classList.toggle("is-above-tabs",!tabs.hidden);
     const tabsId=keys.join()+(brief ? ":en-bref" : "");
     if (tabs.dataset.keys!==tabsId) {
       tabs.dataset.keys=tabsId;
@@ -1996,7 +2067,10 @@ function mountAddBook(stage, {initialBook, finishing=false, engine, veille, fold
     caption.lastChild.textContent=finishing?"Suivant":"Enregistrer les modifications";
     completedMetadata.add(draft);
     openBook(draft,"digital",null);
-    if(draft.status==='En cours')following.querySelector('[name="ep-statut-lecture"][value="reading"]').click();
+    if(draft.status==='En cours'){
+      following.querySelector('[name="ep-statut-lecture"][value="reading"]').click();
+      readingFields.setStart(draft);
+    }
     if(draft.status==='Terminé'){
       readingFields.setFinishedDetails(draft);
       following.querySelector('[name="ep-statut-lecture"][value="finished"]').click();

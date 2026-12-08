@@ -70,6 +70,11 @@ function mountPalIdentity(root, {tagOptions, change, coverOf, editCover, signal}
   ['Bientôt','À lire bientôt','<path d="M2 7c4-1 7 0 10 3 3-3 6-4 10-3v12c-4-1-7 0-10 2-3-2-6-3-10-2Zm10 3v11M4 10l5 2m6 0 5-2M14 2l.7 2 2 .7-2 .7L14 7l-.7-1.6-1.7-.7 1.7-.7Z"/>'],
   ['En premier','À lire en priorité','<path d="m12 2 2.8 6.5 7 .7-5.2 4.8 1.5 7-6.1-3.6-6.1 3.6 1.4-7L2 9.2l7.2-.7Z M12 2v15.4M2 9.2l10 3 9.8-3"/>']
  ];
+ // La priorité garde l'étoile de la fiche : vide (plus tard), à moitié (bientôt), pleine (en priorité).
+ const branche=(cx,cy,r)=>`M${cx} ${cy-r}L${cx+r*.28} ${cy-r*.28}L${cx+r} ${cy}L${cx+r*.28} ${cy+r*.28}L${cx} ${cy+r}L${cx-r*.28} ${cy+r*.28}L${cx-r} ${cy}L${cx-r*.28} ${cy-r*.28}z`;
+ const moitie=(cx,cy,r)=>`M${cx} ${cy-r}L${cx} ${cy+r}L${cx-r*.28} ${cy+r*.28}L${cx-r} ${cy}L${cx-r*.28} ${cy-r*.28}z`;
+ const etoilesPriorite=[`<path d="${branche(16,16,11)}"/>`,`<path d="${branche(16,16,11)}"/><path d="${moitie(16,16,11)}" fill="currentColor"/>`,`<path d="${branche(15,17,10)}" fill="currentColor"/><path d="${branche(26,6,3)}"/>`]
+  .map(forme=>'<svg viewBox="0 0 32 32" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round">'+forme+'</svg>');
  function fermerPriorite(retour=false){
   menuPriorite.hidden=true;
   valeurPriorite.setAttribute('aria-expanded','false');
@@ -88,7 +93,7 @@ function mountPalIdentity(root, {tagOptions, change, coverOf, editCover, signal}
   const option=bouton('','option-priorite',()=>{
    change(book,'readingPriority',cle);afficherPriorite(cle);fermerPriorite(true);
   });
-  option.innerHTML='<svg viewBox="-1 0 26 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round">'+dessin+'</svg>';
+  option.innerHTML=etoilesPriorite[niveaux.findIndex(([c])=>c===cle)];
   option.append(document.createTextNode(nom));menuPriorite.append(option);
  });
  function ouvrirPriorite(focus=false){
@@ -114,6 +119,7 @@ function mountPalIdentity(root, {tagOptions, change, coverOf, editCover, signal}
  function afficher(c){
   if(c==='genre'){
    boutons.genre.textContent=donnees.genre||'Ajouter un genre';
+   boutons.genre.toggleAttribute('data-vide',!donnees.genre);
    boutons.genre.setAttribute('aria-label',donnees.genre?'Modifier le genre : '+donnees.genre:'Ajouter un genre');
    return;
   }
@@ -123,7 +129,31 @@ function mountPalIdentity(root, {tagOptions, change, coverOf, editCover, signal}
   if(!valeurs.length){liste.textContent=c==='tropes'?'Ajouter un trope':'Ajouter un sous-genre';return}
   // Le « • » reste collé à l'élément qui le précède : une ligne ne commence jamais par un point.
   valeurs.forEach((nom,i)=>{const groupe=el('span','item');groupe.append(el('span','mot',nom));if(i<valeurs.length-1)groupe.append(el('span','puce','•'));liste.append(groupe)});
+  if(c==='tropes')requestAnimationFrame(plierTropes);
  }
+ // Une longue liste de tropes se replie après trois lignes, comme sur la fiche : « + 9 » montre le reste.
+ const plusTropes=el('button','ep-tags-more cursor-interaction');
+ plusTropes.type='button';plusTropes.hidden=true;
+ let tropesOuverts=false;
+ plusTropes.addEventListener('click',()=>{tropesOuverts=!tropesOuverts;plierTropes();});
+ function plierTropes(){
+  const bouton=boutons.tropes;if(!bouton?.isConnected)return;
+  if(bouton.nextElementSibling!==plusTropes)bouton.after(plusTropes);
+  const items=[...bouton.querySelectorAll('.valeurs .item')];
+  items.forEach(item=>item.hidden=false);
+  const lignes=[...new Set(items.map(item=>item.offsetTop))].sort((a,b)=>a-b);
+  const caches=lignes.length>3?items.filter(item=>item.offsetTop>lignes[2]):[];
+  // Un ou deux tropes de plus : on les montre tout de suite, sans bouton.
+  if(caches.length<=2){plusTropes.hidden=true;return;}
+  plusTropes.hidden=false;
+  if(tropesOuverts){plusTropes.textContent='Réduire';plusTropes.removeAttribute('aria-label');return;}
+  caches.forEach(item=>item.hidden=true);
+  const dernier=items[items.indexOf(caches[0])-1];
+  dernier?.querySelector('.puce')?.setAttribute('data-suite','');
+  plusTropes.textContent='+ '+caches.length;
+  plusTropes.setAttribute('aria-label',caches.length+' tropes de plus');
+ }
+ if('ResizeObserver' in window)new ResizeObserver(()=>requestAnimationFrame(plierTropes)).observe(boutons.tropes);
  const moisFrancais=new Intl.DateTimeFormat('fr',{month:'long'});
  const frMois=Array.from({length:12},(_,i)=>moisFrancais.format(new Date(2000,i,15)));
  const termes={jour:'Jour',mois:'Mois',annee:'Année'};

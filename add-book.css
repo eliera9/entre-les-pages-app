@@ -1217,8 +1217,96 @@
 }
 
 /* Livre à lire, onglet « En bref » : « Mes repères de lecture » donne la sortie et les pages, les cases donnent le reste. */
-#bibliotheque-app #elp-add-book[data-crayon][data-pal]:not([data-in-progress],[data-finished]) .ep-edition-fields { display: none !important; }
+#bibliotheque-app #elp-add-book[data-crayon][data-pal]:not([data-in-progress],[data-finished],[data-brief-cases]) .ep-edition-fields { display: none !important; }
 #bibliotheque-app #elp-add-book[data-crayon][data-pal]:not([data-in-progress],[data-finished]) .ep-edition-section { margin-block-start: 12px; }
 /* Livre à lire : les onglets passent dans l'en-tête, juste avant « Mes repères de lecture », sur toute la largeur. */
 #bibliotheque-app #elp-add-book .ep-pal-identity .ep-jump-bar { grid-column: 1 / -1; }
-#bibliotheque-app[data-format="tablet"] #elp-add-book[data-crayon][data-pal]:not([data-in-progress],[data-finished]) .ep-edition-section { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+#bibliotheque-app[data-format="tablet"] #elp-add-book[data-crayon][data-pal]:not([data-in-progress],[data-finished],[data-brief-cases]) .ep-edition-section { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
+/* Tropes repliés après trois lignes, comme sur la fiche. */
+#bibliotheque-app #elp-add-book .ep-pal-identity .ep-tags-more {
+  display: inline-block; justify-self: start; align-self: start; margin: 0 .85em .6em; padding: 3px 12px; border: 1px solid var(--rule, light-dark(#ddc7c9, #5a4a59)); border-radius: 999px;
+  background: none; color: var(--ep-title); font: 500 12px/1.3 "Source Sans 3 Formulaire", Arial, sans-serif; letter-spacing: .08em; touch-action: manipulation;
+}
+#bibliotheque-app[data-format="tablet"] #elp-add-book .ep-pal-identity .ep-tags-more { font-size: 14px; }
+#bibliotheque-app #elp-add-book .ep-pal-identity .collection-groupe > .ep-tags-more { margin: 0 0 .6em; }
+
+/* Crayon, onglet Résumé sur tablette : comme la fiche, un texte plus grand sur une colonne plus étroite. */
+#bibliotheque-app[data-format="tablet"] #elp-add-book[data-crayon] .ep-pal-summary { max-inline-size: 700px; margin-inline: auto; }
+#bibliotheque-app[data-format="tablet"] #elp-add-book[data-crayon] #ep-pal-summary-copy { font-size: 21px; line-height: 1.6; }
+
+/* Livre à lire : Sortie et Pages en cases, sans « Mes repères de lecture ». */
+#bibliotheque-app #elp-add-book[data-brief-cases] .ep-pal-identity .reperes { display: none !important; }
+#bibliotheque-app #elp-add-book[data-brief-cases] .ep-edition-section { margin-block-start: 6px; }
+/* Livre à lire : la priorité dans l'en-tête, dans un petit cadre comme sur la fiche. */
+#bibliotheque-app #elp-add-book .ep-pal-identity .ep-head-priority {
+  position: relative; inline-size: fit-content; max-inline-size: 100%; margin-block-start: 12px; padding: 6px 10px;
+  border: 1px solid var(--filet); border-radius: 10px;
+}
+#bibliotheque-app #elp-add-book .ep-head-priority .repere-priorite { display: flex; align-items: center; gap: 8px; }
+#bibliotheque-app #elp-add-book .ep-pal-identity .ep-head-priority .intitule-sortie {
+  flex: none; color: var(--second); font: 400 15px/1.2 "Baskervville Formulaire", Georgia, serif; font-variant: small-caps; letter-spacing: .06em; text-align: start;
+}
+#bibliotheque-app #elp-add-book .ep-head-priority .priorite-valeur span { white-space: nowrap; }
+#bibliotheque-app #elp-add-book .ep-head-priority :is(.priorite-valeur, .priorite-valeur span, .option-priorite) {
+  display: flex; align-items: center; gap: 6px; min-inline-size: 0; padding: 0; border: 0; background: transparent; color: var(--encre);
+  font: 400 16px/1.2 "Baskervville Formulaire", Georgia, serif; text-align: start;
+}
+#bibliotheque-app #elp-add-book .ep-head-priority .priorite-valeur { min-block-size: 36px; }
+#bibliotheque-app #elp-add-book .ep-head-priority .repere-priorite svg { width: 19px; height: 19px; }
+#bibliotheque-app #elp-add-book .ep-head-priority .priorite-menu { left: auto; right: -11px; margin: 0; transform: none; top: calc(100% + 8px); }
+#bibliotheque-app #elp-add-book .ep-head-priority .option-priorite { width: 100%; min-block-size: 40px; gap: 8px; }
+#bibliotheque-app[data-format="tablet"] #elp-add-book .ep-head-priority :is(.priorite-valeur, .priorite-valeur span, .option-priorite) { font-size: 19px; }
+/* Cases d'« En bref » : « À choisir » en italique, lunes et points plus grands à toucher. */
+#bibliotheque-app #elp-add-book .ep-brief-text[data-empty] { color: var(--ep-muted); font-style: italic; }
+#bibliotheque-app #elp-add-book .ep-brief-moon { inline-size: 31px; block-size: 44px; }
+#bibliotheque-app #elp-add-book .ep-brief-moon svg { inline-size: 23px; block-size: 23px; }
+#bibliotheque-app #elp-add-book .ep-brief-dot { inline-size: 31px; block-size: 44px; }
+#bibliotheque-app[data-format="tablet"] #elp-add-book :is(.ep-brief-moon, .ep-brief-dot) { inline-size: 34px; }
+#bibliotheque-app #elp-add-book .ep-brief-dot::before { inline-size: 16px; block-size: 16px; }
+
+/* Message de la recherche : sans onglets il garde sa place ; avec onglets, un cadre unique au-dessus d'eux. */
+#bibliotheque-app #elp-add-book .ep-analysis-note { display:contents; }
+#bibliotheque-app #elp-add-book .ep-analysis-note.is-above-tabs {
+  grid-column:1 / -1; display:flex; align-items:center; gap:12px; margin:16px 0 4px; padding:12px 12px 12px 14px;
+  border:1px solid var(--ep-line); border-radius:12px; background:var(--ep-card);
+}
+#bibliotheque-app #elp-add-book .ep-analysis-note.is-above-tabs:not(:has(> :not([hidden]))) { display:none; }
+#bibliotheque-app #elp-add-book .ep-analysis-note.is-above-tabs .ep-message { flex:1; margin:0; font:14px/1.4 "Source Sans 3 Formulaire",Arial,sans-serif; color:var(--ep-muted); }
+#bibliotheque-app #elp-add-book .ep-analysis-note.is-above-tabs .ep-access {
+  flex:none; display:inline-flex; align-items:center; min-block-size:40px; margin:0; padding:0 14px; border:1px solid var(--ep-accent); border-radius:999px;
+  background:none; box-shadow:none; color:var(--ep-accent); font:600 14px "Source Sans 3 Formulaire",Arial,sans-serif; white-space:nowrap;
+  touch-action:manipulation; transition:transform 140ms cubic-bezier(.23,1,.32,1);
+}
+#bibliotheque-app #elp-add-book .ep-analysis-note.is-above-tabs .ep-access:active { transform:scale(.97); }
+#bibliotheque-app #elp-add-book .ep-analysis-note.is-above-tabs .ep-access[hidden] { display:none; }
+#bibliotheque-app[data-format=tablet] #elp-add-book .ep-analysis-note.is-above-tabs .ep-message { font-size:16px; }
+#bibliotheque-app[data-format=tablet] #elp-add-book .ep-analysis-note.is-above-tabs .ep-access { min-block-size:44px; padding:0 18px; font-size:15px; }
+
+/* Date de sortie encore vide : « À choisir » comme Côté sombre et Ça chauffe ; le jour ne grossit qu'une fois choisi. */
+#bibliotheque-app #elp-add-book .ep-edition-fields .ep-date-parts .ep-picker-trigger[data-picker][data-empty][data-date-part] {
+  min-block-size: 30px; color: var(--ep-muted); font: 400 13px/1.2 "Baskervville Formulaire", Georgia, serif; letter-spacing: .02em;
+}
+#bibliotheque-app #elp-add-book .ep-edition-fields .ep-date-parts .ep-picker-trigger[data-picker][data-empty][data-date-part="day"] { font: italic 400 16px/1.2 "Baskervville Formulaire", Georgia, serif; letter-spacing: 0; }
+
+/* Crayon d'un livre en cours : « Commencé le » en haut de « Progression », comme les dates d'un livre lu. */
+#bibliotheque-app #elp-add-book .ep-progress-start { display: grid; justify-items: center; margin: 14px 0 4px; padding-block-end: 14px; border-block-end: 1px solid var(--ep-line); }
+#bibliotheque-app #elp-add-book .ep-progress-start[hidden], #bibliotheque-app #elp-add-book .ep-progress-start.ep-slide-off { display: none; }
+#bibliotheque-app #elp-add-book .ep-progress-start .ep-date-field { grid-template-columns: minmax(0, 1fr); justify-items: center; gap: 5px; text-align: center; }
+#bibliotheque-app #elp-add-book .ep-progress-start .ep-field-label { color: var(--ep-muted); font: 400 clamp(14px, 2.4cqi, 18px)/1.2 "Baskervville Formulaire", Georgia, serif; }
+#bibliotheque-app #elp-add-book .ep-progress-start .ep-date-parts { width: min(100%, 17rem); grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 0; }
+#bibliotheque-app #elp-add-book .ep-progress-start .ep-date-parts .ep-picker:first-child { grid-column: 1 / -1; }
+#bibliotheque-app #elp-add-book .ep-progress-start .ep-date-parts .ep-picker-trigger {
+  border: 0; background: transparent; min-block-size: 44px; padding-inline: 4px;
+  font: 400 clamp(13px, 2.4cqi, 19px)/1.15 "Baskervville Formulaire", Georgia, serif;
+}
+#bibliotheque-app #elp-add-book .ep-progress-start .ep-date-parts .ep-picker:nth-child(2) [data-value] { justify-self: end; }
+#bibliotheque-app #elp-add-book .ep-progress-start .ep-date-parts .ep-picker:nth-child(3) [data-value] { justify-self: start; }
+#bibliotheque-app #elp-add-book .ep-progress-start .ep-date-parts .ep-picker-chevron { display: none; }
+#bibliotheque-app #elp-add-book .ep-progress-start .ep-date-parts [data-date-part="day"] { font: 400 clamp(33px, 7cqi, 49px)/1 "Instrument Serif Formulaire", Georgia, serif; }
+#bibliotheque-app #elp-add-book .ep-progress-start .ep-date-parts .ep-picker-list { inset-inline: auto; }
+#bibliotheque-app #elp-add-book .ep-progress-start .ep-date-parts .ep-picker:last-child .ep-picker-list { inset-inline-end: 0; }
+#bibliotheque-app #elp-add-book .ep-progress-start .ep-date-parts .ep-picker-trigger[data-picker][data-empty][data-date-part] {
+  min-block-size: 30px; color: var(--ep-muted); font: 400 13px/1.2 "Baskervville Formulaire", Georgia, serif; letter-spacing: .02em;
+}
+#bibliotheque-app #elp-add-book .ep-progress-start .ep-date-parts .ep-picker-trigger[data-picker][data-empty][data-date-part="day"] { font: italic 400 16px/1.2 "Baskervville Formulaire", Georgia, serif; letter-spacing: 0; }

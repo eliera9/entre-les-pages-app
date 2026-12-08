@@ -9,6 +9,11 @@ function hasTomeRecap(recap) {
   return Boolean(recap && (recap.text || recap.characters?.length || Object.keys(recap.illustrations || {}).length));
 }
 
+// La fiche (promesse-form.js) se charge une seule fois, dès le départ : chaque fiche s'affiche ensuite d'un coup,
+// sans page intermédiaire où l'on ne verrait que la carte de lecture et « Du même auteur ».
+let palDetailModule = null;
+const palDetailReady = import('./promesse-form.js?v=zones-6').then(module => (palDetailModule = module));
+
 function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folderChoices, root, host, book, storage, engine, setReaderTheme, bookTagOptions, refreshIcons, home, startInReader, returnToLibrary, openSidebar, onSave, onRemove, onError}) {
   const readingPace = createReadingPace();
   const scope = new AbortController();
@@ -136,7 +141,7 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
     phoneLine.textContent = readingSpan(false) || 'Déjà lu';
     const tabletLine = document.createElement('span');
     tabletLine.className = 'ep-resume-tablet';
-    tabletLine.textContent = book.author || readingSpan(false) || 'Déjà lu';
+    tabletLine.textContent = book.author ? 'par ' + book.author : readingSpan(false) || 'Déjà lu';
     left.replaceChildren(phoneLine, tabletLine);
     // Téléphone : la note (4,5 et ses étoiles) à la place du ✓, le cœur dessous.
     const rating = Number(book.rating);
@@ -203,39 +208,18 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
       showFinishedFacts();
     } else {
       const priority = {'En premier': 'en priorité', 'Plus tard': 'plus tard'}[book.readingPriority] || 'bientôt';
-      // Le nombre de pages du livre (celui du crayon) passe avant celui de « Ce qu'il me promet ».
-      const pages = Number(book.pageCount || book.promesse?.pages);
-      const hasPages = Number.isInteger(pages) && pages > 0;
-      big.textContent = '✦';
+      // À gauche, l'étoile de la priorité, comme dans le menu Priorité : vide, à moitié, pleine.
+      const level = {'Plus tard': 0, 'En premier': 2}[book.readingPriority] ?? 1;
+      const star = (cx, cy, r) => `M${cx} ${cy-r}L${cx+r*.28} ${cy-r*.28}L${cx+r} ${cy}L${cx+r*.28} ${cy+r*.28}L${cx} ${cy+r}L${cx-r*.28} ${cy+r*.28}L${cx-r} ${cy}L${cx-r*.28} ${cy-r*.28}z`;
+      const half = (cx, cy, r) => `M${cx} ${cy-r}L${cx} ${cy+r}L${cx-r*.28} ${cy+r*.28}L${cx-r} ${cy}L${cx-r*.28} ${cy-r*.28}z`;
+      const shapes = [`<path d="${star(16,16,11)}"/>`, `<path d="${star(16,16,11)}"/><path d="${half(16,16,11)}" fill="currentColor"/>`, `<path d="${star(15,17,10)}" fill="currentColor"/><path d="${star(26,6,3)}"/>`];
+      big.innerHTML = `<svg class="ep-resume-star" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" aria-hidden="true">${shapes[level]}</svg>`;
       mark.textContent = priority;
       action.textContent = 'Commencer ma lecture';
-      left.replaceChildren(book.author || '');
-      if (hasPages) {
-        const count = document.createElement('span');
-        count.className = 'ep-resume-pages';
-        count.textContent = `${book.author ? ' · ' : ''}${pages}\u00a0pages`;
-        left.append(count);
-      }
-      // Sur tablette, la carte se remplit avec deux repères : le nombre de pages et la date de sortie.
-      const facts = [];
-      if (hasPages) facts.push(['Pages', String(pages)]);
-      const release = String(book.publicationDate || '').match(/^(\d{4})(?:-(\d{2}))?(?:-(\d{2}))?/);
-      if (release) {
-        const [, year, month, day] = release;
-        const options = Number(day) > 0 ? {day:'numeric', month:'short', year:'numeric'} : Number(month) > 0 ? {month:'short', year:'numeric'} : {year:'numeric'};
-        facts.push(['Sortie', new Intl.DateTimeFormat('fr-FR', {...options, timeZone:'UTC'}).format(new Date(Date.UTC(Number(year), Math.max(0, Number(month || 1) - 1), Number(day || 1))))]);
-      }
-      factsBox.replaceChildren(...facts.map(([label, value]) => {
-        const fact = document.createElement('span');
-        fact.className = 'ep-resume-fact';
-        const name = document.createElement('b');
-        name.textContent = label;
-        const text = document.createElement('span');
-        text.textContent = value;
-        fact.append(name, text);
-        return fact;
-      }));
-      factsBox.hidden = !facts.length;
+      // Sous le titre, l'autrice ; les pages et la sortie sont dans « En bref ».
+      left.textContent = book.author ? 'par ' + book.author : '';
+      factsBox.replaceChildren();
+      factsBox.hidden = true;
       resumeCard.setAttribute('aria-label', `Commencer ma lecture, ${book.title || ''}, ${priority}`);
     }
   }
@@ -388,7 +372,7 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
   let partSwipe = null;
   const swipeArea = detail.parentElement;
   swipeArea.addEventListener('touchstart', event => {
-    const busy = event.target.closest('.pal-detail-hero, .ep-reader-access, .pal-detail-tabs, .ep-saga-reading, .ep-same-author ul, details, select, input, textarea');
+    const busy = event.target.closest('.pal-detail-hero, .ep-reader-access, .pal-detail-tabs, .ep-saga-reading, .ep-same-author ul, .pal-prom-strip, details, select, input, textarea');
     partSwipe = detailTabs.hidden || event.touches.length !== 1 || busy ? null : {x: event.touches[0].clientX, y: event.touches[0].clientY};
   }, {passive: true, signal: scope.signal});
   swipeArea.addEventListener('touchend', event => {
@@ -429,7 +413,7 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
   recapLink.type = 'button';
   recapLink.className = 'pal-detail-sheet-link pal-detail-recap-link cursor-interaction';
   recapLink.innerHTML = '<span class="pal-row-label"><span>Rappel</span> <span></span></span><span class="pal-row-value">Ouvrir <span aria-hidden="true">›</span></span>';
-  const detailModule = import('./promesse-form.js?v=zones-5');
+  const detailModule = palDetailReady;
   function renderStatus() {
     const key = Object.keys(statuses).find(id => statuses[id][0] === book.status);
     const label = statuses[key]?.[1] || book.status || statuses.pile[1];
@@ -692,10 +676,12 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
     labelSheetLink();
     if (!finishedBook && favorite.parentElement !== favoriteHome) favoriteHome.append(favorite);
     detail.hidden = !pal;
+    host.removeAttribute('data-detail-loading');
     if (!pal && !sagaReading.contains(access)) volumeButtons[0].after(access);
     if (pal) {
       preview.hidden = summary.hidden = true;
-      detailModule.then(module => {
+      const showDetail = module => {
+        host.removeAttribute('data-detail-loading');
         if (scope.signal.aborted || detail.hidden) return;
         module.renderPalDetail(detail,book,async (changes,{focusStatus=false}={}) => {
           const wasFinished = book.status === 'Terminé';
@@ -707,7 +693,7 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
             const statusTrigger = detail.querySelector('[data-pal-status-trigger]');
             if (mode === 'book' && statusTrigger) focus(statusTrigger);
           }
-        },readingStatusChange,finishedBook ? favorite : null,finishedBook ? sheetLink : null);
+        },readingStatusChange,finishedBook ? favorite : null,finishedBook ? sheetLink : null,{fillPromesse: () => editPal({slide: 'promesse'}), fillBrief: () => editPal({slide: 'edition'}), fillProgress: () => editPal({slide: 'progression'})});
         // « Lire le livre » sous l'en-tête ; « Tome 1 » et « Tome 3 » restent en bas de la fiche.
         detail.querySelector('.pal-detail-hero')?.after(access);
         showDetailParts();
@@ -719,7 +705,13 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
           recapLink.setAttribute('aria-label', 'Rappel ' + previous.of);
           detail.querySelector('.pal-detail-controls')?.append(recapLink);
         }
-      });
+      };
+      // Déjà chargée : la fiche est remplie tout de suite. Sinon, la page reste invisible le temps du chargement.
+      if (palDetailModule) showDetail(palDetailModule);
+      else {
+        host.setAttribute('data-detail-loading', '');
+        detailModule.then(showDetail, () => host.removeAttribute('data-detail-loading'));
+      }
     }
     favorite.setAttribute('aria-pressed', String(book.coupDeCoeur === true));
   }
@@ -1954,6 +1946,7 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
     for (const button of [edit, trash, homeButton, create]) button.hidden = true;
     host.replaceChildren();
     delete host.dataset.bookId;
+    host.removeAttribute('data-detail-loading');
     root.removeAttribute('data-book-reading');
   };
 }

@@ -4158,7 +4158,7 @@ async function activateLibrary(root) {
     };
   }
 
-  function showAddBook(existing, returnToBook, {finishing = false} = {}) {
+  function showAddBook(existing, returnToBook, {finishing = false, slide = null} = {}) {
     const template = find('template[data-add-book-template]');
     addBookPage.append(template.content.cloneNode(true));
     addBookPage.hidden = false;
@@ -4170,7 +4170,7 @@ async function activateLibrary(root) {
       engine: coverReader, veille: releaseWatch.lookup,
       folderOptions: bookFolderOptions(),
       initialFolder: existing ? folders.find(f => f.id === existing.folderIds?.[0]) : currentFolder(),
-      initialBook: existing, finishing,
+      initialBook: existing, finishing, initialSlide: slide,
       saveBook: existing ? async (draft, reading, folderId, current) => {
         const changes = {};
         for (const field of ['title','author','series','volume','spinOffOf','sagaRelation','genres','subgenres','tropes','summary','summarySource','publicationDate','pageCount','readingPriority','coverData','epoque','ambiance']) {
@@ -4185,6 +4185,8 @@ async function activateLibrary(root) {
           if (existing.readingSheet) changes.readingSheet=typeof existing.readingSheet === 'string' ? reading.readingOpinion
             : {...existing.readingSheet,text:reading.readingOpinion};
         }
+        // Livre en cours : la date de début se modifie dans « Progression ».
+        if (existing.status === 'En cours' && reading.status === 'En cours' && 'readingStart' in reading) changes.readingStart = reading.readingStart;
         changes.saga = draft.series ?? existing.saga;
         changes.promesse = {...existing.promesse,...reading.promesse};
         if (folderId !== undefined) {
@@ -5075,7 +5077,7 @@ async function activateLibrary(root) {
     settings: {title: 'Réglages'},
   };
 
-  function openSecondary(view, book = null, source = document.activeElement, {read = false, fromLibrary = false, finishing = false} = {}) {
+  function openSecondary(view, book = null, source = document.activeElement, {read = false, fromLibrary = false, finishing = false, slide = null} = {}) {
     if (libraryMove) cancelLibraryMove();
     libraryOrganising = false;
     root.removeAttribute('data-library-organising');
@@ -5112,7 +5114,7 @@ async function activateLibrary(root) {
         sidebarToggle.focus({preventScroll:true});
       }
       disposeBook = mountSavedBook({
-        editPal: ({finishing = false} = {}) => openSecondary('add', book, source, {fromLibrary, finishing}),
+        editPal: ({finishing = false, slide = null} = {}) => openSecondary('add', book, source, {fromLibrary, finishing, slide}),
         relations: {
           books, key, cover: catalogueCover,
           discover: releaseWatch.discoveries, openDiscovery: discoveryPage.openBook,
@@ -5215,7 +5217,7 @@ async function activateLibrary(root) {
       otherBody.append(settings);
     }
     if (view === 'add') {
-      showAddBook(book, () => openSecondary('book',book,source,{fromLibrary}), {finishing});
+      showAddBook(book, () => openSecondary('book',book,source,{fromLibrary}), {finishing, slide});
       return;
     }
     if (view === 'collections') for (const entry of collections) otherBody.append(button(entry.name,'menu-row',() => setScope('collection',entry)));

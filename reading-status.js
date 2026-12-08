@@ -16,6 +16,10 @@ function readingStatusChange(book, status, now = new Date()) {
       finishedAt:null, readingEnd:null, finishDateUnknown:false, readingStart:null,
       readingPosition:null, progress:0, chapter:null});
   }
+  // Passer un livre « En cours » : la lecture commence aujourd'hui (une relecture repart aussi d'aujourd'hui).
+  if (status === 'En cours' && (book.status === 'Terminé' || !book.readingStart)) {
+    changes.readingStart = {day:String(now.getDate()),month:String(now.getMonth()+1),year:String(now.getFullYear())};
+  }
   return changes;
 }
 function finishedInYear(book, year) {
