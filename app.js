@@ -4087,14 +4087,42 @@ async function activateLibrary(root) {
     root.removeAttribute('data-adding-book');
   }
 
+  // Empreinte d’un fichier : elle reconnaît un livre déjà importé.
+  async function fileDigest(file) {
+    const digest = await crypto.subtle.digest('SHA-256', await file.arrayBuffer());
+    return Array.from(new Uint8Array(digest), value => value.toString(16).padStart(2, '0')).join('');
+  }
+
+  // Le livre choisi est-il déjà dans la bibliothèque ? Même fichier, même ISBN ou même fiche du catalogue,
+  // sinon même titre et même autrice (l’ordre du prénom et du nom ne compte pas).
+  async function findTwinBook(candidate) {
+    const fingerprint = candidate.file ? await fileDigest(candidate.file) : '';
+    const sameFile = fingerprint && books.find(book => book.fileFingerprint === fingerprint || book.id === 'cover-import-' + fingerprint);
+    if (sameFile) return {book: sameFile, sameFile: true};
+    const words = value => key(String(value || '')).replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+    const names = value => words(value).split(' ').filter(Boolean).sort().join(' ');
+    const title = words(candidate.title);
+    const author = names(candidate.author);
+    const code = candidate.isbn;
+    const twin = books.find(book => (code && book.isbn === code) || (candidate.id && book.catalogueId === candidate.id) ||
+      (title && author && words(book.title) === title && names(book.author) === author));
+    return twin ? {book: twin, sameFile: false} : null;
+  }
+
+  // « Remplacer le fichier » : la fiche reste telle quelle, seul le fichier du livre change.
+  async function replaceTwinFile(existing, file, format) {
+    const fingerprint = await fileDigest(file);
+    const saved = await storage.putBook({...existing, fileFingerprint: fingerprint, format: format || existing.format, updatedAt: Date.now()}, file);
+    Object.assign(existing, saved);
+  }
+
   async function saveAddedBook(data, reading, folderId, isCurrent) {
     const {file, id: catalogueId, isbns, ...details} = data;
     const {statusChosen, promesse, pagesEdited, ...readingFields} = reading;
     let fingerprint;
     if (file) {
-      const digest = await crypto.subtle.digest('SHA-256', await file.arrayBuffer());
+      fingerprint = await fileDigest(file);
       if (!isCurrent()) return;
-      fingerprint = Array.from(new Uint8Array(digest), value => value.toString(16).padStart(2, '0')).join('');
     }
     const documentId = fingerprint && 'cover-import-' + fingerprint;
     const code = details.isbn || (isbns?.length === 1 ? isbns[0] : '');
@@ -4206,6 +4234,12 @@ async function activateLibrary(root) {
       openSidebar: button => setSidebarOpen(true, button),
       bookTagOptions,
       refreshIcons,
+      findTwin: existing ? null : findTwinBook,
+      openTwin: existing ? null : book => openSecondary('book', book, undefined, {fromLibrary: true}),
+      replaceTwinFile: existing ? null : async (book, file, format) => {
+        await replaceTwinFile(book, file, format);
+        openSecondary('book', book, undefined, {fromLibrary: true});
+      },
     });
   }
 

@@ -1,4 +1,4 @@
-function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, engine, veille, folderOptions, initialFolder, saveBook, close, home, openSidebar, bookTagOptions, refreshIcons}) {
+function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, engine, veille, folderOptions, initialFolder, saveBook, close, home, openSidebar, bookTagOptions, refreshIcons, findTwin=null, openTwin=null, replaceTwinFile=null}) {
   const root=stage;
   const copy=selector=>root.querySelector(selector).content.cloneNode(true);
   const lifecycle=new AbortController();
@@ -548,6 +548,82 @@ function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, e
   const cropped=get("[data-ep-cropped]");
   const original=get("[data-ep-original]");
   const imageInput=get("[data-ep-image]");
+  // Livre déjà dans la bibliothèque : la question devient l’avertissement, les liseuses laissent place à deux boutons.
+  const readingQuestion=get("#ep-reading-question");
+  const startStatuses=get(".ep-start-statuses");
+  const twins=new WeakMap();
+  const twinNote=document.createElement("div");
+  twinNote.className="ep-twin";
+  twinNote.hidden=true;
+  twinNote.innerHTML=`<span class="ep-twin-state" data-twin-state></span>
+    <div class="ep-twin-actions">
+      <button type="button" class="ep-twin-button is-main cursor-interaction" data-twin-open>Voir sa fiche</button>
+      <button type="button" class="ep-twin-button cursor-interaction" data-twin-replace>Remplacer le fichier</button>
+    </div>
+    <p class="ep-message" data-twin-message role="status" hidden></p>`;
+  startStatuses.after(twinNote);
+  // « Pas le bon fichier ? » : rouvre le choix de fichier sans quitter la page.
+  const otherFile=document.createElement("p");
+  otherFile.className="ep-other-file";
+  otherFile.innerHTML=`Pas le bon fichier ? <button type="button" class="cursor-interaction">Choisir un autre fichier</button>`;
+  twinNote.after(otherFile);
+  otherFile.querySelector("button").addEventListener("click",()=>fileInput.click());
+  const twinState=twinNote.querySelector("[data-twin-state]");
+  const twinOpen=twinNote.querySelector("[data-twin-open]");
+  const twinReplace=twinNote.querySelector("[data-twin-replace]");
+  const twinMessage=twinNote.querySelector("[data-twin-message]");
+  const monthYear=(month,year)=>year ? (month ? new Intl.DateTimeFormat("fr",{month:"long"}).format(new Date(2000,Number(month)-1,1))+" " : "")+year : "";
+  const stampMonth=time=>time ? new Intl.DateTimeFormat("fr",{month:"long",year:"numeric"}).format(new Date(time)) : "";
+  function twinStateText(book) {
+    if (book.status==="Terminé") {
+      const end=book.readingEnd;
+      const when=end?.year ? monthYear(end.month,end.year) : book.finishDateUnknown ? "" : stampMonth(book.finishedAt);
+      return when ? "Lu en "+when : "Livre lu";
+    }
+    if (book.status==="En cours") {
+      const start=book.readingStart;
+      const when=start?.year ? monthYear(start.month,start.year) : "";
+      return when ? "En cours depuis "+when : "En cours";
+    }
+    const added=stampMonth(book.addedAt);
+    return added ? "Dans ta pile depuis "+added : "Dans ta pile à lire";
+  }
+  // Une fois le livre choisi, la question laisse place à « Voici ton livre ».
+  const pageQuestion=get(".ep-question");
+  const askedQuestion=pageQuestion.textContent;
+  function drawTwin() {
+    pageQuestion.textContent=digitalBook ? "Voici ton livre" : askedQuestion;
+    const twin=digitalBook && twins.get(digitalBook);
+    twinNote.hidden=!twin;
+    startStatuses.hidden=Boolean(twin);
+    readingQuestion.textContent=twin ? "Ce livre est déjà dans ta bibliothèque" : "Où en es-tu dans ta lecture\u00a0?";
+    if (!twin) return;
+    twinState.textContent="✦ "+twinStateText(twin.book)+" ✦";
+    twinReplace.hidden=twin.sameFile || !replaceTwinFile;
+    twinOpen.hidden=!openTwin;
+    twinMessage.hidden=true;
+  }
+  twinOpen.addEventListener("click",()=>{
+    const twin=digitalBook && twins.get(digitalBook);
+    if (twin) openTwin?.(twin.book);
+  });
+  twinReplace.addEventListener("click",async()=>{
+    const imported=digitalBook;
+    const twin=imported && twins.get(imported);
+    if (!twin || !replaceTwinFile) return;
+    twinOpen.disabled=twinReplace.disabled=true;
+    twinReplace.textContent="Remplacement…";
+    twinMessage.hidden=true;
+    try {
+      await replaceTwinFile(twin.book,imported.file,imported.format);
+    } catch (error) {
+      if (digitalBook!==imported) return;
+      twinMessage.textContent=error?.message || "Le fichier n’a pas pu être remplacé.";
+      twinMessage.hidden=false;
+      twinOpen.disabled=twinReplace.disabled=false;
+      twinReplace.textContent="Remplacer le fichier";
+    }
+  });
   const signal=lifecycle.signal;
   const pendingMetadata=new WeakMap();
   const editedSummaries=new WeakSet();
@@ -1517,7 +1593,11 @@ function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, e
       button.addEventListener("click",()=>imageInput.click());
       if (digitalBook.coverData) {
         button.setAttribute("aria-label","Changer la couverture");
-        button.append(frame.querySelector("img"));
+        const band=document.createElement("span");
+        band.className="ep-cover-change";
+        band.setAttribute("aria-hidden","true");
+        band.textContent="Changer";
+        button.append(frame.querySelector("img"),band);
       } else {
         button.innerHTML=`<svg aria-hidden="true" viewBox="0 0 64 72" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
           <path class="ep-binding" d="M12 6Q7 6 7 12v45q0 6 5 7h35V12q0-6-6-6Z"/>
@@ -1530,6 +1610,7 @@ function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, e
       get("[data-ep-snapshot]").replaceChildren(snapshot);
       for (const button of startButtons) button.disabled=!digitalBook.title;
     }
+    drawTwin();
   }
   function showCover(canvas) {
     digitalBook.coverData=canvas.toDataURL("image/png");
@@ -1647,11 +1728,14 @@ function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, e
       }
       separateSeriesTitle(digitalBook);
       const imported=digitalBook;
+      const twinLookup=Promise.resolve(findTwin?.(imported)).catch(()=>null);
       if (info.analysisContext) ebookSamples.set(imported,info.analysisContext);
       if (started) await analysisModule.then(module=>module.reuseAnalysis(imported,started)).catch(()=>{});
       const ready=prepareMetadata(imported,started);
       await ready;
+      const twin=await twinLookup;
       if (!current(version) || digitalBook!==imported) return;
+      if (twin) twins.set(imported,twin);
       importStep(-1);
       formReady.then(()=>{
         if (current(version) && digitalBook===imported && selectedStatus==="to-read")
