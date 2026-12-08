@@ -984,6 +984,8 @@ async function activateLibrary(root) {
     setTheme(root.dataset.theme === 'dark' ? 'light' : 'dark');
     savePreferences().catch(showStorageError);
   });
+  // Le mot « Nuit » devant l'interrupteur se touche aussi.
+  root.querySelector('[data-theme-label]')?.addEventListener('click', () => root.querySelector('[data-theme-switch]')?.click());
   setTheme(preferences.theme === 'dark' ? 'dark' : 'light');
   if (Array.isArray(preferences.savedFilters)) savedFilters.splice(0, savedFilters.length, ...preferences.savedFilters);
   const DEFAULT_ANNUAL_READING_GOAL = 30;
@@ -1191,6 +1193,8 @@ async function activateLibrary(root) {
 
     libraryMain.inert = false;
     addBookPage.inert = false;
+    const syncBubble = find('[data-sync-text]', sidebar);
+    if (syncBubble) syncBubble.hidden = true;
     sidebarOpener.setAttribute('aria-expanded', 'false');
     const target = sidebarOpener.isConnected ? sidebarOpener : sidebarToggle;
     target.focus({preventScroll: true});
@@ -1213,11 +1217,6 @@ async function activateLibrary(root) {
   }
   // Sur tablette, il y a la place : les trois onglets restent dépliés.
   const sidebarAllOpen = () => root.dataset.format === 'tablet';
-  function setSidebarTabOpen(section, open) {
-    section.toggleAttribute('data-open', open);
-    find('[data-sb-tab-head]', section).setAttribute('aria-expanded', String(open));
-    find('.sb-pages', section).hidden = !open;
-  }
   function openSidebarTab(tab) {
     for (const section of all('.sb-tab', sidebar)) {
       const open = sidebarAllOpen() || section === tab;
@@ -1273,8 +1272,9 @@ async function activateLibrary(root) {
   for (const head of all('[data-sb-tab-head]', sidebar)) {
     head.addEventListener('click', () => {
       const tab = head.closest('.sb-tab');
-      if (sidebarAllOpen()) setSidebarTabOpen(tab, !tab.hasAttribute('data-open'));
-      else openSidebarTab(tab.hasAttribute('data-open') ? null : tab);
+      // Tablette : les trois rubriques restent ouvertes, le titre ne replie rien.
+      if (sidebarAllOpen()) return;
+      openSidebarTab(tab.hasAttribute('data-open') ? null : tab);
     });
   }
 
@@ -5570,6 +5570,62 @@ async function activateLibrary(root) {
 
   sidebarToggle.addEventListener('click', () => setSidebarOpen(true));
   find('[data-sidebar-dismiss]').addEventListener('click', () => setSidebarOpen(false));
+  // Glisser le menu vers la gauche le ferme : il suit le doigt, la page s'éclaircit en même temps.
+  // Au lâcher, il se ferme s'il a été poussé au-delà d'un tiers ou d'un geste rapide, sinon il revient.
+  {
+    const drawer = find('.sidebar-drawer');
+    const scrim = find('[data-sidebar-dismiss]');
+    let drag = null;
+    const reset = () => {
+      drawer.style.removeProperty('transform');
+      drawer.style.removeProperty('transition');
+      scrim.style.removeProperty('opacity');
+      scrim.style.removeProperty('transition');
+    };
+    drawer.addEventListener('pointerdown', event => {
+      if (event.pointerType === 'mouse' || root.dataset.sidebarOpen !== 'true' || drag) return;
+      drag = {id: event.pointerId, x: event.clientX, y: event.clientY, moving: false, shift: 0, samples: []};
+    });
+    drawer.addEventListener('pointermove', event => {
+      if (!drag || event.pointerId !== drag.id) return;
+      const dx = event.clientX - drag.x, dy = event.clientY - drag.y;
+      if (!drag.moving) {
+        // Un geste surtout vertical fait défiler le menu ; seul un geste vers la gauche le déplace.
+        if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) { drag = null; return; }
+        if (dx > -8 || Math.abs(dx) < Math.abs(dy) * 1.2) return;
+        drag.moving = true;
+        drag.x = event.clientX;
+        drawer.setPointerCapture(event.pointerId);
+        drawer.style.transition = 'none';
+        scrim.style.transition = 'none';
+      }
+      drag.shift = Math.max(0, drag.x - event.clientX);
+      // Vitesse au lâcher : seulement les 100 dernières millisecondes du geste.
+      drag.samples.push({x: event.clientX, t: event.timeStamp});
+      while (drag.samples.length > 2 && event.timeStamp - drag.samples[0].t > 100) drag.samples.shift();
+      drawer.style.transform = `translateX(${-drag.shift}px)`;
+      scrim.style.opacity = String(Math.max(0, 1 - drag.shift / drawer.offsetWidth));
+    });
+    const release = event => {
+      if (!drag || event.pointerId !== drag.id) return;
+      const {moving, shift, samples} = drag;
+      drag = null;
+      if (!moving) return;
+      // Le toucher qui suit un glissement n'ouvre aucune page.
+      const swallow = stop => { stop.stopPropagation(); stop.preventDefault(); };
+      drawer.addEventListener('click', swallow, {capture: true, once: true});
+      setTimeout(() => drawer.removeEventListener('click', swallow, {capture: true}), 350);
+      const first = samples[0];
+      const speed = first ? (first.x - event.clientX) / Math.max(1, event.timeStamp - first.t) : 0;
+      const close = event.type === 'pointerup' && (shift > drawer.offsetWidth / 3 || speed > 0.11);
+      reset();
+      if (close) setSidebarOpen(false);
+    };
+    drawer.addEventListener('pointerup', release);
+    drawer.addEventListener('pointercancel', release);
+    // Pendant le glissement, le navigateur ne lance ni défilement ni élan : le toucher suivant reste un vrai toucher.
+    drawer.addEventListener('touchmove', event => { if (drag?.moving && event.cancelable) event.preventDefault(); }, {passive: false});
+  }
   sidebarLayer.addEventListener('keydown', event => {
     if (event.key !== 'Tab') return;
     const focusable = all('button', sidebarLayer).filter(button => !button.disabled && !button.hidden);
@@ -5848,16 +5904,20 @@ async function activateLibrary(root) {
   const syncLabel = () => syncState === 'offline' ? 'Hors connexion · tes changements seront envoyés plus tard'
     : syncState === 'pending' ? 'Synchronisation en attente…'
     : syncState === 'online-only' ? 'Stockage de cet appareil indisponible' : `Tout est à jour · ${since()}`;
+  // Bulle à côté du point, sur la ligne du prénom : quelques mots seulement.
+  const syncShort = () => syncState === 'offline' ? 'Hors connexion'
+    : syncState === 'pending' ? 'En attente…'
+    : syncState === 'online-only' ? 'Stockage indisponible' : `À jour · ${since()}`;
   function showSync(state) {
     if (state) syncState = state;
     if (syncState === 'synced' && state) lastSync = Date.now();
     syncDot.dataset.state = syncState;
     syncDot.setAttribute('aria-label', syncLabel());
-    if (!syncText.hidden) syncText.textContent = syncLabel();
+    if (!syncText.hidden) syncText.textContent = syncShort();
   }
   syncDot.addEventListener('click', () => {
     clearTimeout(syncHide);
-    syncText.textContent = syncLabel();
+    syncText.textContent = syncShort();
     syncText.hidden = !syncText.hidden;
     if (!syncText.hidden) syncHide = setTimeout(() => { syncText.hidden = true; }, 3500);
   });

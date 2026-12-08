@@ -3487,3 +3487,42 @@ body { margin: 0; }
 /* Safari ajoutait son propre bouton ⌫ à côté de la croix de l'app : une seule croix. */
 #app-lecture #bibliotheque-app #bibliotheque-app-search input::-webkit-search-cancel-button { -webkit-appearance: none; appearance: none; display: none; }
 #app-lecture #bibliotheque-app #bibliotheque-app-search input::-webkit-search-decoration { -webkit-appearance: none; appearance: none; }
+
+/* Menu, déc. 2026 · synchro : petite bulle à côté du point, sur la ligne du prénom (S2) ;
+   le point se touche sur 44 px. */
+#app-lecture .library-sidebar .sb-sync {position: relative}
+#app-lecture .library-sidebar .sb-sync::before {content: ""; position: absolute; inset: -8px}
+#app-lecture .library-sidebar .profile-name-line .sb-sync-text {
+  position: static;
+  flex: 0 1 auto;
+  min-inline-size: 0;
+  max-inline-size: none;
+  margin-inline-start: 4px;
+  padding: 4px 10px;
+  border-radius: 12px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  box-shadow: 0 3px 10px light-dark(rgb(69 44 53 / .12), rgb(0 0 0 / .3));
+  font-size: 12.5px;
+  line-height: 1.2;
+}
+/* Interrupteur : le mot « Nuit » devant (N1). */
+#app-lecture .library-sidebar .sb-theme-label {
+  flex: none;
+  margin-inline-end: 2px;
+  color: var(--muted);
+  font: 13px/1 Baskervville, Georgia, serif;
+  font-variant: small-caps;
+  letter-spacing: .08em;
+  cursor: pointer;
+  -webkit-user-select: none;
+  user-select: none;
+}
+#app-lecture .eli-bibliotheque[data-format="tablet"] .library-sidebar .sb-theme-label {font-size: 15px}
+/* Tablette : les trois rubriques toujours ouvertes, sans flèche (F1) ; sous-pages à 44 px. */
+#app-lecture .eli-bibliotheque[data-format="tablet"] .library-sidebar .sb-chevron {display: none}
+#app-lecture .eli-bibliotheque[data-format="tablet"] .library-sidebar .sb-tab-head {cursor: default}
+#app-lecture .eli-bibliotheque[data-format="tablet"] .library-sidebar .sb-page.sb-sub {min-block-size: 44px}
+/* Le menu se ferme en le glissant vers la gauche ; le défilement vertical reste au navigateur. */
+#app-lecture .sidebar-drawer, #app-lecture .sidebar-drawer .library-sidebar {touch-action: pan-y}
