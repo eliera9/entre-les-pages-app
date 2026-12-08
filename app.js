@@ -3283,34 +3283,42 @@ async function activateLibrary(root) {
       if (book.author) cover.append(el('span', 'elp-couv-autrice', book.author));
       return cover;
     }
-    function translated(url) {
+    function translated(url, mark) {
+      if (!mark) {
+        const image = el('img', 'elp-cover');
+        image.alt = '';
+        image.decoding = 'async';
+        image.referrerPolicy = 'no-referrer';
+        image.src = url;
+        return image;
+      }
       const cover = el('span', 'elp-cover elp-couv-vo');
       const image = el('img');
       image.alt = '';
       image.decoding = 'async';
       image.referrerPolicy = 'no-referrer';
       image.src = url;
-      const mark = el('b', '', 'VO');
-      mark.setAttribute('aria-hidden', 'true');
-      cover.append(image, mark);
+      const pill = el('b', '', 'VO');
+      pill.setAttribute('aria-hidden', 'true');
+      cover.append(image, pill);
       return cover;
     }
-    const replacement = (book, url) => url ? translated(url) : homemade(book);
-    function swap(node, book) {
-      void original(book).then(url => node.parentNode && node.replaceWith(replacement(book, url)));
+    const replacement = (book, url, mark) => url ? translated(url, mark) : homemade(book);
+    function swap(node, book, mark) {
+      void original(book).then(url => node.parentNode && node.replaceWith(replacement(book, url, mark)));
     }
     // Renvoie tout de suite la couverture à montrer quand la réponse est déjà connue ; sinon prépare l'image
     // (cachée le temps de la vérifier) et renvoie null.
-    function prepare(img, book) {
+    function prepare(img, book, mark = true) {
       const url = typeof book.coverData === 'string' && /^https:\/\//.test(book.coverData) ? book.coverData : '';
       if (!url) return null;
       const known = verdict(url);
       if (known === false) return null;
       if (known === true) {
         const found = cached(book);
-        if (found !== undefined) return replacement(book, found);
+        if (found !== undefined) return replacement(book, found, mark);
         const slot = el('span', 'elp-cover');
-        swap(slot, book);
+        swap(slot, book, mark);
         return slot;
       }
       if (!readable(url)) return null;
@@ -3319,7 +3327,7 @@ async function activateLibrary(root) {
       img.addEventListener('load', () => {
         let waiting = false;
         try { waiting = looksWaiting(img); remember(url, waiting); } catch {}
-        if (waiting) swap(img, book);
+        if (waiting) swap(img, book, mark);
         else img.classList.remove('elp-couv-verif');
       }, {once: true});
       img.addEventListener('error', () => {
@@ -3329,7 +3337,23 @@ async function activateLibrary(root) {
       }, {once: true});
       return null;
     }
-    return {prepare, homemade};
+    // Accueil : même règle, sans pastille VO (le bas de la couverture porte déjà le bandeau « Sort le… »).
+    function home(book, image) {
+      const target = {...book, coverData: image || ''};
+      if (!target.coverData) return homemade(target);
+      const img = el('img', 'elp-cover');
+      img.alt = '';
+      img.loading = 'lazy';
+      img.decoding = 'async';
+      img.referrerPolicy = 'no-referrer';
+      const shown = prepare(img, target, false);
+      if (shown) return shown;
+      if (!img.classList.contains('elp-couv-verif'))
+        img.addEventListener('error', () => img.replaceWith(Object.assign(el('span', 'elp-cover elp-cover-placeholder'), {textContent: ''})));
+      setCover(img, target.coverData);
+      return img;
+    }
+    return {prepare, homemade, home};
   })();
 
   function catalogueCover(book) {
@@ -4826,11 +4850,12 @@ async function activateLibrary(root) {
     const day = new Date(`${date}T00:00:00Z`);
     return isNaN(day) ? '' : releaseDayFormat.format(day).replace(/^1 /, '1er ');
   }
-  function remoteCard({label, sub, volumeLabel, image, extra, onAdd, onOpen, releaseDays, releaseDate}) {
+  function remoteCard({label, sub, volumeLabel, image, extra, onAdd, onOpen, releaseDays, releaseDate, coverBook}) {
     const card = el('div', 'acc-card acc-remote');
     card.setAttribute('role', 'listitem');
     const cover = el('span', 'acc-cover');
-    if (image) {
+    if (coverBook) cover.append(coverWaits.home(coverBook, image));
+    else if (image) {
       const img = el('img', 'elp-cover');
       setCover(img, image); img.alt = ''; img.loading = 'lazy'; img.decoding = 'async'; img.referrerPolicy = 'no-referrer';
       img.addEventListener('error', () => img.replaceWith(Object.assign(el('span', 'elp-cover elp-cover-placeholder'), {textContent: ''})));
@@ -4892,7 +4917,7 @@ async function activateLibrary(root) {
       const status = sagaProgress(new Set(read.map(accVolume)), total);
       const sub = 'Tome ' + String(next.volume).replace('.', ',');
       out.push({readAt: Math.max(...read.map(accFinishedAt)), preferred: decision==='Oui', card: remoteCard({
-        label:group.name, volumeLabel:sub, image:next.coverData, extra:status,
+        label:group.name, volumeLabel:sub, image:next.coverData, extra:status, coverBook:next,
         onOpen(read, anchor) { discoveryPage.openBook(next, anchor); },
       })});
     }
@@ -4903,8 +4928,8 @@ async function activateLibrary(root) {
     const found = new Map(releaseWatch.discoveries().map(book => [book.id, book]));
     const releaseKey = item => [item.title, item.author].map(value => String(value || '').trim().toLocaleLowerCase('fr')).join('|');
     return releaseWatch.feed().map(item => {
-      const card = remoteCard({label:item.title, sub:item.author, image:item.image, releaseDays:item.days, releaseDate:item.date});
       const book = found.get(releaseKey(item));
+      const card = remoteCard({label:item.title, sub:item.author, image:item.image, releaseDays:item.days, releaseDate:item.date, coverBook:book});
       const trigger = button('', 'release-trigger', () => { if (book) discoveryPage.openBook(book, trigger); });
       trigger.setAttribute('aria-label', item.title);
       trigger.setAttribute('aria-haspopup', 'dialog');
