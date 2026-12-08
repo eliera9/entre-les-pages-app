@@ -8,7 +8,7 @@
   --rb-line:light-dark(#ac858f,#655067);
   --rb-accent:light-dark(#86596c,#d5bedc);
   --rb-serif:BalanceBaskervville,Georgia,serif;
-  max-width:824px;margin:auto;padding:0 clamp(12px,3vw,26px) 20px;color:var(--rb-ink);background:var(--rb-surface);
+  max-width:824px;margin:auto;padding:0 clamp(12px,3vw,26px) 20px;color:var(--rb-ink);background:transparent;
   font-family:system-ui,sans-serif;font-size:14px;box-sizing:border-box
 }
 .reading-balances *{box-sizing:border-box}
@@ -24,7 +24,7 @@
 .rb-period{text-align:center;padding:8px;display:flex;justify-content:center;gap:12px}
 .rb-chart,.rb-recap,.rb-genres{padding-block:14px;border-bottom:1px solid var(--rb-line)}
 .rb-recap{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:start}
-.rb-recap-single{grid-template-columns:1fr}
+.rb-recap-single{grid-template-columns:minmax(0,1fr)}
 .rb-section-head{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}
 .rb-bars{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:3px}
 .rb-peak .rb-bar{background:var(--rb-accent)}
@@ -42,7 +42,14 @@
 .rb-month-heading h3,.rb-picker-trigger,.rb-picker-option{text-transform:capitalize}
 .rb-month-heading span,.rb-empty{color:var(--rb-muted);font-size:13px}
 .rb-timeline{--dates:100px;list-style:none;padding:8px 0 0;position:relative;display:grid;gap:6px}
-.rb-timeline::before{content:'';position:absolute;inset:41px auto 34px var(--dates);width:1px;background:var(--rb-line)}
+.rb-timeline>li{position:relative}
+/* Trait de la frise : d'un point à l'autre, rien au-dessus du premier ni sous le dernier. */
+.rb-timeline>li::before{content:'';position:absolute;inset-block:-3px;inset-inline-start:var(--dates);width:1px;background:var(--rb-line);pointer-events:none}
+.rb-timeline>li:first-child::before{inset-block-start:50%}
+.rb-timeline>li:last-child::before{inset-block-end:50%}
+.rb-timeline>li:first-child:has(.rb-date-start)::before{inset-block-start:calc(50% + 6px)}
+.rb-timeline>li:last-child:has(.rb-date-start)::before{inset-block-end:calc(50% - 6px)}
+.rb-timeline>li:only-child::before{display:none}
 .rb-row{display:grid;grid-template-columns:var(--dates) 44px minmax(0,1fr) auto;gap:14px;align-items:center;min-height:76px;padding:6px 0}
 .rb-date{position:relative;text-align:right;padding-inline-end:12px;color:var(--rb-muted);font-size:13px}
 .rb-date::after{content:'';position:absolute;inset:50% -3px auto auto;width:7px;height:7px;border-radius:50%;background:var(--rb-accent);transform:translateY(-50%)}
@@ -52,15 +59,15 @@
 .rb-marks{display:flex;align-items:center;gap:17px}
 .rb-stars{display:flex;gap:2px;font-size:17px;white-space:nowrap;line-height:1}
 .rb-half-star{background:linear-gradient(to right,var(--rb-ink) 50%,color-mix(in srgb,var(--rb-ink) 22%,transparent) 50%);-webkit-background-clip:text;background-clip:text;color:transparent;-webkit-text-fill-color:transparent}
-.rb-heart{display:grid;place-items:center;height:32px;width:40px;border-radius:20px;border:1px solid var(--rb-line);background:var(--rb-card);font-size:21px;color:var(--rb-muted)}
+.rb-heart{display:grid;place-items:center;min-width:24px;font-size:21px;line-height:1;color:var(--rb-muted)}
 .rb-favorite{color:light-dark(#8a385a,#edadc6)}
 @media(max-width:620px){
-  .rb-recap{grid-template-columns:1fr}
+  .rb-recap{grid-template-columns:minmax(0,1fr)}
   .rb-timeline{--dates:59px}
   .rb-row{grid-template-columns:var(--dates) 44px minmax(0,1fr);gap:4px 10px}
   .rb-row .rb-cover-button,.rb-date{grid-row:1 / span 2}
   .rb-marks{grid-column:3;align-self:start;gap:14px}
-  .rb-heart{width:33px;height:25px;font-size:17px}
+  .rb-heart{font-size:19px}
   .rb-meta strong{font-size:18px}
   .rb-date{padding-inline-end:8px;font-size:11px}
 }
@@ -165,7 +172,8 @@ button.rb-month-col:active .rb-bar{background:var(--rb-ink)}
 #app-lecture .reading-balances .rb-saga-state::before{content:'';position:absolute;inset:-6px -4px}
 #app-lecture .reading-balances .rb-saga-state[aria-pressed=true]{background:var(--rb-accent);border-color:var(--rb-accent);color:var(--rb-surface)}
 #app-lecture .reading-balances .rb-saga-state:active{opacity:.7}
-@media (min-width:621px){.rb-recap:not(.rb-recap-single){grid-template-columns:minmax(0,1.6fr) minmax(0,1fr)}}
+/* Tablette : deux colonnes égales, pour que la case « terminée » laisse la place au nom de la saga. */
+@media (min-width:621px){.rb-recap:not(.rb-recap-single){grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
 
 .rb-segment{display:inline-flex;margin:10px 0 6px;border:1px solid var(--rb-line);border-radius:18px;overflow:hidden}
 #app-lecture .reading-balances .rb-segment button{min-block-size:34px;padding:0 14px;font-size:13px;color:var(--rb-muted);touch-action:manipulation}
@@ -200,3 +208,63 @@ button.rb-month-col:active .rb-bar{background:var(--rb-ink)}
 .rb-date-end{display:block;font-size:13px;line-height:1.3;font-weight:600;color:var(--rb-ink)}
 .rb-date:has(.rb-date-start)::after{inset-block:auto calc(.65em - 3px);transform:none}
 @media(max-width:620px){.rb-date-start{font-size:10px}.rb-date-end{font-size:11.5px}}
+
+/* Bilans, déc. 2026 ─ polices : Baskervville pour le texte, Cormorant pour les titres (P2). */
+#app-lecture #bibliotheque-app .reading-balances{--rb-title:"Cormorant Garamond",Georgia,serif;font-family:var(--rb-serif)}
+#app-lecture #bibliotheque-app .reading-balances :is(.rb-saga-name,.rb-rank-label,.rb-meta strong,.rb-objective h3,.rb-heart-one strong){font-family:var(--rb-title);font-size:17px}
+#app-lecture #bibliotheque-app .reading-balances .rb-objective h3{font-size:24px}
+#app-lecture #bibliotheque-app .reading-balances :is(.rb-saga-name,.rb-rank-label){font-size:18px}
+#app-lecture #bibliotheque-app .reading-balances :is(.rb-saga-count,.rb-objective-copy>p:not(.rb-kicker),.rb-access small){font-family:var(--rb-title);font-style:italic;font-size:15px}
+#app-lecture #bibliotheque-app .reading-balances .rb-picker-trigger{font:400 28px/1.15 var(--rb-title)}
+#app-lecture #bibliotheque-app .reading-balances .rb-picker-option{font-family:var(--rb-title)}
+#app-lecture #bibliotheque-app .reading-balances :is(.rb-series,.rb-month-label,.rb-segment button,.rb-rank-more,.rb-chart-note){font-variant:small-caps;letter-spacing:.04em}
+
+/* Carte de l'objectif : pages lues et note moyenne (O1). */
+#app-lecture #bibliotheque-app .reading-balances .rb-objective-copy>p.rb-stats{margin-top:8px;padding-top:7px;border-top:1px solid color-mix(in srgb,var(--rb-line) 70%,transparent);font:15px/1.3 var(--rb-serif);font-style:normal;color:var(--rb-ink);white-space:nowrap}
+.reading-balances .rb-stats i{font-style:normal;color:var(--rb-accent)}
+
+/* Un seul coup de cœur : couverture, titre et autrice côte à côte (C1). */
+#app-lecture .reading-balances .rb-heart-one{display:grid;grid-template-columns:76px minmax(0,1fr);gap:14px;align-items:center;inline-size:100%;text-align:start;touch-action:manipulation}
+#app-lecture .reading-balances .rb-heart-one .rb-cover-button{inline-size:76px;block-size:auto;aspect-ratio:2/3;border-radius:4px}
+#app-lecture .reading-balances .rb-heart-one .rb-cover-button :is(img,.elp-cover){object-fit:cover}
+#app-lecture .reading-balances .rb-heart-one:active{opacity:.8}
+#app-lecture #bibliotheque-app .reading-balances .rb-heart-one strong{display:block;font-size:20px;font-weight:400;line-height:1.2;color:var(--rb-ink)}
+.reading-balances .rb-heart-one-text span{display:block;margin-top:3px;font-size:15px;color:var(--rb-muted)}
+
+/* Saga : case « terminée » (J2). */
+#app-lecture .reading-balances .rb-saga-state{display:inline-flex;align-items:center;gap:7px;padding:0 10px 0 8px;font-size:13px}
+#app-lecture .reading-balances .rb-saga-state[aria-checked=true]{border-color:var(--rb-accent);color:var(--rb-accent)}
+.reading-balances .rb-saga-box{display:grid;place-items:center;inline-size:16px;block-size:16px;border:1.5px solid var(--rb-line);border-radius:4px}
+.reading-balances [aria-checked=true] .rb-saga-box{border-color:var(--rb-accent);background:var(--rb-accent)}
+.reading-balances [aria-checked=true] .rb-saga-box::after{content:'';inline-size:4px;block-size:8px;margin-block-start:-2px;border:solid var(--rb-surface);border-width:0 1.5px 1.5px 0;transform:rotate(45deg)}
+
+/* Classement : barre sous le nom (N1), « ▲ 4 vs 2025 » sur la ligne (R1). */
+#app-lecture .reading-balances .rb-ranking .rb-rank-row,#app-lecture .reading-balances .rb-ranking-trend .rb-rank-row{grid-template-columns:minmax(0,1fr) auto;grid-template-rows:auto auto;row-gap:5px;padding-block:8px}
+#app-lecture .reading-balances .rb-ranking-trend .rb-rank-row{grid-template-columns:minmax(0,1fr) auto auto}
+.reading-balances .rb-rank-row .rb-rank-label{grid-column:1;grid-row:1}
+.reading-balances .rb-rank-row .rb-genre-track{grid-column:1 / -1;grid-row:2}
+.reading-balances .rb-rank-row .rb-rank-count{grid-column:2;grid-row:1}
+.reading-balances .rb-rank-row .rb-trend{grid-column:3;grid-row:1;min-inline-size:5ch;text-align:end}
+
+/* Vue Mois : résumé en trois cases (M1), mois vides pâlis (V2), mois sans livre (E1). */
+#app-lecture #bibliotheque-app .reading-balances .rb-month-summary{display:grid;gap:0;grid-template-columns:repeat(3,minmax(0,1fr));margin:6px 0 10px;padding:10px 2px;border:1px solid var(--rb-line);border-radius:12px}
+#app-lecture #bibliotheque-app .reading-balances .rb-month-summary>div{display:flex;flex-direction:column-reverse;align-items:center;gap:3px;text-align:center}
+#app-lecture #bibliotheque-app .reading-balances .rb-month-summary>div+div{border-inline-start:1px solid color-mix(in srgb,var(--rb-line) 70%,transparent)}
+#app-lecture #bibliotheque-app .reading-balances .rb-month-summary dd{margin:0;font:400 26px/1 var(--rb-title);color:var(--rb-ink)}
+#app-lecture #bibliotheque-app .reading-balances .rb-month-summary dt{font:12px/1.2 var(--rb-serif);font-variant:small-caps;letter-spacing:.05em;color:var(--rb-muted)}
+.reading-balances .rb-summary-star{margin-inline-start:3px;font-size:.62em;vertical-align:.18em;color:var(--rb-accent)}
+#app-lecture .reading-balances .rb-picker-option.rb-picker-dim:not([aria-selected=true]){color:color-mix(in srgb,var(--rb-ink) 38%,transparent)}
+.reading-balances .rb-month-empty{display:grid;justify-items:center;gap:10px;padding:26px 8px;text-align:center}
+.reading-balances .rb-month-empty-star{color:var(--rb-accent)}
+.reading-balances .rb-month-empty p{font:400 22px/1.2 var(--rb-title);color:var(--rb-ink)}
+#app-lecture .reading-balances .rb-month-empty-link{min-block-size:44px;padding:0 8px;font:italic 17px var(--rb-title);color:var(--rb-accent);text-decoration:underline;text-underline-offset:3px;touch-action:manipulation}
+#app-lecture .reading-balances .rb-month-empty-link:active{opacity:.7}
+
+/* Le fil : flèches autour de l'année (A3). */
+.reading-balances .rb-year-row{display:inline-flex;align-items:center;gap:18px}
+#app-lecture .reading-balances .rb-year-step{display:grid;place-items:center;inline-size:40px;block-size:40px;padding:0;border:1px solid var(--rb-line);border-radius:50%;color:var(--rb-accent);touch-action:manipulation;position:relative}
+#app-lecture .reading-balances .rb-year-step::before{content:'';position:absolute;inset:-4px}
+#app-lecture .reading-balances .rb-year-step svg{inline-size:20px;block-size:20px}
+#app-lecture .reading-balances .rb-year-step:disabled{opacity:.28;cursor:default}
+#app-lecture .reading-balances .rb-year-step:not(:disabled):active{background:var(--rb-card)}
+@media (hover:hover) and (pointer:fine){#app-lecture .reading-balances .rb-year-step:not(:disabled):hover{background:var(--rb-card)}}

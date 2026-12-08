@@ -3177,6 +3177,40 @@ async function activateLibrary(root) {
   // (fond blanc, petit cadre gris au milieu) tant que l'éditeur n'a pas fourni la couverture. L'app la reconnaît,
   // met la couverture de l'édition originale (Apple Books, boutique américaine) avec une pastille « VO », et sinon
   // dessine sa propre couverture. Une image d'attente est revue chaque jour : la vraie couverture reprend sa place.
+  // Sagas lues jusqu'au bout : Hardcover dit si la série est finie et combien elle a de tomes (gardé 7 jours sur l'appareil).
+  const sagaChecks = (() => {
+    const key = 'elp-sagas-finies';
+    const read = () => { try { return JSON.parse(localStorage.getItem(key)) || {}; } catch { return {}; } };
+    const idOf = saga => `${saga.name}|${saga.author}`.toLocaleLowerCase('fr');
+    const tried = new Set();
+    let pending = false;
+    return (sagas, changed) => {
+      const memory = read(), now = Date.now(), known = new Map(), missing = [];
+      for (const saga of sagas) {
+        const hit = memory[idOf(saga)];
+        if (hit && now - hit.at < (hit.found ? 7 : 2) * 864e5) known.set(saga.name, hit);
+        else if (!tried.has(idOf(saga))) missing.push(saga);
+      }
+      if (!missing.length || pending || navigator.onLine === false) return known;
+      pending = true;
+      const asked = missing.slice(0, 12);
+      for (const saga of asked) tried.add(idOf(saga));
+      compteLecture.db.functions.invoke('sagas', {body: {sagas: asked}}).then(({data, error}) => {
+        if (error || !Array.isArray(data?.sagas)) return;
+        const store = read();
+        let finished = false;
+        for (const saga of asked) {
+          const item = data.sagas.find(entry => entry?.name === saga.name);
+          if (!item) continue;
+          store[idOf(saga)] = {found: Boolean(item.found), completed: Boolean(item.completed), count: Number(item.count) || 0, at: Date.now()};
+          if (item.completed) finished = true;
+        }
+        try { localStorage.setItem(key, JSON.stringify(store)); } catch {}
+        if (finished) changed?.();
+      }).catch(() => {}).finally(() => { pending = false; });
+      return known;
+    };
+  })();
   const coverWaits = (() => {
     const STORE = 'elp-couvertures-attente';
     const DAY = 864e5;
@@ -5403,16 +5437,17 @@ async function activateLibrary(root) {
             folder?.focus({preventScroll: true});
           });
         },
-        // « Terminée » : retient le nombre total de tomes sur chaque tome de la saga (ou l'efface).
-        saveSagaTotal: async (volumes, total) => {
+        // Case « terminée » : son choix est gardé sur chaque tome (et passe avant Hardcover) ; cochée, elle retient aussi le nombre de tomes.
+        saveSagaFinished: async (volumes, finished, total) => {
           const updates = volumes.map(book => {
-            const updated = {...book};
-            if (total) updated.seriesTotal = total; else delete updated.seriesTotal;
+            const updated = {...book, sagaFinished: finished};
+            if (finished && total) updated.seriesTotal = total; else delete updated.seriesTotal;
             return [book, updated];
           });
           for (const [, updated] of updates) await storage.putBook(updated);
-          for (const [book, updated] of updates) { if (!total) delete book.seriesTotal; Object.assign(book, updated); }
+          for (const [book, updated] of updates) { if (!('seriesTotal' in updated)) delete book.seriesTotal; Object.assign(book, updated); }
         },
+        sagaInfo: sagaChecks,
       });
       window.scrollTo({top: 0, behavior: 'instant'});
       return;
