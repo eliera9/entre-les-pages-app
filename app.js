@@ -3173,15 +3173,178 @@ async function activateLibrary(root) {
     }
   }
 
+  // Couvertures d'attente en Découverte. Les distributeurs envoient parfois une image « Image non disponible »
+  // (fond blanc, petit cadre gris au milieu) tant que l'éditeur n'a pas fourni la couverture. L'app la reconnaît,
+  // met la couverture de l'édition originale (Apple Books, boutique américaine) avec une pastille « VO », et sinon
+  // dessine sa propre couverture. Une image d'attente est revue chaque jour : la vraie couverture reprend sa place.
+  const coverWaits = (() => {
+    const STORE = 'elp-couvertures-attente';
+    const DAY = 864e5;
+    // Images d'attente de 7switch (immatériel), les mêmes pour tous les livres ; ce site ne laisse pas lire ses pixels.
+    const knownWaits = /\/(?:de76e82e190d2227335822e0be377c65b82329cad4d95d6855ba2189e898|da63b17ebd6f28aac4bb714c64df593ecb797b53d6c4b15529ed9dbc7026)\.jpe?g$/i;
+    const readable = url => /^https:\/\/is\d+(?:-ssl)?\.mzstatic\.com\/image\//.test(url);
+    const plain = value => String(value || '').normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+    const searches = new Map();
+    let memo;
+    function memory() {
+      if (!memo) {
+        try { memo = JSON.parse(localStorage.getItem(STORE)) || {}; } catch { memo = {}; }
+        if (!memo.images || typeof memo.images !== 'object') memo.images = {};
+        if (!memo.vo || typeof memo.vo !== 'object') memo.vo = {};
+      }
+      return memo;
+    }
+    function keep() {
+      const now = Date.now();
+      for (const part of [memo.images, memo.vo]) for (const [name, entry] of Object.entries(part)) if (!(now - entry?.[1] < 30 * DAY)) delete part[name];
+      try { localStorage.setItem(STORE, JSON.stringify(memo)); } catch {}
+    }
+    function verdict(url) {
+      if (knownWaits.test(url)) return true;
+      const [waiting, at] = memory().images[url] || [];
+      return Date.now() - at < (waiting ? DAY : 30 * DAY) ? Boolean(waiting) : undefined;
+    }
+    function remember(url, waiting) {
+      memory().images[url] = [waiting ? 1 : 0, Date.now()];
+      keep();
+    }
+    // Réduite à 24 × 36 points, une image d'attente est blanche à plus de 85 %, sans aucune couleur,
+    // et ses quelques points gris restent dans le cadre du milieu.
+    function looksWaiting(image) {
+      const canvas = document.createElement('canvas');
+      canvas.width = 24;
+      canvas.height = 36;
+      const context = canvas.getContext('2d', {willReadFrequently: true});
+      context.imageSmoothingQuality = 'high';
+      context.drawImage(image, 0, 0, 24, 36);
+      const data = context.getImageData(0, 0, 24, 36).data;
+      let white = 0, outside = 0;
+      for (let index = 0; index < data.length; index += 4) {
+        const high = Math.max(data[index], data[index + 1], data[index + 2]);
+        const low = Math.min(data[index], data[index + 1], data[index + 2]);
+        if (low >= 232) { white++; continue; }
+        if (high - low > 24) return false;
+        const x = (index / 4) % 24 + .5, y = Math.floor(index / 96) + .5;
+        if (x < 4.8 || x > 19.2 || y < 10.8 || y > 25.2) outside++;
+      }
+      return white >= 735 && outside <= 8;
+    }
+    async function checkUrl(url) {
+      const known = verdict(url);
+      if (known !== undefined || !readable(url)) return Boolean(known);
+      const image = new Image();
+      image.crossOrigin = 'anonymous';
+      image.referrerPolicy = 'no-referrer';
+      image.src = url.replace(/\/\d+x\d+[^/]*\.(jpe?g|png)$/i, '/100x100bb.$1');
+      await image.decode();
+      const waiting = looksWaiting(image);
+      remember(url, waiting);
+      return waiting;
+    }
+    // La même œuvre dans la boutique américaine : même titre, même autrice, couverture qui n'est pas une attente.
+    function original(book) {
+      const id = plain(book.title) + '|' + plain(book.author);
+      const [found, at] = memory().vo[id] || [];
+      if (Date.now() - at < (found ? 7 : 2) * DAY) return Promise.resolve(found);
+      if (searches.has(id)) return searches.get(id);
+      const search = (async () => {
+        const title = plain(book.title), surname = plain(book.author).split(' ').pop();
+        if (!title || !surname) return '';
+        const params = new URLSearchParams({term: book.title + ' ' + book.author, country: 'us', media: 'ebook', entity: 'ebook', limit: '10'});
+        const response = await fetch('https://itunes.apple.com/search?' + params, {credentials: 'omit', referrerPolicy: 'no-referrer'});
+        if (!response.ok) throw new Error('Apple Books ' + response.status);
+        const rows = (await response.json())?.results;
+        let url = '';
+        for (const row of Array.isArray(rows) ? rows : []) {
+          const candidate = BookMetadata.coverUrl(row?.artworkUrl100);
+          const name = plain(String(row?.trackName || '').replace(/\s*[(:].*$/, ''));
+          if (row?.kind !== 'ebook' || name !== title || !plain(row.artistName).includes(surname) || !candidate) continue;
+          if (await checkUrl(candidate).catch(() => true)) continue;
+          url = candidate;
+          break;
+        }
+        memory().vo[id] = [url, Date.now()];
+        keep();
+        return url;
+      })().catch(() => '').finally(() => searches.delete(id));
+      searches.set(id, search);
+      return search;
+    }
+    function cached(book) {
+      const [found, at] = memory().vo[plain(book.title) + '|' + plain(book.author)] || [];
+      return Date.now() - at < (found ? 7 : 2) * DAY ? found : undefined;
+    }
+    function homemade(book) {
+      const cover = el('span', 'elp-cover elp-couv-maison');
+      cover.setAttribute('aria-hidden', 'true');
+      cover.append(el('span', 'elp-couv-etoile', '✦'), el('span', 'elp-couv-titre', book.title || ''));
+      const volume = book.saga ? volumeLabel(book) : '';
+      if (volume) cover.append(el('span', 'elp-couv-tome', volume));
+      if (book.author) cover.append(el('span', 'elp-couv-autrice', book.author));
+      return cover;
+    }
+    function translated(url) {
+      const cover = el('span', 'elp-cover elp-couv-vo');
+      const image = el('img');
+      image.alt = '';
+      image.decoding = 'async';
+      image.referrerPolicy = 'no-referrer';
+      image.src = url;
+      const mark = el('b', '', 'VO');
+      mark.setAttribute('aria-hidden', 'true');
+      cover.append(image, mark);
+      return cover;
+    }
+    const replacement = (book, url) => url ? translated(url) : homemade(book);
+    function swap(node, book) {
+      void original(book).then(url => node.parentNode && node.replaceWith(replacement(book, url)));
+    }
+    // Renvoie tout de suite la couverture à montrer quand la réponse est déjà connue ; sinon prépare l'image
+    // (cachée le temps de la vérifier) et renvoie null.
+    function prepare(img, book) {
+      const url = typeof book.coverData === 'string' && /^https:\/\//.test(book.coverData) ? book.coverData : '';
+      if (!url) return null;
+      const known = verdict(url);
+      if (known === false) return null;
+      if (known === true) {
+        const found = cached(book);
+        if (found !== undefined) return replacement(book, found);
+        const slot = el('span', 'elp-cover');
+        swap(slot, book);
+        return slot;
+      }
+      if (!readable(url)) return null;
+      img.crossOrigin = 'anonymous';
+      img.classList.add('elp-couv-lue', 'elp-couv-verif');
+      img.addEventListener('load', () => {
+        let waiting = false;
+        try { waiting = looksWaiting(img); remember(url, waiting); } catch {}
+        if (waiting) swap(img, book);
+        else img.classList.remove('elp-couv-verif');
+      }, {once: true});
+      img.addEventListener('error', () => {
+        // Si le site refuse la lecture de l'image, elle s'affiche telle quelle.
+        img.classList.remove('elp-couv-verif');
+        if (img.crossOrigin) { img.removeAttribute('crossorigin'); img.src = url; }
+      }, {once: true});
+      return null;
+    }
+    return {prepare, homemade};
+  })();
+
   function catalogueCover(book) {
+    const discovery = scope === 'decouverte' || Boolean(book.discoverySource);
     if (book.coverData) {
       const cover = el('img', 'elp-cover');
-      setCover(cover, book.coverData);
       cover.alt = '';
       cover.loading = 'lazy';
       cover.decoding = 'async';
+      const shown = discovery ? coverWaits.prepare(cover, book) : null;
+      if (shown) return shown;
+      setCover(cover, book.coverData);
       return cover;
     }
+    if (discovery) return coverWaits.homemade(book);
     const cover = el('span', 'elp-cover elp-cover-placeholder');
     cover.setAttribute('aria-hidden', 'true');
     cover.append(icon('book-open'));
