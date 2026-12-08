@@ -175,6 +175,7 @@
     back: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m14 6-6 6 6 6"/></svg>',
     edit: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m13.5 6.5 4 4M5 19l1-5L16 4a2.8 2.8 0 0 1 4 4L10 18z"/></svg>',
     done: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>',
+    contents: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1" fill="currentColor" stroke="none"/><circle cx="4.5" cy="12" r="1" fill="currentColor" stroke="none"/><circle cx="4.5" cy="18" r="1" fill="currentColor" stroke="none"/></svg>',
     heart: '<svg viewBox="0 0 24 24" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path class="pl-heart-fill" stroke="none" d="M10.9 11.7C10.1 7.9 7.8 3.1 5.2 3.1 2.6 3.1 2 5.5 2.5 8.9c.7 5 3.4 10.5 7.4 13.2l.7-.6c2.4-2.1 9.3-8.1 10.9-13.1 1.1-3.3-.6-5.1-3-5.1-3.5 0-6.9 4.6-7.6 8.4Z"/><path d="M10.7 14.4c.5-1.4.4-2.4 0-3.8C9.8 7.1 7.7 3.1 5.2 3.1 2.6 3.1 2 5.5 2.5 8.9c.7 5 3.4 10.5 7.4 13.2m.7-.6c2.4-2.1 9.3-8.1 10.9-13.1 1.1-3.3-.6-5.1-3-5.1-3.7 0-7.6 5.2-7.7 8.5"/><path stroke-width="1.42" d="M10.9 12.8c0 .6-.1 1.1-.2 1.6m-2.3 6.4c.5.5 1 .9 1.5 1.3"/></svg>',
   };
 
@@ -355,6 +356,79 @@
 
   // Le récit « Précédemment » : une ligne qui commence par « ## » devient un intertitre
   // en petites capitales prune ; la lettrine reste au tout début du récit.
+  // Sommaire du récit : un petit bouton rond ouvre, par le bas, la liste des parties (« ## ») ;
+  // toucher une partie y emmène. Il n'apparaît qu'à partir de deux parties.
+  const romans = ['I','II','III','IV','V','VI','VII','VIII','IX','X','XI','XII','XIII','XIV','XV','XVI','XVII','XVIII','XIX','XX'];
+  function storyContents({story, scroller, layerHost, buttonHost, before = null}) {
+    const heads = [...story.querySelectorAll('.pl-subhead')];
+    if (heads.length < 2) return null;
+    const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const button = element('button', 'pl-toc-button cursor-interaction');
+    button.type = 'button';
+    button.innerHTML = icons.contents;
+    button.setAttribute('aria-label', 'Sommaire');
+    button.setAttribute('aria-haspopup', 'dialog');
+    buttonHost.insertBefore(button, before);
+    let layer;
+    const top = head => scroller.scrollTop + head.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+    const current = () => {
+      const line = scroller.scrollTop + 48;
+      let index = 0;
+      heads.forEach((head, at) => {if (top(head) <= line) index = at;});
+      return index;
+    };
+    function close(instant = false) {
+      if (!layer) return;
+      const closing = layer;
+      layer = undefined;
+      button.setAttribute('aria-expanded', 'false');
+      if (instant || reduced()) closing.remove();
+      else {
+        closing.dataset.closing = '';
+        setTimeout(() => closing.remove(), 200);
+      }
+      if (!instant && button.isConnected) button.focus({preventScroll: true});
+    }
+    function open() {
+      if (layer) return;
+      layer = element('div', 'pl-toc-layer');
+      const veil = element('div', 'pl-toc-veil');
+      const panel = element('div', 'pl-toc-sheet');
+      panel.setAttribute('role', 'dialog');
+      panel.setAttribute('aria-modal', 'true');
+      panel.setAttribute('aria-label', 'Sommaire');
+      panel.append(element('span', 'pl-grip'), element('p', 'pl-toc-title', 'Sommaire'));
+      const list = element('div', 'pl-toc-list');
+      const now = current();
+      heads.forEach((head, at) => {
+        const row = element('button', 'pl-toc-row cursor-interaction');
+        row.type = 'button';
+        row.append(element('span', 'pl-toc-number', romans[at] || String(at + 1)), element('span', 'pl-toc-name', head.textContent));
+        if (at === now) row.setAttribute('aria-current', 'true');
+        row.addEventListener('click', () => {
+          close(true);
+          scroller.scrollTo({top: Math.max(0, top(head) - 16), behavior: reduced() ? 'instant' : 'smooth'});
+        });
+        list.append(row);
+      });
+      panel.append(list);
+      veil.addEventListener('click', () => close());
+      layer.addEventListener('keydown', event => {
+        if (event.key !== 'Escape') return;
+        event.preventDefault();
+        event.stopPropagation();
+        close();
+      });
+      layer.append(veil, panel);
+      layerHost.append(layer);
+      button.setAttribute('aria-expanded', 'true');
+      (list.querySelector('[aria-current]') || list.firstElementChild).focus({preventScroll: true});
+    }
+    button.setAttribute('aria-expanded', 'false');
+    button.addEventListener('click', open);
+    return {button, close, isOpen: () => Boolean(layer), remove() {close(true); button.remove();}};
+  }
+
   function storyNode(text) {
     const runs = parseRich(text);
     const lines = richLines(runs);
@@ -696,6 +770,7 @@
 
     function destroy() {
       lifetime.abort();
+      contents?.close(true);
       closeSheet(true);
       node.remove();
     }
@@ -1037,10 +1112,17 @@
     keepPage.observe(pages);
     lifetime.signal.addEventListener('abort', () => keepPage.disconnect());
 
+    let contents = null;
     function render(keep = shown) {
       hideBar();
+      contents?.remove();
+      contents = null;
       const keys = visiblePages();
       pages.replaceChildren(...keys.map(page));
+      // En lecture, le sommaire du récit : un bouton rond en bas à droite.
+      const storyPage = pages.querySelector('.pl-page-story');
+      const storyText = storyPage?.querySelector('.pl-story');
+      if (!writing() && storyText) contents = storyContents({story: storyText, scroller: storyPage, layerHost: node, buttonHost: node});
       dots.replaceChildren(...keys.map((key, index) => {
         const dot = element('button', 'pl-dot');
         dot.type = 'button';
@@ -1611,11 +1693,16 @@
     const q = selector => dialog.querySelector(selector);
     q('.pl-small').textContent = label || '';
     const text = q('.pl-text');
-    if (recap.text) text.replaceWith(storyNode(recap.text));
-    else {
+    let contents = null;
+    if (recap.text) {
+      const story = storyNode(recap.text);
+      text.replaceWith(story);
+      // Le même sommaire que dans le petit livre, entre la mini couverture et « Continuer ».
+      if (story.classList.contains('pl-story')) contents = storyContents({story, scroller: q('.pl-reminder-scroll'), layerHost: dialog, buttonHost: q('.pl-reminder-foot'), before: q('.pl-continue')});
+    } else {
       text.classList.remove('pl-dropcap');
       text.classList.add('pl-empty-note');
-      text.textContent = 'Le résumé de ce livre n’est pas encore écrit. Ouvre son petit livre pour revoir ses personnages et tes souvenirs.';
+      text.textContent = 'Le résumé de ce livre n’est pas encore écrit.';
     }
     const mini = q('.pl-mini');
     mini.append(coverNode(source, 'pl-mini-cover'));
@@ -1633,6 +1720,7 @@
     function close(instant = false) {
       if (closed) return;
       closed = true;
+      contents?.close(true);
       closeBook(true);
       if (instant || panelTimer()) {
         finish();
@@ -1666,7 +1754,11 @@
 
     q('.pl-continue').addEventListener('click', () => close());
     mini.addEventListener('click', openBook);
-    dialog.addEventListener('cancel', event => {event.preventDefault();close();});
+    dialog.addEventListener('cancel', event => {
+      event.preventDefault();
+      if (contents?.isOpen()) contents.close();
+      else close();
+    });
     // Toucher la lecture derrière la feuille la referme.
     dialog.addEventListener('click', event => {
       if (event.target === dialog) close();

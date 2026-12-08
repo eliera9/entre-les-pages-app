@@ -835,3 +835,96 @@
 #bibliotheque-app .pl-fmt-aligns [aria-pressed="true"] {background: var(--tint)}
 #bibliotheque-app .pl-fmt svg {inline-size: 20px; block-size: 20px}
 #bibliotheque-app .pl-tint .pl-q {color: inherit}
+
+/* Sommaire du récit : un bouton rond, puis la liste des parties qui monte du bas. */
+#bibliotheque-app .pl-toc-button {
+  display: grid;
+  place-items: center;
+  flex: none;
+  inline-size: 48px;
+  block-size: 48px;
+  padding: 0;
+  border: 1px solid var(--rule);
+  border-radius: 50%;
+  background: var(--card);
+  color: var(--accent);
+  box-shadow: 0 6px 18px var(--shadow);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+  transition: transform 140ms var(--pl-ease);
+}
+#bibliotheque-app .pl-toc-button:active {transform: scale(.95)}
+#bibliotheque-app .pl-toc-button:focus-visible {outline: 2px solid var(--accent); outline-offset: 3px}
+#bibliotheque-app .pl-toc-button svg {inline-size: 22px; block-size: 22px}
+#bibliotheque-app .petit-livre > .pl-toc-button {
+  position: absolute;
+  z-index: 5;
+  inset-inline-end: 16px;
+  bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+}
+#bibliotheque-app .pl-reminder .pl-toc-button {box-shadow: none}
+#bibliotheque-app .pl-toc-layer {position: absolute; inset: 0; z-index: 20}
+#bibliotheque-app .pl-toc-veil {position: absolute; inset: 0; background: #211822; opacity: .26; animation: pl-veil-in 220ms ease both}
+#bibliotheque-app .pl-toc-sheet {
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0;
+  max-inline-size: 560px;
+  max-block-size: 80%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  margin-inline: auto;
+  padding: 8px 22px calc(18px + env(safe-area-inset-bottom, 0px));
+  border: 1px solid var(--rule);
+  border-block-end: 0;
+  border-radius: 18px 18px 0 0;
+  background: var(--card);
+  box-shadow: 0 -10px 30px var(--shadow);
+  text-align: start;
+  animation: pl-rise 340ms var(--pl-drawer) both;
+}
+#bibliotheque-app .pl-toc-title {
+  margin: 4px 0 8px;
+  color: var(--muted);
+  font: 500 11px/1.3 "Source Sans 3 Formulaire", Arial, sans-serif;
+  letter-spacing: .2em;
+  text-align: center;
+  text-transform: uppercase;
+}
+#bibliotheque-app .pl-toc-row {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  inline-size: 100%;
+  min-block-size: 50px;
+  padding: 12px 4px;
+  border: 0;
+  border-block-start: 1px solid var(--tint);
+  background: none;
+  color: var(--title);
+  font: italic 400 19px/1.3 var(--pl-serif);
+  text-align: start;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+#bibliotheque-app .pl-toc-row[aria-current] {color: var(--accent)}
+#bibliotheque-app .pl-toc-row:focus-visible {outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 6px}
+#bibliotheque-app .pl-toc-number {
+  flex: none;
+  min-inline-size: 28px;
+  color: var(--accent);
+  font: 500 12px/1 "Source Sans 3 Formulaire", Arial, sans-serif;
+  font-style: normal;
+  letter-spacing: .12em;
+}
+#bibliotheque-app[data-format="tablet"] .pl-toc-row {font-size: 21px; min-block-size: 54px}
+#bibliotheque-app[data-format="tablet"] .petit-livre > .pl-toc-button {inset-inline-end: 28px; bottom: calc(26px + env(safe-area-inset-bottom, 0px))}
+#bibliotheque-app .pl-toc-layer[data-closing] .pl-toc-sheet {animation: pl-drop 200ms ease-in both}
+#bibliotheque-app .pl-toc-layer[data-closing] .pl-toc-veil {animation: pl-veil-out 200ms ease both}
+@media (prefers-reduced-motion: reduce) {
+  #bibliotheque-app :is(.pl-toc-sheet, .pl-toc-veil) {animation: none !important}
+}
+#bibliotheque-app .pl-toc-name {font-style: italic}
+/* La fin du récit ne passe pas sous le bouton du sommaire. */
+#bibliotheque-app .petit-livre:has(> .pl-toc-button) .pl-page-story .pl-col {padding-block-end: 76px}
