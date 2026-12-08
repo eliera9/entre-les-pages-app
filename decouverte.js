@@ -560,8 +560,10 @@ const Decouverte = (() => {
       if (options?.dateBadge) {
         const day = BookMetadata.publicationDate(book.publicationDate);
         if (day.length === 10) {
-          const badge = el('time', 'decouverte-date-pastille', new Intl.DateTimeFormat('fr-FR', {timeZone: 'UTC', day: 'numeric', month: 'short'})
-            .format(new Date(day + 'T00:00:00Z')));
+          // Un livre déjà sorti garde sa place dans son mois, avec « Sorti le … » en bas de la couverture (8 déc., S1).
+          const released = day <= EbookReleases.today();
+          const badge = el('time', 'decouverte-date-pastille' + (released ? ' is-sorti' : ''), (released ? 'Sorti le ' : '') +
+            new Intl.DateTimeFormat('fr-FR', {timeZone: 'UTC', day: 'numeric', month: 'short'}).format(new Date(day + 'T00:00:00Z')));
           badge.dateTime = day;
           tile.append(badge);
         }
@@ -646,8 +648,16 @@ const Decouverte = (() => {
           .format(new Date(month + '-01T00:00:00Z'));
         const heading = el('h2', 'decouverte-mois', name.charAt(0).toUpperCase() + name.slice(1));
         heading.append(el('span', '', ' · ' + group.length));
-        const grid = el('ul', 'elp-mosaic');
-        grid.append(...group.map(book => discoveryTile(book, {showSaga: true, dateBadge: true})));
+        // 8 déc. (P3) : une liste par mois, petite couverture à gauche, date, titre puis autrice et saga.
+        const grid = el('ul', 'elp-mosaic decouverte-liste');
+        grid.append(...group.map(book => {
+          const tile = discoveryTile(book, {showSaga: true, dateBadge: true});
+          // Sur la ligne, la saga suit l'autrice : « Sarah J. Maas · ACOTAR · Tome 7 ».
+          const copy = tile.querySelector('.elp-book-copy');
+          const meta = copy?.querySelector(':scope > .elp-book-meta');
+          if (meta) copy.append(meta);
+          return tile;
+        }));
         block.append(heading, grid);
       }
       return block;
@@ -703,7 +713,8 @@ const Decouverte = (() => {
       for (const {id, tab, total, fresh} of controls) {
         tab.setAttribute('aria-pressed', String(id === active));
         const inTab = books.filter(book => id === 'all' || book.categories.has(id));
-        total.textContent = String(inTab.length);
+        // Auteurs suivis montre une pile par autrice : le chiffre compte les autrices, sauf pendant une recherche (les livres s'affichent).
+        total.textContent = String(id === 'author' && !words.length ? new Set(inTab.map(book => key(book.author || ''))).size : inTab.length);
         const count = inTab.filter(isNew).length;
         fresh.textContent = count ? count + (count === 1 ? ' nouveau' : ' nouveaux') : '';
         fresh.hidden = !count;
