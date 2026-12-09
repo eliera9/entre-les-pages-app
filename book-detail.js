@@ -12,7 +12,7 @@ function hasTomeRecap(recap) {
 // La fiche (promesse-form.js) se charge une seule fois, dès le départ : chaque fiche s'affiche ensuite d'un coup,
 // sans page intermédiaire où l'on ne verrait que la carte de lecture et « Du même auteur ».
 let palDetailModule = null;
-const palDetailReady = import('./promesse-form.js?v=zones-6').then(module => (palDetailModule = module));
+const palDetailReady = import('./promesse-form.js?v=envies-1').then(module => (palDetailModule = module));
 
 function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folderChoices, root, host, book, storage, engine, setReaderTheme, bookTagOptions, refreshIcons, home, startInReader, returnToLibrary, openSidebar, onSave, onRemove, onError}) {
   const readingPace = createReadingPace();

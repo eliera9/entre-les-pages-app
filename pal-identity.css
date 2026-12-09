@@ -1068,3 +1068,16 @@
   min-block-size: 30px; color: var(--ep-muted); font: 400 13px/1.2 "Baskervville Formulaire", Georgia, serif; letter-spacing: .02em;
 }
 #bibliotheque-app #elp-add-book[data-finished] .ep-date-parts .ep-picker-trigger[data-picker][data-empty][data-date-part="day"] { font: italic 400 16px/1.2 "Baskervville Formulaire", Georgia, serif; letter-spacing: 0; }
+/* Sa saison (déc. 2026) : des tuiles, le petit dessin au-dessus du mot */
+#bibliotheque-app #elp-add-book .ep-prom-pick-tiles { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:8px; }
+#bibliotheque-app #elp-add-book .ep-prom-pick-tile { position:relative; display:grid; justify-items:center; gap:6px; padding:12px 4px 10px; border:1px solid var(--ep-line); border-radius:12px; background:var(--ep-card); color:var(--ep-title); font:inherit; cursor:pointer; -webkit-tap-highlight-color:transparent; touch-action:manipulation; user-select:none; -webkit-user-select:none; transition:transform 140ms cubic-bezier(.23,1,.32,1), background-color 160ms ease, border-color 160ms ease, color 160ms ease; }
+#bibliotheque-app #elp-add-book .ep-prom-pick-tile:active { transform:scale(.97); }
+#bibliotheque-app #elp-add-book .ep-prom-pick-tile:focus-visible { outline:2px solid var(--ep-accent); outline-offset:3px; }
+#bibliotheque-app #elp-add-book .ep-prom-pick-icon { display:grid; place-items:center; color:var(--ep-accent); }
+#bibliotheque-app #elp-add-book .ep-prom-pick-icon svg { inline-size:28px; block-size:28px; }
+#bibliotheque-app #elp-add-book .ep-prom-pick-tile .ep-prom-pick-name { font-size:13.5px; line-height:1.2; }
+#bibliotheque-app #elp-add-book .ep-prom-pick-tile[aria-pressed=true] { background:var(--ep-prune); border-color:var(--ep-prune); color:var(--ep-panel); }
+#bibliotheque-app #elp-add-book .ep-prom-pick-tile[aria-pressed=true] .ep-prom-pick-icon { color:currentColor; }
+#bibliotheque-app #elp-add-book .ep-prom-pick-tiles .ep-prom-pick-ghost { block-size:72px; border-radius:12px; }
+#bibliotheque-app[data-format=tablet] #elp-add-book .ep-prom-pick-tiles { grid-template-columns:repeat(8,minmax(0,1fr)); }
+#bibliotheque-app[data-format=tablet] #elp-add-book .ep-prom-pick-tile .ep-prom-pick-name { font-size:14.5px; }

@@ -865,7 +865,7 @@ function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, e
     promesseForm.setVisible(pile);
     if (pile && currentBook) pendingPromesse=promesseForm.prefill(currentBook,prepareMetadata(currentBook));
   }
-  const analysisModule=import("./promesse-form.js?v=zones-6");
+  const analysisModule=import("./promesse-form.js?v=envies-1");
   // Vocabulaire de l'analyse : ses propres étiquettes (les plus utilisées d'abord), puis celles de l'app, sans doublons.
   {
     const id=value=>normTag(value).replace(/\s+(?:x|\/|&)\s+/g," x ");
@@ -935,6 +935,8 @@ function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, e
       if(!edits.has(book))edits.set(book,new Set());
       edits.get(book).add(name);
       book[name]=value;
+      // La saga trouvée par l’app est rangée dans « saga » : le nom tapé la remplace, sinon l’ancien revenait.
+      if(name==='series')book.saga=value;
     }
   });
   // Crayon (et ajout d'un livre en cours) : comme la fiche, Genre, Sous-genres et Tropes dans un même cadre.

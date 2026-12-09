@@ -57,8 +57,77 @@ export const SPICE = [
   [5, "Incendie", "très explicite, c'est le cœur du livre"],
 ];
 
+// Les envies : les mêmes mots dans « Ce qu'il me promet » et dans le quiz « Ta prochaine lecture ».
+// [id, mot, petite phrase, famille du dessin, dessin]
+export const ENVIES = [
+  ["blottir", "Me blottir", "une histoire douce qui fait du bien", "moods", "reconfort"],
+  ["rire", "Rire", "du léger, du pétillant", "feelings", "rire"],
+  ["pleurer", "Pleurer un bon coup", "une histoire qui serre le cœur", "feelings", "pleurer"],
+  ["amour", "Tomber amoureuse", "une romance qui fait battre le cœur", "moods", "romantique"],
+  ["brule", "Que ça brûle", "une romance spicy", "moods", "sensuelle"],
+  ["frissons", "Frissonner", "du suspense, de la peur", "feelings", "frissons"],
+  ["sombre", "Du sombre", "des thèmes durs, du dark", "moods", "glacante"],
+  ["evasion", "M'évader", "un autre monde, de la magie, de l'aventure", "moods", "emerveille"],
+  ["retournee", "Être retournée", "des rebondissements qui laissent bouche bée", "feelings", "surprise"],
+];
+// Petits dessins au trait des saisons (viewBox 24).
+export const SAISON_ICONES = {
+  hiver: '<path d="M12 3v18M4.2 7.5l15.6 9M4.2 16.5l15.6-9M9.6 4.6 12 6l2.4-1.4M9.6 19.4 12 18l2.4 1.4"/>',
+  noel: '<path d="M12 3.5 7 10h2.5L6 15h3l-3.5 4.5h13L15 15h3l-3.5-5H17z"/><path d="M12 19.5V22"/>',
+  "saint-valentin": '<path d="M12 20s-7.5-4.6-7.5-10A4.2 4.2 0 0 1 12 7.6 4.2 4.2 0 0 1 19.5 10c0 5.4-7.5 10-7.5 10z"/>',
+  printemps: '<circle cx="12" cy="12" r="2.2"/><path d="M12 9.8c-2.2-2.6-.8-5.8 0-6.3.8.5 2.2 3.7 0 6.3zM14.1 11.3c1.5-3.1 5-3.4 5.7-2.8-.1.9-2.4 3.5-5.7 2.8zM13.3 14c3.3.5 4.6 3.8 4.2 4.6-.9.2-4.1-.9-4.2-4.6zM10.7 14c-.1 3.7-3.3 4.8-4.2 4.6-.4-.8.9-4.1 4.2-4.6zM9.9 11.3C6.6 12 4.3 9.4 4.2 8.5c.7-.6 4.2-.3 5.7 2.8z"/>',
+  ete: '<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8"/>',
+  rentree: '<path d="M5 5.5h9.5A2.5 2.5 0 0 1 17 8v12H7.5A2.5 2.5 0 0 1 5 17.5z"/><path d="M5 17.5A2.5 2.5 0 0 1 7.5 15H17M9 8.5h5"/><path d="m19.5 4-1.8 6"/>',
+  automne: '<path d="M5 19c0-8 5.5-13.5 14-14 .5 8.5-5.5 14-14 14z"/><path d="M5 19 14 10M9 15h4M11 13V9"/>',
+  halloween: '<path d="M12 7.5c-4.3 0-7.5 2.6-7.5 6.3S7.7 20 12 20s7.5-2.5 7.5-6.2S16.3 7.5 12 7.5z"/><path d="M9 8.2c-1.1 3-1.1 8.4 0 11.4M15 8.2c1.1 3 1.1 8.4 0 11.4M12 7.5c0-2 .8-3.3 2.6-3.8"/>',
+};
+export const SAISONS = [
+  ["hiver", "Hiver"], ["noel", "Noël"], ["saint-valentin", "Saint-Valentin"], ["printemps", "Printemps"],
+  ["ete", "Été"], ["rentree", "Rentrée"], ["automne", "Automne"], ["halloween", "Halloween"],
+];
+// Un livre noté avec l'ancienne fiche : ses envies se déduisent de l'humeur, du ressenti et des curseurs.
+// Les premiers mots de chaque liste pèsent plus lourd ; on garde les 3 envies les plus marquées.
+function envieScores(p = {}) {
+  const at = (list, id) => { const i = (list || []).indexOf(id); return i < 0 ? 0 : i === 0 ? 3 : i === 1 ? 2 : 1; };
+  const h = p.humeur || [], e = p.emotions || [], d = p.decor || [];
+  const n = Number(p.noirceur) || 0, s = Number(p.spice) || 0;
+  return {
+    sombre: n >= 5 ? 5 : n === 4 ? 3 : 0,
+    brule: s >= 5 ? 6 : s === 4 ? 5 : s === 3 ? 3 : 0,
+    frissons: at(h, "angoissante") + at(h, "glacante") + at(e, "frissons") + at(e, "peur"),
+    amour: at(h, "romantique") + at(e, "coeur-fond"),
+    pleurer: at(h, "melancolie") + at(e, "pleurer"),
+    evasion: at(h, "emerveille") + at(h, "epique") + at(e, "emerveillee") + at(e, "depaysage") + (d.includes("autre-monde") ? 3 : 0),
+    blottir: n <= 3 ? at(h, "reconfort") + at(h, "calme") + at(e, "coeur-fond") + at(e, "moins-seule") : 0,
+    rire: n <= 3 ? at(h, "energie") + at(e, "rire") + at(e, "sourire") : 0,
+    retournee: at(e, "surprise"),
+  };
+}
+export function deriveEnvies(p = {}) {
+  return Object.entries(envieScores(p)).filter(([, score]) => score >= 2).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([id]) => id);
+}
+// Saisons proposées d'après le décor, le genre et les envies (3 au plus, les fêtes d'abord).
+export function deriveSaisons(p = {}, genres = []) {
+  const score = envieScores(p);
+  const d = p.decor || [];
+  const n = Number(p.noirceur) || 0;
+  const academia = genres.some(name => /dark academia/i.test(name));
+  return [
+    ["noel", d.includes("hiver") && (score.blottir >= 3 || (score.amour >= 3 && n <= 3))],
+    ["halloween", (score.frissons >= 4 && n >= 4) || (d.includes("manoir") && score.frissons >= 2)],
+    ["saint-valentin", score.amour >= 4 && n <= 3],
+    ["hiver", d.includes("hiver")],
+    ["ete", d.includes("ete") || d.includes("mer")],
+    ["rentree", d.includes("campus") || academia],
+    ["automne", academia || d.includes("foret-ancienne")],
+    ["printemps", d.includes("campagne") || (score.rire >= 3 && n <= 2)],
+  ].filter(([, ok]) => ok).slice(0, 3).map(([id]) => id);
+}
+export const enviesOf = book => Array.isArray(book?.promesse?.envies) ? book.promesse.envies : deriveEnvies(book?.promesse || {});
+export const saisonsOf = book => Array.isArray(book?.promesse?.saisons) ? book.promesse.saisons : deriveSaisons(book?.promesse || {}, book?.genres || []);
+
 const ids = list => list.map(item => item[0]);
-export const ANSWERS = {humeur: ids(HUMEURS), emotions: ids(EMOTIONS), decor: ids(DECORS)};
+export const ANSWERS = {humeur: ids(HUMEURS), emotions: ids(EMOTIONS), decor: ids(DECORS), envies: ids(ENVIES), saisons: ids(SAISONS)};
 
 export function normalizeHumeurs(values) {
   if (!Array.isArray(values)) return [];
@@ -67,7 +136,7 @@ export function normalizeHumeurs(values) {
 }
 
 export function emptyPromesse() {
-  return {humeur: [], emotions: [], decor: [], noirceur: null, spice: null, pages: null, avertissements: []};
+  return {humeur: [], emotions: [], decor: [], envies: [], saisons: [], noirceur: null, spice: null, pages: null, avertissements: []};
 }
 
 // Une romance (ou romantasy, dark romance…) garde la slide « Ça chauffe ? »
@@ -188,7 +257,7 @@ export function fillGaps(base, extra) {
   const next = {...emptyPromesse(), ...base};
   next.humeur = normalizeHumeurs(next.humeur);
   if (!next.humeur.length) next.humeur = normalizeHumeurs(extra?.humeur);
-  for (const key of ["emotions", "decor", "avertissements"]) {
+  for (const key of ["emotions", "decor", "envies", "saisons", "avertissements"]) {
     if (!next[key]?.length && extra?.[key]?.length) next[key] = extra[key].filter(value => key === "avertissements" || ANSWERS[key].includes(value));
   }
   for (const key of ["noirceur", "spice", "pages"]) if (next[key] == null && extra?.[key] != null) next[key] = extra[key];

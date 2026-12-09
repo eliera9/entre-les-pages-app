@@ -1684,3 +1684,10 @@ html[data-reading-sheet-fade]::view-transition-new(root) {
 #bibliotheque-app #elp-saved-book .pal-progress-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 #bibliotheque-app[data-format="tablet"] #elp-saved-book .pal-progress-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); max-inline-size: 700px; margin-inline: auto; }
 #bibliotheque-app[data-format="tablet"] #elp-saved-book .pal-progress-start strong { font-size: 26px; }
+/* Onglet Promesse (déc. 2026) : ses envies, puis sa saison en tuiles ; plus de décor */
+#bibliotheque-app #elp-saved-book .pal-prom > .pal-prom-row:first-child { padding-block-start: 0; border-block-start: 0; }
+#bibliotheque-app #elp-saved-book .pal-prom-tiles { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+#bibliotheque-app #elp-saved-book .pal-prom-tile { display: grid; justify-items: center; gap: 6px; inline-size: 92px; padding: 12px 4px 10px; border: 1px solid var(--rule); border-radius: 12px; background: var(--card); color: var(--title); font: 14px/1.2 Baskervville, Georgia, serif; text-align: center; }
+#bibliotheque-app #elp-saved-book .pal-prom-icon { display: grid; place-items: center; color: var(--accent); }
+#bibliotheque-app #elp-saved-book .pal-prom-icon svg { inline-size: 28px; block-size: 28px; }
+#bibliotheque-app[data-format="tablet"] #elp-saved-book .pal-prom-tile { inline-size: 110px; font-size: 15.5px; }

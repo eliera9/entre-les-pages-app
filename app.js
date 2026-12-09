@@ -4740,18 +4740,20 @@ async function activateLibrary(root) {
   accDice?.addEventListener('click', async () => {
     try {
       if (!questionnaire) {
-        const module = await import('./questionnaire.js?v=liseuse-ensemble-1');
+        const module = await import('./questionnaire.js?v=envies-1');
         questionnaire = module.mountQuestionnaire({
           host: root,
           books: () => books,
           cover: catalogueCover,
           openBook: book => openSecondary('book', book, search, {fromLibrary: true}),
           startBook: book => accStartBook(book),
-          async saveBook(updated) {
+          // refresh : la priorité changée depuis la fin du quiz se voit tout de suite sur l'Accueil.
+          async saveBook(updated, refresh = false) {
             const stamped = {...updated, updatedAt: Date.now()};
             await storage.putBook(stamped);
             const target = books.find(item => item.id === stamped.id);
             if (target) Object.assign(target, stamped);
+            if (refresh) renderResults();
           },
         });
       }

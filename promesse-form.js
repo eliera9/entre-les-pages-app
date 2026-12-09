@@ -1,5 +1,5 @@
 // Partie « Ce qu'il me promet » du formulaire d'ajout : carrousel de quatre slides.
-import {HUMEURS, EMOTIONS, DECORS, NOIRCEUR, SPICE, emptyPromesse, normalizeHumeurs, fillGaps, readingPresentation, inferReadingFeelings, inferPreciseDecors} from "./promesse.js?v=promesse-litteraire-1";
+import {ENVIES, SAISONS, SAISON_ICONES, deriveEnvies, deriveSaisons, enviesOf, saisonsOf, NOIRCEUR, SPICE, emptyPromesse, normalizeHumeurs, fillGaps, readingPresentation, inferReadingFeelings, inferPreciseDecors} from "./promesse.js?v=envies-1";
 
 // La petite étoile des intitulés, la même que dans le crayon.
 const SPARKLE = '<svg class="pal-tags-star" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round" aria-hidden="true"><path d="m8 1 1.8 5.2L15 8l-5.2 1.8L8 15 6.2 9.8 1 8l5.2-1.8Z"/></svg>';
@@ -20,10 +20,18 @@ const detailStatuses = [
   {value:'En cours',label:'En cours',art:svg('<path d="M5 8c4-1 7 0 11 3 4-3 7-4 11-3v17c-4-1-7 0-11 2-4-2-7-3-11-2zM16 11v16M8 14c2 0 4 .6 5 1.5m-5 3c2 0 4 .5 5 1.5m6-4.5c1-1 3-1.5 5-1.5"/><path d="M26 3v3m-1.5-1.5h3M3 15v2.5" opacity=".7"/>')},
   {value:'Terminé',label:'Lu',art:svg('<path d="M7 6h16a2 2 0 0 1 2 2v15H9a2 2 0 0 0 0 4h16M9 6a2 2 0 0 0-2 2v17m6-10 2.6 2.5 4.8-5.5"/><path d="M27.5 9v3m-1.5-1.5h3M6 3v3m-1.5-1.5h3" opacity=".7"/>')},
 ];
+ICONS.envies = ICONS.humeur;
+ICONS.saisons = svg('<path d="M7 9h18v16H7zM7 14h18M12 6v5M20 6v5"/><path d="M16 17.5l.8 1.6 1.7.3-1.2 1.2.3 1.7-1.6-.8-1.6.8.3-1.7-1.2-1.2 1.7-.3z"/>');
+// Le petit dessin d'une saison, au trait.
+function saisonIcon(id, className) {
+  const icon = make("span", className);
+  icon.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">${SAISON_ICONES[id]}</svg>`;
+  return icon;
+}
+// Décembre 2026 : « Ses envies » remplace l'humeur et le ressenti, « Sa saison » arrive, le décor quitte le formulaire.
 const SLIDES = [
-  {key: "humeur", title: "Son humeur", list: HUMEURS, nothing: "Rien trouvé sur son humeur."},
-  {key: "emotions", title: "En le refermant, je vais…", list: EMOTIONS, nothing: "Rien trouvé sur ce qu'il fait ressentir."},
-  {key: "decor", title: "En le lisant, je serai…", list: DECORS, nothing: "Rien trouvé sur son décor."},
+  {key: "envies", title: "Ses envies", list: ENVIES, nothing: "Rien trouvé sur ce qu'il fait vivre."},
+  {key: "saisons", title: "Sa saison", list: SAISONS, nothing: "Pas de saison trouvée."},
   {key: "noirceur", title: "Son côté sombre"},
 ];
 const SPICE_SLIDE = {key: "spice", title: "Ça chauffe ?"};
@@ -94,6 +102,9 @@ export async function findPromesse(book, signal) {
   if (!fromServer.emotions.length) fromServer.emotions = inferReadingFeelings(presentation).slice(0, 3);
   if (!fromServer.decor.length) fromServer.decor = inferPreciseDecors(presentation).slice(0, 2);
   fromServer.humeur = fromServer.humeur.slice(0, 2);
+  // Les envies et la saison se déduisent de ce que l'analyse a trouvé.
+  if (!fromServer.envies?.length) fromServer.envies = deriveEnvies(fromServer);
+  if (!fromServer.saisons?.length) fromServer.saisons = deriveSaisons(fromServer, book.genres || []);
   return {promesse: fromServer, romance: Boolean(server?.romance), sources};
 }
 
@@ -186,7 +197,7 @@ export function mountPromesse(section, {onPages, signal, moodElsewhere = false, 
     const line = nothingLine(slide);
     if (line) node.append(line);
     const grid = make("div", "ep-promesse-checks");
-    for (const [id, label, detail] of slide.list) {
+    for (const [id, label, detail, group, drawing] of slide.list) {
       const option = make("label", "ep-promesse-check cursor-interaction");
       const input = make("input");
       input.type = "checkbox";
@@ -198,9 +209,9 @@ export function mountPromesse(section, {onPages, signal, moodElsewhere = false, 
       const text = make("span", "ep-promesse-label");
       text.append(make("b", "", label));
       if (detail) text.append(make("small", "", detail));
-      const art = slide.key === "decor"
-        ? make("img", "ep-choice-art")
-        : makeReadingArt(slide.key === "humeur" ? "moods" : "feelings", id, "ep-choice-art");
+      const art = slide.key === "decor" ? make("img", "ep-choice-art")
+        : slide.key === "saisons" ? saisonIcon(id, "ep-choice-art")
+        : makeReadingArt(group, drawing, "ep-choice-art");
       if (slide.key === "decor") {
         art.alt = "";
         art.src = "./art/pal-decors/" + id + ".webp";
@@ -339,7 +350,7 @@ export function mountPromesse(section, {onPages, signal, moodElsewhere = false, 
   let pickBox = null;
   let stripWatch = null;
   function renderPick() {
-    const order = ["decor", "humeur", "emotions"].map(key => SLIDES.find(slide => slide.key === key));
+    const order = ["envies", "saisons"].map(key => SLIDES.find(slide => slide.key === key));
     track.hidden = true;
     dots.hidden = true;
     pickBox?.remove();
@@ -347,10 +358,10 @@ export function mountPromesse(section, {onPages, signal, moodElsewhere = false, 
     body.insertBefore(pickBox, trace);
     const choices = [];
     const describe = (said, id) => {
-      const humeurs = HUMEURS.filter(([key]) => state.humeur.includes(key));
-      const shown = humeurs.find(([key]) => key === id) || humeurs[0];
+      const envies = ENVIES.filter(([key]) => state.envies.includes(key));
+      const shown = envies.find(([key]) => key === id) || envies[0];
       if (shown) said.replaceChildren(make("b", "", shown[1]), ` · ${shown[2]}`);
-      else said.textContent = "Touche une humeur pour la voir en détail.";
+      else said.textContent = "Touche une envie pour la voir en détail.";
     };
     const paint = () => {
       for (const {node, key, id} of choices) node.setAttribute("aria-pressed", String(state[key].includes(id)));
@@ -360,20 +371,23 @@ export function mountPromesse(section, {onPages, signal, moodElsewhere = false, 
         badge.hidden = !n;
       });
     };
-    const choice = (slide, [id, name]) => {
-      const node = make("button", "ep-prom-pick-choice cursor-interaction");
+    // Une envie : son dessin rond et son mot. Une saison : une tuile, le dessin au-dessus du mot.
+    const choice = (slide, [id, name, , group, drawing]) => {
+      const tile = slide.key === "saisons";
+      const node = make("button", (tile ? "ep-prom-pick-tile" : "ep-prom-pick-choice") + " cursor-interaction");
       node.type = "button";
-      const art = slide.key === "decor" ? make("img", "ep-prom-pick-img") : makeReadingArt(slide.key === "humeur" ? "moods" : "feelings", id, "ep-prom-pick-art");
-      if (slide.key === "decor") { art.alt = ""; art.src = "./art/pal-decors/" + id + ".webp"; }
-      const tick = make("span", "ep-prom-pick-tick");
-      tick.innerHTML = ICONS.check;
-      node.append(art, tick, make("span", "ep-prom-pick-name", name));
+      if (tile) node.append(saisonIcon(id, "ep-prom-pick-icon"), make("span", "ep-prom-pick-name", name));
+      else {
+        const tick = make("span", "ep-prom-pick-tick");
+        tick.innerHTML = ICONS.check;
+        node.append(makeReadingArt(group, drawing, "ep-prom-pick-art"), tick, make("span", "ep-prom-pick-name", name));
+      }
       node.addEventListener("click", () => {
         touched.add(slide.key);
         const list = state[slide.key];
         state = {...state, [slide.key]: list.includes(id) ? list.filter(value => value !== id) : [...list, id]};
         paint();
-        const said = slide.key === "humeur" && pickBox.querySelector(".ep-prom-pick-said");
+        const said = slide.key === "envies" && pickBox.querySelector(".ep-prom-pick-said");
         if (said) describe(said, id);
       });
       choices.push({node, key: slide.key, id});
@@ -391,17 +405,17 @@ export function mountPromesse(section, {onPages, signal, moodElsewhere = false, 
       block.append(head);
       const line = nothingLine(slide);
       if (line) block.append(line);
-      const strip = slide.key === "decor";
-      const grid = make("div", strip ? "ep-prom-pick-strip" : "ep-prom-pick-grid");
+      const strip = false;
+      const grid = make("div", slide.key === "saisons" ? "ep-prom-pick-tiles" : "ep-prom-pick-grid");
       if (loading && !touched.has(slide.key)) {
         grid.classList.add("is-loading");
         grid.setAttribute("aria-hidden", "true");
-        for (let i = 0; i < (strip ? 3 : 6); i += 1) grid.append(make("span", "ep-prom-pick-ghost"));
+        for (let i = 0; i < (slide.key === "saisons" ? 4 : 6); i += 1) grid.append(make("span", "ep-prom-pick-ghost"));
       } else {
         for (const item of slide.list) grid.append(choice(slide, item));
       }
       block.append(grid);
-      if (slide.key === "humeur" && !grid.classList.contains("is-loading")) {
+      if (slide.key === "envies" && !grid.classList.contains("is-loading")) {
         const said = make("p", "ep-prom-pick-said");
         said.setAttribute("aria-live", "polite");
         describe(said);
@@ -506,7 +520,7 @@ export function mountPromesse(section, {onPages, signal, moodElsewhere = false, 
     const controller = new AbortController();
     request = controller;
     if (book.promesse) {
-      state = {...emptyPromesse(), ...book.promesse, humeur: normalizeHumeurs(book.promesse.humeur)};
+      state = {...emptyPromesse(), ...book.promesse, humeur: normalizeHumeurs(book.promesse.humeur), envies: enviesOf(book), saisons: saisonsOf(book)};
       onPages?.(book,state.pages);
       loading = false;
       notFound = false;
@@ -558,7 +572,7 @@ export function mountPromesse(section, {onPages, signal, moodElsewhere = false, 
 
   function values() {
     const result = {...state};
-    const filled = result.humeur.length || result.emotions.length || result.decor.length ||
+    const filled = result.envies.length || result.saisons.length || result.humeur.length || result.emotions.length || result.decor.length ||
       result.noirceur != null || result.spice != null || result.pages != null;
     return filled || touched.size ? result : null;
   }
@@ -755,7 +769,7 @@ export function renderPalDetail(root,book,save,statusChange,favorite,sheetLink,a
   if(tags.childElementCount)root.append(tags);
   // Livre à lire sans « Ce qu'il me promet » : une invitation à le remplir, qui ouvre le crayon sur l'onglet Promesse.
   const pileBook=book.status==='À lire';
-  const promiseFilled=(()=>{const p=book.promesse||{};return ['humeur','emotions','decor'].some(key=>Array.isArray(p[key])&&p[key].length)||p.noirceur!=null||p.spice!=null;})();
+  const promiseFilled=(()=>{const p=book.promesse||{};return enviesOf(book).length||saisonsOf(book).length||p.noirceur!=null||p.spice!=null;})();
   const fillable=pileBook&&!promiseFilled&&typeof actions.fillPromesse==='function';
   function fillLink(){
     const link=node('button','pal-fill-promesse cursor-interaction');
@@ -943,28 +957,25 @@ export function renderPalDetail(root,book,save,statusChange,favorite,sheetLink,a
     return;
   }
   const promise=book.promesse || {},rows=node('div','pal-detail-rows');
-  // Onglet « Promesse » : les décors en vignettes qui défilent de côté, puis l'humeur et le ressenti en rangées de dessins.
+  // Onglet « Promesse » : ses envies en rangée de dessins, puis sa saison en tuiles.
   function promesseView(){
-    const picked=(list,key)=>{const value=key==='humeur'?normalizeHumeurs(promise.humeur):promise[key];return Array.isArray(value)?list.filter(([id])=>value.includes(id)):[];};
-    const moods=picked(HUMEURS,'humeur'),feelings=picked(EMOTIONS,'emotions'),decors=picked(DECORS,'decor');
+    const envies=ENVIES.filter(([id])=>enviesOf(book).includes(id)),saisons=SAISONS.filter(([id])=>saisonsOf(book).includes(id));
     const small=text=>node('span','pal-prom-label',text);
     const box=node('div','pal-prom');
-    if(decors.length){
-      const top=node('div','pal-prom-top');
-      const strip=node('div','pal-prom-strip'+(decors.length===1?' is-single':''));
-      for(const [id,label] of decors){const fig=node('figure','pal-prom-decor'),img=node('img');img.src='./art/pal-decors/'+id+'.webp';img.alt='';fig.append(img,node('figcaption','',label));strip.append(fig);}
-      top.append(small('✦ En le lisant, je serai ✦'),strip);
-      box.append(top);
-    }
-    for(const [label,items,group] of [['Son humeur',moods,'moods'],['En le refermant, je vais…',feelings,'feelings']])if(items.length){
+    if(envies.length){
       const row=node('div','pal-prom-row'),line=node('div','pal-prom-line');
-      for(const [id,name] of items){const one=node('span','pal-prom-item');one.append(makeReadingArt(group,id,'pal-prom-art'),node('span','pal-prom-value',name));line.append(one);}
-      row.append(small(label),line);box.append(row);
+      for(const [,name,,group,drawing] of envies){const one=node('span','pal-prom-item');one.append(makeReadingArt(group,drawing,'pal-prom-art'),node('span','pal-prom-value',name));line.append(one);}
+      row.append(small('Ses envies'),line);box.append(row);
+    }
+    if(saisons.length){
+      const row=node('div','pal-prom-row'),line=node('div','pal-prom-tiles');
+      for(const [id,name] of saisons){const tile=node('span','pal-prom-tile');tile.append(saisonIcon(id,'pal-prom-icon'),node('span','',name));line.append(tile);}
+      row.append(small('Sa saison'),line);box.append(row);
     }
     return box;
   }
   for(const slide of [...SLIDES,SPICE_SLIDE]){
-    const key=slide.key,value=key==="humeur"?normalizeHumeurs(promise.humeur):promise[key];
+    const key=slide.key,value=key==="envies"?enviesOf(book):key==="saisons"?saisonsOf(book):promise[key];
     if(value==null)continue;
     // En onglets, le côté sombre et le piment sont dans « En bref ».
     if(tabbed&&(key==='noirceur'||key==='spice'))continue;
@@ -992,15 +1003,13 @@ export function renderPalDetail(root,book,save,statusChange,favorite,sheetLink,a
     const icon=key=>{const art=node('span','pal-empty-icon');art.innerHTML=ICONS[key];return art;};
     const small=text=>node('span','pal-prom-label',text);
     const box=node('div','pal-empty');
-    const frame=node('button','pal-empty-frame cursor-interaction');frame.type='button';frame.onclick=open;
-    frame.append(small('✦ En le lisant, je serai ✦'),icon('decor'),node('span','pal-empty-hint','Un château, une ville, une forêt…'));
     const pair=node('div','pal-prom-pair');
-    for(const [label,key] of [['Son humeur','humeur'],['En le refermant','emotions']]){
+    for(const [label,key] of [['Ses envies','envies'],['Sa saison','saisons']]){
       const col=node('button','pal-prom-col pal-empty-col cursor-interaction');col.type='button';col.onclick=open;
       const ring=node('span','pal-empty-ring');ring.append(icon(key));
       col.append(small(label),ring,node('span','pal-empty-hint','À choisir'));pair.append(col);
     }
-    box.append(frame,pair,fillLink());
+    box.append(pair,fillLink());
     part.append(box);
     root.append(part);
   }
