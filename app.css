@@ -3526,3 +3526,110 @@ body { margin: 0; }
 #app-lecture .eli-bibliotheque[data-format="tablet"] .library-sidebar .sb-page.sb-sub {min-block-size: 44px}
 /* Le menu se ferme en le glissant vers la gauche ; le défilement vertical reste au navigateur. */
 #app-lecture .sidebar-drawer, #app-lecture .sidebar-drawer .library-sidebar {touch-action: pan-y}
+
+/* Barre du bas (déc. 2026) : mots ajustés et presque bord à bord sur téléphone, progression sous le rond Lecture,
+   voile court sous la barre, réaction au toucher, barre fine en descendant (téléphone), marque Nouveau sur Découverte,
+   bulle des livres en cours (appui long sur le rond). */
+#app-lecture #bibliotheque-app:not([data-format="tablet"]) { --dock-label: 12px; }
+#app-lecture #bibliotheque-app:not([data-format="tablet"]) .library-main .library-destinations { padding-inline: calc(5px + env(safe-area-inset-left)) calc(5px + env(safe-area-inset-right)); }
+#app-lecture #bibliotheque-app:not([data-format="tablet"]) .library-destinations .nav-dock { gap: 2px; padding-inline: calc(var(--dock-h) * .16); }
+/* Chaque onglet prend la place de son mot, puis la place restante est partagée : « Bibliothèque » ne touche plus ses voisins. */
+#app-lecture #bibliotheque-app:not([data-format="tablet"]) .library-destinations .nav-dock > button:not(.nav-reading) { flex: 1 1 auto; min-inline-size: 48px; }
+#app-lecture #bibliotheque-app:not([data-format="tablet"]) .library-destinations .nav-label { letter-spacing: .03em; }
+@media (max-width: 370px) {
+  #app-lecture #bibliotheque-app:not([data-format="tablet"]) { --dock-label: 11px; }
+  #app-lecture #bibliotheque-app:not([data-format="tablet"]) .library-destinations .nav-label { letter-spacing: .015em; }
+}
+/* Rond Lecture : un peu plus petit et plus haut, sa progression dessous, en italique. */
+#app-lecture #bibliotheque-app .library-destinations .nav-dock > .nav-reading { position: relative; }
+#app-lecture #bibliotheque-app .library-destinations .nav-reading-round {
+  inline-size: calc(var(--dock-h) - 15px);
+  block-size: calc(var(--dock-h) - 15px);
+  transform: translateY(calc(var(--dock-h) * -.27));
+}
+#app-lecture #bibliotheque-app .library-destinations .nav-reading:active .nav-reading-round { transform: translateY(calc(var(--dock-h) * -.27)) scale(.96); }
+#app-lecture #bibliotheque-app .library-destinations .nav-dock .nav-reading .nav-reading-book { inline-size: calc(var(--dock-icon) * .86); block-size: calc(var(--dock-icon) * .86); }
+#app-lecture #bibliotheque-app .library-destinations .nav-reading-label {
+  position: absolute;
+  inset-inline: 0;
+  inset-block-end: calc((var(--dock-h) - var(--dock-icon) - 2px - var(--dock-label) * 1.1) / 2);
+  text-align: center;
+  transition: opacity 160ms ease;
+}
+#app-lecture #bibliotheque-app .library-destinations .nav-reading-label.is-progress {
+  font: italic 400 calc(var(--dock-label) + 2px)/1.1 "Cormorant Garamond", Georgia, serif;
+  font-variant: normal;
+  text-transform: none;
+  letter-spacing: .02em;
+  font-variant-numeric: lining-nums;
+}
+/* Voile court sous la barre : la page s'efface juste avant, fond plein dessous (plus de bouts de trait aux deux bouts). */
+#app-lecture #bibliotheque-app .library-main .library-destinations::before,
+#app-lecture #bibliotheque-app .library-main .library-destinations::after { content: ""; position: absolute; z-index: -1; inset-inline: 0; pointer-events: none; }
+#app-lecture #bibliotheque-app .library-main .library-destinations::before { inset-block-start: calc(var(--dock-h) * -.35); block-size: calc(var(--dock-h) * .65); background: linear-gradient(to bottom, color-mix(in srgb, var(--paper) 0%, transparent), var(--paper)); }
+#app-lecture #bibliotheque-app .library-main .library-destinations::after { inset-block: calc(var(--dock-h) * .3) 0; background: var(--paper); }
+/* Réaction au toucher : l'icône s'enfonce un peu sous le doigt. */
+#app-lecture #bibliotheque-app .library-destinations .nav-dock > button:not(.nav-reading) .navigation-icon { scale: 1; transition: transform 220ms cubic-bezier(.2, .8, .2, 1), color 120ms ease, scale 120ms cubic-bezier(.23, 1, .32, 1); }
+#app-lecture #bibliotheque-app .library-destinations .nav-dock > button:not(.nav-reading):active .navigation-icon { scale: .9; }
+/* Téléphone, en descendant : une fine rangée d'icônes, sans mots ni médaillon ; un point sous l'onglet ouvert. */
+#app-lecture #bibliotheque-app:not([data-format="tablet"]) .library-destinations .nav-dock { transition: block-size 220ms cubic-bezier(.23, 1, .32, 1); }
+#app-lecture #bibliotheque-app:not([data-format="tablet"]) .library-destinations :is(.nav-label, .nav-medallion) { transition: opacity 160ms ease; }
+#app-lecture #bibliotheque-app[data-dock-slim]:not([data-format="tablet"]) .library-destinations .nav-dock { block-size: calc(var(--dock-h) * .72); }
+#app-lecture #bibliotheque-app[data-dock-slim]:not([data-format="tablet"]) .library-destinations .nav-label { opacity: 0; }
+#app-lecture #bibliotheque-app[data-dock-slim]:not([data-format="tablet"]) .library-destinations .nav-dock[data-medallion] .nav-medallion { opacity: 0; }
+#app-lecture #bibliotheque-app[data-dock-slim]:not([data-format="tablet"]) .library-destinations .nav-dock > button:not(.nav-reading) .navigation-icon { inline-size: calc(var(--dock-icon) * .85); block-size: calc(var(--dock-icon) * .85); }
+#app-lecture #bibliotheque-app[data-dock-slim]:not([data-format="tablet"]) .library-destinations .nav-dock[data-medallion] > button[aria-current="page"] .navigation-icon { transform: none; color: var(--accent); transition: transform 200ms cubic-bezier(.23, 1, .32, 1), color 120ms ease; }
+#app-lecture #bibliotheque-app[data-dock-slim]:not([data-format="tablet"]) .library-destinations .nav-dock > button[aria-current="page"]:not(.nav-reading)::after {
+  content: "";
+  position: absolute;
+  inset-block-end: 4px;
+  inset-inline-start: calc(50% - 2px);
+  inline-size: 4px;
+  block-size: 4px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+#app-lecture #bibliotheque-app[data-dock-slim]:not([data-format="tablet"]) .library-destinations .nav-reading-round { inline-size: calc(var(--dock-h) * .62); block-size: calc(var(--dock-h) * .62); transform: none; }
+#app-lecture #bibliotheque-app[data-dock-slim]:not([data-format="tablet"]) .library-destinations .nav-reading-label { opacity: 0; }
+#app-lecture #bibliotheque-app:not([data-format="tablet"]) .library-destinations .nav-reading-round { transition: transform 200ms cubic-bezier(.23, 1, .32, 1), inline-size 200ms cubic-bezier(.23, 1, .32, 1), block-size 200ms cubic-bezier(.23, 1, .32, 1), box-shadow 240ms; }
+/* Découverte : du nouveau depuis ta dernière visite → l'étoile de l'icône et son point deviennent pleins et prune. */
+#app-lecture #bibliotheque-app .library-destinations [data-bottom-page="decouverte"][data-news] .navigation-icon g[stroke-width="0.95"] { transform-box: fill-box; transform-origin: center; transform: scale(1.45); }
+#app-lecture #bibliotheque-app .library-destinations [data-bottom-page="decouverte"][data-news] .navigation-icon g[stroke-width="0.95"] :is(path, circle) { fill: var(--accent); stroke: var(--accent); }
+#app-lecture #bibliotheque-app .library-destinations [data-bottom-page="decouverte"][data-news] .navigation-icon g[stroke-width="0.95"] circle { r: 1.5; }
+/* Bulle des livres en cours (appui long sur le rond Lecture). */
+#app-lecture #bibliotheque-app .nav-choice-scrim { position: fixed; inset: 0; z-index: 4; background: rgb(30 14 26 / .28); pointer-events: auto; }
+#app-lecture #bibliotheque-app .nav-choice {
+  position: absolute;
+  z-index: 5;
+  inset-inline-start: 50%;
+  inset-block-end: calc(var(--dock-h) + var(--dock-gap) + env(safe-area-inset-bottom) + 28px);
+  inline-size: min(340px, calc(100vw - 28px));
+  padding: 10px 14px 6px;
+  border-radius: 16px;
+  background: var(--card);
+  box-shadow: 0 12px 32px rgb(30 14 26 / .22), 0 0 0 1px var(--quiet-line);
+  transform: translateX(-50%);
+  transform-origin: 50% 100%;
+  pointer-events: auto;
+}
+#app-lecture #bibliotheque-app .nav-choice::after { content: ""; position: absolute; inset-block-end: -7px; inset-inline-start: calc(50% - 7px); inline-size: 14px; block-size: 14px; background: var(--card); transform: rotate(45deg); box-shadow: 1px 1px 0 var(--quiet-line); }
+@media (prefers-reduced-motion: no-preference) {
+  #app-lecture #bibliotheque-app .nav-choice { animation: nav-choice-in 200ms cubic-bezier(.23, 1, .32, 1); }
+  #app-lecture #bibliotheque-app .nav-choice-scrim { animation: nav-choice-fade 200ms ease; }
+}
+@keyframes nav-choice-in { from { opacity: 0; transform: translateX(-50%) translateY(6px) scale(.97); } }
+@keyframes nav-choice-fade { from { opacity: 0; } }
+#app-lecture #bibliotheque-app .nav-choice-cap { margin: 0 0 4px; font: 13px var(--heading); font-variant: small-caps; letter-spacing: .1em; color: var(--muted); }
+#app-lecture #bibliotheque-app .nav-choice-row {
+  display: flex; align-items: center; gap: 12px; inline-size: 100%; min-block-size: 66px; margin: 0; padding: 0;
+  border: 0; border-radius: 0; background: none; color: inherit; text-align: start; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent;
+}
+#app-lecture #bibliotheque-app .nav-choice-row + .nav-choice-row { border-block-start: 1px solid var(--quiet-line); }
+#app-lecture #bibliotheque-app .nav-choice-row:active { background: color-mix(in srgb, var(--tint) 55%, transparent); }
+#app-lecture #bibliotheque-app .nav-choice-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 8px; }
+#app-lecture #bibliotheque-app .nav-choice-cover { flex: none; inline-size: 36px; block-size: 54px; overflow: hidden; border-radius: 3px; background: var(--tint); box-shadow: 0 2px 6px rgb(30 14 26 / .18); }
+#app-lecture #bibliotheque-app .nav-choice-cover img { display: block; inline-size: 100%; block-size: 100%; object-fit: cover; }
+#app-lecture #bibliotheque-app .nav-choice-text { flex: 1; display: grid; gap: 1px; min-inline-size: 0; }
+#app-lecture #bibliotheque-app .nav-choice-title { font: 16px/1.2 var(--heading); color: var(--title); }
+#app-lecture #bibliotheque-app .nav-choice-author { font: italic 14px "Cormorant Garamond", Georgia, serif; color: var(--muted); }
+#app-lecture #bibliotheque-app .nav-choice-progress { flex: none; font: italic 17px "Cormorant Garamond", Georgia, serif; color: var(--accent); font-variant-numeric: lining-nums; }

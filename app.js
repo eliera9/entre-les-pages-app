@@ -789,6 +789,7 @@ async function activateLibrary(root) {
       if(!accueil.hidden) renderAccueil(true);
       discoveryPage.render();
       if(!other.hidden && other.dataset.view === 'settings') settingsApi?.refresh();
+      refreshNavNews();
     }
   });
   const collator = new Intl.Collator('fr', {sensitivity: 'base', numeric: true});
@@ -4114,6 +4115,7 @@ async function activateLibrary(root) {
       else item.removeAttribute('aria-current');
     }
     placeNavMedallion();
+    queueMicrotask(() => refreshNavNews?.());
   }
 
   /* Barre du bas : le médaillon glisse sous l'onglet ouvert (sauf Lecture, qui a son propre rond). */
@@ -4189,8 +4191,30 @@ async function activateLibrary(root) {
     coverHost.replaceChildren();
     round.classList.remove('has-cover');
     round.classList.toggle('has-book', Boolean(book));
-    find('[data-nav-reading-ring]', round).setAttribute('stroke-dasharray', `${(2 * Math.PI * 29 * progress / 100).toFixed(1)} 999`);
+    const ring = find('[data-nav-reading-ring]', round);
+    ring.setAttribute('stroke-dasharray', `${(2 * Math.PI * 29 * progress / 100).toFixed(1)} 999`);
+    // À 0 %, le bout arrondi de l'anneau laissait un point en haut du rond.
+    ring.style.visibility = progress > 0 ? '' : 'hidden';
+    // Sous le rond : la progression du livre en cours (« 42 % »), sinon « Lecture ».
+    const word = find('[data-nav-reading-label]', button);
+    word.textContent = book ? `${progress} %` : 'Lecture';
+    word.classList.toggle('is-progress', Boolean(book));
+    const reading = readingBooks();
     button.setAttribute('aria-label', book ? `Lecture : reprendre ${book.title}, ${progress} %` : 'Lecture');
+    if (reading.length > 1) {
+      button.setAttribute('aria-haspopup', 'dialog');
+      button.setAttribute('aria-keyshortcuts', 'Shift+Enter');
+      button.setAttribute('aria-description', 'Appui long : choisir parmi tes livres en cours');
+    } else {
+      button.removeAttribute('aria-haspopup');
+      button.removeAttribute('aria-keyshortcuts');
+      button.removeAttribute('aria-description');
+    }
+  }
+  // Livres en cours, le dernier ouvert d'abord (appui long sur le rond Lecture).
+  function readingBooks() {
+    return books.filter(book => book.status === 'En cours')
+      .sort((a, b) => ((b.lastReadingAt || 0) - (a.lastReadingAt || 0)) || ((b.updatedAt || 0) - (a.updatedAt || 0)));
   }
 
   function renderContent() {
@@ -5477,7 +5501,7 @@ async function activateLibrary(root) {
     const space = previewSpaces[view];
     markBottomPage(view === 'reading' || space ? view : 'home');
     dismissImport();
-    if (view === 'reading') book = importedReading();
+    if (view === 'reading') book ??= importedReading();
     restoreFocus = source;
     libraryBookReturn = fromLibrary || view === 'add' ? {top: window.scrollY, id: source?.id} : null;
     if (!catalogueView.hidden) {
@@ -5813,16 +5837,152 @@ async function activateLibrary(root) {
   bindBookGesture(find('.reading', libraryContent), importedReading);
   // Barre du bas : l'onglet réagit dès que le doigt le touche, la page se prépare juste après
   // (sinon le médaillon attend la fin du rendu et le changement de page paraît lent).
+  // Si le doigt glisse (pour faire défiler) ou se lève ailleurs, l'onglet d'avant reprend sa place.
+  const bottomPageNow = () => find('[aria-current="page"]', navDock)?.dataset.bottomPage ?? null;
+  let navPress = null;
   navDock.addEventListener('pointerdown', event => {
     const target = event.target.closest('[data-bottom-page]');
-    if (target && !target.matches('.nav-reading') && event.button === 0) markBottomPage(target.dataset.bottomPage);
+    if (!target || target.matches('.nav-reading') || event.button !== 0 || !event.isPrimary) return;
+    const from = bottomPageNow();
+    navPress = {id: event.pointerId, target, from, x: event.clientX, y: event.clientY};
+    target.dataset.pressFrom = from ?? '';
+    markBottomPage(target.dataset.bottomPage);
   });
+  const undoNavPress = () => {
+    if (!navPress) return;
+    const {target, from} = navPress;
+    navPress = null;
+    delete target.dataset.pressFrom;
+    markBottomPage(from);
+  };
+  navDock.addEventListener('pointermove', event => {
+    if (navPress?.id === event.pointerId && Math.hypot(event.clientX - navPress.x, event.clientY - navPress.y) > 12) undoNavPress();
+  });
+  navDock.addEventListener('pointercancel', event => { if (navPress?.id === event.pointerId) undoNavPress(); });
+  navDock.addEventListener('pointerup', event => {
+    if (navPress?.id !== event.pointerId) return;
+    const under = document.elementFromPoint(event.clientX, event.clientY)?.closest('[data-bottom-page]');
+    if (under !== navPress.target) undoNavPress();
+    else navPress = null;
+  });
+  // Retoucher l'onglet déjà ouvert : la page remonte en haut, sans changer de vue.
+  function sameBottomView(choice) {
+    const page = choice.dataset.bottomPage;
+    if (page === 'balances') return !other.hidden && other.dataset.view === 'balances' && balancesApi?.view !== 'books';
+    if (!other.hidden) return false;
+    if (page === 'home') return scope === 'home';
+    if (page === 'decouverte') return scope === 'decouverte';
+    if (page === 'library') return scope === 'all' && !currentFolder() && catalogueMode === 'overview';
+    return false;
+  }
   all('[data-view-choice]:not([data-book-gesture])').forEach(choice => choice.addEventListener('click',() => {
     if (choice.closest('[data-nav-dock]') && !choice.matches('.nav-reading')) {
+      const from = 'pressFrom' in choice.dataset ? choice.dataset.pressFrom || null : bottomPageNow();
+      delete choice.dataset.pressFrom;
       markBottomPage(choice.dataset.bottomPage);
+      if (from === choice.dataset.bottomPage && sameBottomView(choice)) {
+        window.scrollTo({top: 0, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'});
+        return;
+      }
       requestAnimationFrame(() => setTimeout(() => openViewChoice(choice), 0));
+    } else if (choice.matches('.nav-reading') && readingChoiceSwallow) {
+      readingChoiceSwallow = false;
     } else openViewChoice(choice);
   }));
+  // Rond Lecture : appui long (ou Maj + Entrée) → bulle avec tes livres en cours, le dernier ouvert d'abord.
+  let readingChoiceSwallow = false;
+  {
+    const round = find('.nav-reading', navDock);
+    let press = null;
+    const stop = () => { clearTimeout(press?.timer); press = null; };
+    round.addEventListener('pointerdown', event => {
+      if (!event.isPrimary || event.button !== 0 || readingBooks().length < 2) return;
+      stop();
+      readingChoiceSwallow = false;
+      press = {id: event.pointerId, x: event.clientX, y: event.clientY};
+      press.timer = setTimeout(() => { stop(); readingChoiceSwallow = true; openReadingChoice(round); }, 480);
+    });
+    round.addEventListener('pointermove', event => {
+      if (press?.id === event.pointerId && Math.hypot(event.clientX - press.x, event.clientY - press.y) > 10) stop();
+    });
+    for (const type of ['pointerup', 'pointercancel', 'pointerleave']) round.addEventListener(type, stop);
+    round.addEventListener('contextmenu', event => { if (readingBooks().length > 1) event.preventDefault(); });
+    round.addEventListener('keydown', event => {
+      if (!((event.key === 'Enter' && event.shiftKey) || event.key === 'ContextMenu') || readingBooks().length < 2) return;
+      event.preventDefault();
+      if (!event.repeat) openReadingChoice(round);
+    });
+  }
+  function openReadingChoice(source) {
+    const list = readingBooks();
+    if (list.length < 2) return;
+    closeReadingChoice();
+    const scrim = el('div', 'nav-choice-scrim');
+    const bubble = el('div', 'nav-choice');
+    bubble.setAttribute('role', 'dialog');
+    bubble.setAttribute('aria-label', 'Reprendre un livre en cours');
+    bubble.append(el('p', 'nav-choice-cap', 'Reprendre'));
+    for (const book of list) {
+      const row = el('button', 'nav-choice-row cursor-interaction');
+      row.type = 'button';
+      const progress = Math.max(0, Math.min(100, Number(book.progress) || 0));
+      row.setAttribute('aria-label', `${book.title}, ${book.author || ''}, ${progress} %`);
+      const cover = el('span', 'nav-choice-cover');
+      if (book.coverData) {
+        const art = el('img');
+        art.alt = '';
+        art.decoding = 'async';
+        setCover(art, book.coverData);
+        cover.append(art);
+      }
+      const text = el('span', 'nav-choice-text');
+      text.append(el('span', 'nav-choice-title', book.title), el('span', 'nav-choice-author', book.author || ''));
+      row.append(cover, text, el('span', 'nav-choice-progress', `${progress} %`));
+      row.addEventListener('click', () => { closeReadingChoice(); openSecondary('reading', book, source, {fromLibrary: true}); });
+      bubble.append(row);
+    }
+    const close = event => { if (event.type === 'keydown' && event.key !== 'Escape') return; closeReadingChoice(); source.focus({preventScroll: true}); };
+    // Le doigt de l'appui long est encore posé : le voile n'écoute qu'une fois le doigt levé (sinon il refermerait la bulle aussitôt).
+    if (readingChoiceSwallow) {
+      scrim.style.pointerEvents = 'none';
+      addEventListener('pointerup', () => setTimeout(() => { scrim.style.pointerEvents = ''; }, 0), {once: true, capture: true});
+    }
+    scrim.addEventListener('click', close);
+    bubble.addEventListener('keydown', close);
+    readingChoiceClose = () => { scrim.remove(); bubble.remove(); readingChoiceClose = null; };
+    find('.library-destinations').append(scrim, bubble);
+    find('.nav-choice-row', bubble).focus({preventScroll: true});
+  }
+  let readingChoiceClose = null;
+  function closeReadingChoice() { readingChoiceClose?.(); }
+  // Découverte : l'étoile de l'icône devient pleine et prune, avec son point, quand il y a du nouveau depuis ta dernière visite.
+  function refreshNavNews() {
+    const button = find('[data-bottom-page="decouverte"]', navDock);
+    let fresh = false;
+    try { fresh = !(scope === 'decouverte' && other.hidden) && (discoveryPage.newCounts?.().all || 0) > 0; } catch {}
+    button.toggleAttribute('data-news', fresh);
+    if (fresh) button.setAttribute('aria-description', 'Du nouveau depuis ta dernière visite');
+    else button.removeAttribute('aria-description');
+  }
+  // Téléphone : en descendant dans une page, la barre devient une fine rangée d'icônes ; elle revient en remontant.
+  {
+    let lastY = window.scrollY, slim = false, ticking = false;
+    const phone = () => root.dataset.format !== 'tablet';
+    const update = () => {
+      ticking = false;
+      const y = window.scrollY, delta = y - lastY;
+      const bottom = y + innerHeight >= document.documentElement.scrollHeight - 40;
+      let next = slim;
+      if (!phone() || y < 80 || root.dataset.sidebarOpen === 'true') next = false;
+      else if (delta > 6) next = true;
+      else if (delta < -6 || bottom) next = false;
+      if (Math.abs(delta) > 6 || y < 80) lastY = y;
+      if (next !== slim) { slim = next; root.toggleAttribute('data-dock-slim', slim); }
+    };
+    addEventListener('scroll', () => { if (!ticking) { ticking = true; requestAnimationFrame(update); } }, {passive: true});
+    // Changer de page remet la barre entière.
+    navDock.addEventListener('click', () => { slim = false; lastY = window.scrollY; root.removeAttribute('data-dock-slim'); });
+  }
   function openViewChoice(choice) {
     const view = choice.dataset.viewChoice;
     if (choice.dataset.balancesView) balancesStart = choice.dataset.balancesView;
