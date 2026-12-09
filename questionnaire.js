@@ -70,7 +70,7 @@ const finishedTime = book => {
   return book.finishDateUnknown ? 0 : Number(book.finishedAt) || 0;
 };
 
-export function mountQuestionnaire({host, books, cover, openBook, startBook, saveBook}) {
+export function mountQuestionnaire({host, books, cover, openBook, startBook, saveBook, onPick}) {
   let state = {step: -1, answers: {}, visited: new Set()};
   let overlay = null;
   let card = null;
@@ -274,6 +274,7 @@ export function mountQuestionnaire({host, books, cover, openBook, startBook, sav
     start.append(art("de", "qz-btn-art"), make("span", "", state.step === -1 && !Object.keys(state.answers).length ? "Commencer" : "Reprendre"));
     start.addEventListener("click", () => {
       if (state.step === -1 || state.step === "fin") state.step = 0;
+      state.random = false;
       expand();
     });
     const random = make("button", "qz-random cursor-interaction");
@@ -282,7 +283,7 @@ export function mountQuestionnaire({host, books, cover, openBook, startBook, sav
     randomMedal.append(art("de", "qz-random-art"));
     random.append(randomMedal, make("span", "", "Au hasard"));
     random.addEventListener("click", () => {
-      state = {step: "fin", answers: {}, visited: new Set()};
+      state = {step: "fin", answers: {}, visited: new Set(), random: true};
       expand(true);
     });
     const body = make("div", "qz-intro");
@@ -505,6 +506,8 @@ export function mountQuestionnaire({host, books, cover, openBook, startBook, sav
     startNow.addEventListener("click", () => {
       startNow.disabled = true;
       const book = best.book;
+      // Mes succès : un livre pris au quiz (au hasard ou non) compte pour « Le hasard fait bien les choses ».
+      onPick?.(book, Boolean(state.random));
       state = {step: -1, answers: {}, visited: new Set()};
       close(() => startBook(book));
     });
@@ -529,6 +532,7 @@ export function mountQuestionnaire({host, books, cover, openBook, startBook, sav
       try {
         await saveBook({...best.book, readingPriority: priority}, true);
         best.book.readingPriority = priority;
+        if (on) onPick?.(best.book, Boolean(state.random));
       } catch {
         drawTop(!on);
       } finally {

@@ -1063,6 +1063,11 @@ async function activateLibrary(root) {
       sharedPreferences.readingPace = next.readingPace;
       try { localStorage.setItem('elp-rythme-lecture-v1', JSON.stringify(next.readingPace)); } catch {}
     }
+    // Mes succès (défis créés, badges déjà fêtés) : même état sur tous les appareils.
+    if (next.succes && typeof next.succes === 'object' && !same(next.succes, sharedPreferences.succes)) {
+      sharedPreferences.succes = next.succes;
+      changed = true;
+    }
     if (Array.isArray(next.recentSearches)) {
       sharedPreferences.recentSearches = next.recentSearches;
       try { localStorage.setItem('elp-recherches-recentes', JSON.stringify(next.recentSearches.slice(0, 3))); } catch {}
@@ -1172,19 +1177,21 @@ async function activateLibrary(root) {
     // Bilans : page principale de la barre du bas, avec son titre dans la barre du haut comme Ma bibliothèque.
     const balances = !other.hidden && other.dataset.view === 'balances';
     root.toggleAttribute('data-bilans-page', balances);
+    // « Tout voir » de Mes succès : la barre du haut dit « Mes succès » et la flèche y ramène.
+    const succesFamily = balances && Boolean(balancesApi?.inSuccesFamily);
     if (balances) {
       const title = find('.library-toolbar-title');
-      title.textContent = 'Bilans de lecture';
+      title.textContent = succesFamily ? 'Mes succès' : 'Bilans de lecture';
       title.hidden = false;
     }
     libraryContent.hidden = discovering || Boolean(catalogue) || !other.hidden;
     // Bilans : la flèche n'apparaît que dans « Le fil de mes lectures », au style du bouton de la barre latérale.
-    const balancesList = balances && balancesApi?.view === 'books';
+    const balancesList = balances && (balancesApi?.view === 'books' || succesFamily);
     catalogueBack.hidden = balances ? !balancesList : (other.hidden && (scope === 'home' || discovering));
     catalogueBack.classList.toggle('toolbar-action', !balancesList);
     const parentTitle = folderTrail.at(-1)?.title;
     const backTo = !other.hidden && catalogues.has(scope) ? catalogueTitleText() : parentTitle;
-    catalogueBack.setAttribute('aria-label', balancesList ? 'Revenir au bilan de l’année' : backTo ? `Revenir à « ${backTo} »` : 'Revenir à la bibliothèque');
+    catalogueBack.setAttribute('aria-label', succesFamily ? 'Revenir à Mes succès' : balancesList ? 'Revenir au bilan de l’année' : backTo ? `Revenir à « ${backTo} »` : 'Revenir à la bibliothèque');
     destinations.hidden = visible && !inLibraryCatalogue() && !inCoverGallery();
     favoriteCategory.trigger.hidden = !visible || scope === 'favorites';
     root.toggleAttribute('data-catalogue-open', visible);
@@ -4739,19 +4746,68 @@ async function activateLibrary(root) {
     return true;
   }
 
+  // Mes succès : badges et défis calculés depuis la bibliothèque (page dans Bilans, pastille près du prénom).
+  // La petite fête passe par check() : après l'ouverture, puis après chaque livre enregistré.
+  let succesApi = null;
+  const succesChip = find('[data-sx-chip]', sidebar);
+  // Un souci dans le calcul des succès ne doit jamais bloquer le reste de l'app.
+  function refreshSuccesAccess() {
+    if (!succesApi) return;
+    try {
+      const {won, total} = succesApi.summary();
+      find('[data-sx-chip-count]', succesChip).textContent = String(won);
+      succesChip.setAttribute('aria-label', `Mes succès : ${won} ${won > 1 ? 'badges' : 'badge'} sur ${total}`);
+      succesChip.hidden = false;
+    } catch { succesChip.hidden = true; }
+  }
+  function succesChanged() {
+    if (!succesApi) return;
+    refreshSuccesAccess();
+    try {
+      if (!other.hidden && other.dataset.view === 'balances' && balancesApi?.view === 'succes') balancesApi.refresh();
+      succesApi.check();
+    } catch {}
+  }
+  // Chaque livre enregistré, changé ou retiré : la pastille se met à jour et les nouveaux badges sont fêtés.
+  for (const method of ['putBook', 'patchBook', 'removeBook', 'removeSelection']) {
+    const stored = storage[method].bind(storage);
+    storage[method] = async (...args) => {
+      const result = await stored(...args);
+      setTimeout(succesChanged, 0);
+      return result;
+    };
+  }
+  import('./succes.js?v=succes-1').then(module => {
+    succesApi = module.createSucces({
+      root, books: () => books, cover: catalogueCover, prefs: globalThis.ElpSharedPreferences,
+      // Un livre ouvert depuis Mes succès revient à Mes succès, comme depuis les bilans.
+      openBook: book => {
+        const fromBalances = !other.hidden && other.dataset.view === 'balances';
+        if (fromBalances) balancesReturn = {top: window.scrollY, focusId: ''};
+        openSecondary('book', book, fromBalances ? sidebarToggle : search, {fromLibrary: true});
+      },
+      openPage: () => find('[data-sb-key="balances:succes"]', sidebar)?.click(),
+      quiet: () => !other.hidden && other.dataset.view === 'add',
+    });
+    refreshSuccesAccess();
+    if (!other.hidden && other.dataset.view === 'balances') balancesApi?.refresh();
+    succesApi.check();
+  }).catch(() => { succesApi = null; });
+
   // Le dé de la pile : ouvre le questionnaire « Ta prochaine lecture »
   const accDice = find('[data-acc-dice]');
   let questionnaire = null;
   accDice?.addEventListener('click', async () => {
     try {
       if (!questionnaire) {
-        const module = await import('./questionnaire.js?v=envies-1');
+        const module = await import('./questionnaire.js?v=succes-1');
         questionnaire = module.mountQuestionnaire({
           host: root,
           books: () => books,
           cover: catalogueCover,
           openBook: book => openSecondary('book', book, search, {fromLibrary: true}),
           startBook: book => accStartBook(book),
+          onPick: (book, random) => succesApi?.recordQuiz([book.id], random),
           // refresh : la priorité changée depuis la fin du quiz se voit tout de suite sur l'Accueil.
           async saveBook(updated, refresh = false) {
             const stamped = {...updated, updatedAt: Date.now()};
@@ -5582,6 +5638,7 @@ async function activateLibrary(root) {
       balancesApi = mountReadingBalances(otherBody, {
         onViewChange: () => syncCatalogueView(),
         books, goal: () => annualReadingGoal, cover: catalogueCover, discoveries: releaseWatch.discoveries,
+        succes: () => succesApi,
         saveGoal: async value => {
           if (!validReadingGoal(value)) throw new Error('objectif invalide');
           const previous = annualReadingGoal;
@@ -5875,7 +5932,7 @@ async function activateLibrary(root) {
   // Retoucher l'onglet déjà ouvert : la page remonte en haut, sans changer de vue.
   function sameBottomView(choice) {
     const page = choice.dataset.bottomPage;
-    if (page === 'balances') return !other.hidden && other.dataset.view === 'balances' && balancesApi?.view !== 'books';
+    if (page === 'balances') return !other.hidden && other.dataset.view === 'balances' && balancesApi?.view !== 'books' && !balancesApi?.inSuccesFamily;
     if (!other.hidden) return false;
     if (page === 'home') return scope === 'home';
     if (page === 'decouverte') return scope === 'decouverte';
@@ -6003,7 +6060,7 @@ async function activateLibrary(root) {
     else openSecondary(view, null, choice);
   }
   sidebar.addEventListener('click', event => {
-    if (event.target.closest('[data-menu-page], [data-sb-key], [data-profile-year]')) setSidebarOpen(false);
+    if (event.target.closest('[data-menu-page], [data-sb-key], [data-profile-year], [data-sx-chip]')) setSidebarOpen(false);
   });
   // Bilans : garder la vue (année, mois, liste…) d'une ouverture à l'autre, et y revenir après un livre ouvert depuis là.
   const balancesState = {};
@@ -6066,7 +6123,7 @@ async function activateLibrary(root) {
     returnControl.focus({preventScroll: true});
   });
   catalogueBack.addEventListener('click', () => {
-    if (!other.hidden && other.dataset.view === 'balances' && balancesApi?.view === 'books') {
+    if (!other.hidden && other.dataset.view === 'balances' && (balancesApi?.view === 'books' || balancesApi?.inSuccesFamily)) {
       balancesApi.back();
       return;
     }
@@ -6232,6 +6289,7 @@ async function activateLibrary(root) {
     updateStoredLibrary(library);
     const preferencesChanged = applySharedPreferences(library.preferences);
     if (preferencesChanged) renderProfileYear();
+    refreshSuccesAccess();
     if (preferencesChanged && !other.hidden && other.dataset.view === 'settings') settingsApi?.refresh();
     warmCoverThumbs();
     if (openWindow === 'remove') renderRemovalItems();

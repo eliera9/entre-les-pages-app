@@ -1,5 +1,5 @@
 /* Reading balances use the library's stored completion dates and history. */
-function mountReadingBalances(host, {books, goal, saveGoal, onBook, onSaga, saveSagaFinished, sagaInfo, onViewChange, state = {}, cover, discoveries = () => [], now = new Date()}) {
+function mountReadingBalances(host, {books, goal, saveGoal, onBook, onSaga, saveSagaFinished, sagaInfo, onViewChange, state = {}, cover, discoveries = () => [], succes = () => null, now = new Date()}) {
   const goalValue = () => Number(typeof goal === 'function' ? goal() : goal);
   let editingGoal = false;
   const monthNames = Array.from({length: 12}, (_, i) =>
@@ -158,20 +158,28 @@ function mountReadingBalances(host, {books, goal, saveGoal, onBook, onSaga, save
   const tabIcons = {
     month: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4m6-4v4M8 14h2m3 0h2m-7 3h2"/></svg>',
     year: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 20V10m5 10V6m5 14v-7m5 7V4M3 20h18"/></svg>',
+    succes: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5Q12.8 11.2 20.5 12Q12.8 12.8 12 20.5Q11.2 12.8 3.5 12Q11.2 11.2 12 3.5Z"/></svg>',
   };
+  // Succès : 3e onglet. Sa page « Tout voir » cache les onglets, comme Le fil de mes lectures.
+  const inSuccesFamily = () => view === 'succes' && Boolean(state.succesPage?.family);
+  // Si le calcul des succès échoue, Bilans reste comme avant (sans l'onglet ni la ligne).
+  const succesSummary = () => { try { return succes()?.summary() || null; } catch { return null; } };
   function renderTabs(annual) {
-    tabsBar.hidden = view === 'books';
+    const hide = view === 'books' || inSuccesFamily();
+    tabsBar.hidden = hide;
     tabsBar.replaceChildren();
-    if (view === 'books') return;
+    if (hide) return;
+    const done = succesSummary();
+    tabsBar.classList.toggle('rb-scope-tabs-3', Boolean(done));
     for (const [mode, label, total] of [['month', capital(monthNames[month]), annual.filter(entry => inMonth(entry, month)).length],
-      ['year', String(year), uniqueBooks(annual).length]]) {
+      ['year', String(year), uniqueBooks(annual).length], ...(done ? [['succes', 'Succès', `${done.won} sur ${done.total}`]] : [])]) {
       const tab = button(tabsBar, '', () => go(mode));
       tab.setAttribute('aria-pressed', String(view === mode));
       const art = node(tab, 'span');
       art.innerHTML = tabIcons[mode];
       const copy = node(tab, 'span', 'library-tab-copy');
       node(copy, 'span', '', label);
-      node(copy, 'span', 'library-tab-total', total ? count(total, 'livre') : 'aucun livre');
+      node(copy, 'span', 'library-tab-total', typeof total === 'string' ? total : total ? count(total, 'livre') : 'aucun livre');
     }
   }
   // Menu déroulant aux couleurs de l'app (pas la liste du système) : bouton, liste sous le bouton, choix surligné.
@@ -266,6 +274,7 @@ function mountReadingBalances(host, {books, goal, saveGoal, onBook, onSaga, save
       // Le nombre de livres est déjà dans le cercle : la carte dit les pages et la note.
       node(summary, 'h3', '', pages ? `${pages} pages lues` : count(total, 'livre terminé', 'livres terminés'));
       if (average) node(summary, 'p', '', `note moyenne ${average} ★`);
+      if (current) succesLine(objective);
       return;
     }
     const remaining = target - total;
@@ -279,11 +288,20 @@ function mountReadingBalances(host, {books, goal, saveGoal, onBook, onSaga, save
         line.append(part);
       });
     }
+    succesLine(objective);
     if (saveGoal) {
       const edit = button(objective, '', () => { editingGoal = true; render(); container.querySelector('.rb-goal-input')?.focus(); }, 'rb-goal-edit');
       edit.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9a2.1 2.1 0 0 0-4-4L4 16v4"/><path d="M13.5 6.5l4 4"/></svg>';
       edit.setAttribute('aria-label', `Modifier l'objectif ${year}`);
     }
+  }
+  // Bas de la carte Objectif : « ✦ 26 badges sur 41 › », vers l'onglet Succès.
+  function succesLine(objective) {
+    const done = succesSummary();
+    if (!done) return;
+    const line = button(objective, '', () => go('succes'), 'sx-goal-line');
+    line.innerHTML = `${tabIcons.succes}<span>${done.won} ${done.won > 1 ? 'badges' : 'badge'} sur ${done.total}</span><em aria-hidden="true">›</em>`;
+    line.setAttribute('aria-label', `Mes succès : ${done.won} ${done.won > 1 ? 'badges' : 'badge'} sur ${done.total}`);
   }
   function goalEditor(objective, target) {
     objective.classList.add('rb-objective-editing');
@@ -346,6 +364,18 @@ function mountReadingBalances(host, {books, goal, saveGoal, onBook, onSaga, save
     const annual = all.filter(item => item.end.getFullYear() === year);
     const total = uniqueBooks(annual).length;
     renderTabs(annual);
+    if (view === 'succes') {
+      const api = succesSummary() && succes();
+      if (api) {
+        state.succesPage ||= {};
+        try {
+          api.renderPage(container, state.succesPage, {onNavigate: () => { renderTabs(annual); onViewChange?.(view); }});
+          return;
+        } catch { container.replaceChildren(); }
+      }
+      view = 'year';
+      renderTabs(annual);
+    }
     const header = node(container,'header',view === 'books' ? 'rb-header' : 'rb-header rb-header-hidden');
     const title = node(header,'h2','',view === 'books' ? 'Le fil de mes lectures' : 'Bilans de lecture');
     title.tabIndex = -1;
@@ -625,5 +655,10 @@ function mountReadingBalances(host, {books, goal, saveGoal, onBook, onSaga, save
     node(access,'small','','Livres lus de l’année');
   }
   render();
-  return {get view() { return view; }, back() { go('year'); }};
+  return {
+    get view() { return view; },
+    get inSuccesFamily() { return inSuccesFamily(); },
+    back() { if (view === 'succes') { succes()?.back(); return; } go('year'); },
+    refresh() { if (view !== 'books') render(); },
+  };
 }

@@ -55,10 +55,11 @@ html:has(#app-lecture[data-starting]):not(:has(#elp-connexion:not([hidden]))) bo
 <link rel="stylesheet" href="./decouverte.css?v=couvertures-1">
 <script defer src="./decouverte.js?v=decouverte-2"></script>
 <link rel="stylesheet" href="./reading-balances.css?v=bilans-2">
-<script defer src="./reading-balances.js?v=bilans-2"></script>
+<link rel="stylesheet" href="./succes.css?v=succes-1">
+<script defer src="./reading-balances.js?v=succes-1"></script>
 <link rel="stylesheet" href="./reglages.css?v=reglages-1">
 <script defer src="./reglages.js?v=reglages-1"></script>
-<script defer src="./app.js?v=twin-1"></script>
+<script defer src="./app.js?v=succes-1"></script>
 <link rel="stylesheet" href="./mobile-surface.css?v=1">
 <script defer src="./mobile-surface.js?v=1"></script>
 </head>
@@ -139,6 +140,7 @@ html:has(#app-lecture[data-starting]):not(:has(#elp-connexion:not([hidden]))) bo
         <div class="profile-copy">
           <div class="profile-name-line">
             <span class="profile-name" id="bibliotheque-app-menu-brand">Eli</span>
+            <button type="button" class="sx-profile-chip cursor-interaction" data-view-choice="balances" data-balances-view="succes" data-sx-chip hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 3.5Q12.8 11.2 20.5 12Q12.8 12.8 12 20.5Q11.2 12.8 3.5 12Q11.2 11.2 12 3.5Z"/></svg><span data-sx-chip-count></span></button>
             <button type="button" class="sb-sync cursor-interaction" data-sync-dot data-state="synced" aria-label="Tout est à jour" aria-describedby="sb-sync-text"><span class="sb-sync-dot" aria-hidden="true"></span></button>
             <span class="sb-sync-text" id="sb-sync-text" data-sync-text role="status" hidden></span>
           </div>
@@ -175,6 +177,7 @@ html:has(#app-lecture[data-starting]):not(:has(#elp-connexion:not([hidden]))) bo
             <button type="button" class="sb-page cursor-interaction" data-view-choice="balances" data-balances-view="year" data-sb-key="balances:year"><span class="sb-medal"><svg class="sb-icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><g fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4.3H18M6 19.7H18M7.4 4.3V6.8C7.4 9.1 9 10.4 12 12 15 13.6 16.6 14.9 16.6 17.2V19.7M16.6 4.3V6.8C16.6 9.1 15 10.4 12 12 9 13.6 7.4 14.9 7.4 17.2V19.7"/><path d="M9.6 17.7 12 15.5 14.4 17.7"/></g></svg></span><span class="sb-label">Mon année</span><span class="sb-count" data-sb-count="balances:year"></span></button>
             <button type="button" class="sb-page cursor-interaction" data-view-choice="balances" data-balances-view="month" data-sb-key="balances:month"><span class="sb-medal"><svg class="sb-icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><g fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><rect x="4.7" y="6.5" width="14.6" height="13.2" rx="1.1"/><path d="M8.3 4.3V8M15.7 4.3V8M4.7 10H19.3M8 13H10.1M13.9 13H16M8 16.5H10.1M13.9 16.5H16"/></g></svg></span><span class="sb-label">Mon mois</span><span class="sb-count" data-sb-count="balances:month"></span></button>
             <button type="button" class="sb-page cursor-interaction" data-view-choice="balances" data-balances-view="books" data-sb-key="balances:books"><span class="sb-medal"><svg class="sb-icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><g fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 7.1C9.6 5.5 6.9 5.5 4.3 6.3V17.7C6.9 16.9 9.6 16.9 12 18.5 14.4 16.9 17.1 16.9 19.7 17.7V6.3C17.1 5.5 14.4 5.5 12 7.1V18.5"/><path d="M14.3 6.1V12L15.7 10.8 17.1 12V5.9"/></g></svg></span><span class="sb-label">Le fil de mes lectures</span><span class="sb-count" data-sb-count="balances:books"></span></button>
+            <button type="button" class="sb-page cursor-interaction" data-view-choice="balances" data-balances-view="succes" data-sb-key="balances:succes"><span class="sb-medal"><svg class="sb-icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><g fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5Q12.8 11.2 20.5 12Q12.8 12.8 12 20.5Q11.2 12.8 3.5 12Q11.2 11.2 12 3.5Z"/></g></svg></span><span class="sb-label">Mes succès</span><span class="sb-count" data-sb-count="balances:succes"></span></button>
           </div>
         </section>
       </nav>
