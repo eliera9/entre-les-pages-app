@@ -4408,8 +4408,12 @@ async function activateLibrary(root) {
     const title = words(candidate.title);
     const author = names(candidate.author);
     const code = candidate.isbn;
+    // Deux tomes d’une même saga portent souvent le même titre : un numéro de tome différent suffit à les distinguer.
+    const tome = value => String(value ?? '').trim().replace(',', '.').replace(/^0+(?=\d)/, '');
+    const wanted = tome(candidate.volume);
+    const sameTome = book => !wanted || !tome(book.volume) || tome(book.volume) === wanted;
     const twin = books.find(book => (code && book.isbn === code) || (candidate.id && book.catalogueId === candidate.id) ||
-      (title && author && words(book.title) === title && names(book.author) === author));
+      (title && author && words(book.title) === title && names(book.author) === author && sameTome(book)));
     return twin ? {book: twin, sameFile: false} : null;
   }
 
@@ -4421,7 +4425,8 @@ async function activateLibrary(root) {
   }
 
   async function saveAddedBook(data, reading, folderId, isCurrent) {
-    const {file, id: catalogueId, isbns, ...details} = data;
+    // distinct : « C’est un autre livre », ce livre ne se rattache jamais à une fiche déjà là.
+    const {file, id: catalogueId, isbns, distinct, ...details} = data;
     const {statusChosen, promesse, pagesEdited, ...readingFields} = reading;
     let fingerprint;
     if (file) {
@@ -4431,7 +4436,7 @@ async function activateLibrary(root) {
     const documentId = fingerprint && 'cover-import-' + fingerprint;
     const code = details.isbn || (isbns?.length === 1 ? isbns[0] : '');
     const existing = books.find(book => (documentId && (book.id === documentId || book.fileFingerprint === fingerprint)) ||
-      (catalogueId && book.catalogueId === catalogueId) || (code && book.isbn === code));
+      (!distinct && ((catalogueId && book.catalogueId === catalogueId) || (code && book.isbn === code))));
     const keepNewSummary=details.summarySource==='manual' || (details.summary && existing?.summarySource!=='manual');
     const summaryRecord=keepNewSummary ? details : existing;
     const imported = {
@@ -4443,7 +4448,7 @@ async function activateLibrary(root) {
       spinOffOf: details.spinOffOf ?? existing?.spinOffOf ?? "",
       pageCount:pagesEdited ? promesse?.pages : existing?.promesse?.pages || existing?.pages || details.pageCount || existing?.pageCount,
       ...(promesse ? {promesse:{...promesse,pages:pagesEdited ? promesse.pages : existing?.promesse?.pages || existing?.pages || details.pageCount || promesse.pages}} : {}),
-      id: existing?.id ?? documentId ?? (catalogueId ? 'catalogue:' + catalogueId : 'paper:' + crypto.randomUUID()),
+      id: existing?.id ?? documentId ?? (catalogueId && !distinct ? 'catalogue:' + catalogueId : 'paper:' + crypto.randomUUID()),
       isbn: code || existing?.isbn || '',
       catalogueId: catalogueId || existing?.catalogueId,
       coverData: details.coverData || existing?.coverData,

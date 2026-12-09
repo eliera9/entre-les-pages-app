@@ -559,6 +559,7 @@ function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, e
     <div class="ep-twin-actions">
       <button type="button" class="ep-twin-button is-main cursor-interaction" data-twin-open>Voir sa fiche</button>
       <button type="button" class="ep-twin-button cursor-interaction" data-twin-replace>Remplacer le fichier</button>
+      <button type="button" class="ep-twin-button is-other cursor-interaction" data-twin-other>C’est un autre livre</button>
     </div>
     <p class="ep-message" data-twin-message role="status" hidden></p>`;
   startStatuses.after(twinNote);
@@ -572,6 +573,7 @@ function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, e
   const twinOpen=twinNote.querySelector("[data-twin-open]");
   const twinReplace=twinNote.querySelector("[data-twin-replace]");
   const twinMessage=twinNote.querySelector("[data-twin-message]");
+  const twinOther=twinNote.querySelector("[data-twin-other]");
   const monthYear=(month,year)=>year ? (month ? new Intl.DateTimeFormat("fr",{month:"long"}).format(new Date(2000,Number(month)-1,1))+" " : "")+year : "";
   const stampMonth=time=>time ? new Intl.DateTimeFormat("fr",{month:"long",year:"numeric"}).format(new Date(time)) : "";
   function twinStateText(book) {
@@ -598,14 +600,24 @@ function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, e
     startStatuses.hidden=Boolean(twin);
     readingQuestion.textContent=twin ? "Ce livre est déjà dans ta bibliothèque" : "Où en es-tu dans ta lecture\u00a0?";
     if (!twin) return;
-    twinState.textContent="✦ "+twinStateText(twin.book)+" ✦";
+    const tome=String(twin.book.volume ?? "").trim();
+    twinState.textContent="✦ "+(tome ? "Tome "+tome+" · " : "")+twinStateText(twin.book)+" ✦";
     twinReplace.hidden=twin.sameFile || !replaceTwinFile;
+    // Même titre, même autrice, mais un autre fichier : ce peut être un autre tome, on le laisse ajouter.
+    twinOther.hidden=twin.sameFile;
     twinOpen.hidden=!openTwin;
     twinMessage.hidden=true;
   }
   twinOpen.addEventListener("click",()=>{
     const twin=digitalBook && twins.get(digitalBook);
     if (twin) openTwin?.(twin.book);
+  });
+  twinOther.addEventListener("click",()=>{
+    const imported=digitalBook;
+    if (!imported || !twins.has(imported)) return;
+    imported.distinct=true;
+    twins.delete(imported);
+    drawTwin();
   });
   twinReplace.addEventListener("click",async()=>{
     const imported=digitalBook;
