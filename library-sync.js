@@ -287,9 +287,7 @@ function createReadingStorage(excludedBooks) {
     const id = method === 'putBook' ? item.id : item;
     const existing = remoteOnly.books.find(book => book.id === id);
     if (method === 'putBook') {
-      const ids = new Set([...(existing?.folderIds ?? []), ...(item.folderIds ?? [])]);
-      if (folderId) ids.add(folderId);
-      await call(existing ? 'patch' : 'book', id, {...item, folderIds: [...ids]}, data);
+      await uploadBook(item, data, folderId, existing);
     } else {
       if (!existing) throw new Error('Ce livre est indisponible.');
       await call('patch', id, {...data, updatedAt: Date.now()});
@@ -300,14 +298,41 @@ function createReadingStorage(excludedBooks) {
     return saved;
   }
 
-  async function write(method, args) {
+  function uploadBook(book, file, folderId, existing) {
+    const folders = new Set([...(existing?.folderIds ?? []), ...(book.folderIds ?? [])]);
+    if (folderId) folders.add(folderId);
+    return submit({type: existing ? 'patch' : 'book', id: book.id, requestId: crypto.randomUUID(),
+      value: {...book, folderIds: [...folders]}, hasFile: Boolean(file)}, file);
+  }
 
-    if (method === 'putBook' && args[1]?.size > 50 * 1024 * 1024) throw new Error('La taille maximale d’un fichier est de 50 Mio.');
+  async function saveLargeBookOnline([book, file, folderId], quotaError) {
+    await synchronize();
+    if (!device || (await device.pending()).length) throw quotaError;
+    const before = await snapshot();
+    if (before.account !== account) throw new Error('La session de la bibliothèque a changé.');
+    await uploadBook(book, file, folderId, before.books.find(item => item.id === book.id));
+    const remote = await snapshot();
+    if (remote.account !== account) throw new Error('La session de la bibliothèque a changé.');
+    const saved = remote.books.find(item => item.id === book.id);
+    if (!saved) throw new Error('Ce livre est indisponible.');
+    await device.applyRemote(remote).catch(() => false);
+    return saved;
+  }
+
+  async function write(method, args) {
+    if (method === 'putBook' && args[1]?.size > bookDocument.maxBytes) throw new Error('Ce fichier dépasse 500 Mo.');
     if (remoteOnly) return writeOnline(method, args);
-    const target = device;
-    const result = await target[method](...args);
-    schedule();
-    return result;
+    try {
+      const result = await device[method](...args);
+      schedule();
+      return result;
+    } catch (error) {
+      if (error?.name !== 'QuotaExceededError' || method !== 'putBook' || !(args[1]?.size > bookDocument.singleUploadBytes) ||
+          !navigator.onLine || !account) throw error;
+      const saved = await saveLargeBookOnline(args, error);
+      schedule();
+      return saved;
+    }
   }
 
   async function putPreferences(patch) {
