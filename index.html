@@ -20,12 +20,13 @@ html:has(#app-lecture[data-starting]):not(:has(#elp-connexion:not([hidden]))) bo
 <link rel="icon" href="./icons/app-192.png?v=entre-les-pages" sizes="192x192" type="image/png">
 <link rel="stylesheet" href="./app.css?v=barre-bas-1">
 <script defer src="./vendor/lucide.min.js"></script>
+<script defer src="./book-document.js?v=1"></script>
 <link rel="stylesheet" href="./compte.css?v=accueil-direct">
 <script defer src="./vendor/supabase-2.119.1.js"></script>
 <script defer src="./compte.js?v=reglages-1"></script>
-<script defer src="./bibliotheque-supabase.js?v=sync-legere-1"></script>
+<script defer src="./bibliotheque-supabase.js?v=documents-500-1"></script>
 <script defer src="./storage.js?v=reglages-1"></script>
-<script defer src="./library-sync.js?v=reglages-1"></script>
+<script defer src="./library-sync.js?v=documents-500-1"></script>
 <link rel="stylesheet" href="./catalogue.css?v=biblio-idees-6">
 <link rel="stylesheet" href="./add-book.css?v=ajout-1">
 <link rel="stylesheet" href="./questionnaire.css?v=envies-1">
@@ -40,7 +41,7 @@ html:has(#app-lecture[data-starting]):not(:has(#elp-connexion:not([hidden]))) bo
 <script defer src="./book-folders.js?v=2"></script>
 <link rel="stylesheet" href="./tome-recap.css?v=sommaire-1">
 <script defer src="./tome-recap.js?v=sommaire-1"></script>
-<script defer src="./add-book.js?v=twin-1"></script>
+<script defer src="./add-book.js?v=documents-500-1"></script>
 <link rel="stylesheet" href="./reading-sheet-tablet.css?v=fiche-analyse-1">
 <script defer src="./reading-sheet-tablet.js?v=place-saga-1"></script>
 <link rel="stylesheet" href="./book-detail.css?v=envies-1">
@@ -49,7 +50,7 @@ html:has(#app-lecture[data-starting]):not(:has(#elp-connexion:not([hidden]))) bo
 <script defer src="./annotation-pdf.js?v=1"></script>
 <script defer src="./annotation-recap.js?v=liseuse-ensemble-1"></script>
 <script defer src="./reader.js?v=liseuse-ensemble-1"></script>
-<script defer src="./reader-edition.js?v=reglages-1"></script><script defer src="./reader-pagination.js?v=liseuse-marges-b-1"></script><script defer src="./book-detail.js?v=envies-1"></script>
+<script defer src="./reader-edition.js?v=reglages-1"></script><script defer src="./reader-pagination.js?v=liseuse-marges-b-1"></script><script defer src="./book-detail.js?v=documents-500-1"></script>
 <script defer src="./reading-status.js?v=zones-1"></script>
 <script defer src="./veille-parutions.js?v=reglages-1"></script>
 <link rel="stylesheet" href="./decouverte.css?v=couvertures-1">
@@ -59,7 +60,7 @@ html:has(#app-lecture[data-starting]):not(:has(#elp-connexion:not([hidden]))) bo
 <script defer src="./reading-balances.js?v=succes-1"></script>
 <link rel="stylesheet" href="./reglages.css?v=reglages-1">
 <script defer src="./reglages.js?v=reglages-1"></script>
-<script defer src="./app.js?v=succes-1"></script>
+<script defer src="./app.js?v=documents-500-1"></script>
 <link rel="stylesheet" href="./mobile-surface.css?v=1">
 <script defer src="./mobile-surface.js?v=1"></script>
 </head>
@@ -1089,6 +1090,7 @@ html:has(#app-lecture[data-starting]):not(:has(#elp-connexion:not([hidden]))) bo
                   <span class="ep-retry"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5v5h5M3.6 10a8.5 8.5 0 1 1 .8 7"/></svg>Réessayer</span>
                 </span>
               </label>
+          <p class="ep-message" data-ep-file-limit>Fichiers jusqu’à 500 Mo.</p>
         </div>
         <p class="ep-message" data-ep-import-status role="status" hidden></p>
         <div data-ep-digital-preview hidden>

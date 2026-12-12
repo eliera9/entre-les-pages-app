@@ -2,6 +2,7 @@ function createSupabaseLibrary() {
   const {db, owner} = compteLecture;
   const bucket = db.storage.from('livres');
   const covers = new Map();
+  const documentManifest = 'Entre les pages: document découpé v1\n';
   async function rpc(name, args = {}) {
     const {data, error, status} = await db.rpc(name, args);
     if (error) throw Object.assign(new Error(error.message), {status});
@@ -11,11 +12,84 @@ function createSupabaseLibrary() {
     const {error} = await bucket.upload(path, blob, {contentType: blob.type || 'application/octet-stream', upsert:false});
     if (error && error.statusCode !== '409' && Number(error.status) !== 409 && error.error !== 'Duplicate') throw error;
   }
-  async function download(path) {
+  async function download(path, range) {
     if (!path?.startsWith(owner + '/')) throw new Error('Fichier indisponible.');
-    const {data,error} = await bucket.download(path);
+    const {data,error} = await (range ? bucket.download(path, undefined, {headers:{Range:range}}) : bucket.download(path));
     if (error) throw error;
     return data;
+  }
+  const partPath = (path, index) => `${path}-part-${String(index).padStart(3, '0')}`;
+
+  async function uploadDocument(path, file) {
+    if (file.size > bookDocument.maxBytes) throw Error('Ce fichier dépasse 500 Mo.');
+    const header = new TextDecoder().decode(await bookDocument.bytes(file, 0, Math.min(1024, file.size)));
+    const type = header.includes('%PDF-') ? bookDocument.mimeTypes.PDF : bookDocument.mimeTypes.EPUB;
+    if (file.size <= bookDocument.singleUploadBytes) {
+      await upload(path, file.slice(0, file.size, type));
+      return;
+    }
+    const partSize = bookDocument.partBytes;
+    // The existing document path is published only after every immutable part is stored.
+    for (let offset = 0, index = 0; offset < file.size; offset += partSize, index++) {
+      await upload(partPath(path, index), file.slice(offset, offset + partSize, type));
+    }
+    const data = JSON.stringify({size: file.size, partSize, type});
+    await upload(path, new Blob([documentManifest, data], {type:'application/octet-stream'}));
+  }
+
+  function documentParts(path, {size, partSize, type}) {
+    if (!Number.isSafeInteger(size) || size <= bookDocument.singleUploadBytes || size > bookDocument.maxBytes ||
+        partSize !== bookDocument.partBytes || !Object.values(bookDocument.mimeTypes).includes(type)) {
+      throw Error('Les informations du fichier sont illisibles.');
+    }
+    const parts = new Map();
+    const blockSize = 1024 * 1024;
+    let acceptsRanges = true;
+    function loadPart(index, offset) {
+      const start = acceptsRanges ? Math.floor(offset / blockSize) * blockSize : 0;
+      const key = `${index}:${start}`;
+      let pending = parts.get(key);
+      parts.delete(key);
+      if (!pending) {
+        const expected = Math.min(partSize, size - index * partSize);
+        const end = acceptsRanges ? Math.min(expected, start + blockSize) : expected;
+        const range = acceptsRanges ? `bytes=${start}-${end - 1}` : undefined;
+        pending = download(partPath(path, index), range).then(blob => {
+          if (blob?.size === end - start) return {blob, start};
+          if (range && blob?.size === expected) {
+            // Some storage gateways serve the entire part to a ranged request.
+            acceptsRanges = false;
+            parts.clear();
+            const full = {blob, start:0};
+            parts.set(`${index}:0`, Promise.resolve(full));
+            return full;
+          }
+          throw Error('Une partie du fichier est incomplète.');
+        }).catch(error => { parts.delete(key); throw error; });
+      }
+      parts.set(key, pending);
+      if (parts.size > (acceptsRanges ? 12 : 3)) parts.delete(parts.keys().next().value);
+      return pending;
+    }
+    return {
+      size, type,
+      async readBytes(start, end) {
+        if (start < 0 || end < start || end > size) throw Error('La page demandée est indisponible.');
+        const bytes = new Uint8Array(end - start);
+        let total = 0;
+        for (let cursor = start; cursor < end;) {
+          const index = Math.floor(cursor / partSize);
+          const offset = cursor - index * partSize;
+          const part = await loadPart(index, offset);
+          const inside = offset - part.start;
+          const length = Math.min(part.blob.size - inside, end - cursor);
+          bytes.set(new Uint8Array(await part.blob.slice(inside, inside + length).arrayBuffer()), total);
+          cursor += length;
+          total += length;
+        }
+        return bytes;
+      },
+    };
   }
   async function cover(path) {
     if (!covers.has(path)) {
@@ -72,12 +146,7 @@ function createSupabaseLibrary() {
     return coverFiles.get(path);
   }
   async function submit(operation, file) {
-    if (file) {
-      const head = new Uint8Array(await file.slice(0,5).arrayBuffer());
-      const pdf = String.fromCharCode(...head) === '%PDF-';
-      const type = pdf ? 'application/pdf' : 'application/epub+zip';
-      await upload(owner + '/' + operation.requestId, file.slice(0,file.size,type));
-    }
+    if (file) await uploadDocument(owner + '/' + operation.requestId, file);
     const value = {...operation.value};
     if (value.tomeRecap && typeof value.tomeRecap === 'object') value.tomeRecap = await storeRecapImages(value.tomeRecap);
     // Couverture désignée par l'appareil : fichier déjà sur le serveur (chemin) ou image locale à envoyer.
@@ -120,7 +189,13 @@ function createSupabaseLibrary() {
   }
   async function documentFile(id) {
     const path = await rpc('elp_document', {book_id:id});
-    return path ? {file:await download(path), version:path.split('/').at(-1)} : undefined;
+    if (!path) return undefined;
+    let file = await download(path);
+    if (file.size <= 256) {
+      const manifest = await file.text();
+      if (manifest.startsWith(documentManifest)) file = documentParts(path, JSON.parse(manifest.slice(documentManifest.length)));
+    }
+    return {file, version:path.split('/').at(-1)};
   }
   // Numéro de version de la bibliothèque : quelques octets, pour éviter de tout retélécharger.
   async function revision() {

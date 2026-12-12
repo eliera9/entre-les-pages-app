@@ -275,7 +275,7 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
           const file=await storage.getDocument(book.id);
           if (scope.signal.aborted) return;
           if (file) {
-            const embedded=await engine.readEditionPages(new Uint8Array(await file.arrayBuffer()));
+            const embedded=await engine.readEditionPages(file);
             code=embedded.isbn || code;
             pages=embedded.pageCount || engine.editionPages(code);
           }
@@ -1853,14 +1853,14 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
       const file = await storage.getDocument(book.id);
       if (!current()) return;
       if (!file) throw Error('Le fichier de ce livre est introuvable sur cet appareil.');
-      const bytes = new Uint8Array(await file.arrayBuffer());
+      const header = await bookDocument.bytes(file, 0, Math.min(bookDocument.size(file), 1024));
       if (!current()) return;
-      const format = engine.formatOf(bytes);
+      const format = engine.formatOf(header);
       let section;
       if (format === 'EPUB') {
-        section = {label:'Chapitre', ...await engine.openEpub(bytes,() => !current())};
+        section = {label:'Chapitre', ...await engine.openEpub(file,() => !current())};
       } else if (format === 'PDF') {
-        const pdf = await engine.fromPdf(bytes, task => { if (current()) pdfTask = task; else task.destroy().catch(() => {}); });
+        const pdf = await engine.fromPdf(file, task => { if (current()) pdfTask = task; else task.destroy().catch(() => {}); });
         const outline = await pdfChapters(pdf.document);
         section = {count:pdf.document.numPages, label:'Page', outline,
           preview:n => engine.renderPage(pdf.document,n+1,240,task => {if (!current()) task.cancel();}),

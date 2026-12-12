@@ -535,6 +535,7 @@ function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, e
   addButton.after(saveStatus);
   const fileInput=get("[data-ep-document]");
   const fileChoice=get("[data-ep-file-choice]");
+  const fileLimit=get("[data-ep-file-limit]");
   const drop=get(".ep-drop");
   const importStatus=get("[data-ep-import-status]");
   const digitalPreview=get("[data-ep-digital-preview]");
@@ -1557,6 +1558,7 @@ function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, e
 
   const dropError=drop.querySelector(".ep-drop-error");
   function message(text="") {
+    if (fileLimit) fileLimit.hidden=Boolean(text);
     dropError.hidden=true;
     dropError.querySelector("[data-drop-error-text]").textContent="";
     importStatus.textContent=text;
@@ -1683,13 +1685,13 @@ function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, e
     importStep(0);
     message();
     try {
-      if (file.size>100*1024*1024) throw new Error("L’aperçu accepte les fichiers jusqu’à 100 Mo.");
-      const bytes=new Uint8Array(await file.arrayBuffer());
+      if (file.size>bookDocument.maxBytes) throw new Error("Ce fichier dépasse 500 Mo.");
+      const header=await bookDocument.bytes(file,0,Math.min(file.size,1024));
       if (!current(version)) return;
-      const format=engine.formatOf(bytes);
+      const format=engine.formatOf(header);
       let info;
-      if (format==="EPUB") info=await engine.fromEpub(bytes);
-      else if (format==="PDF") info=await engine.fromPdf(bytes,task=>{
+      if (format==="EPUB") info=await engine.fromEpub(file);
+      else if (format==="PDF") info=await engine.fromPdf(file,task=>{
         if (current(version)) pdfTask=task;
         else task.destroy().catch(()=>{});
       });
@@ -1786,7 +1788,7 @@ function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, e
       const reason=error.message || "Impossible d’ouvrir ce fichier.";
       if (error.name==="PasswordException") {
         showDropError("Ce PDF est protégé par un mot de passe. Choisis une copie sans mot de passe.");
-      } else if (fileChoice.hidden || file.size>100*1024*1024) {
+      } else if (fileChoice.hidden || file.size>bookDocument.maxBytes) {
         message(reason);
       } else {
         showDropError("Ce fichier est illisible. Choisis un autre EPUB ou PDF.");

@@ -53,6 +53,7 @@ function createCoverReader({zip, getPdfEngine, createCanvas, parseXml, decodeIma
   }
 
   async function readEntry(archive, path, limit) {
+    if (archive.readEntry) return archive.readEntry(path, limit);
     const entry = path && archive.file(path);
     if (!entry || (entry.unsafeOriginalName && entry.unsafeOriginalName !== path)) return null;
     return new Promise((resolve, reject) => {
@@ -92,7 +93,8 @@ function createCoverReader({zip, getPdfEngine, createCanvas, parseXml, decodeIma
   }
 
   async function epubPackage(bytes) {
-    const archive = await zip.loadAsync(bytes);
+    const archive = bookDocument.size(bytes) > bookDocument.singleUploadBytes
+      ? await bookDocument.openZip(bytes) : await zip.loadAsync(await bookDocument.bytes(bytes));
     const mime = await readEntry(archive, 'mimetype', 256);
     if (utf8.decode(mime || new Uint8Array()) !== 'application/epub+zip') throw Error('Ce fichier ZIP n’est pas un EPUB reconnu.');
     const container = await readEntry(archive, 'META-INF/container.xml', 256 * 1024);
@@ -543,8 +545,7 @@ function createCoverReader({zip, getPdfEngine, createCanvas, parseXml, decodeIma
 
   async function fromPdf(bytes, track) {
     const pdf = await getPdfEngine();
-    const task = pdf.getDocument({
-      data: bytes,
+    const document = await bookDocument.openPdf(pdf, bytes, {
       isEvalSupported: false,
       useWasm: false,
       useWorkerFetch: false,
@@ -552,9 +553,7 @@ function createCoverReader({zip, getPdfEngine, createCanvas, parseXml, decodeIma
       isOffscreenCanvasSupported: false,
       maxImageSize: 40000000,
       canvasMaxAreaInBytes: 64000000,
-    });
-    track(task);
-    const document = await task.promise;
+    }, track);
     const metadata = await document.getMetadata().catch(() => null);
     const clean = value => typeof value === 'string' ? value.trim() : '';
     const title = clean(metadata?.info?.Title);
@@ -4400,8 +4399,7 @@ async function activateLibrary(root) {
 
   // Empreinte d’un fichier : elle reconnaît un livre déjà importé.
   async function fileDigest(file) {
-    const digest = await crypto.subtle.digest('SHA-256', await file.arrayBuffer());
-    return Array.from(new Uint8Array(digest), value => value.toString(16).padStart(2, '0')).join('');
+    return bookDocument.fingerprint(file);
   }
 
   // Le livre choisi est-il déjà dans la bibliothèque ? Même fichier, même ISBN ou même fiche du catalogue,

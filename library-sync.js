@@ -136,6 +136,9 @@ function createReadingStorage(excludedBooks) {
       throw new Error('Un fichier à synchroniser est indisponible sur cet appareil.');
     }
     const saved = await submit(await withCoverFile(operation), file);
+    if (file?.size > bookDocument.singleUploadBytes) {
+      await device.cacheDocument(operation.id, operation.requestId, file).catch(() => {});
+    }
     await device.acknowledge(operation.requestId, saved.revision);
     return saved.outcome;
   }
@@ -319,7 +322,6 @@ function createReadingStorage(excludedBooks) {
   }
 
   async function getDocument(id) {
-
     const book = remoteOnly ? remoteOnly.books.find(item => item.id === id) : await device.getBook(id);
     if (!book?.hasDocument) return undefined;
     const revision = book.documentRevision;
@@ -342,7 +344,7 @@ function createReadingStorage(excludedBooks) {
       throw error;
     }
     const {file, version} = document;
-    await device?.cacheDocument(id, version, file).catch(() => {});
+    if (file instanceof Blob) await device?.cacheDocument(id, version, file).catch(() => {});
     return file;
   }
 
