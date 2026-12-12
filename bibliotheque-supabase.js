@@ -48,33 +48,66 @@ function createSupabaseLibrary() {
       throw Error('Les informations du fichier sont illisibles.');
     }
     const parts = new Map();
-    const blockSize = 1024 * 1024;
+    const fetching = new Map();
+    const maxWindow = 1024 * 1024;
+    const blockSize = type === bookDocument.mimeTypes.PDF ? 64 * 1024 : maxWindow;
     let acceptsRanges = true;
-    function loadPart(index, offset) {
-      const start = acceptsRanges ? Math.floor(offset / blockSize) * blockSize : 0;
-      const key = `${index}:${start}`;
-      let pending = parts.get(key);
+    let cachedBytes = 0;
+
+    function findPart(cache, index, offset) {
+      for (const [key, part] of cache) {
+        if (part.index === index && offset >= part.start && offset < part.end) return [key, part];
+      }
+      return [];
+    }
+
+    function keepPart(part) {
+      const key = `${part.index}:${part.start}`;
+      cachedBytes -= parts.get(key)?.blob.size ?? 0;
       parts.delete(key);
-      if (!pending) {
-        const expected = Math.min(partSize, size - index * partSize);
-        const end = acceptsRanges ? Math.min(expected, start + blockSize) : expected;
-        const range = acceptsRanges ? `bytes=${start}-${end - 1}` : undefined;
-        pending = download(partPath(path, index), range).then(blob => {
-          if (blob?.size === end - start) return {blob, start};
-          if (range && blob?.size === expected) {
-            // Some storage gateways serve the entire part to a ranged request.
+      parts.set(key, part);
+      cachedBytes += part.blob.size;
+      const limit = acceptsRanges ? 12 * maxWindow : 3 * partSize;
+      while (cachedBytes > limit) {
+        const [oldest, stored] = parts.entries().next().value;
+        cachedBytes -= stored.blob.size;
+        parts.delete(oldest);
+      }
+    }
+
+    function loadPart(index, offset, wanted) {
+      const [cachedKey, cached] = findPart(parts, index, offset);
+      if (cached) {
+        parts.delete(cachedKey);
+        parts.set(cachedKey, cached);
+        return Promise.resolve(cached);
+      }
+      const [, pending] = findPart(fetching, index, offset);
+      if (pending) return pending.promise;
+
+      const expected = Math.min(partSize, size - index * partSize);
+      const start = acceptsRanges ? Math.floor(offset / blockSize) * blockSize : 0;
+      const span = Math.ceil((offset - start + wanted) / blockSize) * blockSize;
+      const end = acceptsRanges ? Math.min(expected, start + Math.min(span, maxWindow)) : expected;
+      const range = acceptsRanges ? `bytes=${start}-${end - 1}` : undefined;
+      const key = `${index}:${start}`;
+      const promise = download(partPath(path, index), range).then(blob => {
+        let part = {index, start, end, blob};
+        if (blob?.size !== end - start) {
+          if (!range || blob?.size !== expected) throw Error('Une partie du fichier est incomplète.');
+          if (acceptsRanges) {
+            // Le serveur a renvoyé la partie entière. Les lectures suivantes la partagent.
             acceptsRanges = false;
             parts.clear();
-            const full = {blob, start:0};
-            parts.set(`${index}:0`, Promise.resolve(full));
-            return full;
+            cachedBytes = 0;
           }
-          throw Error('Une partie du fichier est incomplète.');
-        }).catch(error => { parts.delete(key); throw error; });
-      }
-      parts.set(key, pending);
-      if (parts.size > (acceptsRanges ? 12 : 3)) parts.delete(parts.keys().next().value);
-      return pending;
+          part = {index, start:0, end:expected, blob};
+        }
+        keepPart(part);
+        return part;
+      }).finally(() => fetching.delete(key));
+      fetching.set(key, {index, start, end, promise});
+      return promise;
     }
     return {
       size, type,
@@ -85,7 +118,7 @@ function createSupabaseLibrary() {
         for (let cursor = start; cursor < end;) {
           const index = Math.floor(cursor / partSize);
           const offset = cursor - index * partSize;
-          const part = await loadPart(index, offset);
+          const part = await loadPart(index, offset, end - cursor);
           const inside = offset - part.start;
           const length = Math.min(part.blob.size - inside, end - cursor);
           bytes.set(new Uint8Array(await part.blob.slice(inside, inside + length).arrayBuffer()), total);

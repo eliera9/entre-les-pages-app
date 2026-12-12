@@ -4352,7 +4352,7 @@ async function activateLibrary(root) {
     zip: window.JSZip,
     getPdfEngine: () => {
       pdfEngine ||= import(coverAssets + 'pdf.min.mjs').then(pdf => {
-        pdf.GlobalWorkerOptions.workerSrc = coverAssets + 'pdf.worker.min.mjs';
+        pdf.GlobalWorkerOptions.workerSrc = coverAssets + 'pdf.worker.min.mjs?v=pdf-memoire-1';
         return pdf;
       }).catch(() => {
         pdfEngine = null;
