@@ -125,8 +125,8 @@ function createReadingStorage(excludedBooks) {
     timer = setTimeout(() => { void synchronize(); }, delay);
   }
 
-  async function submit(operation, file) {
-    return backend.submit(operation, file);
+  async function submit(operation, file, onProgress) {
+    return backend.submit(operation, file, onProgress);
   }
 
   async function send(operation) {
@@ -136,10 +136,7 @@ function createReadingStorage(excludedBooks) {
       throw new Error('Un fichier à synchroniser est indisponible sur cet appareil.');
     }
     const saved = await submit(await withCoverFile(operation), file);
-    if (file?.size > bookDocument.singleUploadBytes) {
-      await device.cacheDocument(operation.id, operation.requestId, file).catch(() => {});
-    }
-    await device.acknowledge(operation.requestId, saved.revision);
+    await device.acknowledge(operation.requestId, saved.revision, file?.size > bookDocument.singleUploadBytes);
     return saved.outcome;
   }
 
@@ -255,7 +252,7 @@ function createReadingStorage(excludedBooks) {
     return syncing;
   }
 
-  async function writeOnline(method, args) {
+  async function writeOnline(method, args, onProgress) {
     const call = (type, id, value, file) => submit({type, id, value, requestId: crypto.randomUUID(), hasFile: Boolean(file)}, file);
     const [item, data, folderId] = args;
     if (method === 'renameFolder' || method === 'moveBook') {
@@ -287,7 +284,7 @@ function createReadingStorage(excludedBooks) {
     const id = method === 'putBook' ? item.id : item;
     const existing = remoteOnly.books.find(book => book.id === id);
     if (method === 'putBook') {
-      await uploadBook(item, data, folderId, existing);
+      await uploadBook(item, data, folderId, existing, onProgress);
     } else {
       if (!existing) throw new Error('Ce livre est indisponible.');
       await call('patch', id, {...data, updatedAt: Date.now()});
@@ -298,19 +295,19 @@ function createReadingStorage(excludedBooks) {
     return saved;
   }
 
-  function uploadBook(book, file, folderId, existing) {
+  function uploadBook(book, file, folderId, existing, onProgress) {
     const folders = new Set([...(existing?.folderIds ?? []), ...(book.folderIds ?? [])]);
     if (folderId) folders.add(folderId);
     return submit({type: existing ? 'patch' : 'book', id: book.id, requestId: crypto.randomUUID(),
-      value: {...book, folderIds: [...folders]}, hasFile: Boolean(file)}, file);
+      value: {...book, folderIds: [...folders]}, hasFile: Boolean(file)}, file, onProgress);
   }
 
-  async function saveLargeBookOnline([book, file, folderId], quotaError) {
+  async function saveLargeBookOnline([book, file, folderId], quotaError, onProgress) {
     await synchronize();
     if (!device || (await device.pending()).length) throw quotaError;
     const before = await snapshot();
     if (before.account !== account) throw new Error('La session de la bibliothèque a changé.');
-    await uploadBook(book, file, folderId, before.books.find(item => item.id === book.id));
+    await uploadBook(book, file, folderId, before.books.find(item => item.id === book.id), onProgress);
     const remote = await snapshot();
     if (remote.account !== account) throw new Error('La session de la bibliothèque a changé.');
     const saved = remote.books.find(item => item.id === book.id);
@@ -319,9 +316,9 @@ function createReadingStorage(excludedBooks) {
     return saved;
   }
 
-  async function write(method, args) {
+  async function write(method, args, onProgress) {
     if (method === 'putBook' && args[1]?.size > bookDocument.maxBytes) throw new Error('Ce fichier dépasse 500 Mo.');
-    if (remoteOnly) return writeOnline(method, args);
+    if (remoteOnly) return writeOnline(method, args, onProgress);
     try {
       const result = await device[method](...args);
       schedule();
@@ -329,7 +326,7 @@ function createReadingStorage(excludedBooks) {
     } catch (error) {
       if (error?.name !== 'QuotaExceededError' || method !== 'putBook' || !(args[1]?.size > bookDocument.singleUploadBytes) ||
           !navigator.onLine || !account) throw error;
-      const saved = await saveLargeBookOnline(args, error);
+      const saved = await saveLargeBookOnline(args, error, onProgress);
       schedule();
       return saved;
     }
@@ -352,10 +349,10 @@ function createReadingStorage(excludedBooks) {
     const revision = book.documentRevision;
     const cached = await device?.cachedDocument(id, revision);
     if (cached) return cached;
-    const operation = device && revision ? (await device.pending()).find(item => item.requestId === revision) : undefined;
-    const pending = operation?.hasFile ? await device.pendingFile(revision) : undefined;
+    // La clé de la version reste utilisable pendant la transition vers la copie hors ligne.
+    const pending = revision ? await device?.pendingFile(revision) : undefined;
     if (pending) {
-      await device.cacheDocument(id, revision, pending).catch(() => {});
+      if (pending.size <= bookDocument.singleUploadBytes) await device.cacheDocument(id, revision, pending).catch(() => {});
       return pending;
     }
     if (!navigator.onLine) throw new Error('Ouvre ce livre une première fois avec Internet pour pouvoir le lire hors connexion.');
@@ -389,7 +386,7 @@ function createReadingStorage(excludedBooks) {
 
   return {
     load,
-    putBook: (...args) => write('putBook', args),
+    putBook: (book, file, folderId, onProgress) => write('putBook', [book, file, folderId], onProgress),
     patchBook: (...args) => write('patchBook', args),
     removeBook: (...args) => write('removeBook', args),
     removeSelection: (selection, requestId) => write('removeSelection', [selection, requestId]),

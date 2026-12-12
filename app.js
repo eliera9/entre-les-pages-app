@@ -4429,7 +4429,7 @@ async function activateLibrary(root) {
     Object.assign(existing, saved);
   }
 
-  async function saveAddedBook(data, reading, folderId, isCurrent) {
+  async function saveAddedBook(data, reading, folderId, isCurrent, onUploadProgress) {
     // distinct : « C’est un autre livre », ce livre ne se rattache jamais à une fiche déjà là.
     const {file, id: catalogueId, isbns, distinct, ...details} = data;
     const {statusChosen, promesse, pagesEdited, ...readingFields} = reading;
@@ -4476,7 +4476,9 @@ async function activateLibrary(root) {
       imported.genres = [...imported.genres, selectedGenre.name];
     }
     if (!isCurrent()) return;
-    const book = await storage.putBook(imported, file, folderId);
+    const book = typeof createReadingStorage === 'function'
+      ? await storage.putBook(imported, file, folderId, onUploadProgress)
+      : await storage.putBook(imported, file, folderId);
     rememberBookTags(book, existing);
     if (existing) Object.assign(existing, book);
     else books.unshift(book);

@@ -1615,7 +1615,7 @@
       syncBusy();
       say('Enregistrement en cours…');
       try {
-        const result = await onSave(value());
+        const result = await onSave(value(), say);
         if (result === false) throw new Error('Enregistrement impossible');
         if (lifetime.signal.aborted) return;
         say('');

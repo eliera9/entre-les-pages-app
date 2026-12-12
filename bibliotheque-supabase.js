@@ -20,21 +20,26 @@ function createSupabaseLibrary() {
   }
   const partPath = (path, index) => `${path}-part-${String(index).padStart(3, '0')}`;
 
-  async function uploadDocument(path, file) {
+  async function uploadDocument(path, file, onProgress) {
     if (file.size > bookDocument.maxBytes) throw Error('Ce fichier dépasse 500 Mo.');
     const header = new TextDecoder().decode(await bookDocument.bytes(file, 0, Math.min(1024, file.size)));
     const type = header.includes('%PDF-') ? bookDocument.mimeTypes.PDF : bookDocument.mimeTypes.EPUB;
+    onProgress?.(0, file.size);
     if (file.size <= bookDocument.singleUploadBytes) {
       await upload(path, file.slice(0, file.size, type));
+      onProgress?.(file.size, file.size);
       return;
     }
     const partSize = bookDocument.partBytes;
     // The existing document path is published only after every immutable part is stored.
     for (let offset = 0, index = 0; offset < file.size; offset += partSize, index++) {
-      await upload(partPath(path, index), file.slice(offset, offset + partSize, type));
+      const end = Math.min(file.size, offset + partSize);
+      await upload(partPath(path, index), file.slice(offset, end, type));
+      if (end < file.size) onProgress?.(end, file.size);
     }
     const data = JSON.stringify({size: file.size, partSize, type});
     await upload(path, new Blob([documentManifest, data], {type:'application/octet-stream'}));
+    onProgress?.(file.size, file.size);
   }
 
   function documentParts(path, {size, partSize, type}) {
@@ -145,8 +150,8 @@ function createSupabaseLibrary() {
     if (!coverFiles.has(path)) coverFiles.set(path, download(path).catch(error => { coverFiles.delete(path); throw error; }));
     return coverFiles.get(path);
   }
-  async function submit(operation, file) {
-    if (file) await uploadDocument(owner + '/' + operation.requestId, file);
+  async function submit(operation, file, onProgress) {
+    if (file) await uploadDocument(owner + '/' + operation.requestId, file, onProgress);
     const value = {...operation.value};
     if (value.tomeRecap && typeof value.tomeRecap === 'object') value.tomeRecap = await storeRecapImages(value.tomeRecap);
     // Couverture désignée par l'appareil : fichier déjà sur le serveur (chemin) ou image locale à envoyer.

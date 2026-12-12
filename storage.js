@@ -167,7 +167,18 @@ function createLibraryStorage(databaseName = 'app-lecture', sync = false) {
   const offlineKey = 'library-sync-offline-document';
   const revisionKey = 'library-sync-revision';
   const pendingFileKey = id => `library-sync-file:${id}`;
+  const cachedFileKey = entry => entry.key ?? entry.id;
   const withJournal = stores => sync ? [...new Set([...stores, 'preferences'])] : stores;
+
+  function removeCachedDocument(tx, ids) {
+    const preferences = tx.objectStore('preferences');
+    const cached = preferences.get(offlineKey);
+    cached.onsuccess = () => {
+      if (!ids.has(cached.result?.id)) return;
+      tx.objectStore('documents').delete(cachedFileKey(cached.result));
+      preferences.delete(offlineKey);
+    };
+  }
 
   function record(tx, change, file) {
     const preferences = tx.objectStore('preferences');
@@ -397,7 +408,10 @@ function createLibraryStorage(databaseName = 'app-lecture', sync = false) {
       return transaction(withJournal(['books', 'documents']), 'readwrite', tx => {
         tx.objectStore('books').delete(id);
         tx.objectStore('documents').delete(id);
-        if (sync) record(tx, {requestId, type: 'delete', id});
+        if (sync) {
+          removeCachedDocument(tx, new Set([id]));
+          record(tx, {requestId, type: 'delete', id});
+        }
       });
     },
     removeSelection(selection, requestId = sync ? crypto.randomUUID() : null) {
@@ -409,10 +423,9 @@ function createLibraryStorage(databaseName = 'app-lecture', sync = false) {
         const preferences = tx.objectStore('preferences');
         const existingFolders = preferences.get('folders');
         const existingBooks = books.getAll();
-        const offline = preferences.get(offlineKey);
+        removeCachedDocument(tx, removedBooks);
         let library;
-        offline.onsuccess = () => {
-          if (removedBooks.has(offline.result?.id)) preferences.delete(offlineKey);
+        existingBooks.onsuccess = () => {
           const folders = existingFolders.result ?? [];
           // Every nested folder is removed together with its selected ancestor.
           let size;
@@ -559,14 +572,28 @@ function createLibraryStorage(databaseName = 'app-lecture', sync = false) {
         return () => request.result;
       });
     },
-    acknowledge(requestId, revision) {
+    acknowledge(requestId, revision, keepDocument = false) {
       return transaction(['preferences', 'documents'], 'readwrite', tx => {
         const preferences = tx.objectStore('preferences');
+        const documents = tx.objectStore('documents');
         const request = preferences.get(preferencesKey);
         const current = preferences.get(revisionKey);
         request.onsuccess = () => {
-          preferences.put((request.result ?? []).filter(op => op.requestId !== requestId), preferencesKey);
-          tx.objectStore('documents').delete(pendingFileKey(requestId));
+          const pending = request.result ?? [];
+          const operation = pending.find(op => op.requestId === requestId);
+          if (!operation) return;
+          preferences.put(pending.filter(op => op.requestId !== requestId), preferencesKey);
+          const key = pendingFileKey(requestId);
+          if (keepDocument && operation.hasFile) {
+            // Le fichier déjà stocké devient la copie hors ligne dans la même transaction.
+            const cached = preferences.get(offlineKey);
+            cached.onsuccess = () => {
+              if (cached.result && cachedFileKey(cached.result) !== key) documents.delete(cachedFileKey(cached.result));
+              preferences.put({id: operation.id, revision: requestId, key}, offlineKey);
+            };
+          } else {
+            documents.delete(key);
+          }
         };
         current.onsuccess = () => preferences.put(Math.max(current.result ?? 0, revision), revisionKey);
       });
@@ -574,8 +601,13 @@ function createLibraryStorage(databaseName = 'app-lecture', sync = false) {
     cachedDocument(id, revision) {
       return transaction(['documents', 'preferences'], 'readonly', tx => {
         const current = tx.objectStore('preferences').get(offlineKey);
-        const file = tx.objectStore('documents').get(id);
-        return () => current.result?.id === id && current.result.revision === revision ? file.result : undefined;
+        let file;
+        current.onsuccess = () => {
+          if (current.result?.id === id && current.result.revision === revision) {
+            file = tx.objectStore('documents').get(cachedFileKey(current.result));
+          }
+        };
+        return () => file?.result;
       });
     },
     cacheDocument(id, revision, file) {
@@ -584,7 +616,7 @@ function createLibraryStorage(databaseName = 'app-lecture', sync = false) {
         const documents = tx.objectStore('documents');
         const current = preferences.get(offlineKey);
         current.onsuccess = () => {
-          if (current.result && current.result.id !== id) documents.delete(current.result.id);
+          if (current.result && cachedFileKey(current.result) !== id) documents.delete(cachedFileKey(current.result));
           documents.put(file, id);
           preferences.put({id, revision}, offlineKey);
         };
@@ -626,7 +658,7 @@ function createLibraryStorage(databaseName = 'app-lecture', sync = false) {
           cached.onsuccess = () => {
             const current = cached.result;
             if (current && !books.some(book => book.id === current.id && book.documentRevision === current.revision)) {
-              tx.objectStore('documents').delete(current.id);
+              tx.objectStore('documents').delete(cachedFileKey(current));
               preferences.delete(offlineKey);
             }
           };
