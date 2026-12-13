@@ -1691,7 +1691,7 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
     const current = index;
     try {
       pageTask?.cancel();
-      const result = await section.read(current);
+      const result = await (section.label==='Page' ? bookDocument.bounded(section.read(current),30000) : section.read(current));
       if (renderSequence !== version) return;
       // The previous leaf stays on screen until the new one can be painted in its final theme and position.
       if (section.sectionInfo) {
@@ -1850,18 +1850,20 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
       if (!canOpenBookReader(book)) throw Error('Ce livre papier n’a pas de fichier à ouvrir.');
       await Promise.all([initializingAnnotations,readerPositionSaves.get(book)]);
       if (!current()) return;
-      const file = await storage.getDocument(book.id);
+      const file = await bookDocument.bounded(storage.getDocument(book.id), 30000);
       if (!current()) return;
       if (!file) throw Error('Le fichier de ce livre est introuvable sur cet appareil.');
-      const header = await bookDocument.bytes(file, 0, Math.min(bookDocument.size(file), 1024));
+      const header = await bookDocument.bounded(bookDocument.bytes(file, 0, Math.min(bookDocument.size(file), 1024)));
       if (!current()) return;
-      const format = engine.formatOf(header);
-      let section;
-      if (format === 'EPUB') {
+      const format = engine.formatOf(header, book.format);
+      const trackPdf = task => { if (current()) pdfTask = task; else task.destroy().catch(() => {}); };
+      let section = await bookDocument.bounded(bookDocument.imagePages(file, format, header, engine, trackPdf));
+      if (!current()) return;
+      if (!section && format === 'EPUB') {
         section = {label:'Chapitre', ...await engine.openEpub(file,() => !current())};
-      } else if (format === 'PDF') {
-        const pdf = await engine.fromPdf(file, task => { if (current()) pdfTask = task; else task.destroy().catch(() => {}); });
-        const outline = await pdfChapters(pdf.document);
+      } else if (!section && format === 'PDF') {
+        const pdf = await bookDocument.bounded(engine.fromPdf(file, trackPdf), 30000);
+        const outline = await bookDocument.bounded(pdfChapters(pdf.document), 1800).catch(() => []);
         section = {count:pdf.document.numPages, label:'Page', outline,
           preview:n => engine.renderPage(pdf.document,n+1,240,task => {if (!current()) task.cancel();}),
           read:n => engine.renderPage(pdf.document,n+1,1600,task => {if (current()) pageTask=task; else task.cancel();},{
@@ -1869,7 +1871,7 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
             outlineLabel:outline.find(chapter => chapter.position === n)?.label
           })};
 
-      } else throw Error('Ce format de livre est illisible.');
+      } else if (!section) throw Error('Ce format de livre est illisible.');
       if (!current()) return;
       section.before = [];
       section.totalWeight = 0;
@@ -1890,7 +1892,7 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
         track.append(mark);
       }
       const position = book.readingPosition;
-      const start = position && position.unit === (format === 'PDF' ? 'page' : 'chapter') ? Number(position.value) - 1 : 0;
+      const start = position && position.unit === (format === 'EPUB' ? 'chapter' : 'page') ? Number(position.value) - 1 : 0;
       index = Math.max(0, Math.min(section.count - 1, Math.floor(start) || 0));
       opening = true;
       try { await drawPage(forReading,position?.unit === unit() ? position : {}); }
@@ -1898,6 +1900,7 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
       if (forReading && current() && readyToRead) showPreviousTome();
     } catch (error) {
       if (!current()) return;
+      if (error.name === 'TimeoutError') pdfTask?.destroy().catch(() => {});
       setText('[data-reader-content]', error.name === 'PasswordException' ? 'Ce PDF demande un mot de passe. Ouvre une copie déverrouillée pour le lire ici.' : error.message);
     }
   }

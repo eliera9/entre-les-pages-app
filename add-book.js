@@ -534,6 +534,8 @@ function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, e
   saveStatus.setAttribute("role","status");
   addButton.after(saveStatus);
   const fileInput=get("[data-ep-document]");
+  // Les sélecteurs mobiles n’attribuent pas tous un type MIME au CBZ.
+  if (navigator.maxTouchPoints>0) fileInput.removeAttribute("accept");
   const fileChoice=get("[data-ep-file-choice]");
   const fileLimit=get("[data-ep-file-limit]");
   const drop=get(".ep-drop");
@@ -638,6 +640,7 @@ function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, e
     }
   });
   const signal=lifecycle.signal;
+  const mangaImports=new WeakSet();
   const pendingMetadata=new WeakMap();
   const editedSummaries=new WeakSet();
   const completedMetadata=new WeakSet();
@@ -1308,7 +1311,63 @@ function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, e
     return analysisModule.then(module=>module.beginAnalysis(book,context,activeSignal)).catch(()=>null);
   }
 
+  // Les informations de l'éditeur complètent le fichier, sans remplacer une correction.
+  async function mangaRequest(params,request) {
+    const {data,error}=await compteLecture.db.functions.invoke("catalogue",{body:{action:"manga",params},signal:request});
+    if (!error) return data;
+    return null;
+  }
+  async function mangaNotice(book,activeSignal,hint={}) {
+    const params={title:book.series || hint.series || book.title || "",volume:String(book.volume || hint.volume || ""),
+      isbn:book.isbn || "",publisher:book.publisher || ""};
+    if (activeSignal.aborted || !navigator.onLine || (!params.volume && !params.isbn)) return null;
+    const controller=new AbortController();
+    const stop=()=>controller.abort();
+    activeSignal.addEventListener("abort",stop,{once:true});
+    try {
+      return await bookDocument.bounded(mangaRequest(params,controller.signal),8500);
+    } catch { return null; }
+    finally { stop(); activeSignal.removeEventListener("abort",stop); }
+  }
+  function applyManga(book,data) {
+    const edited=editedFields.get(book);
+    if (!data || ["title","volume","series","isbn"].some(key=>edited?.has(key))) return;
+    if (data.summary && !editedSummaries.has(book) && book.summarySource!=="manual" &&
+        !(book===currentBook && editSummaryChanged && !editForm.hidden)) {
+      book.summary=data.summary;
+      book.summarySource=data.summarySource;
+    }
+    for (const key of ["author","publisher","series","volume"]) {
+      if (!book[key] && data[key] && !edited?.has(key)) book[key]=data[key];
+    }
+    const tags=editedTags.get(book);
+    if (!tags?.has("genres")) book.genres=["Manga"];
+    if (!tags?.has("subgenres") && data.subgenres?.length) book.subgenres=data.subgenres;
+  }
+  function prepareManga(book,activeSignal) {
+    if (!pendingMetadata.has(book)) {
+      const labels={comedy:"Comédie",drama:"Drame",mystery:"Mystère",shounen:"Shōnen",shonen:"Shōnen",
+        "school life":"Vie scolaire","sci fi":"Science-fiction",shoujo:"Shōjo",shojo:"Shōjo"};
+      const tags=editedTags.get(book);
+      if (!tags?.has("genres")) book.genres=["Manga"];
+      if (!tags?.has("subgenres")) book.subgenres=[...new Set((book.subjects || []).filter(label=>typeof label==="string" && label.length<=50 && normTag(label)!=="manga")
+        .map(label=>labels[normTag(label)] || label))].slice(0,12);
+      book.tropes ||= [];
+      const ready=mangaNotice(book,activeSignal).then(data=>{
+        if (!activeSignal.aborted) {
+          if (data?.summary) applyManga(book,data);
+          if (!book.summary) analysisIssue.set(book,"Aucun résumé confirmé pour ce tome. Tu peux continuer.");
+          completedMetadata.add(book);
+        }
+        return book.summary;
+      });
+      pendingMetadata.set(book,ready);
+      analysisModule.then(module=>module.reuseAnalysis(book,Promise.resolve({sources:{},promesse:{}}))).catch(()=>{});
+    }
+    return pendingMetadata.get(book);
+  }
   function prepareMetadata(book,started,activeSignal=signal) {
+    if (mangaImports.has(book)) return prepareManga(book,activeSignal);
     if(initialBook) return Promise.resolve(book.summary);
     if (!pendingMetadata.has(book)) {
       classify(book,{});
@@ -1630,7 +1689,7 @@ function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, e
     drawTwin();
   }
   function showCover(canvas) {
-    digitalBook.coverData=canvas.toDataURL("image/png");
+    digitalBook.coverData=mangaImports.has(digitalBook) ? canvas.toDataURL("image/jpeg",.9) : canvas.toDataURL("image/png");
     const useTrimmed=canvas===trimmedCanvas;
     cropped.setAttribute("aria-pressed",String(useTrimmed));
     original.setAttribute("aria-pressed",String(!useTrimmed));
@@ -1741,7 +1800,11 @@ function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, e
     const version=++documentVersion;
     documentLookup?.abort();
     documentLookup=new AbortController();
-    const activeSignal=AbortSignal.any([signal,documentLookup.signal]);
+    const controller=documentLookup;
+    const activeSignal=controller.signal;
+    const cancel=()=>controller.abort();
+    signal.addEventListener("abort",cancel,{once:true});
+    activeSignal.addEventListener("abort",()=>signal.removeEventListener("abort",cancel),{once:true});
     importLookupPending=false;
     ++coverVersion;
     releasePdf();
@@ -1755,19 +1818,36 @@ function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, e
     message();
     try {
       if (file.size>bookDocument.maxBytes) throw new Error("Ce fichier dépasse 500 Mo.");
-      const header=await bookDocument.bytes(file,0,Math.min(file.size,1024));
+      if (!file.size || /\.cac$/i.test(file.name)) throw Error("Fichier vide ou incomplet. Enregistre le livre complet dans Téléchargements, puis réessaie.");
+      const header=await bookDocument.bounded(bookDocument.bytes(file,0,Math.min(file.size,1024)),10000);
       if (!current(version)) return;
-      const format=engine.formatOf(header);
-      let info;
-      if (format==="EPUB") info=await engine.fromEpub(file);
-      else if (format==="PDF") info=await engine.fromPdf(file,task=>{
-        if (current(version)) pdfTask=task;
+      const format=engine.formatOf(header,file.name);
+      const track=task=>{
+        if (current(version) && !activeSignal.aborted) pdfTask=task;
         else task.destroy().catch(()=>{});
-      });
-      else throw new Error("Choisis un fichier EPUB ou PDF reconnu.");
+      };
+      const illustrated=await bookDocument.bounded(bookDocument.imagePages(file,format,header,engine,track));
       if (!current(version)) return;
+      let info;
+      if (illustrated) info=illustrated.info;
+      else if (format==="EPUB") info=await engine.fromEpub(file);
+      else if (format==="PDF") {
+        importStep(-1);
+        message("Ouverture du PDF…");
+        info=await bookDocument.bounded(engine.fromPdf(file,track),30000);
+      } else throw Error("Choisis un EPUB, un PDF ou un CBZ reconnu.");
+      if (!current(version)) return;
+      const hint=bookDocument.identify(file.name);
+      const fileName=file.name.replace(/\.(epub|pdf|cbz)$/i,"").trim();
+      const manga=Boolean(illustrated || /\b(?:mangas?|sh[oō]nen|seinen|sh[oō]jo|josei)\b/i.test([info.publisher,...(info.subjects || [])].join(" ")) ||
+        (format==="PDF" && hint.volume && !info.author && (!info.title || file.size>50*1024*1024)));
+      if (manga) {
+        const embedded=bookDocument.identify(info.title);
+        info.series ||= embedded.series || hint.series;
+        info.title=embedded.series || info.title || info.series || hint.title;
+        info.volume ||= embedded.volume || hint.volume;
+      }
       separateSeriesTitle(info);
-      const fileName=file.name.replace(/\.(epub|pdf)$/i,"").trim();
       const imported=digitalDraft(info,file,fileName,format);
       digitalBook=imported;
       const initial={info,fileName,fields:{...imported}};
@@ -1779,17 +1859,35 @@ function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, e
       recovery.hidden=Boolean(imported.title) && format!=="PDF";
       message();
 
-      const identity={...info,title:info.title || fileName,format};
-      const matching=matchDocument(info,fileName,activeSignal).then(matched=>{
-        if (matched && !activeSignal.aborted) applyDocumentMatch(imported,initial,matched);
-      });
-      const started=Promise.all([analyseImport(info,identity,activeSignal),matching]).then(([result])=>result).catch(()=>null);
-      analysisModule.then(module=>module.reuseAnalysis(imported,started)).catch(()=>{});
-      const ready=prepareMetadata(imported,started,activeSignal);
+      let ready;
+      if (manga) {
+        mangaImports.add(imported);
+        ready=prepareMetadata(imported,null,activeSignal);
+      } else {
+        const identity={...info,title:info.title || fileName,format};
+        const matching=matchDocument(info,fileName,activeSignal).then(matched=>{
+          if (matched && !activeSignal.aborted) applyDocumentMatch(imported,initial,matched);
+        });
+        const started=Promise.all([analyseImport(info,identity,activeSignal),matching]).then(([result])=>result).catch(()=>null);
+        analysisModule.then(module=>module.reuseAnalysis(imported,started)).catch(()=>{});
+        ready=prepareMetadata(imported,started,activeSignal);
+        if (hint.volume || imported.volume) {
+          const notice=mangaNotice(imported,activeSignal,hint);
+          ready=Promise.all([ready,notice]).then(([,data])=>{
+            if (!activeSignal.aborted && data?.summary) applyManga(imported,data);
+          });
+        }
+      }
       drawDigital();
 
       let cover;
-      if (format==="PDF") {
+      if (illustrated) {
+        cover=illustrated.cover().then(canvas=>{
+          if (current(version) && !sourceCanvas && !selectedCovers.has(imported)) setCover(canvas);
+        }).catch(()=>{
+          if (current(version)) { recovery.hidden=false; message("Couverture indisponible. Tu peux choisir une image."); }
+        });
+      } else if (format==="PDF") {
         pdfDocument=info.document;
         cover=choosePdfPage(1,version);
       } else if (info.cover) {
@@ -1797,7 +1895,7 @@ function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, e
           if (current(version) && !sourceCanvas) setCover(canvas);
         }).catch(()=>{});
       }
-      const firstTwin=Promise.resolve(findTwin?.(imported)).catch(()=>null);
+      const firstTwin=Promise.resolve(cover).then(()=>current(version) ? findTwin?.(imported) : null).catch(()=>null);
       void firstTwin.then(twin=>{
         if (twin?.sameFile && current(version)) {
           twins.set(imported,twin);
@@ -1805,6 +1903,11 @@ function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, e
         }
       });
       await Promise.all([ready,cover]);
+      if (current(version) && manga) {
+        importLookupPending=false;
+        if (importStatus.textContent===lookupMessage) message();
+        drawDigital();
+      }
       if (!current(version)) return;
       if (!twins.has(imported) && !imported.distinct) {
         const twin=await Promise.resolve(findTwin?.(imported)).catch(()=>null);
@@ -1824,20 +1927,24 @@ function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, e
       if (!current(version)) return;
       importLookupPending=false;
       importStep(-1);
+      controller.abort();
+      releasePdf();
       const reason=error.message || "Impossible d’ouvrir ce fichier.";
       if (error.name==="PasswordException") {
         showDropError("Ce PDF est protégé par un mot de passe. Choisis une copie sans mot de passe.");
+      } else if (!file.size || /\.cac$/i.test(file.name) || error.name==="TimeoutError" || /^Aucune page/.test(reason)) {
+        showDropError(reason);
       } else if (fileChoice.hidden || file.size>bookDocument.maxBytes) {
         message(reason);
       } else {
-        showDropError("Ce fichier est illisible. Choisis un autre EPUB ou PDF.");
+        showDropError("Ce fichier est illisible. Choisis un autre EPUB, PDF ou CBZ.");
       }
     }
   }
 
+  fileInput.addEventListener("click",()=>{fileInput.value="";});
   fileInput.addEventListener("change",()=>{
     const file=fileInput.files?.[0];
-    fileInput.value="";
     importDocument(file);
   });
   for (const type of ["dragover","dragleave","drop"]) drop.addEventListener(type,event=>{

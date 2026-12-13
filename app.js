@@ -554,7 +554,7 @@ function createCoverReader({zip, getPdfEngine, createCanvas, parseXml, decodeIma
       maxImageSize: 40000000,
       canvasMaxAreaInBytes: 64000000,
     }, track);
-    const metadata = await document.getMetadata().catch(() => null);
+    const metadata = await bookDocument.bounded(document.getMetadata(), 1600).catch(() => null);
     const clean = value => typeof value === 'string' ? value.trim() : '';
     const title = clean(metadata?.info?.Title);
     const author = clean(metadata?.info?.Author);
@@ -564,8 +564,10 @@ function createCoverReader({zip, getPdfEngine, createCanvas, parseXml, decodeIma
       subjects: String(metadata?.info?.Keywords || '').slice(0,5000).split(/[,;]/).map(item => item.trim()).filter(Boolean), TextLayer: pdf.TextLayer};
   }
 
-  function formatOf(bytes) {
-    if (bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 0x03 && bytes[3] === 0x04) return 'EPUB';
+  function formatOf(bytes, hint = '') {
+    if (bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 0x03 && bytes[3] === 0x04) {
+      return /(?:^|\.)cbz$/i.test(hint) ? 'CBZ' : 'EPUB';
+    }
     if (utf8.decode(bytes.subarray(0, 1024)).includes('%PDF-')) return 'PDF';
     return '';
   }
@@ -618,13 +620,13 @@ function createCoverReader({zip, getPdfEngine, createCanvas, parseXml, decodeIma
     return [Math.max(1, Math.round(width * scale)), Math.max(1, Math.round(height * scale))];
   }
 
-  async function imageCanvas(bytes) {
+  async function imageCanvas(bytes, edge = longEdge) {
     const spec = imageSpec(bytes);
     if (!spec) throw Error('Choisis une image JPEG, PNG, WebP ou GIF.');
     if (spec.width * spec.height > 48000000 || Math.max(spec.width, spec.height) > 12000) throw Error('Les dimensions de cette image sont trop grandes pour l’aperçu.');
     const source = await decodeImage(new Blob([bytes], {type: spec.mime}));
     try {
-      const [width, height] = fit(source.width, source.height, longEdge);
+      const [width, height] = fit(source.width, source.height, edge);
       const canvas = createCanvas(width, height);
       const ctx = canvas.getContext('2d');
       ctx.imageSmoothingEnabled = width !== source.width || height !== source.height;
@@ -654,7 +656,7 @@ function createCoverReader({zip, getPdfEngine, createCanvas, parseXml, decodeIma
     result.append(canvas);
     try {
       const text = await page.getTextContent();
-      if (!text.items.some(item => item.str?.trim())) return result;
+      if (!text.items.some(item => item.str?.trim())) { page.cleanup(); return result; }
       const layer = document.createElement('div');
       layer.className = 'textLayer';
       const pdfWidth = viewport.rotation % 180 ? viewport.rawDims.pageHeight : viewport.rawDims.pageWidth;

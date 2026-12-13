@@ -20,10 +20,11 @@ function createSupabaseLibrary() {
   }
   const partPath = (path, index) => `${path}-part-${String(index).padStart(3, '0')}`;
 
-  async function uploadDocument(path, file, onProgress) {
+  async function uploadDocument(path, file, onProgress, format) {
     if (file.size > bookDocument.maxBytes) throw Error('Ce fichier dépasse 500 Mo.');
     const header = new TextDecoder().decode(await bookDocument.bytes(file, 0, Math.min(1024, file.size)));
-    const type = header.includes('%PDF-') ? bookDocument.mimeTypes.PDF : bookDocument.mimeTypes.EPUB;
+    const type = header.includes('%PDF-') ? bookDocument.mimeTypes.PDF :
+      format === 'CBZ' || /\.cbz$/i.test(file.name || '') ? bookDocument.mimeTypes.CBZ : bookDocument.mimeTypes.EPUB;
     onProgress?.(0, file.size);
     if (file.size <= bookDocument.singleUploadBytes) {
       await upload(path, file.slice(0, file.size, type));
@@ -184,7 +185,7 @@ function createSupabaseLibrary() {
     return coverFiles.get(path);
   }
   async function submit(operation, file, onProgress) {
-    if (file) await uploadDocument(owner + '/' + operation.requestId, file, onProgress);
+    if (file) await uploadDocument(owner + '/' + operation.requestId, file, onProgress, operation.value?.format);
     const value = {...operation.value};
     if (value.tomeRecap && typeof value.tomeRecap === 'object') value.tomeRecap = await storeRecapImages(value.tomeRecap);
     // Couverture désignée par l'appareil : fichier déjà sur le serveur (chemin) ou image locale à envoyer.
