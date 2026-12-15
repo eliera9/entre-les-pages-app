@@ -168,6 +168,9 @@ function createLibraryStorage(databaseName = 'app-lecture', sync = false) {
   const revisionKey = 'library-sync-revision';
   const pendingFileKey = id => `library-sync-file:${id}`;
   const cachedFileKey = entry => entry.key ?? entry.id;
+  // Fichiers gardés sur l'appareil, un par livre : livres en cours, en tête de pile, et le dernier ouvert.
+  const keptKey = 'library-kept-documents';
+  const keptFileKey = id => `library-kept-file:${id}`;
   const withJournal = stores => sync ? [...new Set([...stores, 'preferences'])] : stores;
 
   function removeCachedDocument(tx, ids) {
@@ -177,6 +180,17 @@ function createLibraryStorage(databaseName = 'app-lecture', sync = false) {
       if (!ids.has(cached.result?.id)) return;
       tx.objectStore('documents').delete(cachedFileKey(cached.result));
       preferences.delete(offlineKey);
+    };
+    const kept = preferences.get(keptKey);
+    kept.onsuccess = () => {
+      const next = {...(kept.result || {})};
+      const removed = Object.keys(next).filter(id => ids.has(id));
+      if (!removed.length) return;
+      for (const id of removed) {
+        delete next[id];
+        tx.objectStore('documents').delete(keptFileKey(id));
+      }
+      preferences.put(next, keptKey);
     };
   }
 
@@ -608,6 +622,53 @@ function createLibraryStorage(databaseName = 'app-lecture', sync = false) {
           }
         };
         return () => file?.result;
+      });
+    },
+    keptDocument(id, revision) {
+      return transaction(['documents', 'preferences'], 'readonly', tx => {
+        const kept = tx.objectStore('preferences').get(keptKey);
+        let file;
+        kept.onsuccess = () => {
+          if (revision && kept.result?.[id]?.revision === revision) file = tx.objectStore('documents').get(keptFileKey(id));
+        };
+        return () => file?.result;
+      });
+    },
+    keptDocuments() {
+      return transaction(['preferences'], 'readonly', tx => {
+        const kept = tx.objectStore('preferences').get(keptKey);
+        return () => kept.result || {};
+      });
+    },
+    keepDocument(id, revision, file, details = {}) {
+      return transaction(['documents', 'preferences'], 'readwrite', tx => {
+        const preferences = tx.objectStore('preferences');
+        const kept = preferences.get(keptKey);
+        kept.onsuccess = () => {
+          tx.objectStore('documents').put(file, keptFileKey(id));
+          preferences.put({...(kept.result || {}), [id]: {...details, revision, size: file.size, savedAt: Date.now()}}, keptKey);
+        };
+      });
+    },
+    touchDocument(id, details = {}) {
+      return transaction(['preferences'], 'readwrite', tx => {
+        const preferences = tx.objectStore('preferences');
+        const kept = preferences.get(keptKey);
+        kept.onsuccess = () => {
+          if (!kept.result?.[id]) return;
+          preferences.put({...kept.result, [id]: {...kept.result[id], ...details}}, keptKey);
+        };
+      });
+    },
+    dropDocuments(ids) {
+      return transaction(['documents', 'preferences'], 'readwrite', tx => removeCachedDocument(tx, new Set(ids)));
+    },
+    // État léger des livres, pour choisir les fichiers à garder sans relire les couvertures.
+    documentStates() {
+      return transaction(['books'], 'readonly', tx => {
+        const books = tx.objectStore('books').getAll();
+        return () => books.result.map(({id, status, readingPriority, hasDocument, documentRevision, archive}) =>
+          ({id, status, readingPriority, hasDocument, documentRevision, archive}));
       });
     },
     cacheDocument(id, revision, file) {

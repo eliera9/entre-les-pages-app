@@ -15,6 +15,7 @@ function createReadingStorage(excludedBooks) {
   // Réglages propres à chaque appareil : jamais envoyés. Tous les autres sont les mêmes partout.
   const LOCAL_ONLY = ['activeLibraryTab'];
   let preferencesChecked = false;
+  let documentsChecked = false;
 
   function remember(value) {
     try {
@@ -199,6 +200,7 @@ function createReadingStorage(excludedBooks) {
         if (Number.isSafeInteger(current) && current === lastSnapshot) {
           notify('synced');
           healCovers();
+          if (!documentsChecked) { documentsChecked = true; void tidyDocuments(); }
           return;
         }
       }
@@ -226,6 +228,7 @@ function createReadingStorage(excludedBooks) {
       if (!pending.length && lastSnapshot === remote.revision) {
         notify('synced');
         healCovers();
+        if (!documentsChecked) { documentsChecked = true; void tidyDocuments(); }
         return;
       }
       let arrangementConflict = false;
@@ -244,6 +247,7 @@ function createReadingStorage(excludedBooks) {
       lastSnapshot = remote.revision;
       notify('synced', changed ? await device.load() : undefined);
       if (arrangementConflict) notify('arrangement-conflict');
+      if (changed || !documentsChecked) { documentsChecked = true; void tidyDocuments(); }
     })().catch(error => {
       if (error.status === 401) remember(null);
       notify(networkUnavailable(error) ? 'offline' : 'pending');
@@ -322,6 +326,7 @@ function createReadingStorage(excludedBooks) {
     try {
       const result = await device[method](...args);
       schedule();
+      if (method === 'patchBook' || method === 'putBook') void tidyDocuments();
       return result;
     } catch (error) {
       if (error?.name !== 'QuotaExceededError' || method !== 'putBook' || !(args[1]?.size > bookDocument.singleUploadBytes) ||
@@ -343,31 +348,91 @@ function createReadingStorage(excludedBooks) {
     schedule();
   }
 
+  // Fichier d'un livre : dans le stockage de l'app (hasDocument) ou rangé dans Google Drive (archive).
+  const inDrive = book => book?.archive?.lieu === 'google-drive' && Boolean(book.archive.id);
+  const fileRevision = book => book?.hasDocument ? book.documentRevision : inDrive(book) ? 'drive:' + book.archive.id : undefined;
+  const finished = book => ['Terminé', 'Lu'].includes(book?.status);
+  // Gardés à l'avance sur l'appareil : les livres en cours et ceux en tête de pile.
+  const keptAhead = book => !finished(book) && (book?.status === 'En cours' || book?.readingPriority === 'En premier');
+
   async function getDocument(id) {
     const book = remoteOnly ? remoteOnly.books.find(item => item.id === id) : await device.getBook(id);
-    if (!book?.hasDocument) return undefined;
-    const revision = book.documentRevision;
-    const cached = await device?.cachedDocument(id, revision);
-    if (cached) return cached;
-    // La clé de la version reste utilisable pendant la transition vers la copie hors ligne.
-    const pending = revision ? await device?.pendingFile(revision) : undefined;
-    if (pending) {
-      if (pending.size <= bookDocument.singleUploadBytes) await device.cacheDocument(id, revision, pending).catch(() => {});
-      return pending;
+    const revision = fileRevision(book);
+    if (!revision) return undefined;
+    const kept = await device?.keptDocument(id, revision).catch(() => undefined);
+    if (kept) {
+      void device.touchDocument(id, {openedAt: Date.now(), ...(finished(book) ? {finished: true} : {})}).catch(() => {});
+      return kept;
+    }
+    if (book.hasDocument) {
+      const cached = await device?.cachedDocument(id, revision);
+      if (cached) return cached;
+      // La clé de la version reste utilisable pendant la transition vers la copie hors ligne.
+      const pending = revision ? await device?.pendingFile(revision) : undefined;
+      if (pending) {
+        if (pending.size <= bookDocument.singleUploadBytes) await device.cacheDocument(id, revision, pending).catch(() => {});
+        return pending;
+      }
     }
     if (!navigator.onLine) throw new Error('Ouvre ce livre une première fois avec Internet pour pouvoir le lire hors connexion.');
     let document;
     try {
-      document = await backend.documentFile(id);
+      document = book.hasDocument ? await backend.documentFile(id) : await backend.driveFile(book.archive);
       if (!document) return undefined;
     } catch (error) {
       if (networkUnavailable(error)) throw new Error('Ce livre doit être ouvert avec Internet avant de pouvoir être lu hors connexion.');
-      if (error.status === 404) return undefined;
+      if (error.status === 404 && book.hasDocument) return undefined;
       throw error;
     }
-    const {file, version} = document;
-    if (file instanceof Blob) await device?.cacheDocument(id, version, file).catch(() => {});
+    const {file} = document;
+    if (file instanceof Blob && device) {
+      await device.keepDocument(id, revision, file, {openedAt: Date.now(), finished: finished(book)}).catch(() => {});
+      void tidyDocuments();
+    }
     return file;
+  }
+
+  // Range les copies sur l'appareil : garde les livres en cours, ceux en tête de pile et le dernier ouvert,
+  // retire la copie d'un livre passé en Lu, puis télécharge à l'avance ce qui manque, un livre à la fois.
+  let tidying;
+  let tidyAgain = false;
+  function tidyDocuments() {
+    if (!device || remoteOnly || suspended) return Promise.resolve();
+    if (tidying) { tidyAgain = true; return tidying; }
+    tidying = (async () => {
+      do {
+        tidyAgain = false;
+        const books = await device.documentStates();
+        const byId = new Map(books.map(book => [book.id, book]));
+        const kept = await device.keptDocuments();
+        const lastOpened = Object.entries(kept).filter(([, entry]) => entry.openedAt)
+          .sort((a, b) => b[1].openedAt - a[1].openedAt)[0]?.[0];
+        const drop = Object.entries(kept).filter(([id, entry]) => {
+          const book = byId.get(id);
+          if (!book || fileRevision(book) !== entry.revision) return true;
+          // Passé en Lu depuis qu'il est sur l'appareil : sa copie est retirée (« Relire » la reprend).
+          if (finished(book) && !entry.finished) return true;
+          return !keptAhead(book) && id !== lastOpened;
+        }).map(([id]) => id);
+        // L'ancienne copie unique d'un livre lu part aussi.
+        const old = await device.loadMetadata('library-sync-offline-document').catch(() => null);
+        if (old?.id && finished(byId.get(old.id)) && !drop.includes(old.id)) drop.push(old.id);
+        if (drop.length) await device.dropDocuments(drop);
+        const have = drop.length ? await device.keptDocuments() : kept;
+        for (const book of books) {
+          if (suspended || !navigator.onLine) break;
+          const revision = fileRevision(book);
+          if (!keptAhead(book) || !revision || have[book.id]?.revision === revision) continue;
+          try {
+            const document = book.hasDocument ? await backend.documentFile(book.id) : await backend.driveFile(book.archive, {whole: true});
+            if (document?.file instanceof Blob) await device.keepDocument(book.id, revision, document.file, {finished: false});
+          } catch (error) {
+            if (error?.name === 'QuotaExceededError' || networkUnavailable(error)) break;
+          }
+        }
+      } while (tidyAgain && !suspended);
+    })().catch(() => {}).finally(() => { tidying = undefined; });
+    return tidying;
   }
 
   setInterval(() => { if (!document.hidden && navigator.onLine && !suspended) void synchronize(); }, 30000);

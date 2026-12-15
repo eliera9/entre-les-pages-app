@@ -236,11 +236,111 @@ function createSupabaseLibrary() {
     }
     return {file, version:path.split('/').at(-1)};
   }
+  // Fichiers rangés dans Google Drive : l'app les lit directement chez Google, avec un accès de courte durée
+  // donné par la fonction drive-lecture (réservée au compte de la bibliothèque).
+  let driveAccess;
+  async function driveToken(renew = false) {
+    if (!renew && driveAccess && driveAccess.until > Date.now()) return driveAccess.token;
+    const {data, error} = await db.functions.invoke('drive-lecture', {body: {}});
+    if (error || !data?.token) {
+      throw Object.assign(new Error('Ton Google Drive ne répond pas pour le moment.'), {status: error?.context?.status ?? 503});
+    }
+    driveAccess = {token: data.token, until: Date.now() + Math.max(60, Number(data.expiresIn) || 600) * 1000 - 60000};
+    return driveAccess.token;
+  }
+  async function driveFetch(id, range) {
+    for (let attempt = 0; ; attempt++) {
+      const headers = {Authorization: 'Bearer ' + await driveToken(attempt > 0)};
+      if (range) headers.Range = range;
+      const response = await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(id)}?alt=media`, {headers, cache: 'no-store'});
+      if (response.status === 401 && attempt === 0) continue;
+      if (response.ok) return response;
+      throw Object.assign(new Error(response.status === 404 ? 'Ce fichier n\'est plus dans ton Google Drive.' : 'Ton Google Drive ne répond pas pour le moment.'), {status: response.status});
+    }
+  }
+  function driveType(archive) {
+    const name = String(archive.nom || '');
+    if (/\.pdf$/i.test(name)) return bookDocument.mimeTypes.PDF;
+    if (/\.cb[zr]$/i.test(name)) return bookDocument.mimeTypes.CBZ;
+    return bookDocument.mimeTypes.EPUB;
+  }
+  // Gros fichier (manga) : lu par morceaux à la demande, sans attendre le fichier entier.
+  function rangedFile(size, type, fetchRange) {
+    const block = 1024 * 1024;
+    const blocks = new Map();
+    const limit = 48;
+    function remember(index, promise) {
+      blocks.delete(index);
+      blocks.set(index, promise);
+      while (blocks.size > limit) blocks.delete(blocks.keys().next().value);
+    }
+    function load(first, last) {
+      const missing = [];
+      for (let index = first; index <= last; index++) if (!blocks.has(index)) missing.push(index);
+      // Les blocs qui manquent et se suivent partent dans une seule demande (8 Mo au plus).
+      for (let k = 0; k < missing.length;) {
+        let end = k;
+        while (end + 1 < missing.length && missing[end + 1] === missing[end] + 1 && end - k < 7) end++;
+        const from = missing[k], to = missing[end];
+        const start = from * block, stop = Math.min(size, (to + 1) * block);
+        const run = fetchRange(start, stop).then(blob => {
+          if (blob.size !== stop - start) throw Error('Une partie du fichier est incomplète.');
+          return blob;
+        });
+        for (let index = from; index <= to; index++) {
+          const piece = run.then(blob => blob.slice(index * block - start, Math.min(stop, (index + 1) * block) - start));
+          piece.catch(() => { if (blocks.get(index) === piece) blocks.delete(index); });
+          remember(index, piece);
+        }
+        k = end + 1;
+      }
+      const wanted = [];
+      for (let index = first; index <= last; index++) {
+        const piece = blocks.get(index);
+        remember(index, piece);
+        wanted.push(piece);
+      }
+      return Promise.all(wanted);
+    }
+    return {
+      size, type,
+      async readBytes(start, end) {
+        if (start < 0 || end < start || end > size) throw Error('La page demandée est indisponible.');
+        const bytes = new Uint8Array(end - start);
+        if (end === start) return bytes;
+        const first = Math.floor(start / block), last = Math.floor((end - 1) / block);
+        if (last - first >= 32) {
+          const blob = await fetchRange(start, end);
+          if (blob.size !== end - start) throw Error('Une partie du fichier est incomplète.');
+          return new Uint8Array(await blob.arrayBuffer());
+        }
+        const pieces = await load(first, last);
+        for (let index = first; index <= last; index++) {
+          const piece = pieces[index - first];
+          const from = Math.max(start, index * block), to = Math.min(end, index * block + piece.size);
+          bytes.set(new Uint8Array(await piece.slice(from - index * block, to - index * block).arrayBuffer()), from - start);
+        }
+        return bytes;
+      },
+    };
+  }
+  async function driveFile(archive, {whole = false} = {}) {
+    if (archive?.lieu !== 'google-drive' || !archive.id) return undefined;
+    const size = Number(archive.taille);
+    const type = driveType(archive);
+    const version = 'drive:' + archive.id;
+    if (whole || !(size > bookDocument.singleUploadBytes)) {
+      const blob = await (await driveFetch(archive.id)).blob();
+      if (size > 0 && blob.size !== size) throw Error('Le fichier reçu de ton Google Drive est incomplet.');
+      return {file: new Blob([blob], {type}), version};
+    }
+    return {file: rangedFile(size, type, (start, end) => driveFetch(archive.id, `bytes=${start}-${end - 1}`).then(response => response.blob())), version};
+  }
   // Numéro de version de la bibliothèque : quelques octets, pour éviter de tout retélécharger.
   async function revision() {
     return rpc('elp_revision');
   }
-  return {snapshot,submit,documentFile,tidy,coverBlob,revision};
+  return {snapshot,submit,documentFile,driveFile,tidy,coverBlob,revision};
 }
 
 // Photo du profil (barre latérale) : rangée dans le stockage sous un nom tiré de l'image ;
