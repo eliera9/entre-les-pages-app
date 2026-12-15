@@ -1,6 +1,6 @@
 // Le dé de la pile et le quiz « Ta prochaine lecture » (refait le 9 décembre 2026).
 // Tu dis ce dont tu as envie, l'app regarde le reste seule : la saison, ta pile, tes sagas, tes coups de cœur.
-import {findPromesse, makeReadingArt} from "./promesse-form.js?v=envies-1";
+import {findPromesse, makeReadingArt} from "./promesse-form.js?v=manga-1";
 import {ENVIES, enviesOf, saisonsOf} from "./promesse.js?v=envies-1";
 
 const ART = name => `./art/questionnaire/${name}.webp`;

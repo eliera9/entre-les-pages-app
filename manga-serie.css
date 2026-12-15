@@ -1,0 +1,152 @@
+/* Fiche d'une série de manga (validée le 15 décembre) : mêmes mesures que la fiche d'un roman. */
+#bibliotheque-app #elp-saved-book {
+  --manga-accent: light-dark(#784B5B, #C8B9CC);
+  --manga-tile: light-dark(#f0e3e2, #382f39);
+  --manga-line: light-dark(#ac858f, #655067);
+}
+
+/* Le sceau : un petit tampon penché, le genre et à qui la série s'adresse. */
+#bibliotheque-app .elp-seal { display: flex; align-items: center; gap: 10px; margin-block: 6px 12px; }
+#bibliotheque-app .elp-seal-mark {
+  flex: none; display: grid; place-items: center; inline-size: 34px; block-size: 34px;
+  border: 1.5px solid light-dark(#784B5B, #C8B9CC); border-radius: 4px; color: light-dark(#784B5B, #C8B9CC);
+  font: 600 12px/1.05 "Noto Serif JP", "Hiragino Mincho ProN", "Yu Mincho", "Apple SD Gothic Neo", serif;
+  writing-mode: vertical-rl; letter-spacing: .05em; transform: rotate(-4deg);
+}
+#bibliotheque-app .elp-seal-mark.is-latin { writing-mode: horizontal-tb; font: 600 13px "Source Sans 3 Formulaire", Arial, sans-serif; letter-spacing: .04em; }
+#bibliotheque-app .elp-seal-copy b { display: block; font: 500 19px/1.1 PalCormorant, Georgia, serif; color: var(--title, var(--text)); }
+#bibliotheque-app .elp-seal-copy em { display: block; font: italic 15px/1.2 PalCormorant, Georgia, serif; color: var(--muted); }
+#bibliotheque-app[data-format="tablet"] .elp-seal-mark { inline-size: 38px; block-size: 38px; font-size: 13px; }
+#bibliotheque-app[data-format="tablet"] .elp-seal-copy b { font-size: 22px; }
+#bibliotheque-app[data-format="tablet"] .elp-seal-copy em { font-size: 17px; }
+
+/* Ligne « Tomes » du cadre, sous le statut. */
+#bibliotheque-app .elp-tomes-row .pal-row-value { font: italic 19px PalCormorant, Georgia, serif; color: var(--text); }
+
+/* La pastille : la petite couverture du tome à la place du pourcentage. */
+#bibliotheque-app #elp-saved-book .ep-resume-card[data-manga] .ep-resume-big { display: block; inline-size: 44px; }
+#bibliotheque-app #elp-saved-book .ep-resume-card[data-manga] .ep-resume-big img,
+#bibliotheque-app #elp-saved-book .ep-resume-card[data-manga] .ep-resume-big .elp-tome-number {
+  display: block; inline-size: 44px; aspect-ratio: 2 / 3; border-radius: 3px; object-fit: cover; box-shadow: 0 2px 6px rgba(60, 30, 45, .18);
+}
+#bibliotheque-app #elp-saved-book .ep-resume-card[data-manga] .ep-resume-big .elp-tome-number {
+  display: grid; place-items: center; background: var(--manga-tile); color: var(--muted); font: 500 20px PalCormorant, Georgia, serif;
+}
+#bibliotheque-app #elp-saved-book .ep-resume-card[data-manga]:not([data-mode="finished"]) .ep-resume-percent > .ep-resume-small { display: none; }
+#bibliotheque-app[data-format="tablet"] #elp-saved-book .ep-resume-card[data-manga] .ep-resume-big,
+#bibliotheque-app[data-format="tablet"] #elp-saved-book .ep-resume-card[data-manga] .ep-resume-big img { inline-size: 56px; }
+#bibliotheque-app #elp-saved-book .elp-next-tome {
+  display: flex; justify-content: flex-end; inline-size: 100%; margin: 8px 0 0; padding: 4px 14px; border: 0; background: none;
+  color: var(--manga-accent); font: italic 17px PalCormorant, Georgia, serif; cursor: pointer;
+}
+#bibliotheque-app[data-format="tablet"] #elp-saved-book .elp-next-tome { max-inline-size: 600px; margin-inline: auto; font-size: 19px; }
+
+/* Résumé : la source sous le texte, puis les arcs. */
+#bibliotheque-app #elp-saved-book .elp-manga-source,
+#bibliotheque-app #elp-saved-book .elp-manga-empty { margin: 12px 0 0; color: var(--muted); font: italic 16px/1.4 PalCormorant, Georgia, serif; }
+#bibliotheque-app #elp-saved-book .elp-manga-subtitle,
+#bibliotheque-app #elp-saved-book .elp-marked-title {
+  display: flex; align-items: center; gap: 6px; margin: 0 0 6px; color: var(--muted); font: italic 18px PalCormorant, Georgia, serif;
+}
+#bibliotheque-app #elp-saved-book .elp-manga-subtitle svg,
+#bibliotheque-app #elp-saved-book .elp-marked-title svg { inline-size: 14px; block-size: 14px; }
+#bibliotheque-app #elp-saved-book .elp-arcs { margin-block-start: 24px; }
+#bibliotheque-app #elp-saved-book .elp-arc-tabs {
+  display: flex; align-items: center; gap: 2px; overflow-x: auto; scrollbar-width: none; border-block-end: 1px solid var(--rule);
+}
+#bibliotheque-app #elp-saved-book .elp-arc-tabs::-webkit-scrollbar { display: none; }
+#bibliotheque-app #elp-saved-book .elp-arc-tabs > :first-child { margin-inline-start: auto; }
+#bibliotheque-app #elp-saved-book .elp-arc-tabs > :last-child { margin-inline-end: auto; }
+#bibliotheque-app #elp-saved-book .elp-arc-tabs button {
+  flex: none; min-block-size: 40px; padding: 8px; border: 0; background: none; cursor: pointer; color: var(--muted);
+  font: 500 12px/1 "Source Sans 3 Formulaire", Arial, sans-serif; letter-spacing: .1em; text-transform: uppercase; touch-action: manipulation;
+}
+#bibliotheque-app #elp-saved-book .elp-arc-tabs button[data-state="read"],
+#bibliotheque-app #elp-saved-book .elp-arc-tabs button[data-state="current"] { color: var(--text); }
+#bibliotheque-app #elp-saved-book .elp-arc-tabs button[data-state="future"] { opacity: .6; }
+#bibliotheque-app #elp-saved-book .elp-arc-tabs button[aria-current] {
+  color: var(--text); opacity: 1; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 5px;
+}
+#bibliotheque-app #elp-saved-book .elp-arc-tabs > span { flex: none; color: var(--rule); font-size: 9px; }
+#bibliotheque-app #elp-saved-book .elp-arc-card { position: relative; margin-block-start: 12px; padding: 14px 16px; border-radius: 12px; background: var(--manga-tile); }
+#bibliotheque-app #elp-saved-book .elp-arc-name { display: block; font: 500 21px/1.15 PalCormorant, Georgia, serif; color: var(--title, var(--text)); }
+#bibliotheque-app #elp-saved-book .elp-arc-range { display: block; margin: 2px 0 8px; color: var(--muted); font: italic 16px PalCormorant, Georgia, serif; }
+#bibliotheque-app #elp-saved-book .elp-arc-text { margin: 0; color: var(--text); font: 400 16px/1.55 "Baskervville Formulaire", Georgia, serif; }
+#bibliotheque-app #elp-saved-book .elp-arc-card[data-veiled] :is(.elp-arc-name, .elp-arc-text) { filter: blur(6px); -webkit-user-select: none; user-select: none; }
+#bibliotheque-app #elp-saved-book .elp-arc-reveal {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); padding: 8px 18px; border: 1px solid var(--manga-line);
+  border-radius: 999px; background: var(--paper, #f6ecea); color: var(--text); font: 400 16px "Baskervville Formulaire", Georgia, serif; white-space: nowrap; cursor: pointer;
+}
+#bibliotheque-app[data-format="tablet"] #elp-saved-book .elp-arcs { max-inline-size: 600px; margin-inline: auto; }
+#bibliotheque-app[data-format="tablet"] #elp-saved-book .elp-arc-name { font-size: 25px; }
+#bibliotheque-app[data-format="tablet"] #elp-saved-book .elp-arc-range { font-size: 18px; }
+#bibliotheque-app[data-format="tablet"] #elp-saved-book .elp-arc-text { font-size: 18px; }
+#bibliotheque-app[data-format="tablet"] #elp-saved-book .elp-arc-tabs button { font-size: 14px; padding: 12px; }
+
+/* Progression : l'anneau et trois lignes à côté. */
+#bibliotheque-app #elp-saved-book .elp-ring-box { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 18px; align-items: center; margin-block: 10px 6px; }
+#bibliotheque-app #elp-saved-book .elp-ring { position: relative; inline-size: 112px; block-size: 112px; }
+#bibliotheque-app #elp-saved-book .elp-ring svg { display: block; inline-size: 100%; block-size: 100%; transform: rotate(-90deg); }
+#bibliotheque-app #elp-saved-book .elp-ring circle { fill: none; stroke-width: 7; stroke-linecap: round; }
+#bibliotheque-app #elp-saved-book .elp-ring-track { stroke: var(--ribbon-track, light-dark(#E9D5D7, #48364C)); }
+#bibliotheque-app #elp-saved-book .elp-ring-fill { stroke: var(--ribbon-start, light-dark(#784B5B, #C6ABD1)); }
+#bibliotheque-app #elp-saved-book .elp-ring-center { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; }
+#bibliotheque-app #elp-saved-book .elp-ring-center b { font: 500 30px/1 PalCormorant, Georgia, serif; color: var(--title, var(--text)); }
+#bibliotheque-app #elp-saved-book .elp-ring-center small { margin-block-start: 3px; color: var(--muted); font: italic 15px PalCormorant, Georgia, serif; }
+#bibliotheque-app #elp-saved-book .elp-ring-facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px 14px; margin: 0; align-items: baseline; }
+#bibliotheque-app #elp-saved-book .elp-ring-facts dt {
+  color: var(--muted); font: 500 10.5px/1.2 "Source Sans 3 Formulaire", Arial, sans-serif; letter-spacing: .16em; text-transform: uppercase;
+}
+#bibliotheque-app #elp-saved-book .elp-ring-facts dd { margin: 0; color: var(--text); font: italic 19px/1.2 PalCormorant, Georgia, serif; }
+#bibliotheque-app[data-format="tablet"] #elp-saved-book .elp-ring-box { max-inline-size: 600px; margin-inline: auto; grid-template-columns: 150px minmax(0, 1fr); gap: 40px; }
+#bibliotheque-app[data-format="tablet"] #elp-saved-book .elp-ring { inline-size: 150px; block-size: 150px; }
+#bibliotheque-app[data-format="tablet"] #elp-saved-book .elp-ring-center b { font-size: 36px; }
+#bibliotheque-app[data-format="tablet"] #elp-saved-book .elp-ring-facts dd { font-size: 22px; }
+
+/* Tomes : la mosaïque, 4 par ligne sur téléphone, 8 sur tablette. */
+#bibliotheque-app #elp-saved-book .elp-tome-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px 10px; margin-block-start: 14px; }
+#bibliotheque-app[data-format="tablet"] #elp-saved-book .elp-tome-grid { grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 18px 14px; }
+#bibliotheque-app #elp-saved-book .elp-tome {
+  position: relative; display: block; min-inline-size: 0; padding: 0; border: 0; background: none; color: var(--text); text-align: center; cursor: pointer;
+  -webkit-tap-highlight-color: transparent; touch-action: manipulation; transition: transform 160ms cubic-bezier(.23, 1, .32, 1);
+}
+#bibliotheque-app #elp-saved-book .elp-tome:active { transform: scale(.97); }
+#bibliotheque-app #elp-saved-book .elp-tome-cover {
+  position: relative; display: grid; place-items: center; aspect-ratio: 2 / 3; overflow: hidden; border-radius: 3px;
+  background: var(--manga-tile); box-shadow: 0 1px 3px rgba(60, 30, 45, .14);
+}
+#bibliotheque-app #elp-saved-book .elp-tome-cover img { inline-size: 100%; block-size: 100%; object-fit: cover; }
+#bibliotheque-app #elp-saved-book .elp-tome-number { color: var(--muted); font: 500 24px/1 PalCormorant, Georgia, serif; }
+#bibliotheque-app #elp-saved-book .elp-tome[data-state="current"] .elp-tome-cover { outline: 2px solid var(--manga-accent); outline-offset: 2px; }
+#bibliotheque-app #elp-saved-book .elp-tome-check {
+  position: absolute; z-index: 2; inset-block-start: 4px; inset-inline-end: 4px; display: grid; place-items: center;
+  inline-size: 20px; block-size: 20px; border-radius: 50%; background: rgba(255, 255, 255, .92); color: #784B5B;
+}
+#bibliotheque-app #elp-saved-book .elp-tome-check svg { inline-size: 12px; block-size: 12px; }
+#bibliotheque-app #elp-saved-book .elp-tome-bar { display: block; block-size: 3px; margin: 6px 4px 0; overflow: hidden; border-radius: 3px; background: color-mix(in srgb, var(--manga-line) 45%, transparent); }
+#bibliotheque-app #elp-saved-book .elp-tome-bar i { display: block; block-size: 100%; background: var(--manga-accent); }
+#bibliotheque-app #elp-saved-book .elp-tome-label { display: block; margin-block-start: 5px; font: 400 15px PalCormorant, Georgia, serif; }
+#bibliotheque-app #elp-saved-book .elp-tome.is-missing .elp-tome-cover { background: none; box-shadow: none; border: 1.5px dashed var(--manga-line); }
+#bibliotheque-app #elp-saved-book .elp-tome.is-missing .elp-tome-cover { display: grid; place-content: center; }
+#bibliotheque-app #elp-saved-book .elp-tome-plus { display: block; margin-block-start: -2px; color: var(--manga-accent); font: 500 18px "Source Sans 3 Formulaire", Arial, sans-serif; }
+#bibliotheque-app #elp-saved-book .elp-tome.is-missing .elp-tome-label { color: var(--muted); font-style: italic; }
+#bibliotheque-app #elp-saved-book .elp-tome-legend {
+  display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 6px; margin: 16px 0 0;
+  color: var(--muted); font: italic 16px PalCormorant, Georgia, serif;
+}
+#bibliotheque-app #elp-saved-book .elp-legend-check {
+  display: inline-grid; place-items: center; inline-size: 16px; block-size: 16px; border-radius: 50%; background: var(--manga-accent); color: var(--paper, #fff);
+}
+#bibliotheque-app #elp-saved-book .elp-legend-check svg { inline-size: 10px; block-size: 10px; }
+#bibliotheque-app #elp-saved-book .elp-legend-missing { display: inline-block; inline-size: 12px; block-size: 16px; margin-inline-start: 10px; border: 1.2px dashed var(--manga-line); border-radius: 2px; }
+
+/* Avis : mes tomes marquants sous la carte. */
+#bibliotheque-app #elp-saved-book .elp-marked-title { margin-block-start: 22px; }
+#bibliotheque-app #elp-saved-book .elp-marked { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+#bibliotheque-app #elp-saved-book .elp-marked-item { margin: 0; text-align: center; }
+#bibliotheque-app #elp-saved-book .elp-marked-item b { display: block; margin-block-start: 6px; font: 500 17px PalCormorant, Georgia, serif; }
+#bibliotheque-app #elp-saved-book .elp-marked-item span:not(.elp-tome-cover, .elp-tome-number) { display: block; color: var(--muted); font: italic 15px/1.35 PalCormorant, Georgia, serif; }
+#bibliotheque-app[data-format="tablet"] #elp-saved-book .elp-marked { grid-template-columns: repeat(3, 150px); justify-content: center; gap: 30px; }
+#bibliotheque-app[data-format="tablet"] #elp-saved-book .elp-marked-title { justify-content: center; gap: 14px; font-size: 21px; margin-block: 28px 14px; }
+#bibliotheque-app[data-format="tablet"] #elp-saved-book .elp-marked-title::before,
+#bibliotheque-app[data-format="tablet"] #elp-saved-book .elp-marked-title::after { content: ""; inline-size: 60px; block-size: 1px; background: var(--manga-line); }

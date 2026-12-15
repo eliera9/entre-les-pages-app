@@ -12,7 +12,10 @@ function hasTomeRecap(recap) {
 // La fiche (promesse-form.js) se charge une seule fois, dès le départ : chaque fiche s'affiche ensuite d'un coup,
 // sans page intermédiaire où l'on ne verrait que la carte de lecture et « Du même auteur ».
 let palDetailModule = null;
-const palDetailReady = import('./promesse-form.js?v=envies-1').then(module => (palDetailModule = module));
+const palDetailReady = import('./promesse-form.js?v=manga-1').then(module => (palDetailModule = module));
+// Fiche d'une série de manga (manga-serie.js) : tous les tomes sur une seule fiche.
+let mangaModule = null;
+const mangaReady = import('./manga-serie.js?v=manga-1').then(module => (globalThis.ElpMangaSerie = mangaModule = module)).catch(() => null);
 
 function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folderChoices, root, host, book, storage, engine, setReaderTheme, bookTagOptions, refreshIcons, home, startInReader, returnToLibrary, openSidebar, onSave, onRemove, onError}) {
   const readingPace = createReadingPace();
@@ -95,8 +98,11 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
     const day = Number(parts.day), month = Number(parts.month), year = Number(parts.year);
     return month >= 1 && month <= 12 ? {day: day > 0 ? day : 0, month, year: year > 0 ? year : 0} : null;
   }
+  // Série de manga : la carte « Relire la série » montre la note, le cœur et les dates de toute la série.
+  let manga = null;
+  let pillFacts = book;
   function readingSpan(short) {
-    const start = dateParts(book.readingStart), end = dateParts(book.readingEnd);
+    const start = dateParts(pillFacts.readingStart), end = dateParts(pillFacts.readingEnd);
     const shortMonths = ['janv.','févr.','mars','avr.','mai','juin','juil.','août','sept.','oct.','nov.','déc.'];
     const now = new Date().getFullYear();
     const dayText = day => day === 1 ? '1er' : String(day);
@@ -105,11 +111,11 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
       if (start.month === end.month && start.year === end.year) return short ? `${start.day} → ${end.day} ${shortMonths[end.month - 1]}${year}` : `Du ${dayText(start.day)} au ${dayText(end.day)} ${months[end.month - 1]}${year}`;
       return `${short ? '' : 'Du '}${dayText(start.day)} ${shortMonths[start.month - 1]}${short ? ' → ' : ' au '}${dayText(end.day)} ${shortMonths[end.month - 1]}${year}`;
     }
-    const text = readDate(book.readingEnd);
+    const text = readDate(pillFacts.readingEnd);
     return short ? text.replace(/^Lu (le|en) /, '') : text;
   }
   function starsNode() {
-    const rating = Number(book.rating);
+    const rating = Number(pillFacts.rating);
     if (!(rating > 0 && rating <= 5)) return null;
     const stars = document.createElement('span');
     stars.className = 'ep-resume-stars';
@@ -124,7 +130,7 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
   }
   const heartArt = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 9.5a5.5 5.5 0 0 1 9.591-3.676.56.56 0 0 0 .818 0A5.49 5.49 0 0 1 22 9.5c0 2.29-1.5 4-3 5.5l-5.492 5.313a2 2 0 0 1-3 .019L5 15c-1.5-1.5-3-3.2-3-5.5"/></svg>';
   function heartNode() {
-    if (book.coupDeCoeur !== true) return null;
+    if (pillFacts.coupDeCoeur !== true) return null;
     const heart = document.createElement('span');
     heart.className = 'ep-resume-heart';
     heart.innerHTML = heartArt;
@@ -138,13 +144,13 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
     // Sous le titre : les dates sur téléphone, l'autrice sur tablette (les dates sont alors dans les repères).
     const phoneLine = document.createElement('span');
     phoneLine.className = 'ep-resume-phone';
-    phoneLine.textContent = readingSpan(false) || 'Déjà lu';
+    phoneLine.textContent = pillFacts !== book && manga ? mangaModule.finishedText(manga) : readingSpan(false) || 'Déjà lu';
     const tabletLine = document.createElement('span');
     tabletLine.className = 'ep-resume-tablet';
-    tabletLine.textContent = book.author ? 'par ' + book.author : readingSpan(false) || 'Déjà lu';
+    tabletLine.textContent = pillFacts.author ? 'par ' + pillFacts.author : readingSpan(false) || 'Déjà lu';
     left.replaceChildren(phoneLine, tabletLine);
     // Téléphone : la note (4,5 et ses étoiles) à la place du ✓, le cœur dessous.
-    const rating = Number(book.rating);
+    const rating = Number(pillFacts.rating);
     const scored = rating > 0 && rating <= 5;
     resumeCard.toggleAttribute('data-scored', scored);
     const phone = [];
@@ -178,6 +184,10 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
   function showReadingProgress() {
     resumeCard.querySelectorAll('.ep-resume-percent > .ep-resume-phone').forEach(node => node.remove());
     resumeCard.removeAttribute('data-scored');
+    const pill = manga ? mangaModule.pillText(manga, book) : null;
+    pillFacts = pill?.mode === 'finished' ? mangaModule.seriesFacts(manga) : book;
+    resumeCard.toggleAttribute('data-manga', Boolean(pill));
+    nextTome.hidden = true;
     const finished = ['Terminé', 'Lu'].includes(book.status);
     const pile = book.status === 'À lire';
     const ongoing = book.status === 'En cours';
@@ -190,7 +200,11 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
     const left = resumeCard.querySelector('.ep-resume-left');
     const factsBox = resumeCard.querySelector('.ep-resume-facts');
     factsBox.hidden = true;
-    resumeCard.querySelector('.ep-resume-title').textContent = book.title || '';
+    resumeCard.querySelector('.ep-resume-title').textContent = (pill ? manga.name : book.title) || '';
+    if (pill) {
+      showMangaPill(pill, {big, mark, action, left, ongoing, finished});
+      return;
+    }
     if (ongoing) {
       const percent = Math.max(0, Math.min(100, Math.round(Number(book.progress) || 0)));
       big.textContent = `${percent}\u00a0%`;
@@ -224,6 +238,89 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
     }
   }
 
+
+  // Pastille d'une série de manga : la petite couverture du tome, « Reprendre · Tome 18 », la série et ce qu'il reste.
+  const nextTome = document.createElement('button');
+  nextTome.type = 'button';
+  nextTome.className = 'elp-next-tome cursor-interaction';
+  nextTome.hidden = true;
+  nextTome.addEventListener('click', () => mangaActions.passTo());
+  function showMangaPill(pill, {big, mark, action, left, ongoing, finished}) {
+    const cover = document.createElement('span');
+    cover.className = 'ep-resume-cover';
+    if (book.coverData) {
+      const image = document.createElement('img');
+      image.alt = '';
+      image.src = book.coverData;
+      cover.append(image);
+    } else {
+      const number = document.createElement('span');
+      number.className = 'elp-tome-number';
+      number.textContent = String(book.volume || '');
+      cover.append(number);
+    }
+    action.textContent = pill.action;
+    left.textContent = pill.left || '';
+    if (ongoing) {
+      const percent = Math.max(0, Math.min(100, Math.round(Number(book.progress) || 0)));
+      big.replaceChildren(cover);
+      mark.textContent = '';
+      resumeCard.querySelector('.ep-resume-bar i').style.width = `${Math.max(percent, 1.5)}%`;
+      resumeCard.setAttribute('aria-label', `${pill.action}, ${manga.name}, ${percent} %`);
+      if (pill.nextNumber) {
+        nextTome.textContent = `Passer au tome ${pill.nextNumber} ›`;
+        nextTome.hidden = false;
+      }
+    } else if (finished) {
+      big.textContent = '✓';
+      mark.textContent = 'lu';
+      resumeCard.setAttribute('aria-label', `${pill.action}, ${manga.name}`);
+      showFinishedFacts();
+      if (pill.mode === 'finished') resumeCard.querySelector('.ep-resume-left .ep-resume-phone').textContent = pill.left;
+    } else {
+      big.replaceChildren(cover);
+      mark.textContent = '';
+      resumeCard.querySelector('.ep-resume-facts').replaceChildren();
+      resumeCard.querySelector('.ep-resume-facts').hidden = true;
+      resumeCard.setAttribute('aria-label', `${pill.action}, ${manga.name}`);
+    }
+  }
+  // Ce que la fiche d'une série peut faire : ouvrir un tome, en ajouter un, changer le statut de toute la série.
+  const mangaActions = {
+    readTome(tome) {
+      if (tome.id === book.id) read.click();
+      else relations.readSaved?.(tome);
+    },
+    addTome() { relations.addBook?.(); },
+    async setSeriesStatus(value) {
+      if (!manga) return;
+      const now = new Date();
+      const tomes = manga.numbered;
+      let targets = [];
+      if (value === 'Terminé') targets = tomes.filter(tome => tome.status !== 'Terminé');
+      else if (value === 'En cours') targets = [manga.numbered.find(tome => tome.status !== 'Terminé') || book].filter(tome => tome.status !== 'En cours');
+      else targets = tomes.filter(tome => tome.status === 'En cours');
+      for (const tome of targets) {
+        const changes = readingStatusChange(tome, value, now);
+        if (tome.id === book.id) await save(changes);
+        else await relations.saveBook?.(tome, changes);
+      }
+      render();
+    },
+    // « Passer au tome 19 » : le tome en cours est lu, le suivant commence.
+    async passTo() {
+      const pill = manga && mangaModule.pillText(manga, book);
+      if (!pill?.nextNumber) return;
+      if (book.status !== 'Terminé' && !await save(readingStatusChange(book, 'Terminé'))) return;
+      if (pill.next) {
+        if (pill.next.status !== 'En cours') await relations.saveBook?.(pill.next, readingStatusChange(pill.next, 'En cours'));
+        relations.openSaved(pill.next);
+      } else {
+        render();
+        relations.addBook?.();
+      }
+    },
+  };
 
   const edit = bar('[data-book-edit]');
   const folderPicker = mountBookFolders({host, ...folderOptions, signal:scope.signal, triggerClass:edit.className});
@@ -303,7 +400,7 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
   detailTabs.className = 'pal-detail-tabs';
   detailTabs.setAttribute('aria-label', 'Parties de la fiche');
   detailTabs.hidden = true;
-  const partNames = {resume: 'Résumé', bref: 'En bref', progression: 'Progression', avis: 'Avis', promesse: 'Promesse', auteur: 'Du même auteur'};
+  const partNames = {resume: 'Résumé', bref: 'En bref', progression: 'Progression', tomes: 'Tomes', avis: 'Avis', promesse: 'Promesse', auteur: 'Du même auteur'};
   let partKey = 'resume';
   let partKeys = [];
   function detailParts() {
@@ -323,7 +420,9 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
     if (!tabbed) return;
     const keys = parts.map(([key]) => key);
     if (!keys.includes(partKey)) partKey = keys[0];
-    const anchor = detail.querySelector('.pal-detail-tags') || detail.querySelector('.ep-reader-access') || detail.querySelector('.pal-detail-hero');
+    let anchor = detail.querySelector('.pal-detail-tags') || detail.querySelector('.ep-reader-access') || detail.querySelector('.pal-detail-hero');
+    // Série de manga : « Passer au tome 19 » reste collé sous la pastille, au-dessus des onglets.
+    if (anchor && anchor.nextElementSibling === nextTome) anchor = nextTome;
     if (anchor && detailTabs.previousElementSibling !== anchor) anchor.after(detailTabs);
     for (const [key, part] of parts) part.classList.toggle('pal-part-off', key !== partKey);
     if (partKeys.join() !== keys.join() || !detailTabs.childElementCount) {
@@ -447,7 +546,8 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
     if (!viewing) return;
     const {books, key, cover, discover} = relations;
     const {number, volumes} = sagaVolumes();
-    adjacentVolumes = [volumes.findLast(volume => volume.number < number), volumes.find(volume => volume.number > number)];
+    // Série de manga : tous les tomes sont dans l'onglet Tomes, pas de « Tome 1 / Tome 3 » en bas.
+    adjacentVolumes = manga ? [] : [volumes.findLast(volume => volume.number < number), volumes.find(volume => volume.number > number)];
     sagaReading.hidden = (accessHere ? access.hidden : true) && !adjacentVolumes.some(Boolean);
     sagaReading.toggleAttribute('data-has-saga-links', adjacentVolumes.some(Boolean));
     volumeButtons.forEach((button, index) => {
@@ -464,7 +564,8 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
     const byAuthor = other => key(other.author || '') === author;
     const titleKey = book => key(book.title || '');
     const isbn = book => BookMetadata.editionIsbn(book.isbn || book.editionIsbn);
-    const local = books.filter(byAuthor);
+    const ownSeries = manga ? key(manga.name) : '';
+    const local = books.filter(other => byAuthor(other) && !(ownSeries && key(String(other.saga || other.series || '')) === ownSeries));
     const titles = new Set(local.map(titleKey));
     titles.add(titleKey(book));
     const isbns = new Set(local.map(isbn).filter(Boolean));
@@ -607,6 +708,8 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
   }
 
   function render() {
+    manga = mangaModule?.mangaContext(book, relations.books) || null;
+    host.toggleAttribute('data-manga-series', Boolean(manga));
     const editing = mode === 'edit';
     const viewing = mode === 'book';
     const readingNote = mode === 'note';
@@ -683,6 +786,16 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
       const showDetail = module => {
         host.removeAttribute('data-detail-loading');
         if (scope.signal.aborted || detail.hidden) return;
+        if (manga) {
+          mangaModule.renderMangaDetail(detail, book, manga, mangaActions);
+          detail.querySelector('.pal-detail-hero')?.after(access);
+          access.after(nextTome);
+          showDetailParts();
+          sagaReading.hidden = true;
+          recapLink.hidden = true;
+          return;
+        }
+        nextTome.remove();
         module.renderPalDetail(detail,book,async (changes,{focusStatus=false}={}) => {
           const wasFinished = book.status === 'Terminé';
           if (!await save(changes)) return;
@@ -707,10 +820,11 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
         }
       };
       // Déjà chargée : la fiche est remplie tout de suite. Sinon, la page reste invisible le temps du chargement.
-      if (palDetailModule) showDetail(palDetailModule);
+      if (palDetailModule && mangaModule) showDetail(palDetailModule);
       else {
         host.setAttribute('data-detail-loading', '');
-        detailModule.then(showDetail, () => host.removeAttribute('data-detail-loading'));
+        // Les deux modules chargés, la fiche est redessinée en entier (une série de manga change aussi la pastille).
+        Promise.all([detailModule, mangaReady]).then(() => { if (!scope.signal.aborted) render(); }, () => host.removeAttribute('data-detail-loading'));
       }
     }
     favorite.setAttribute('aria-pressed', String(book.coupDeCoeur === true));

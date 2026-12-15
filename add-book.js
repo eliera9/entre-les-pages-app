@@ -881,7 +881,7 @@ function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, e
     promesseForm.setVisible(pile);
     if (pile && currentBook) pendingPromesse=promesseForm.prefill(currentBook,prepareMetadata(currentBook));
   }
-  const analysisModule=import("./promesse-form.js?v=envies-1");
+  const analysisModule=import("./promesse-form.js?v=manga-1");
   // Vocabulaire de l'analyse : ses propres étiquettes (les plus utilisées d'abord), puis celles de l'app, sans doublons.
   {
     const id=value=>normTag(value).replace(/\s+(?:x|\/|&)\s+/g," x ");
@@ -1313,7 +1313,7 @@ function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, e
 
   // Les informations de l'éditeur complètent le fichier, sans remplacer une correction.
   async function mangaRequest(params,request) {
-    const {data,error}=await compteLecture.db.functions.invoke("catalogue",{body:{action:"manga",params},signal:request});
+    const {data,error}=await compteLecture.db.functions.invoke("mangas",{body:{action:"tome",params},signal:request});
     if (!error) return data;
     return null;
   }

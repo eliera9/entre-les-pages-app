@@ -1064,6 +1064,11 @@ async function activateLibrary(root) {
       sharedPreferences.readingPace = next.readingPace;
       try { localStorage.setItem('elp-rythme-lecture-v1', JSON.stringify(next.readingPace)); } catch {}
     }
+    // Séries de manga (résumé, sceau, arcs, avis) : même fiche sur tous les appareils.
+    if (next.mangaSeries && typeof next.mangaSeries === 'object' && !same(next.mangaSeries, sharedPreferences.mangaSeries)) {
+      sharedPreferences.mangaSeries = next.mangaSeries;
+      changed = true;
+    }
     // Mes succès (défis créés, badges déjà fêtés) : même état sur tous les appareils.
     if (next.succes && typeof next.succes === 'object' && !same(next.succes, sharedPreferences.succes)) {
       sharedPreferences.succes = next.succes;
@@ -3734,6 +3739,12 @@ async function activateLibrary(root) {
     const id = sagaKey(first);
     const expanded = expandedSagas.get(id) ?? false;
     const toggle = button('', expanded ? 'elp-saga-close' : 'elp-book-main', () => {
+      // Une série de manga a sa propre fiche : la carte l'ouvre au lieu de déplier les tomes.
+      const mangaEntry = !expanded && globalThis.ElpMangaSerie?.seriesEntry(volumes);
+      if (mangaEntry) {
+        openSecondary('book', mangaEntry, toggle, {fromLibrary: true});
+        return;
+      }
       // Safari (sans ancrage du défilement) remonte tout en haut quand la mosaïque est redessinée : on garde la même zone.
       const scroller = document.scrollingElement || document.documentElement;
       const top = scroller.scrollTop;
@@ -3760,6 +3771,10 @@ async function activateLibrary(root) {
       ? `Fermer la saga ${first.saga}`
       : `Déplier ${first.saga}, ${volumes.length} ${(volumes.every(book => ['tome','intermediaire'].includes(sagaPlace(book))) ? (volumes.length === 1 ? 'tome' : 'tomes') : (volumes.length === 1 ? 'livre' : 'livres'))}`);
     toggle.setAttribute('aria-expanded', String(expanded));
+    if (!expanded && globalThis.ElpMangaSerie?.seriesEntry(volumes)) {
+      toggle.setAttribute('aria-label', `Ouvrir la série ${first.saga}, ${volumes.length} ${volumes.length === 1 ? 'tome' : 'tomes'}`);
+      toggle.removeAttribute('aria-expanded');
+    }
     if (expanded) {
       const tiles = volumes.map(book => {
         const volume = makeTile(book, {showSaga: false, volumeOnly: true});
@@ -4804,7 +4819,7 @@ async function activateLibrary(root) {
   accDice?.addEventListener('click', async () => {
     try {
       if (!questionnaire) {
-        const module = await import('./questionnaire.js?v=succes-1');
+        const module = await import('./questionnaire.js?v=manga-1');
         questionnaire = module.mountQuestionnaire({
           host: root,
           books: () => books,
@@ -5607,6 +5622,21 @@ async function activateLibrary(root) {
             openSecondary('book', nextBook, source, {fromLibrary});
             libraryBookReturn = libraryReturn;
             catalogueReturn = galleryReturn;
+          },
+          // Fiche d'une série de manga : toucher un tome l'ouvre dans la liseuse ; une case vide ouvre « Ajouter un livre ».
+          readSaved(nextBook) {
+            const libraryReturn = libraryBookReturn;
+            const galleryReturn = catalogueReturn;
+            openSecondary('book', nextBook, source, {fromLibrary, read: true});
+            libraryBookReturn = libraryReturn;
+            catalogueReturn = galleryReturn;
+          },
+          addBook() { openSecondary('add', null, source); },
+          async saveBook(target, changes) {
+            const updated = await storage.patchBook(target.id, changes);
+            Object.assign(target, updated);
+            refreshBookLists();
+            return target;
           },
         },
         folderOptions: bookFolderOptions(),

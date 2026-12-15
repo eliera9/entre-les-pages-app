@@ -269,6 +269,7 @@
 
     function setTab(tab, draw = true) {
       state.tab = tab;
+      holdHeight(false);
       const sheet = layer.querySelector('.drv-sheet');
       sheet.querySelector('.drv-knob').style.transform = `translateX(${tab * 100}%)`;
       for (const button of sheet.querySelectorAll('[data-tab]')) {
@@ -279,8 +280,34 @@
       if (draw) render();
     }
 
+    // La hauteur suit le contenu : elle glisse de l'ancienne à la nouvelle au lieu de sauter.
+    function resize(change) {
+      const sheet = layer?.querySelector('.drv-sheet');
+      if (!sheet) return change();
+      const from = sheet.getBoundingClientRect().height;
+      sheet.style.height = '';
+      change();
+      const to = sheet.getBoundingClientRect().height;
+      if (reduce() || Math.abs(to - from) < 2 || !layer.hasAttribute('data-open')) return;
+      sheet.style.transition = 'none';
+      sheet.style.height = from + 'px';
+      sheet.getBoundingClientRect();
+      sheet.style.transition = '';
+      sheet.style.height = to + 'px';
+      clearTimeout(sheet.resizing);
+      sheet.resizing = setTimeout(() => { sheet.style.height = ''; }, 320);
+    }
+    // Pendant une recherche, le volet ne rapetisse pas à chaque lettre.
+    function holdHeight(on) {
+      const sheet = layer?.querySelector('.drv-sheet');
+      if (sheet) sheet.style.minBlockSize = on ? sheet.getBoundingClientRect().height + 'px' : '';
+    }
+
     function render() {
       if (!layer) return;
+      resize(draw);
+    }
+    function draw() {
       const body = layer.querySelector('[data-body]');
       const n = layer.querySelector('.drv-n');
       if (model) {
@@ -422,7 +449,7 @@
 
     function drawList() {
       const list = layer?.querySelector('[data-list]');
-      if (list) list.innerHTML = waitingList();
+      if (list) resize(() => { list.innerHTML = waitingList(); });
     }
     function closeMenu() {
       const menu = layer?.querySelector('.drv-pop');
@@ -503,6 +530,7 @@
     }
     function onInput(event) {
       if (!event.target.matches('[data-query]')) return;
+      holdHeight(Boolean(event.target.value));
       state.query = event.target.value;
       state.series = null;
       drawList();

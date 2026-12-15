@@ -15,7 +15,7 @@ const ICONS = {
   status: svg('<path d="M9 5h13v21.5l-6.5-4.8L9 26.5zM13 9.5h5m-5 3h4"/><path d="M25.9 7.5v4m-2-2h4m-22.8 9.5c-2.6.6-3.6 2.2-3 4.1 2-.4 3.1-1.8 3-4.1" opacity=".7"/>'),
   check: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
 };
-const detailStatuses = [
+export const detailStatuses = [
   {value:'À lire',label:'À lire',art:ICONS.status},
   {value:'En cours',label:'En cours',art:svg('<path d="M5 8c4-1 7 0 11 3 4-3 7-4 11-3v17c-4-1-7 0-11 2-4-2-7-3-11-2zM16 11v16M8 14c2 0 4 .6 5 1.5m-5 3c2 0 4 .5 5 1.5m6-4.5c1-1 3-1.5 5-1.5"/><path d="M26 3v3m-1.5-1.5h3M3 15v2.5" opacity=".7"/>')},
   {value:'Terminé',label:'Lu',art:svg('<path d="M7 6h16a2 2 0 0 1 2 2v15H9a2 2 0 0 0 0 4h16M9 6a2 2 0 0 0-2 2v17m6-10 2.6 2.5 4.8-5.5"/><path d="M27.5 9v3m-1.5-1.5h3M6 3v3m-1.5-1.5h3" opacity=".7"/>')},
