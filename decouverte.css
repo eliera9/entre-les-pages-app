@@ -92,17 +92,19 @@
 #app-lecture #bibliotheque-app .decouverte-annuler button {
   color:var(--title);border:0;background:none;font:600 14px var(--body);padding:7px;cursor:pointer;
 }
+/* 15 déc. (choix d'Elisa) : les fenêtres de Découverte (fiche rapide, Livres retirés, Réglages) sont comme le volet
+   du Drive : elles montent du bas, toute la largeur, hauteur selon le contenu entre un tiers et trois quarts de
+   l'écran ; sur tablette, le contenu reste en colonne de 600 px au milieu. */
 #app-lecture #bibliotheque-app .decouverte-fiche {
-  position:fixed;inset:0;margin:auto;box-sizing:border-box;
-  inline-size:min(466px,calc(100% - 24px));max-block-size:calc(100dvh - 24px);overflow:auto;
-  background:var(--paper);color:var(--title);border:1px solid var(--rule);
-  border-radius:19px;padding:24px;
+  position:fixed;inset:auto 0 0;margin:0;box-sizing:border-box;
+  inline-size:100%;max-inline-size:none;min-block-size:32dvh;max-block-size:75dvh;overflow:auto;overscroll-behavior:contain;
+  background:var(--paper);color:var(--title);border:1px solid var(--rule);border-inline:0;border-block-end:0;
+  border-radius:22px 22px 0 0;padding:25px max(24px,calc((100% - 600px) / 2)) max(24px,env(safe-area-inset-bottom));
 }
+#app-lecture #bibliotheque-app .decouverte-fiche[open] {animation:decouverte-monte 380ms cubic-bezier(.32,.72,0,1)}
+@keyframes decouverte-monte {from {transform:translateY(100%)}}
+@media (prefers-reduced-motion: reduce) {#app-lecture #bibliotheque-app .decouverte-fiche[open] {animation:none}}
 #app-lecture #bibliotheque-app .decouverte-fiche::backdrop {background:rgb(24 15 24 / 42%)}
-#app-lecture #bibliotheque-app[data-format="phone"] .decouverte-fiche {
-  inset:auto 7px max(6px,env(safe-area-inset-bottom));margin:0;
-  inline-size:calc(100% - 14px);padding-block-start:25px;
-}
 #app-lecture #bibliotheque-app .decouverte-identite {
   display:grid;grid-template-columns:72px minmax(0,1fr);align-items:center;gap:17px;padding-inline-end:19px;
   --elp-tint:var(--tint);--elp-accent:var(--accent);
@@ -212,6 +214,48 @@
   background:none;color:var(--title);font:400 14px/1 var(--heading);cursor:pointer;
 }
 #app-lecture #bibliotheque-app .decouverte-remettre:focus-visible {outline:2px solid var(--accent);outline-offset:2px}
+/* Supprimer pour de bon un livre retiré (choix d'Elisa, 15 déc.) : corbeille dans la ligne, ou ligne glissée vers la
+   gauche (comme une annotation), puis une bulle « Annuler » pendant 5 secondes. */
+#app-lecture #bibliotheque-app .decouverte-supprimer {
+  position:relative;flex:none;display:grid;place-items:center;inline-size:36px;block-size:36px;padding:0;
+  border:1px solid var(--rule);border-radius:50%;background:none;color:var(--muted);cursor:pointer;
+  transition:transform 160ms cubic-bezier(.23,1,.32,1);
+}
+#app-lecture #bibliotheque-app .decouverte-supprimer::before {content:'';position:absolute;inset:-4px}
+#app-lecture #bibliotheque-app .decouverte-supprimer svg {inline-size:17px;block-size:17px;stroke-width:1.6}
+#app-lecture #bibliotheque-app .decouverte-supprimer:active {transform:scale(.95)}
+#app-lecture #bibliotheque-app .decouverte-supprimer:focus-visible {outline:2px solid var(--accent);outline-offset:2px}
+#app-lecture #bibliotheque-app .decouverte-glisse {position:relative;overflow:hidden;isolation:isolate}
+#app-lecture #bibliotheque-app .decouverte-glisse > .decouverte-tome {
+  position:relative;z-index:1;background:var(--paper);touch-action:pan-y;
+  transition:transform 220ms cubic-bezier(.23,1,.32,1);
+}
+#app-lecture #bibliotheque-app .decouverte-glisse[data-dragging] > .decouverte-tome {transition:none}
+#app-lecture #bibliotheque-app .decouverte-glisse-derriere {
+  position:absolute;inset:0;z-index:0;display:flex;align-items:center;justify-content:flex-end;gap:8px;
+  padding-inline-end:18px;background:color-mix(in srgb,#b65c7c 55%,var(--paper));color:#fff7f9;
+  font:400 15px/1 Baskervville,Georgia,serif;opacity:0;transition:opacity 150ms ease,background-color 150ms ease;pointer-events:none;
+}
+#app-lecture #bibliotheque-app .decouverte-glisse-derriere svg {inline-size:17px;block-size:17px}
+#app-lecture #bibliotheque-app .decouverte-glisse[data-dragging] .decouverte-glisse-derriere {opacity:1}
+#app-lecture #bibliotheque-app .decouverte-glisse[data-armed] .decouverte-glisse-derriere {background:#b65c7c}
+#app-lecture #bibliotheque-app .decouverte-supprime-bulle {
+  position:sticky;inset-block-end:0;z-index:3;display:flex;align-items:center;gap:12px;margin-block-start:12px;
+  padding:8px 8px 8px 16px;border-radius:14px;background:var(--title);color:var(--paper);
+  font:400 16px/1.3 "Cormorant Garamond",Georgia,serif;box-shadow:0 6px 18px rgb(24 15 24 / 22%);
+  animation:decouverte-bulle 220ms cubic-bezier(.23,1,.32,1);
+}
+#app-lecture #bibliotheque-app .decouverte-supprime-bulle[hidden] {display:none}
+@keyframes decouverte-bulle {from {opacity:0;transform:translateY(8px)}}
+#app-lecture #bibliotheque-app .decouverte-supprime-texte {flex:1;min-inline-size:0}
+#app-lecture #bibliotheque-app .decouverte-supprime-annuler {
+  flex:none;min-block-size:44px;padding:0 12px;border:0;border-radius:10px;background:none;color:inherit;
+  font:600 14px/1 Baskervville,Georgia,serif;letter-spacing:.02em;cursor:pointer;
+}
+#app-lecture #bibliotheque-app .decouverte-supprime-annuler:focus-visible {outline:2px solid var(--paper);outline-offset:-3px}
+@media (prefers-reduced-motion: reduce) {
+  #app-lecture #bibliotheque-app :is(.decouverte-glisse > .decouverte-tome,.decouverte-supprime-bulle) {transition:none;animation:none}
+}
 #app-lecture #bibliotheque-app .icone-dessinee {
   display:block;inline-size:27px;block-size:27px;background:currentColor;
   -webkit-mask:var(--icone) center/contain no-repeat;mask:var(--icone) center/contain no-repeat;

@@ -464,11 +464,105 @@ const Decouverte = (() => {
       title.id = 'decouverte-retires-titre';
       const listing = el('ul', 'decouverte-tomes-liste');
       const empty = el('p', 'decouverte-retires-vide', 'Aucun livre retiré. Les livres que tu retires de Découverte arrivent ici.');
+      // Supprimer pour de bon (choix d'Elisa, 15 déc.) : la corbeille de la ligne ou la ligne glissée vers la gauche.
+      // Le livre part tout de suite ; une bulle « Annuler » reste 5 secondes, puis le serveur le retient
+      // (sorte « supprime ») : il ne revient plus jamais dans Découverte, sur aucun appareil.
+      const leaving = new Set();
+      let pending = null;
+      const bubble = el('div', 'decouverte-supprime-bulle');
+      bubble.hidden = true;
+      const bubbleText = el('span', 'decouverte-supprime-texte');
+      const cancel = button('Annuler', 'decouverte-supprime-annuler', () => {
+        if (!pending) return;
+        const {item} = pending;
+        clearTimeout(pending.timer);
+        pending = null;
+        leaving.delete(item.id);
+        bubble.hidden = true;
+        draw();
+        announce('« ' + item.title + ' » est revenu dans les livres retirés.');
+        listing.querySelector('[data-supprimer="' + CSS.escape(item.id) + '"]')?.focus({preventScroll: true});
+      });
+      bubble.append(bubbleText, cancel);
+      function commit() {
+        if (!pending) return;
+        const {item} = pending;
+        clearTimeout(pending.timer);
+        pending = null;
+        bubble.hidden = true;
+        Promise.resolve().then(() => correct(item, 'supprime')).then(() => {
+          leaving.delete(item.id);
+          if (dialog.isConnected) draw();
+          render();
+        }, () => {
+          leaving.delete(item.id);
+          if (dialog.isConnected) draw();
+          announce('Impossible de supprimer « ' + item.title + ' ». Il est toujours dans les livres retirés.');
+        });
+      }
+      function forget(item) {
+        commit();
+        const rows = [...listing.children];
+        const place = rows.findIndex(row => row.dataset.id === item.id);
+        leaving.add(item.id);
+        pending = {item, timer: setTimeout(commit, 5000)};
+        bubbleText.textContent = '« ' + item.title + ' » est supprimé pour de bon.';
+        bubble.hidden = false;
+        draw();
+        announce('« ' + item.title + ' » est supprimé pour de bon. Annuler pendant 5 secondes.');
+        const next = listing.children[Math.min(place, listing.children.length - 1)]?.querySelector('button') ?? cancel;
+        next.focus({preventScroll: true});
+      }
+      const onHide = () => commit();
+      window.addEventListener('pagehide', onHide);
+      // Glisser la ligne vers la gauche pour la supprimer, comme une annotation.
+      function swipeToForget(row, line, item) {
+        row.classList.add('decouverte-glisse');
+        const behind = el('div', 'decouverte-glisse-derriere');
+        behind.setAttribute('aria-hidden', 'true');
+        behind.append(icon('trash-2'), el('span', '', 'Supprimer'));
+        row.prepend(behind);
+        let start = null, dx = 0, swiped = false;
+        const limit = () => Math.min(110, line.offsetWidth * .35);
+        line.addEventListener('pointerdown', event => {
+          if (event.button !== 0 || !event.isPrimary) return;
+          start = {x: event.clientX, y: event.clientY, id: event.pointerId, locked: null};
+          dx = 0; swiped = false;
+        });
+        line.addEventListener('pointermove', event => {
+          if (!start || event.pointerId !== start.id) return;
+          const mx = event.clientX - start.x, my = event.clientY - start.y;
+          if (start.locked === null && Math.hypot(mx, my) > 8) {
+            start.locked = Math.abs(mx) > Math.abs(my) * 1.3 && mx < 0 ? 'x' : 'y';
+            if (start.locked === 'x') { line.setPointerCapture(event.pointerId); row.dataset.dragging = ''; }
+          }
+          if (start.locked !== 'x') return;
+          dx = Math.min(0, mx);
+          line.style.transform = `translateX(${dx}px)`;
+          row.toggleAttribute('data-armed', -dx > limit());
+        });
+        const settle = () => {
+          if (!start) return;
+          const done = start.locked === 'x' && -dx > limit();
+          swiped = start.locked === 'x';
+          start = null;
+          delete row.dataset.dragging;
+          row.removeAttribute('data-armed');
+          if (done) { line.style.transform = 'translateX(-100%)'; forget(item); }
+          else line.style.transform = '';
+        };
+        line.addEventListener('pointerup', settle);
+        line.addEventListener('pointercancel', () => { if (start) { dx = 0; settle(); } });
+        line.addEventListener('click', event => {
+          if (swiped) { event.stopPropagation(); event.preventDefault(); swiped = false; }
+        }, true);
+      }
       function draw() {
-        const books = removedList().slice().sort((a, b) => key(a.author || '').localeCompare(key(b.author || '')) ||
+        const books = removedList().filter(item => !leaving.has(item.id)).sort((a, b) => key(a.author || '').localeCompare(key(b.author || '')) ||
           key(a.saga || a.title).localeCompare(key(b.saga || b.title)) || (Number(a.volume) || 0) - (Number(b.volume) || 0));
         listing.replaceChildren(...books.map(item => {
           const row = el('li');
+          row.dataset.id = item.id;
           const line = el('div', 'decouverte-tome');
           const text = el('span', 'decouverte-tome-texte');
           const number = item.volume;
@@ -485,15 +579,23 @@ const Decouverte = (() => {
             (next.isConnected ? next : close).focus({preventScroll: true});
           });
           restore.setAttribute('aria-label', 'Remettre « ' + item.title + ' » dans Découverte');
-          line.append(cover(item), text, restore);
+          const trash = button('', 'decouverte-supprimer', () => forget(item));
+          trash.dataset.supprimer = item.id;
+          trash.setAttribute('aria-label', 'Supprimer « ' + item.title + ' » pour de bon');
+          trash.append(icon('trash-2'));
+          line.append(cover(item), text, restore, trash);
           row.append(line);
+          swipeToForget(row, line, item);
           return row;
         }));
         empty.hidden = books.length > 0;
+        refreshIcons();
       }
       draw();
-      dialog.append(tools, title, empty, listing);
+      dialog.append(tools, title, empty, listing, bubble);
       dialog.addEventListener('close', () => {
+        commit();
+        window.removeEventListener('pagehide', onHide);
         dialog.remove();
         removedButton.focus({preventScroll: true});
       }, {once: true});
