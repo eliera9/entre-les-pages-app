@@ -178,7 +178,9 @@
         const hint = bookDocument.identify(file.name);
         const hs = !hint.series ? horsSerie(file.name) : '';
         const label = String(file.name || '').replace(BOOK, '').replace(/@\S+.*$/, '').replace(/_+/g, ' ').trim();
-        found.push({file, format, name: hint.series || hs || (files.length === 1 ? hint.title || label : ''),
+        // « Boruto - Naruto Next Generations T1 » : les espaces laissés par le tiret sont ramenés à un seul.
+        const named = String(hint.series || hs || (files.length === 1 ? hint.title || label : '')).replace(/\s+/g, ' ').trim();
+        found.push({file, format, name: named,
           number: hs ? 0 : hint.series ? Number(hint.volume) : files.length === 1 ? 1 : NaN, hs: Boolean(hs), label});
       }
       const unknown = found.find(tome => !tome.name || !(tome.number >= 0));
@@ -206,7 +208,8 @@
       tomes = kept.map(tome => ({...tome, cover: null, coverReady: null}));
       const module = await seriesModule().catch(() => null);
       if (mine !== version) return;
-      const canonical = existing.map(nameOf).find(Boolean) || [...names.values()][0];
+      // Le nom de la série : celui des tomes déjà là, sinon celui du premier tome choisi.
+      const canonical = existing.map(nameOf).find(Boolean) || kept[0].name;
       const data = module?.seriesData(canonical) || {};
       const author = data.author || existing.find(book => book.author)?.author || '';
       series = {name: canonical, key, author, publisher: existing.find(book => book.publisher)?.publisher || '', summary: data.summary || '',
