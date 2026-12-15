@@ -1135,6 +1135,11 @@ html:has(#bibliotheque-app .reading-edp:not([hidden])) {scrollbar-gutter:auto; o
 #bibliotheque-app .reading-edp .livre .reading-column > .page[data-with-margin-reperes] {
   padding-inline-start:max(var(--lecture-laterale),var(--repere-margin-width));
 }
+/* 15 déc. (choix d'Elisa, « 1 · Bord à bord ») : un manga en pages (CBZ, CBR) n'a pas les marges du texte ;
+   la planche va de la barre du haut à celle du bas et touche les bords. Les blancs du scan sont gardés. */
+#bibliotheque-app .reading-edp .livre .reading-column > .page[data-page-kind=pdf][data-planche] {
+  padding:calc(var(--haut) + 52px) 0 4px;
+}
 #bibliotheque-app .reading-edp .livre .leaf-heading {padding-top:0}
 @media (min-width:600px) and (min-height:500px) {
   #bibliotheque-app .reading-edp .livre {

@@ -1881,6 +1881,8 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
       const info = section.sectionInfo?.[current];
       const label = info ? (info.label || section.chapterTitles[current] || 'Page du livre') : section.label+' '+(current+1);
       surface.dataset.pageKind = info?.plate ? 'plate' : info?.kind || 'pdf';
+      // Manga en pages (CBZ, CBR) : la planche va jusqu'aux barres et aux bords (reader.css, « Bord à bord »).
+      surface.toggleAttribute('data-planche', section.info?.type === 'CBZ' || section.info?.type === 'CBR');
       const chapter = unit() === 'chapter' ? {key:'note-chapter-'+(current+1),position:current,label:info?.label || section.chapterTitles[current] || label} :
         section.outline?.find(item => current >= item.position);
       content.dataset.flow = unit();
