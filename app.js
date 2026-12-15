@@ -4448,7 +4448,8 @@ async function activateLibrary(root) {
     Object.assign(existing, saved);
   }
 
-  async function saveAddedBook(data, reading, folderId, isCurrent, onUploadProgress) {
+  // stay : un tome d'une série enregistrée tome par tome (manga) ; la page d'ajout reste ouverte jusqu'au dernier.
+  async function saveAddedBook(data, reading, folderId, isCurrent, onUploadProgress, {stay = false} = {}) {
     // distinct : « C’est un autre livre », ce livre ne se rattache jamais à une fiche déjà là.
     const {file, id: catalogueId, isbns, distinct, ...details} = data;
     const {statusChosen, promesse, pagesEdited, ...readingFields} = reading;
@@ -4503,12 +4504,24 @@ async function activateLibrary(root) {
     else books.unshift(book);
     options.author = sorted(unique(books.map(item => item.author).filter(Boolean)));
     options.trope = sorted(unique(books.flatMap(item => item.tropes)));
+    if (stay) return book;
     if (isCurrent()) {
       returnFromSecondary();
       if (!catalogues.has(scope)) renderContent();
     } else if (other.hidden) {
       renderContent();
     }
+  }
+
+  // Les tomes d'une série de manga ajoutés d'un coup (manga-ajout.js), un après l'autre.
+  async function saveAddedTomes(entries, isCurrent, onProgress) {
+    for (const [index, {data, reading, folderId}] of entries.entries()) {
+      if (!isCurrent()) return false;
+      onProgress?.(index, entries.length);
+      await saveAddedBook(data, reading, folderId, isCurrent, undefined, {stay: index < entries.length - 1});
+    }
+    onProgress?.(entries.length, entries.length);
+    return true;
   }
 
   function bookFolderOptions() {
@@ -4570,6 +4583,8 @@ async function activateLibrary(root) {
       bookTagOptions,
       refreshIcons,
       findTwin: existing ? null : findTwinBook,
+      libraryBooks: () => books,
+      saveTomes: existing ? null : saveAddedTomes,
       openTwin: existing ? null : book => openSecondary('book', book, undefined, {fromLibrary: true}),
       replaceTwinFile: existing ? null : async (book, file, format) => {
         await replaceTwinFile(book, file, format);

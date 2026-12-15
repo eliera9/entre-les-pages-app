@@ -1,8 +1,10 @@
-function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, engine, veille, folderOptions, initialFolder, saveBook, close, home, openSidebar, bookTagOptions, refreshIcons, findTwin=null, openTwin=null, replaceTwinFile=null}) {
+function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, engine, veille, folderOptions, initialFolder, saveBook, close, home, openSidebar, bookTagOptions, refreshIcons, findTwin=null, openTwin=null, replaceTwinFile=null, libraryBooks=null, saveTomes=null}) {
   const root=stage;
   const copy=selector=>root.querySelector(selector).content.cloneNode(true);
   const lifecycle=new AbortController();
   let selectedStatus="to-read";
+  // Mode Manga (manga-ajout.js), monté plus bas une fois le formulaire prêt.
+  let manga=null;
   function mountPickers(following,form) {
     const menus=new Map([...following.querySelectorAll("[data-picker]")].map(button=>{
       const list=following.querySelector("#"+button.getAttribute("aria-controls"));
@@ -597,7 +599,7 @@ function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, e
   const pageQuestion=get(".ep-question");
   const askedQuestion=pageQuestion.textContent;
   function drawTwin() {
-    pageQuestion.textContent=digitalBook ? "Voici ton livre" : askedQuestion;
+    pageQuestion.textContent=digitalBook ? "Voici ton livre" : manga?.question() || askedQuestion;
     const twin=digitalBook && twins.get(digitalBook);
     twinNote.hidden=!twin;
     startStatuses.hidden=Boolean(twin);
@@ -663,6 +665,7 @@ function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, e
   retryAnalysis.addEventListener("click",async()=>{
     const book=currentBook;
     retryAnalysis.hidden=true;
+    if (manga?.owns(book)) {manga.retry(book);return;}
     const module=await analysisModule;
     if (signal.aborted || currentBook!==book) return;
     module.forgetAnalysis(book);
@@ -877,6 +880,8 @@ function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, e
   let pendingPromesse;
   function syncPromesse() {
     if (!promesseForm) return;
+    // Une série de manga n'a pas d'onglet Promesse.
+    if (manga?.owns(currentBook)) {promesseForm.setVisible(false);return;}
     const pile=selectedStatus==="to-read";
     promesseForm.setVisible(pile);
     if (pile && currentBook) pendingPromesse=promesseForm.prefill(currentBook,prepareMetadata(currentBook));
@@ -946,7 +951,7 @@ function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, e
   const palIdentity=mountPalIdentity(palHost,{
     tagOptions:bookTagOptions,signal,
     coverOf:book=>drawBook(book,true).querySelector('.ep-cover'),
-    editCover:startEditing,
+    editCover:()=>manga?.owns(currentBook) ? manga.pickCover() : startEditing(),
     change(book,name,value){
       if(stage.dataset.step==='next')unsaved=true;
       const edits=['genres','subgenres','tropes'].includes(name)?editedTags:editedFields;
@@ -1106,6 +1111,7 @@ function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, e
     if(stage.dataset.step==='next')nextBook.hidden=useBookHeader||!editForm.hidden;
     summaryFrame.hidden=palHost.hidden;
     if (!summaryFrame.hidden) updatePalSummary(currentBook);
+    manga?.sync();
     if(!useBookHeader){palIdentity.close();return}
     nav.hidden=false;legacyHeader.hidden=true;decoration.hidden=true;back.hidden=true;
     paperBack.hidden=false;paperBack.setAttribute('aria-label',initialBook?'Revenir à la fiche du livre':lastStep==='digital'?'Retour aux trois cartes de statut':'Revenir aux résultats de recherche');
@@ -1367,6 +1373,8 @@ function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, e
     return pendingMetadata.get(book);
   }
   function prepareMetadata(book,started,activeSignal=signal) {
+    // Série de manga : sa fiche est cherchée par manga-ajout.js (fonction « mangas », action serie).
+    if (manga?.owns(book)) return pendingMetadata.get(book) || Promise.resolve(book.summary);
     if (mangaImports.has(book)) return prepareManga(book,activeSignal);
     if(initialBook) return Promise.resolve(book.summary);
     if (!pendingMetadata.has(book)) {
@@ -1818,7 +1826,8 @@ function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, e
     importStep(0);
     message();
     try {
-      if (file.size>bookDocument.maxBytes) throw new Error("Ce fichier dépasse 500 Mo.");
+      // Un fichier choisi dans le Drive y reste (relié sans copie) : pas de limite de taille.
+      if (file.size>bookDocument.maxBytes && !file.driveArchive) throw new Error("Ce fichier dépasse 500 Mo.");
       if (!file.size || /\.cac$/i.test(file.name)) throw Error("Fichier vide ou incomplet. Enregistre le livre complet dans Téléchargements, puis réessaie.");
       const header=await bookDocument.bounded(bookDocument.bytes(file,0,Math.min(file.size,1024)),10000);
       if (!current(version)) return;
@@ -1939,7 +1948,7 @@ function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, e
         showDropError("Ce PDF est protégé par un mot de passe. Choisis une copie sans mot de passe.");
       } else if (!file.size || /\.cac$/i.test(file.name) || error.name==="TimeoutError" || /^(?:Aucune page|Ce CBR )/.test(reason)) {
         showDropError(reason);
-      } else if (fileChoice.hidden || file.size>bookDocument.maxBytes) {
+      } else if (fileChoice.hidden || file.size>bookDocument.maxBytes && !file.driveArchive) {
         message(reason);
       } else {
         showDropError("Ce fichier est illisible. Choisis un autre EPUB, PDF, CBZ ou CBR.");
@@ -1949,14 +1958,19 @@ function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, e
 
   fileInput.addEventListener("click",()=>{fileInput.value="";});
   fileInput.addEventListener("change",()=>{
+    if (manga?.on()) {manga.importFiles(fileInput.files);return;}
     const file=fileInput.files?.[0];
     importDocument(file);
   });
   for (const type of ["dragover","dragleave","drop"]) drop.addEventListener(type,event=>{
     event.preventDefault();
     drop.dataset.dragging=String(type==="dragover");
-    if (type==="drop") importDocument(event.dataTransfer.files?.[0]);
+    if (type!=="drop") return;
+    if (manga?.on()) manga.importFiles(event.dataTransfer.files);
+    else importDocument(event.dataTransfer.files?.[0]);
   });
+  // Plusieurs tomes choisis dans la feuille « Mon Drive » (drive-ajout.js).
+  drop.addEventListener("elp-tomes",event=>manga?.importFiles(event.detail?.files));
   manualTitle.addEventListener("input",()=>{
     if (!digitalBook) return;
     const changed=editedFields.get(digitalBook) || new Set();
@@ -2035,6 +2049,7 @@ function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, e
   for (const card of cards) card.addEventListener("click",()=>showStep(card.dataset.book));
   for (const button of startButtons) {
     button.addEventListener("click",()=>{
+      if (manga?.showing()) {manga.chooseStatus(button);return;}
       if (!digitalBook?.title) return;
       openBook(digitalBook,"digital",button);
       following.querySelector('input[name="ep-statut-lecture"][value="'+button.dataset.startStatus+'"]').click();
@@ -2065,7 +2080,7 @@ function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, e
   window.addEventListener("scroll",syncFloating,{passive:true,signal});
   new MutationObserver(syncFloating).observe(stage,{attributes:true,attributeFilter:["data-touched"]});
   // Crayon : chaque partie est une slide. Les onglets en haut, ou un glissé du doigt, passent de l'une à l'autre.
-  const slideNames={resume:"Résumé",progression:"Progression",edition:"Édition",dates:"Dates",lecture:"Ma lecture",avis:"Avis",promesse:"Promesse"};
+  const slideNames={resume:"Résumé",arcs:"Arcs",progression:"Progression",edition:"Édition",dates:"Dates",lecture:"Ma lecture",avis:"Avis",promesse:"Promesse"};
   const tabs=document.createElement("nav");
   tabs.className="ep-jump-bar";
   tabs.setAttribute("aria-label","Parties de la fiche");
@@ -2081,10 +2096,14 @@ function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, e
     const units=[];
     const push=(element,key)=>{if(element)units.push([element,key]);};
     push(get(".ep-pal-summary"),"resume");
+    // Série de manga : l'onglet Arcs, « Où tu en es dans le tome » avec la progression, les tomes marquants avec l'avis.
+    const mangaUnits=manga?.units();
+    if (mangaUnits) push(mangaUnits.arcs,"arcs");
     // Livre à lire : « Mes repères de lecture » (sortie, priorité, pages) ouvre l'onglet « En bref ».
     if (pileCrayon()) push(get(".ep-pal-identity .reperes"),"edition");
     push(get(".ep-edition-section"),"edition");
     push(progressStart,"progression");
+    if (mangaUnits) push(mangaUnits.where,"progression");
     push(journalHost,"progression");
     // Livre lu : les dates, la note et le coup de cœur partagent un onglet, avant l'avis.
     const dates=stage.hasAttribute("data-finished") ? "lecture" : "dates";
@@ -2092,7 +2111,7 @@ function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, e
     const fields=status?.querySelector("[data-reading-fields]");
     for (const child of status?.children || []) {
       if (child!==fields) {push(child,dates);continue;}
-      for (const field of child.children) push(field,field.matches(".ep-finished-opinion")?"avis":dates);
+      for (const field of child.children) push(field,field.matches(".ep-finished-opinion,.mg-marks")?"avis":dates);
     }
     push(get(".ep-promesse"),"promesse");
     return units;
@@ -2102,6 +2121,7 @@ function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, e
     if (ongoingCrayon && startField.parentElement!==progressStart) {progressStart.append(startField);startLabel.textContent="Commencé le";readingFields.refreshStart();}
     else if (!ongoingCrayon && startField.parentElement===progressStart) {startHome.after(startField);startLabel.textContent=startCaption;readingFields.refreshStart();}
     progressStart.hidden=!ongoingCrayon;
+    if (ongoingCrayon) {const label=manga?.owns(currentBook) ? "Série commencée le" : "Commencé le";if (startLabel.textContent!==label) startLabel.textContent=label;}
     const units=slideUnits();
     for (const [element] of units) element.classList.remove("ep-slide-off");
     const keys=[];
@@ -2118,7 +2138,9 @@ function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, e
     if (pileCrayon() && reperes) {if (tabs.nextElementSibling!==reperes) reperes.before(tabs);}
     else if (tabs.previousElementSibling!==get(".ep-pal-identity")) get(".ep-pal-identity").after(tabs);
     // Avec des onglets, le message de recherche passe une seule fois au-dessus d'eux.
-    if (!tabs.hidden) {if (tabs.previousElementSibling!==analysisNote) tabs.before(analysisNote);}
+    // Série de manga à lire : le message passe sous les onglets (validé avec Elisa).
+    if (!tabs.hidden && manga?.noteAfterTabs()) {if (tabs.nextElementSibling!==analysisNote) tabs.after(analysisNote);}
+    else if (!tabs.hidden) {if (tabs.previousElementSibling!==analysisNote) tabs.before(analysisNote);}
     else if (analysisHome.nextSibling!==analysisNote) analysisHome.after(analysisNote);
     analysisNote.classList.toggle("is-above-tabs",!tabs.hidden);
     const tabsId=keys.join()+(brief ? ":en-bref" : "");
@@ -2267,6 +2289,13 @@ function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, e
   });
   async function submitBook(tomeRecap,report){
     if (!currentBook || addButton.disabled || !applyBookEdits()) return false;
+    if (manga?.owns(currentBook)) {
+      const updateStatus=text=>{saveStatus.textContent=text;report?.(text);};
+      addButton.disabled=true;
+      following.inert=true;
+      try {return await manga.save(tomeRecap,updateStatus);}
+      finally {following.inert=false;addButton.disabled=false;}
+    }
     if (['to-read','reading'].includes(selectedStatus) && !currentBook.title?.trim()) {
       saveStatus.textContent="Renseigne le titre du livre avant de l’ajouter.";palIdentity.focusTitle();return;
     }
@@ -2331,6 +2360,23 @@ function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, e
       addButton.disabled=false;
     }
   }
+  if (!initialBook) manga=globalThis.ElpMangaAjout?.mount({
+    stage,signal,engine,drawBook,drop,fileInput,fileChoice,fileLimit,digitalPreview,readingQuestion,startStatuses,startButtons,otherFile,pageQuestion,
+    following,palHost,journal,journalHost,analysisIssue,completedMetadata,pendingMetadata,message,showDropError,libraryBooks,saveTomes,
+    hasBook:()=>Boolean(digitalBook),
+    currentBook:()=>currentBook,
+    status:()=>selectedStatus,
+    values:()=>readingFields.values(),
+    journalValues:()=>journal.values(),
+    folderId:()=>folderPicker.id(),
+    edited:(book,name)=>Boolean(editedFields.get(book)?.has(name)),
+    touched:()=>{unsaved=true;},
+    refresh:book=>{if (currentBook===book) renderBook(book);},
+    openSeries(book,status,trigger){
+      openBook(book,"digital",trigger);
+      following.querySelector('input[name="ep-statut-lecture"][value="'+status+'"]').click();
+    },
+  }) || null;
   readingFields.clear();
   if(initialBook){
     const draft=structuredClone(initialBook);

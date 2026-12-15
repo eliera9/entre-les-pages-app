@@ -182,3 +182,45 @@
 #bibliotheque-app[data-format="tablet"] #elp-add-book .drv-text i { font-size:13px; }
 #bibliotheque-app #elp-add-book .drv-search input::-webkit-search-cancel-button,
 #bibliotheque-app #elp-add-book .drv-search input::-webkit-search-decoration { -webkit-appearance:none; appearance:none; }
+
+/* Mode Manga : plusieurs tomes choisis avec des coches (choix d'Elisa : « Coches » et « Tout le dossier »). */
+#bibliotheque-app #elp-add-book .drv-pick {
+  flex:none; display:grid; place-items:center; inline-size:24px; block-size:24px; margin-inline-end:2px; border-radius:50%;
+  border:1.5px solid color-mix(in srgb,var(--ep-accent) 55%,transparent); color:transparent; font:600 13px/1 "Source Sans 3 Formulaire",Arial,sans-serif;
+  transition:background-color 160ms ease-out,border-color 160ms ease-out,color 160ms ease-out;
+}
+#bibliotheque-app #elp-add-book .drv-row.drv-on { background:color-mix(in srgb,var(--ep-accent) 9%,transparent); }
+#bibliotheque-app #elp-add-book .drv-row.drv-on .drv-pick { background:var(--ep-accent); border-color:var(--ep-accent); color:var(--ep-panel); }
+#bibliotheque-app #elp-add-book .drv-ser-head { display:flex; align-items:center; }
+#bibliotheque-app #elp-add-book .drv-ser-head .drv-row { flex:1; min-inline-size:0; }
+#bibliotheque-app #elp-add-book .drv-all {
+  flex:none; min-block-size:34px; margin-inline-end:12px; padding:5px 12px; border:1px solid color-mix(in srgb,var(--ep-accent) 45%,transparent);
+  border-radius:999px; background:none; color:var(--ep-accent); font:500 13px/1.2 "Source Sans 3 Formulaire",Arial,sans-serif; cursor:pointer;
+  touch-action:manipulation; transition:transform 160ms cubic-bezier(.23,1,.32,1);
+}
+#bibliotheque-app #elp-add-book .drv-all:active { transform:scale(.97); }
+#bibliotheque-app #elp-add-book .drv-all:focus-visible { outline:2px solid var(--ep-accent); outline-offset:2px; }
+#bibliotheque-app #elp-add-book .drv-here-row { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+#bibliotheque-app #elp-add-book .drv-here-row .drv-here { flex:1; min-inline-size:0; }
+#bibliotheque-app #elp-add-book .drv-here-row .drv-all { margin-inline-end:18px; }
+#bibliotheque-app #elp-add-book .drv-hint { margin:0 18px 6px; color:var(--ep-muted); font-size:14px; line-height:1.35; }
+#bibliotheque-app #elp-add-book .drv-pickbar {
+  flex:none; display:flex; align-items:center; justify-content:space-between; gap:12px;
+  padding:12px 18px calc(14px + env(safe-area-inset-bottom)); border-block-start:1px solid var(--ep-line);
+  background:var(--ep-panel); box-shadow:0 -6px 14px #2816200f;
+}
+#bibliotheque-app #elp-add-book .drv-pickbar[hidden] { display:none; }
+#bibliotheque-app #elp-add-book .drv-pickbar > span { min-inline-size:0; color:var(--ep-title); font:italic 400 17px/1.25 "Cormorant Garamond",Georgia,serif; }
+#bibliotheque-app #elp-add-book .drv-pickadd {
+  flex:none; min-block-size:44px; padding:10px 20px; border:0; border-radius:999px; background:var(--ep-accent); color:var(--ep-panel);
+  font:500 15px/1.2 "Source Sans 3 Formulaire",Arial,sans-serif; letter-spacing:.02em; cursor:pointer;
+  touch-action:manipulation; transition:transform 160ms cubic-bezier(.23,1,.32,1);
+}
+#bibliotheque-app #elp-add-book .drv-pickadd:active { transform:scale(.97); }
+#bibliotheque-app #elp-add-book .drv-pickadd:focus-visible { outline:2px solid var(--ep-title); outline-offset:2px; }
+#bibliotheque-app #elp-add-book .drv-pickadd[hidden] { display:none; }
+#bibliotheque-app #elp-add-book .drv-layer:has(.drv-pickbar:not([hidden])) .drv-body { padding-block-end:8px; }
+#bibliotheque-app[data-format="tablet"] #elp-add-book .drv-pickbar > span { font-size:20px; }
+@media (prefers-reduced-motion:reduce) {
+  #bibliotheque-app #elp-add-book :is(.drv-pick,.drv-all,.drv-pickadd) { transition:none; }
+}

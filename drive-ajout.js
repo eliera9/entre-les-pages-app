@@ -48,7 +48,13 @@
 
   // Dossiers et livres du Drive, avec ceux déjà dans la bibliothèque.
   // PDF : seulement ceux du dossier « Ma bibliothèque » (ses autres PDF sont des papiers).
-  function build(data, books) {
+  function horsSerie(name) {
+    const stem = String(name || '').replace(BOOK, '').replace(/@\S+.*$/, '').replace(/_+/g, ' ');
+    const match = /^(.*\p{L}.*?)[\s\-–—.]*\b(?:hs|hors[\s.-]?s[ée]rie)\b/iu.exec(stem);
+    return match ? match[1].replace(/-+/g, ' ').trim() : '';
+  }
+  // Mode Roman : EPUB et PDF ; mode Manga : CBZ, CBR et PDF (choix d'Elisa : la carte de chaque mode le dit).
+  function build(data, books, kind = 'roman') {
     const root = data.root;
     const folders = new Map();
     const files = [];
@@ -85,12 +91,16 @@
       if (!path) continue;
       const format = file.name.match(BOOK)[1].toUpperCase();
       if (format === 'PDF' && !(library && path.some(item => item.id === library.id))) continue;
+      if (kind === 'manga' ? !/^(?:CBZ|CBR|PDF)$/.test(format) : !/^(?:EPUB|PDF)$/.test(format)) continue;
       const book = byDrive.get(file.id) || (file.sha256Checksum && byPrint.get(file.sha256Checksum)) || null;
       const hint = bookDocument.identify(file.name);
+      // Hors-série d'un manga (« Tokyo Revengers - Hors-série ») : rangé avec sa série, sans numéro.
+      const hs = kind === 'manga' && !hint.series ? horsSerie(file.name) : '';
       const item = {
         id: file.id, name: file.name, label: file.name.replace(BOOK, '').trim(), format, size: Number(file.size) || 0,
         created: Date.parse(file.createdTime) || 0, folder, path, book, sha: file.sha256Checksum || '', md5: file.md5Checksum || '',
-        where: path.at(-1)?.name || 'Mon Drive', series: hint.series && hint.volume ? hint.series : '', volume: Number(hint.volume) || 0,
+        where: path.at(-1)?.name || 'Mon Drive', series: hint.series && hint.volume ? hint.series : hs, volume: Number(hint.volume) || 0,
+        hs: Boolean(hs),
       };
       item.text = norm([item.label, ...path.map(part => part.name)].join(' '));
       items.push(item);
@@ -159,15 +169,19 @@
       open();
     }, true);
 
+    const kind = () => stage.hasAttribute('data-manga-mode') ? 'manga' : 'roman';
     function showCount(model) {
       const n = model?.waiting || 0;
-      count.textContent = n ? `✦ ${plural(n, 'livre pas encore ajouté', 'livres pas encore ajoutés')}` : '';
+      count.textContent = n ? `✦ ${kind() === 'manga' ? plural(n, 'tome pas encore ajouté', 'tomes pas encore ajoutés') : plural(n, 'livre pas encore ajouté', 'livres pas encore ajoutés')}` : '';
       count.hidden = !n;
     }
-    fetchListing(drive).then(data => { if (stage.isConnected) showCount(build(data, books())); }).catch(() => {});
+    const refreshCount = () => fetchListing(drive).then(data => { if (stage.isConnected) showCount(build(data, books(), kind())); }).catch(() => {});
+    refreshCount();
+    // Roman | Manga : le nombre suit le mode choisi.
+    new MutationObserver(refreshCount).observe(stage, {attributes: true, attributeFilter: ['data-manga-mode']});
 
     // Zone 2 : la feuille « Mon Drive ».
-    const state = {tab: 0, folder: null, sort: 'recent', query: '', series: null, done: false};
+    const state = {tab: 0, folder: null, sort: 'recent', query: '', series: null, done: false, picked: new Map(), pickKey: ''};
     try { if (SORTS.some(([key]) => key === localStorage.getItem(SORT_KEY))) state.sort = localStorage.getItem(SORT_KEY); } catch {}
     let layer = null;
     let session = 0;
@@ -183,6 +197,8 @@
       state.series = null;
       state.done = false;
       state.query = '';
+      state.picked = new Map();
+      state.pickKey = '';
       layer = document.createElement('div');
       layer.className = 'drv-layer';
       layer.innerHTML = `<div class="drv-shade" data-close></div>
@@ -199,6 +215,7 @@
             <button type="button" role="tab" data-tab="1">Pas encore ajoutés<span class="drv-n" hidden></span></button>
           </div>
           <div class="drv-body" data-body></div>
+          <div class="drv-pickbar" data-pickbar hidden><span data-pick-count></span><button type="button" class="drv-pickadd cursor-interaction" data-add-picked></button></div>
         </section>`;
       stage.append(layer);
       inerted = [...stage.children].filter(child => child !== layer && !child.inert);
@@ -214,7 +231,7 @@
       render();
       fetchListing(drive).then(data => {
         if (session !== mine) return;
-        model = build(data, books());
+        model = build(data, books(), kind());
         failed = false;
         showCount(model);
         if (!busy) render();
@@ -323,6 +340,15 @@
       body.innerHTML = state.tab === 0 ? folderView() : waitingView();
       body.scrollTop = 0;
       keepFocus();
+      const bar = layer.querySelector('[data-pickbar]');
+      const picked = state.picked.size;
+      bar.hidden = kind() !== 'manga' || !picked;
+      if (picked) {
+        bar.querySelector('[data-pick-count]').textContent = picked === 1 ? '1 tome choisi' : `${picked} tomes choisis`;
+        const add = bar.querySelector('[data-add-picked]');
+        add.hidden = false;
+        add.textContent = picked === 1 ? 'Ajouter ce tome' : `Ajouter les ${picked} tomes`;
+      }
     }
     // Le bouton touché a pu disparaître avec la liste : la feuille garde le focus.
     function keepFocus() {
@@ -330,6 +356,13 @@
     }
 
     function fileRow(item, showWhere = true) {
+      if (kind() === 'manga') {
+        const on = state.picked.has(item.id);
+        return `<button type="button" class="drv-row${on ? ' drv-on' : ''}" data-file="${esc(item.id)}" aria-pressed="${on}" aria-label="Choisir ${esc(item.label)}">
+        <span class="drv-tile" aria-hidden="true">${item.format}</span>
+        <span class="drv-text"><b>${esc(item.label)}</b><i>${showWhere ? esc(item.where) + ' · ' : ''}${mo(item.size)}</i></span>
+        <span class="drv-pick" aria-hidden="true">✓</span></button>`;
+      }
       return `<button type="button" class="drv-row" data-file="${esc(item.id)}" aria-label="Ajouter ${esc(item.label)}">
         <span class="drv-prog" aria-hidden="true"></span><span class="drv-tile" aria-hidden="true">${item.format}</span>
         <span class="drv-text"><b>${esc(item.label)}</b><i data-sub>${showWhere ? esc(item.where) + ' · ' : ''}${mo(item.size)}</i></span>
@@ -352,8 +385,13 @@
         const folder = model.folders.get(here);
         const parent = folder.parent;
         const parentName = parent === model.root ? 'Mon Drive' : model.folders.get(parent)?.name || 'Mon Drive';
-        html += `<div class="drv-nav"><button type="button" class="drv-back cursor-interaction" data-folder="${esc(parent)}">‹ ${esc(parentName)}</button></div>
-          <p class="drv-here">${esc(folder.name)}</p>`;
+        html += `<div class="drv-nav"><button type="button" class="drv-back cursor-interaction" data-folder="${esc(parent)}">‹ ${esc(parentName)}</button></div>`;
+        const tomes = kind() === 'manga' ? model.items.filter(item => item.folder === here && !item.book) : [];
+        if (tomes.length > 1) {
+          const all = tomes.every(item => state.picked.has(item.id));
+          html += `<div class="drv-here-row"><p class="drv-here">${esc(folder.name)}</p><button type="button" class="drv-all cursor-interaction" data-all="folder:${esc(here)}">${all ? 'Tout retirer' : 'Tout choisir'}</button></div>`;
+          if (all) html += '<p class="drv-hint">Tout le dossier est choisi. Retire les tomes que tu ne veux pas.</p>';
+        } else html += `<p class="drv-here">${esc(folder.name)}</p>`;
       }
       const inside = [...model.folders.values()].filter(folder => folder.parent === here && model.counts.get(folder.id)?.total)
         .sort((a, b) => order.compare(a.name, b.name));
@@ -366,7 +404,8 @@
       const files = model.items.filter(item => item.folder === here).sort((a, b) => order.compare(a.label, b.label));
       const waiting = files.filter(item => !item.book);
       const done = files.filter(item => item.book);
-      if (waiting.length) html += `<p class="drv-sec">À ajouter · ${waiting.length}</p>` + waiting.map(item => fileRow(item, false)).join('');
+      if (waiting.length) html += (kind() === 'manga' && here !== model.root && waiting.length > 1 ? '' : `<p class="drv-sec">À ajouter · ${waiting.length}</p>`) +
+        waiting.map(item => fileRow(item, false)).join('');
       if (done.length) {
         html += `<button type="button" class="drv-fold cursor-interaction" data-fold aria-expanded="${state.done}">
           <span class="drv-check" aria-hidden="true">✓</span><span>${plural(done.length, 'livre déjà dans ta bibliothèque', 'livres déjà dans ta bibliothèque')}</span>
@@ -403,7 +442,7 @@
           const key = seriesKey(item);
           if (seen.has(key)) continue;
           seen.add(key);
-          result.push({key, item, tomes: list.filter(other => seriesKey(other) === key).sort((a, b) => a.volume - b.volume || order.compare(a.label, b.label))});
+          result.push({key, item, tomes: list.filter(other => seriesKey(other) === key).sort((a, b) => (a.volume || 1e9) - (b.volume || 1e9) || order.compare(a.label, b.label))});
         }
         return result;
       }
@@ -441,10 +480,15 @@
     function seriesRow(unit, showWhere) {
       const open = state.series === unit.key;
       const formats = [...new Set(unit.tomes.map(item => item.format))].join(' ');
-      return `<div class="drv-ser"><button type="button" class="drv-row" data-series="${esc(unit.key)}" aria-expanded="${open}">
+      const row = `<button type="button" class="drv-row" data-series="${esc(unit.key)}" aria-expanded="${open}">
           <span class="drv-tile" aria-hidden="true">${formats}</span>
           <span class="drv-text"><b>${esc(unit.item.series)}</b><i>${showWhere ? esc(unit.item.where) + ' · ' : ''}${plural(unit.tomes.length, 'tome', 'tomes')}</i></span>
-          <span class="drv-tag" aria-hidden="true">${open ? '⌃' : '⌄'}</span></button>${open ? unit.tomes.map(item => fileRow(item, false)).join('') : ''}</div>`;
+          <span class="drv-tag" aria-hidden="true">${open ? '⌃' : '⌄'}</span></button>`;
+      // Mode Manga : « Tout choisir » à côté de la série (choix d'Elisa, coches).
+      const all = unit.tomes.every(item => state.picked.has(item.id));
+      const head = kind() === 'manga'
+        ? `<div class="drv-ser-head">${row}<button type="button" class="drv-all cursor-interaction" data-all="series:${esc(unit.key)}">${all ? 'Tout retirer' : 'Tout choisir'}</button></div>` : row;
+      return `<div class="drv-ser">${head}${open ? unit.tomes.map(item => fileRow(item, false)).join('') : ''}</div>`;
     }
 
     function drawList() {
@@ -485,7 +529,7 @@
         const mine = session;
         return fetchListing(drive, true).then(data => {
           if (session !== mine) return;
-          model = build(data, books());
+          model = build(data, books(), kind());
           showCount(model);
           render();
         }).catch(() => { if (session === mine) { failed = true; render(); } });
@@ -493,8 +537,26 @@
       if (target.matches('[data-folder]')) {
         state.folder = target.dataset.folder;
         state.done = false;
+        // Mode Manga : en ouvrant le dossier d'une série, tous ses tomes pas encore ajoutés sont choisis.
+        if (kind() === 'manga' && model) {
+          const tomes = model.items.filter(item => item.folder === state.folder && !item.book);
+          const keys = new Set(tomes.map(pickKey).filter(Boolean));
+          if (tomes.length > 1 && keys.size === 1 && !tomes.some(item => state.picked.has(item.id))) choose(tomes, true);
+        }
         return render();
       }
+      if (target.matches('[data-all]')) {
+        const [type, key] = target.dataset.all.split(/:(.*)/s);
+        const tomes = model.items.filter(item => !item.book && (type === 'folder' ? item.folder === key : seriesOf(item) === key));
+        choose(tomes, !tomes.every(item => state.picked.has(item.id)));
+        const body = layer.querySelector('[data-body]');
+        const top = body.scrollTop;
+        render();
+        body.scrollTop = top;
+        keepFocus();
+        return;
+      }
+      if (target.matches('[data-add-picked]')) return addPicked();
       if (target.matches('[data-fold]')) {
         state.done = !state.done;
         const body = layer.querySelector('[data-body]');
@@ -525,7 +587,89 @@
       }
       if (target.matches('[data-file]')) {
         const item = model.items.find(entry => entry.id === target.dataset.file);
-        if (item && !item.book) pick(item, target);
+        if (!item || item.book) return;
+        if (kind() === 'manga') return toggle(item, target);
+        pick(item, target);
+      }
+    }
+    // Mode Manga : plusieurs tomes d'une même série, choisis avec des coches.
+    const seriesOf = item => item.series ? norm(item.series) + '|' + item.folder : '';
+    const pickKey = item => item.series ? norm(item.series) : '';
+    function choose(items, on) {
+      if (on && items.length) {
+        const key = items.map(pickKey).find(Boolean) || '';
+        // Une seule série à la fois : choisir les tomes d'une autre série repart de zéro.
+        // Un fichier sans série reconnue rejoint les tomes déjà choisis.
+        if (key && state.pickKey && state.pickKey !== key) state.picked.clear();
+        if (key) state.pickKey = key;
+        for (const item of items) state.picked.set(item.id, item);
+      } else for (const item of items) state.picked.delete(item.id);
+      if (!state.picked.size) state.pickKey = '';
+      drawPickbar();
+    }
+    function toggle(item, row) {
+      const on = !state.picked.has(item.id);
+      const before = state.pickKey;
+      choose([item], on);
+      // Autre série : toutes les coches de la liste changent ; sinon seule la ligne touchée.
+      if (before && before !== state.pickKey) {
+        const body = layer.querySelector('[data-body]');
+        const top = body.scrollTop;
+        render();
+        body.scrollTop = top;
+        keepFocus();
+        return;
+      }
+      row.classList.toggle('drv-on', on);
+      row.setAttribute('aria-pressed', String(on));
+      for (const button of layer.querySelectorAll('[data-all]')) {
+        const [type, key] = button.dataset.all.split(/:(.*)/s);
+        const tomes = model.items.filter(entry => !entry.book && (type === 'folder' ? entry.folder === key : seriesOf(entry) === key));
+        button.textContent = tomes.every(entry => state.picked.has(entry.id)) ? 'Tout retirer' : 'Tout choisir';
+      }
+      const hint = layer.querySelector('.drv-hint');
+      if (hint && !on) hint.remove();
+    }
+    function drawPickbar(message = '') {
+      const bar = layer?.querySelector('[data-pickbar]');
+      if (!bar) return;
+      const n = state.picked.size;
+      resize(() => {
+        bar.hidden = kind() !== 'manga' || (!n && !message);
+        bar.querySelector('[data-pick-count]').textContent = message || (n === 1 ? '1 tome choisi' : `${n} tomes choisis`);
+        const add = bar.querySelector('[data-add-picked]');
+        add.hidden = !n;
+        add.textContent = n === 1 ? 'Ajouter ce tome' : `Ajouter les ${n} tomes`;
+      });
+    }
+    // Les tomes choisis arrivent dans la page comme des fichiers glissés (« elp-tomes »), sans être téléchargés :
+    // l'app ne lit que ce dont elle a besoin (la couverture, le début du fichier).
+    async function addPicked() {
+      const mine = session;
+      const items = [...state.picked.values()].sort((a, b) => (a.volume || 1e9) - (b.volume || 1e9) || order.compare(a.label, b.label));
+      if (!items.length) return;
+      busy = true;
+      layer.dataset.busy = '';
+      drawPickbar('Je prépare les tomes…');
+      try {
+        const files = [];
+        for (const item of items) {
+          const archive = {lieu: 'google-drive', id: item.id, nom: item.name, taille: item.size, le: Date.now()};
+          const {file} = await drive.file(archive, {lazy: true});
+          file.name = item.name;
+          file.driveArchive = archive;
+          file.knownFingerprint = item.sha || 'drive-' + (item.md5 || item.id);
+          files.push(file);
+        }
+        if (session !== mine) return;
+        close({focus: false});
+        fromDrive = true;
+        frame.dispatchEvent(new CustomEvent('elp-tomes', {detail: {files}}));
+      } catch {
+        if (session !== mine || !layer) return;
+        busy = false;
+        delete layer.dataset.busy;
+        drawPickbar('Ton Google Drive ne répond pas pour le moment.');
       }
     }
     function onInput(event) {

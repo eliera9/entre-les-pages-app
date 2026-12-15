@@ -366,12 +366,13 @@ function createSupabaseLibrary() {
       },
     };
   }
-  async function driveFile(archive, {whole = false, onProgress} = {}) {
+  async function driveFile(archive, {whole = false, lazy = false, onProgress} = {}) {
     if (archive?.lieu !== 'google-drive' || !archive.id) return undefined;
     const size = Number(archive.taille);
     const type = driveType(archive);
     const version = 'drive:' + archive.id;
-    if (whole || !(size > bookDocument.singleUploadBytes)) {
+    // lazy : plusieurs tomes choisis d'un coup, lus par morceaux même petits (seulement ce dont l'app a besoin).
+    if (whole || !(size > bookDocument.singleUploadBytes) && !(lazy && size > 0)) {
       const blob = await readBody(await driveFetch(archive.id), size, onProgress, type);
       if (size > 0 && blob.size !== size) throw Error('Le fichier reçu de ton Google Drive est incomplet.');
       return {file: new Blob([blob], {type}), version};

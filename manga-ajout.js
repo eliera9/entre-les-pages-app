@@ -1,0 +1,843 @@
+// « Ajouter un livre », mode Manga (validé avec Elisa le 15 décembre, doc projet claude/fiche-manga.md) :
+// plusieurs tomes d'une série choisis d'un coup, « Voici ta série » avec sa frise, le statut (curseur pour En cours),
+// puis le formulaire des romans adapté à la série (sceaux, Arcs, Progression, Ma lecture, Avis et tomes marquants).
+// Chaque tome reste un livre de la bibliothèque ; ce qui concerne toute la série va dans les réglages partagés
+// (mangaSeries, comme la fiche série de manga-serie.js).
+(() => {
+  const SEALS = [
+    ['Kodomo', '子供', 'pour les enfants'],
+    ['Shōnen', '少年', 'pour les garçons ados'],
+    ['Shōjo', '少女', 'pour les filles ados'],
+    ['Seinen', '青年', 'pour les jeunes hommes adultes'],
+    ['Josei', '女性', 'pour les femmes adultes'],
+    ['Yuri', '百合', 'l’amour entre filles'],
+    ['Boys’ Love', 'BL', 'l’amour entre garçons'],
+    ['Manhwa', '만화', 'la BD coréenne, souvent en webtoon'],
+    ['Manhua', '漫画', 'la BD chinoise'],
+  ];
+  // Icône provisoire du manga (des tomes et une bulle) : Elisa dessinera la sienne.
+  const ICON = '<svg class="mg-ic" aria-hidden="true" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"><rect x="9" y="12" width="17" height="27" rx="1.5"/><rect class="mg-ic-paper" x="15" y="9" width="17" height="27" rx="1.5"/><path d="M19 15h9M19 18.5h6"/><path class="mg-ic-paper" d="M30 6.5c4.7 0 8.5 2.7 8.5 6s-3.8 6-8.5 6c-1 0-2-.1-2.8-.4L24 20l1-3.1c-1.4-1.1-2.3-2.6-2.3-4.4 0-3.3 3.8-6 7.3-6z"/><path d="M27.5 12.3h.01M30.5 12.3h.01M33.5 12.3h.01" stroke-width="2.2"/></svg>';
+  const STAR = '<svg class="mg-star" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round" aria-hidden="true"><path d="m8 1 1.8 5.2L15 8l-5.2 1.8L8 15 6.2 9.8 1 8l5.2-1.8Z"/></svg>';
+  const BOOK = /\.(cbz|cbr|pdf|epub)$/i;
+  const norm = value => String(value || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
+    .replace(/[’']/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+  const sealOf = value => SEALS.find(([name]) => norm(name) === norm(value)) || (/^(bl|yaoi)$/.test(norm(value)) ? SEALS[6] : null);
+  const make = (tag, className, text) => {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text != null) node.textContent = text;
+    return node;
+  };
+  const plural = (n, one, many) => `${n} ${n > 1 ? many : one}`;
+  const isRead = book => book?.status === 'Terminé' || book?.status === 'Lu';
+  const seriesModule = () => globalThis.ElpMangaSerie ? Promise.resolve(globalThis.ElpMangaSerie) : import('./manga-serie.js?v=manga-1');
+
+  // « Tokyo Revengers - Hors-série » : le nom de la série devant la marque du hors-série.
+  function horsSerie(name) {
+    const stem = String(name || '').replace(BOOK, '').replace(/@\S+.*$/, '').replace(/_+/g, ' ');
+    const match = /^(.*\p{L}.*?)[\s\-–—.]*\b(?:hs|hors[\s.-]?s[ée]rie)\b/iu.exec(stem);
+    return match ? match[1].replace(/-+/g, ' ').trim() : '';
+  }
+  // « 1, 2, 3, 5 » → « Tomes 1 à 3 et 5 » ; une suite sans trou → « Tomes 1 à 6 ».
+  function rangeText(numbers) {
+    if (!numbers.length) return '';
+    if (numbers.length === 1) return 'Tome ' + numbers[0];
+    const runs = [];
+    for (const n of numbers) {
+      const last = runs.at(-1);
+      if (last && n === last[1] + 1) last[1] = n;
+      else runs.push([n, n]);
+    }
+    const parts = runs.map(([a, b]) => a === b ? String(a) : b === a + 1 ? `${a}, ${b}` : `${a} à ${b}`);
+    return 'Tomes ' + (parts.length > 1 ? parts.slice(0, -1).join(', ') + ' et ' + parts.at(-1) : parts[0]);
+  }
+
+  function mount(ctx) {
+    const {stage, signal, engine, drop, fileInput, fileChoice, fileLimit, digitalPreview, readingQuestion, startStatuses,
+      startButtons, otherFile, pageQuestion, following, palHost, journal, journalHost} = ctx;
+    const get = selector => stage.querySelector(selector);
+    const snapshot = digitalPreview.querySelector('[data-ep-snapshot]');
+    const summaryCopy = following.querySelector('#ep-pal-summary-copy');
+    const summaryFrame = following.querySelector('.ep-pal-summary');
+    const opinion = following.querySelector('[data-reading-opinion]');
+    const spoilers = following.querySelector('[data-reading-spoilers]');
+    const fields = following.querySelector('[data-reading-fields]');
+    const finishedOpinion = following.querySelector('.ep-finished-opinion');
+    const ask = {question: pageQuestion.textContent, placeholder: summaryCopy?.placeholder || '',
+      other: otherFile.innerHTML, accept: fileInput.getAttribute('accept')};
+
+    // État de l'ajout en cours.
+    let series = null;       // {name, key, author, publisher, summary, summarySource, total, seal, data, existing}
+    let tomes = [];          // {file, number, hs, label, format, cover, pageCount, coverReady}
+    let draft = null;        // le livre que le formulaire des romans affiche pour la série
+    let version = 0;
+    let lookup = null;
+    let readingIndex = 0;    // En cours : place du tome en cours parmi les tomes numérotés choisis
+    let arcs = [], arcsTouched = false;
+    let marks = [], marksTouched = false;
+    let sealTouched = false;
+    let notes = [];
+
+    // Le choix Roman | Manga, en haut du cadre (version « Interrupteur »).
+    const seg = make('div', 'mg-seg');
+    seg.setAttribute('role', 'group');
+    seg.setAttribute('aria-label', 'Type de livre');
+    seg.innerHTML = '<button type="button" class="cursor-interaction" data-kind="roman" aria-pressed="true">Roman</button>' +
+      '<button type="button" class="cursor-interaction" data-kind="manga" aria-pressed="false">Manga</button>';
+    fileChoice.prepend(seg);
+    const frameIcon = document.createRange().createContextualFragment(ICON).firstChild;
+    (drop.querySelector('.ep-art') || drop.querySelector('[data-ep-document]')).after(frameIcon);
+    const frameTitle = [...drop.querySelectorAll(':scope > span')].find(span => !span.className && !span.querySelector('*'));
+    const frameDetail = drop.querySelector('.ep-drop-detail');
+    const frameDrag = drop.querySelector('.ep-drop-drag');
+    const limitText = fileLimit?.textContent || '';
+    const coverInput = make('input');
+    coverInput.type = 'file';
+    coverInput.accept = 'image/jpeg,image/png,image/webp,image/gif';
+    coverInput.hidden = true;
+    digitalPreview.append(coverInput);
+
+    let on = false;
+    function applyMode() {
+      stage.toggleAttribute('data-manga-mode', on);
+      for (const button of seg.querySelectorAll('button')) button.setAttribute('aria-pressed', String((button.dataset.kind === 'manga') === on));
+      const drive = stage.hasAttribute('data-drive');
+      if (frameTitle) frameTitle.textContent = on ? (drive ? 'Choisir des tomes dans mon Drive' : 'Choisir des tomes') : (drive ? 'Choisir dans mon Drive' : 'Choisir un fichier');
+      if (frameDetail) frameDetail.textContent = on ? 'CBZ, CBR ou PDF · autant de tomes que tu veux' : 'EPUB ou PDF';
+      if (frameDrag) frameDrag.textContent = on ? 'Glisser des tomes CBZ, CBR ou PDF ici' : 'Glisser un EPUB ou un PDF ici';
+      if (fileLimit) fileLimit.textContent = !drive ? limitText : on ? 'Les tomes restent dans ton Drive : l’app les relie, sans copie ni limite de taille.'
+        : 'Le livre reste dans ton Drive : l’app le relie, sans copie.';
+      fileInput.multiple = on;
+      if (fileInput.hasAttribute('accept')) fileInput.setAttribute('accept', on ? '.cbz,.cbr,.pdf,application/pdf,application/zip,application/x-cbz,application/vnd.comicbook+zip,application/vnd.comicbook-rar,application/x-cbr,application/x-rar-compressed,application/vnd.rar,application/octet-stream' : ask.accept);
+      if (!series || !on) pageQuestion.textContent = on ? 'Quel manga veux-tu ajouter ?' : 'Quel roman veux-tu ajouter ?';
+      otherFile.innerHTML = on ? 'Pas les bons tomes ? <button type="button" class="cursor-interaction">Choisir d’autres tomes</button>' : ask.other;
+      otherFile.querySelector('button').addEventListener('click', () => fileInput.click());
+    }
+    seg.addEventListener('click', event => {
+      const button = event.target.closest('[data-kind]');
+      if (!button || (button.dataset.kind === 'manga') === on) return;
+      on = !on;
+      if (!on) reset();
+      ctx.message();
+      applyMode();
+    });
+    applyMode();
+    // Le Drive se branche juste après (drive-ajout.js) : les textes du cadre suivent.
+    const driveWatch = new MutationObserver(applyMode);
+    driveWatch.observe(stage, {attributes: true, attributeFilter: ['data-drive']});
+    signal.addEventListener('abort', () => driveWatch.disconnect(), {once: true});
+
+    // ---------- Les tomes choisis ----------
+    const numbered = () => tomes.filter(tome => tome.number > 0);
+    // Pour la lecture (curseur, tome en cours) : les tomes numérotés, ou les hors-séries s'il n'y a qu'eux.
+    const readable = () => numbered().length ? numbered() : tomes;
+    const tomeName = tome => tome?.number > 0 ? 'Tome ' + tome.number : 'Hors-série';
+
+    function reset() {
+      ++version;
+      lookup?.abort();
+      series = null; tomes = []; draft = null; notes = [];
+      stage.removeAttribute('data-manga-form');
+      stage.removeAttribute('data-manga-serie');
+      cursor.hidden = true;
+      for (const button of startButtons) button.removeAttribute('aria-pressed');
+      if (!digitalPreview.hidden && !ctx.hasBook()) { digitalPreview.hidden = true; fileChoice.hidden = false; }
+    }
+
+    function fail(text) {
+      ++version;
+      lookup?.abort();
+      series = null; tomes = []; draft = null;
+      stage.removeAttribute('data-manga-serie');
+      digitalPreview.hidden = true;
+      fileChoice.hidden = false;
+      applyMode();
+      ctx.showDropError(text);
+    }
+
+    async function importFiles(list) {
+      const files = [...(list || [])].filter(Boolean);
+      if (!files.length) return;
+      const mine = ++version;
+      lookup?.abort();
+      ctx.message();
+      const library = ctx.libraryBooks?.() || [];
+      // 1. Le format et le numéro de chaque tome, d'après le nom du fichier.
+      const found = [];
+      for (const file of files) {
+        let format = (String(file.name || '').match(BOOK)?.[1] || '').toUpperCase();
+        if (!format) {
+          const header = await bookDocument.bytes(file, 0, Math.min(file.size, 1024)).catch(() => null);
+          if (mine !== version) return;
+          format = header ? engine.formatOf(header, file.name) : '';
+        }
+        if (format === 'EPUB') return fail('Pour un manga, choisis des tomes CBZ, CBR ou PDF.');
+        if (!/^(CBZ|CBR|PDF)$/.test(format)) return fail(`« ${file.name} » n’est pas un tome CBZ, CBR ou PDF.`);
+        if (!file.driveArchive && file.size > bookDocument.maxBytes) return fail(`« ${file.name} » dépasse 500 Mo. Choisis-le dans ton Drive.`);
+        if (!file.size) return fail(`« ${file.name} » est vide ou incomplet.`);
+        const hint = bookDocument.identify(file.name);
+        const hs = !hint.series ? horsSerie(file.name) : '';
+        const label = String(file.name || '').replace(BOOK, '').replace(/@\S+.*$/, '').replace(/_+/g, ' ').trim();
+        found.push({file, format, name: hint.series || hs || (files.length === 1 ? hint.title || label : ''),
+          number: hs ? 0 : hint.series ? Number(hint.volume) : files.length === 1 ? 1 : NaN, hs: Boolean(hs), label});
+      }
+      const unknown = found.find(tome => !tome.name || !(tome.number >= 0));
+      if (unknown) return fail(`Je ne trouve pas le numéro du tome dans « ${unknown.label} ». Renomme le fichier avec son numéro, par exemple « Série - 01 ».`);
+      const names = new Map(found.map(tome => [norm(tome.name), tome.name]));
+      if (names.size > 1) return fail('Choisis les tomes d’une seule série à la fois.');
+      const key = [...names.keys()][0];
+      // 2. Les tomes déjà dans la bibliothèque ne sont pas ajoutés une deuxième fois.
+      const nameOf = book => String(book?.saga || book?.series || '').trim();
+      const existing = library.filter(book => norm(nameOf(book)) === key);
+      const owned = new Set(existing.map(book => Number(String(book.volume ?? '').replace(',', '.'))).filter(n => n > 0));
+      const ownedFiles = new Set(existing.flatMap(book => [book.archive?.id, book.fileFingerprint]).filter(Boolean));
+      notes = [];
+      const kept = [];
+      const seen = new Set();
+      for (const tome of found.sort((a, b) => (a.number || 1e9) - (b.number || 1e9) || a.label.localeCompare(b.label, 'fr', {numeric: true}))) {
+        const id = tome.file.driveArchive?.id || tome.file.knownFingerprint;
+        if (tome.number > 0 && owned.has(tome.number) || id && ownedFiles.has(id)) { notes.push(tome.number > 0 ? tome.number : tome.label); continue; }
+        const twice = tome.number > 0 ? 'n' + tome.number : 'f' + tome.label;
+        if (seen.has(twice)) continue;
+        seen.add(twice);
+        kept.push(tome);
+      }
+      if (!kept.length) return fail(found.length > 1 ? 'Ces tomes sont déjà dans ta bibliothèque.' : 'Ce tome est déjà dans ta bibliothèque.');
+      tomes = kept.map(tome => ({...tome, cover: null, coverReady: null}));
+      const module = await seriesModule().catch(() => null);
+      if (mine !== version) return;
+      const canonical = existing.map(nameOf).find(Boolean) || [...names.values()][0];
+      const data = module?.seriesData(canonical) || {};
+      const author = data.author || existing.find(book => book.author)?.author || '';
+      series = {name: canonical, key, author, publisher: existing.find(book => book.publisher)?.publisher || '', summary: data.summary || '',
+        summarySource: data.summarySource, total: Math.max(Number(data.tomes) || 0, ...existing.map(book => Number(book.seriesTotal) || 0)),
+        seal: sealOf(data.seal)?.[0] || '', data, existing, owned};
+      arcs = (Array.isArray(data.arcs) ? data.arcs : []).filter(Boolean).map(arc => ({...arc}));
+      marks = (Array.isArray(data.marquants) ? data.marquants : []).filter(item => item && Number(item.tome) > 0).slice(0, 3).map(item => ({...item}));
+      arcsTouched = marksTouched = sealTouched = false;
+      readingIndex = 0;
+      draft = {title: series.name, author, series: series.name, saga: series.name, volume: String(numbered()[0]?.number || ''),
+        genres: ['Manga'], subgenres: [], tropes: [], summary: series.summary, summarySource: series.summarySource, coverData: null, format: tomes[0].format};
+      ctx.analysisIssue.delete(draft);
+      stage.setAttribute('data-manga-serie', '');
+      showSerie();
+      // 3. La fiche de la série (résumé, auteur, nombre de tomes, sceau) et les couvertures.
+      lookup = new AbortController();
+      const ready = findSeries(mine, lookup.signal);
+      ctx.pendingMetadata.set(draft, ready);
+      covers(mine);
+    }
+
+    function findSeries(mine, quiet) {
+      const book = draft;
+      const db = typeof compteLecture !== 'undefined' ? compteLecture.db : null;
+      const ask = db && navigator.onLine ? bookDocument.bounded(db.functions.invoke('mangas', {body: {action: 'serie',
+        params: {title: series.name, publisher: series.publisher || ''}}, signal: quiet}), 15000).then(({data, error}) => error ? null : data).catch(() => null) : Promise.resolve(null);
+      return ask.then(found => {
+        if (mine !== version || book !== draft) return book.summary;
+        if (found) {
+          if (!book.author && found.author) book.author = series.author = found.author;
+          if (found.publisher && !series.publisher) series.publisher = found.publisher;
+          if (Number(found.tomes) > series.total) series.total = Number(found.tomes);
+          if (found.seal && !series.seal && !sealTouched) series.seal = sealOf(found.seal)?.[0] || '';
+          if (found.summary && !book.summary && book.summarySource !== 'manual') {
+            book.summary = series.summary = found.summary;
+            book.summarySource = series.summarySource = found.summarySource || null;
+          }
+        }
+        if (!book.summary) ctx.analysisIssue.set(book, 'Aucun résumé confirmé pour cette série. Tu peux continuer.');
+        else ctx.analysisIssue.delete(book);
+        ctx.completedMetadata.add(book);
+        series.looked = true;
+        drawSerie();
+        if (ctx.currentBook() === book) sync();
+        return book.summary;
+      });
+    }
+
+    // Couverture de chaque tome : sa première image (une ou deux petites lectures dans le Drive).
+    function coverOf(tome) {
+      tome.coverReady ||= (async () => {
+        const file = tome.file;
+        const header = await bookDocument.bytes(file, 0, Math.min(file.size, 1024));
+        const format = engine.formatOf(header, file.name) || tome.format;
+        tome.format = format;
+        const tasks = [];
+        const track = task => tasks.push(task);
+        try {
+          let canvas;
+          const pages = await bookDocument.imagePages(file, format, header, engine, track, format === 'CBR' ? {first: true} : {});
+          if (pages) {
+            canvas = await pages.cover();
+            if (format !== 'CBR') tome.pageCount = pages.count;
+          } else if (format === 'PDF') {
+            const pdf = await bookDocument.bounded(engine.fromPdf(file, track), 60000);
+            tome.pageCount = pdf.document.numPages;
+            canvas = await bookDocument.bounded(engine.renderPage(pdf.document, 1, 900), 60000);
+          }
+          if (!canvas) return null;
+          const trimmed = engine.trimCover(canvas);
+          tome.cover = trimmed.toDataURL('image/jpeg', .9);
+          return tome.cover;
+        } finally {
+          for (const task of tasks) task.destroy?.().catch?.(() => {});
+        }
+      })().catch(() => null);
+      return tome.coverReady;
+    }
+    async function covers(mine) {
+      const first = numbered()[0] || tomes[0];
+      await coverOf(first);
+      if (mine !== version) return;
+      if (!draft.coverData && first.cover) draft.coverData = first.cover;
+      drawSerie();
+      // Les autres couvertures, deux à la fois, pendant qu'Elisa remplit la fiche.
+      const queue = tomes.filter(tome => tome !== first);
+      await Promise.all([0, 1].map(async () => {
+        while (queue.length && mine === version && !signal.aborted) await coverOf(queue.shift());
+      }));
+    }
+
+    // ---------- « Voici ta série » ----------
+    const head = make('div', 'mg-head');
+    const frise = make('div', 'mg-frise');
+    const cursor = make('div', 'mg-cursor');
+    cursor.hidden = true;
+    startStatuses.after(cursor);
+
+    function showSerie() {
+      fileChoice.hidden = true;
+      digitalPreview.hidden = false;
+      ctx.message();
+      pageQuestion.textContent = 'Voici ta série';
+      readingQuestion.textContent = 'Où en es-tu dans ta lecture ?';
+      startStatuses.hidden = false;
+      for (const button of startButtons) {
+        button.disabled = false;
+        button.removeAttribute('aria-pressed');
+      }
+      cursor.hidden = true;
+      get('.ep-twin')?.setAttribute('hidden', '');
+      snapshot.replaceChildren(head, frise);
+      drawSerie();
+    }
+
+    function drawSerie() {
+      if (!series || !draft) return;
+      const fragment = ctx.drawBook({...draft, title: draft.title || series.name}, false);
+      const frame = fragment.querySelector('.ep-cover');
+      const button = make('button', 'ep-cover ep-cover-picker cursor-interaction');
+      button.type = 'button';
+      button.setAttribute('aria-label', 'Changer la couverture');
+      button.append(...frame.childNodes);
+      const band = make('span', 'ep-cover-change', 'Changer');
+      band.setAttribute('aria-hidden', 'true');
+      button.append(band);
+      button.addEventListener('click', () => coverInput.click());
+      frame.replaceWith(button);
+      fragment.querySelector('.ep-book-series')?.remove();
+      const lines = make('span', 'mg-lines');
+      const count = make('span', 'mg-count');
+      count.innerHTML = `<b>${plural(tomes.length, 'tome', 'tomes')}</b> ${tomes.length > 1 ? 'choisis' : 'choisi'}`;
+      lines.append(count);
+      if (!series.looked) lines.append(make('span', 'mg-wait', 'Je cherche la série…'));
+      fragment.querySelector('.ep-book-copy').append(lines);
+      const focused = head.contains(document.activeElement);
+      head.replaceChildren(fragment);
+      if (focused) head.querySelector('.ep-cover-picker')?.focus({preventScroll: true});
+      drawFrise();
+    }
+
+    function drawFrise() {
+      const chosen = new Set(numbered().map(tome => tome.number));
+      const highest = Math.max(0, ...chosen, ...series.owned);
+      const total = Math.max(series.total || 0, highest);
+      const extras = tomes.filter(tome => !(tome.number > 0)).length;
+      const ownedExtras = series.existing.filter(book => !(Number(book.volume) > 0)).length;
+      const lastChosen = Math.max(0, ...chosen);
+      const marks = new Set([1, lastChosen, total]);
+      const ticks = Array.from({length: total}, (_, i) => `<i class="${chosen.has(i + 1) ? 'on' : series.owned.has(i + 1) ? 'old' : ''}"></i>`).join('');
+      const nums = Array.from({length: total}, (_, i) => `<span>${marks.has(i + 1) ? i + 1 : ''}</span>`).join('');
+      const missing = Array.from({length: total}, (_, i) => i + 1).filter(n => !chosen.has(n) && !series.owned.has(n)).length;
+      const hs = extras || ownedExtras ? `<div class="mg-hs-col"><div class="mg-hs"><i class="${extras ? 'on' : 'old'}"></i></div><div class="mg-hsl">HS</div></div>` : '';
+      frise.style.setProperty('--mg-count', String(Math.max(total, 1)));
+      frise.toggleAttribute('data-dense', total > 40);
+      frise.innerHTML = `<h4>${STAR}<span>Tes tomes dans la série</span></h4>
+        <div class="mg-row"><div><div class="mg-ticks">${ticks}</div><div class="mg-nums">${nums}</div></div>${hs}</div>
+        <div class="mg-legend"><span><i class="on"></i>Choisis · ${tomes.length}</span>${series.owned.size || ownedExtras ? `<span><i class="old"></i>Déjà là · ${series.owned.size + ownedExtras}</span>` : ''}${missing ? `<span><i></i>Pas choisis · ${missing}</span>` : ''}</div>
+        ${notes.length ? `<p class="mg-note"></p>` : ''}`;
+      const note = frise.querySelector('.mg-note');
+      if (note) {
+        // « Tomes 1 à 6 déjà dans ta bibliothèque : ils ne sont pas ajoutés une deuxième fois. »
+        const numbers = notes.filter(n => typeof n === 'number').sort((a, b) => a - b);
+        const named = notes.filter(n => typeof n !== 'number').map(n => '« ' + n + ' »');
+        const what = [numbers.length ? rangeText(numbers) : '', ...named].filter(Boolean).join(' et ');
+        note.textContent = `${what} déjà dans ta bibliothèque : ${notes.length > 1 ? 'ils ne sont pas ajoutés' : 'il n’est pas ajouté'} une deuxième fois.`;
+      }
+      frise.setAttribute('aria-label', `${plural(tomes.length, 'tome choisi', 'tomes choisis')} sur ${plural(total, 'tome', 'tomes')}`);
+    }
+
+    coverInput.addEventListener('change', async () => {
+      const file = coverInput.files?.[0];
+      coverInput.value = '';
+      if (!file || !draft) return;
+      try {
+        if (file.size > 24 * 1024 * 1024) throw Error('Cette image dépasse 24 Mo.');
+        const canvas = await engine.imageCanvas(new Uint8Array(await file.arrayBuffer()));
+        draft.coverData = canvas.toDataURL('image/jpeg', .9);
+        draft.coverChosen = true;
+        drawSerie();
+        if (ctx.currentBook() === draft) ctx.refresh(draft);
+      } catch (error) {
+        ctx.message(error.message || 'Cette image est illisible.');
+      }
+    });
+
+    // ---------- Le statut : À lire et Lu ouvrent la fiche, En cours montre le curseur ----------
+    function chooseStatus(button) {
+      const status = button.dataset.startStatus;
+      for (const other of startButtons) other.setAttribute('aria-pressed', String(other === button));
+      if (status === 'reading' && readable().length > 1) {
+        drawCursor();
+        cursor.hidden = false;
+        if (!matchMedia('(prefers-reduced-motion: reduce)').matches) cursor.animate([{opacity: 0, transform: 'translateY(6px)'}, {opacity: 1, transform: 'none'}], {duration: 220, easing: 'cubic-bezier(.23,1,.32,1)'});
+        cursor.querySelector('[role="slider"]')?.focus({preventScroll: true});
+        return;
+      }
+      cursor.hidden = true;
+      readingIndex = 0;
+      openForm(status, button);
+    }
+    function openForm(status, trigger) {
+      const list = readable();
+      draft.volume = String(status === 'reading' ? list[readingIndex]?.number || '' : status === 'finished' ? list.at(-1)?.number || '' : list[0]?.number || '');
+      ctx.openSeries(draft, status, trigger);
+    }
+
+    function drawCursor() {
+      const list = readable();
+      const n = list.length;
+      readingIndex = Math.min(readingIndex, n - 1);
+      const pct = i => n > 1 ? i / (n - 1) * 100 : 50;
+      cursor.innerHTML = `<div class="mg-big"><span data-big></span><small>en cours</small></div>
+        <div class="mg-slider"><span class="mg-track"></span><span class="mg-fill"></span>
+          ${list.map((_, i) => `<i class="mg-tick" style="left:${pct(i)}%"></i>`).join('')}
+          <span class="mg-thumb" role="slider" tabindex="0" aria-label="Tome en cours" aria-valuemin="1" aria-valuemax="${n}"></span></div>
+        <div class="mg-ends"><span>${tomeName(list[0])}</span><span>${tomeName(list.at(-1))}</span></div>
+        <p class="mg-state"><span class="mg-state-ic" aria-hidden="true"></span><span data-state></span></p>
+        <button type="button" class="mg-go cursor-interaction">Continuer</button>`;
+      const slider = cursor.querySelector('.mg-slider');
+      const thumb = cursor.querySelector('.mg-thumb');
+      function place(index) {
+        readingIndex = Math.max(0, Math.min(n - 1, index));
+        const tome = list[readingIndex];
+        cursor.querySelector('[data-big]').textContent = tomeName(tome);
+        thumb.textContent = tome.number > 0 ? String(tome.number) : 'HS';
+        thumb.style.left = pct(readingIndex) + '%';
+        cursor.querySelector('.mg-fill').style.width = pct(readingIndex) + '%';
+        cursor.querySelectorAll('.mg-tick').forEach((tick, i) => tick.classList.toggle('on', i < readingIndex));
+        thumb.setAttribute('aria-valuenow', String(readingIndex + 1));
+        thumb.setAttribute('aria-valuetext', tomeName(tome));
+        const before = list.slice(0, readingIndex).map(item => item.number).filter(number => number > 0);
+        const state = cursor.querySelector('.mg-state');
+        state.hidden = !before.length;
+        cursor.querySelector('[data-state]').textContent = before.length ? rangeText(before) + (before.length > 1 ? ' déjà lus' : ' déjà lu') : '';
+      }
+      place(readingIndex);
+      const indexAt = x => {
+        const box = slider.getBoundingClientRect();
+        return Math.round(Math.max(0, Math.min(1, (x - box.left) / box.width)) * (n - 1));
+      };
+      let dragging = null;
+      slider.addEventListener('pointerdown', event => {
+        if (dragging != null || event.button > 0) return;
+        dragging = event.pointerId;
+        slider.setPointerCapture(event.pointerId);
+        place(indexAt(event.clientX));
+        thumb.focus({preventScroll: true});
+      });
+      slider.addEventListener('pointermove', event => { if (event.pointerId === dragging) place(indexAt(event.clientX)); });
+      const stop = event => { if (event.pointerId === dragging) dragging = null; };
+      slider.addEventListener('pointerup', stop);
+      slider.addEventListener('pointercancel', stop);
+      thumb.addEventListener('keydown', event => {
+        const step = {ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1, PageUp: 5, PageDown: -5}[event.key];
+        if (step) place(readingIndex + step);
+        else if (event.key === 'Home') place(0);
+        else if (event.key === 'End') place(n - 1);
+        else return;
+        event.preventDefault();
+      });
+      cursor.querySelector('.mg-go').addEventListener('click', event => openForm('reading', event.currentTarget));
+    }
+
+    // ---------- La page suivante, adaptée à la série ----------
+    const line = make('span', 'mg-line');
+    const seals = make('div', 'mg-seals');
+    const arcsBox = make('section', 'mg-arcs');
+    arcsBox.setAttribute('aria-label', 'Les arcs de la série');
+    const where = make('p', 'mg-where');
+    const marksBox = make('div', 'mg-marks');
+    let drawnFor = null;
+
+    function sync() {
+      const mine = Boolean(draft) && ctx.currentBook() === draft;
+      stage.toggleAttribute('data-manga-form', mine && stage.dataset.step === 'next');
+      journal.chapter?.(!mine);
+      if (summaryCopy) summaryCopy.placeholder = mine ? 'Écrire le résumé de la série…' : ask.placeholder;
+      if (!mine) {
+        for (const node of [line, seals, arcsBox, where, marksBox]) node.remove();
+        return;
+      }
+      const status = ctx.status();
+      const list = readable();
+      const count = plural(tomes.length, 'tome', 'tomes');
+      line.textContent = status === 'reading' ? `${count} · ${tomeName(list[readingIndex])} en cours` : status === 'finished' ? `${count} · ${tomes.length > 1 ? 'lus' : 'lu'}` : `${count} · à lire`;
+      const place = palHost.querySelector('.place-saga');
+      if (place && place.nextElementSibling !== line) place.after(line);
+      const genreRow = palHost.querySelector('.collection-genre');
+      if (genreRow && !genreRow.contains(seals)) genreRow.append(seals);
+      drawSeals();
+      if (summaryFrame && summaryFrame.nextElementSibling !== arcsBox) summaryFrame.after(arcsBox);
+      if (drawnFor !== draft) { drawnFor = draft; openArc = -1; picking = -1; drawArcs(); drawMarks(); }
+      where.textContent = list[readingIndex]?.number > 0 ? `Où tu en es dans le tome ${list[readingIndex].number}` : 'Où tu en es dans le hors-série';
+      where.hidden = status !== 'reading';
+      if (journalHost.previousElementSibling !== where) journalHost.before(where);
+      marksBox.hidden = status !== 'finished';
+      if (finishedOpinion && finishedOpinion.nextElementSibling !== marksBox) finishedOpinion.after(marksBox);
+    }
+
+    function drawSeals() {
+      const chosen = sealOf(series.seal);
+      const scroll = seals.querySelector('.mg-seal-row')?.scrollLeft || 0;
+      seals.innerHTML = `<div class="mg-seal-row" role="radiogroup" aria-label="Genre de la série">${SEALS.map(([name, kanji]) =>
+        `<button type="button" role="radio" class="mg-seal-item cursor-interaction${chosen?.[0] === name ? ' on' : ''}" aria-checked="${chosen?.[0] === name}" data-seal="${name}">` +
+        `<span class="mg-seal${kanji === 'BL' ? ' lat' : ''}${name === 'Manhwa' ? ' ko' : ''}" aria-hidden="true">${kanji}</span><span>${name}</span></button>`).join('')}</div>` +
+        (chosen ? `<p class="mg-seal-sel">${chosen[0]} <em>· ${chosen[2]}</em></p>` : '');
+      seals.querySelector('.mg-seal-row').scrollLeft = scroll;
+    }
+    seals.addEventListener('click', event => {
+      const button = event.target.closest('[data-seal]');
+      if (!button) return;
+      series.seal = series.seal === button.dataset.seal ? '' : button.dataset.seal;
+      sealTouched = true;
+      ctx.touched();
+      drawSeals();
+      seals.querySelector(`[data-seal="${CSS.escape(button.dataset.seal)}"]`)?.focus({preventScroll: true});
+    });
+    seals.addEventListener('keydown', event => {
+      const items = [...seals.querySelectorAll('[data-seal]')];
+      const index = items.indexOf(document.activeElement);
+      const step = {ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1}[event.key];
+      if (index < 0 || !step) return;
+      event.preventDefault();
+      items[(index + step + items.length) % items.length].focus();
+    });
+
+    // Les arcs : une ligne par arc, la ligne touchée s'ouvre pour l'écrire (version « La ligne s'ouvre »).
+    let openArc = -1;
+    const sentences = text => String(text || '').split(/(?<=[.!?…])\s+/).map(part => part.trim()).filter(Boolean).length;
+    const arcRange = arc => {
+      const from = Number(arc.from) || 0, to = Number(arc.to) || from;
+      return from && to && from !== to ? `Tomes ${from} à ${to}` : from ? `Tome ${from}` : 'Tomes à choisir';
+    };
+    function drawArcs(focus) {
+      const list = make('div', 'mg-arc-list');
+      arcs.forEach((arc, index) => {
+        if (index === openArc) {
+          const box = make('div', 'mg-arc-open');
+          box.dataset.arc = String(index);
+          box.innerHTML = `<div class="mg-arc-head"><span class="mg-arc-n">${index + 1}</span><b>Arc ${index + 1}</b>
+              <button type="button" class="mg-arc-up cursor-interaction" aria-label="Refermer l’arc ${index + 1}"><span aria-hidden="true"></span></button></div>
+            <label class="mg-arc-f"><small>Nom de l’arc</small><input type="text" maxlength="120" data-arc-name placeholder="Écrire le nom de l’arc…"></label>
+            <div class="mg-arc-range">Du tome <input type="number" inputmode="numeric" min="1" max="9999" step="1" data-arc-from aria-label="Premier tome de l’arc"> au tome
+              <input type="number" inputmode="numeric" min="1" max="9999" step="1" data-arc-to aria-label="Dernier tome de l’arc"></div>
+            <label class="mg-arc-f"><small>En deux phrases, sans spoiler</small><textarea rows="3" maxlength="600" data-arc-text placeholder="Ce qui se joue dans cet arc…"></textarea></label>
+            <span class="mg-arc-count" aria-live="polite"></span>
+            <div class="mg-arc-ok"><button type="button" class="mg-arc-del cursor-interaction">Supprimer</button><button type="button" class="mg-arc-done cursor-interaction">OK</button></div>`;
+          box.querySelector('[data-arc-name]').value = arc.name || '';
+          box.querySelector('[data-arc-from]').value = arc.from || '';
+          box.querySelector('[data-arc-to]').value = arc.to || '';
+          box.querySelector('[data-arc-text]').value = arc.text || '';
+          box.querySelector('.mg-arc-count').textContent = `${sentences(arc.text)} / 2 phrases`;
+          list.append(box);
+          return;
+        }
+        const row = make('button', 'mg-arc-row cursor-interaction');
+        row.type = 'button';
+        row.dataset.arc = String(index);
+        row.setAttribute('aria-expanded', 'false');
+        row.innerHTML = `<span class="mg-arc-n">${index + 1}</span><span class="mg-arc-copy"><b class="${arc.name ? '' : 'ph'}"></b><small></small></span><span class="mg-chev" aria-hidden="true"></span>`;
+        row.querySelector('b').textContent = arc.name || 'Nom à écrire';
+        row.querySelector('small').textContent = arcRange(arc);
+        list.append(row);
+      });
+      const add = make('button', 'mg-arc-add cursor-interaction', '+ Ajouter un arc');
+      add.type = 'button';
+      arcsBox.replaceChildren(list, add, make('p', 'mg-arc-hint', 'Sur la fiche, les arcs des tomes pas encore lus seront floutés.'));
+      if (focus === 'open') arcsBox.querySelector('[data-arc-name]')?.focus({preventScroll: true});
+      else if (focus != null) (arcsBox.querySelector(`.mg-arc-row[data-arc="${focus}"]`) || add).focus({preventScroll: true});
+    }
+    arcsBox.addEventListener('click', event => {
+      const row = event.target.closest('.mg-arc-row');
+      if (row) { openArc = Number(row.dataset.arc); drawArcs('open'); return; }
+      if (event.target.closest('.mg-arc-add')) {
+        const last = arcs.at(-1);
+        const from = last ? (Number(last.to) || Number(last.from) || 0) + 1 : 1;
+        arcs.push({name: '', from, to: from, text: ''});
+        arcsTouched = true;
+        ctx.touched();
+        openArc = arcs.length - 1;
+        drawArcs('open');
+        return;
+      }
+      const index = openArc;
+      if (event.target.closest('.mg-arc-up, .mg-arc-done')) { openArc = -1; drawArcs(index); return; }
+      if (event.target.closest('.mg-arc-del')) {
+        arcs.splice(index, 1);
+        arcsTouched = true;
+        ctx.touched();
+        openArc = -1;
+        drawArcs(Math.min(index, arcs.length - 1) >= 0 ? Math.min(index, arcs.length - 1) : -1);
+      }
+    });
+    arcsBox.addEventListener('input', event => {
+      const arc = arcs[openArc];
+      if (!arc) return;
+      const target = event.target;
+      if (target.matches('[data-arc-name]')) arc.name = target.value.trim();
+      else if (target.matches('[data-arc-from]')) arc.from = target.value === '' ? null : Math.max(1, Math.round(target.valueAsNumber) || 1);
+      else if (target.matches('[data-arc-to]')) arc.to = target.value === '' ? null : Math.max(1, Math.round(target.valueAsNumber) || 1);
+      else if (target.matches('[data-arc-text]')) {
+        arc.text = target.value.trim();
+        arcsBox.querySelector('.mg-arc-count').textContent = `${sentences(arc.text)} / 2 phrases`;
+      } else return;
+      arcsTouched = true;
+    });
+    arcsBox.addEventListener('keydown', event => {
+      if (event.key === 'Escape' && openArc >= 0) {
+        event.preventDefault();
+        event.stopPropagation();
+        const index = openArc;
+        openArc = -1;
+        drawArcs(index);
+      }
+    });
+
+    // Mes tomes marquants : jusqu'à 3 tomes, chacun avec une petite phrase.
+    let picking = -1;
+    function drawMarks(focus) {
+      const coverFor = number => tomes.find(tome => tome.number === number)?.cover ||
+        series.existing.find(book => Number(book.volume) === number)?.coverData || '';
+      marksBox.innerHTML = `<p class="mg-marks-title">${STAR}<span>Mes tomes marquants</span></p>
+        <p class="mg-marks-sub">Jusqu’à 3 tomes, chacun avec une petite phrase. Ils s’afficheront sous ton avis, sur la fiche.</p>
+        <div class="mg-marks-row"></div>`;
+      const row = marksBox.querySelector('.mg-marks-row');
+      for (let slot = 0; slot < 3; slot++) {
+        const item = marks[slot];
+        const box = make('div', 'mg-mark');
+        if (item) {
+          const pick = make('button', 'mg-mark-cover cursor-interaction');
+          pick.type = 'button';
+          pick.dataset.slot = String(slot);
+          pick.setAttribute('aria-label', `Tome ${item.tome} : changer de tome`);
+          const src = coverFor(Number(item.tome));
+          if (src) { const image = make('img'); image.alt = ''; image.src = src; pick.append(image); }
+          else pick.append(make('span', 'mg-mark-num', String(item.tome)));
+          const phrase = make('textarea', 'mg-mark-phrase');
+          phrase.rows = 2;
+          phrase.maxLength = 140;
+          phrase.placeholder = 'Une petite phrase…';
+          phrase.value = item.phrase || '';
+          phrase.dataset.slot = String(slot);
+          phrase.setAttribute('aria-label', `Une petite phrase sur le tome ${item.tome}`);
+          box.append(pick, make('strong', '', 'Tome ' + item.tome), phrase);
+        } else if (slot === marks.length) {
+          const empty = make('button', 'mg-mark-empty cursor-interaction');
+          empty.type = 'button';
+          empty.dataset.slot = String(slot);
+          empty.innerHTML = '<b aria-hidden="true">+</b>Choisir<br>un tome';
+          box.append(empty);
+        } else {
+          box.append(make('span', 'mg-mark-empty is-later'));
+        }
+        row.append(box);
+      }
+      if (picking >= 0) {
+        const taken = new Set(marks.filter((_, i) => i !== picking).map(item => Number(item.tome)));
+        const choices = [...new Set([...numbered().map(tome => tome.number), ...series.owned])].sort((a, b) => a - b).filter(n => !taken.has(n));
+        const pick = make('div', 'mg-mark-pick');
+        pick.setAttribute('role', 'group');
+        pick.setAttribute('aria-label', 'Choisir un tome marquant');
+        pick.append(make('p', '', 'Quel tome ?'));
+        const chips = make('div', 'mg-mark-chips');
+        for (const n of choices) {
+          const chip = make('button', 'cursor-interaction', String(n));
+          chip.type = 'button';
+          chip.dataset.tome = String(n);
+          chip.setAttribute('aria-label', 'Tome ' + n);
+          if (Number(marks[picking]?.tome) === n) chip.setAttribute('aria-pressed', 'true');
+          chips.append(chip);
+        }
+        pick.append(chips);
+        if (marks[picking]) {
+          const remove = make('button', 'mg-mark-remove cursor-interaction', 'Retirer ce tome');
+          remove.type = 'button';
+          pick.append(remove);
+        }
+        marksBox.append(pick);
+      }
+      if (focus === 'pick') marksBox.querySelector('.mg-mark-chips button')?.focus({preventScroll: true});
+      else if (focus != null) marksBox.querySelector(`[data-slot="${focus}"]`)?.focus({preventScroll: true});
+    }
+    marksBox.addEventListener('click', event => {
+      const slot = event.target.closest('.mg-mark-cover, .mg-mark-empty:not(.is-later)');
+      if (slot) { picking = picking === Number(slot.dataset.slot) ? -1 : Number(slot.dataset.slot); drawMarks(picking >= 0 ? 'pick' : slot.dataset.slot); return; }
+      const chip = event.target.closest('[data-tome]');
+      const index = picking;
+      if (chip && index >= 0) {
+        marks[index] = {...(marks[index] || {}), tome: Number(chip.dataset.tome), phrase: marks[index]?.phrase || ''};
+        marksTouched = true;
+        ctx.touched();
+        picking = -1;
+        drawMarks();
+        marksBox.querySelector(`.mg-mark-phrase[data-slot="${index}"]`)?.focus({preventScroll: true});
+        return;
+      }
+      if (event.target.closest('.mg-mark-remove') && index >= 0) {
+        marks.splice(index, 1);
+        marksTouched = true;
+        ctx.touched();
+        picking = -1;
+        drawMarks(Math.min(index, marks.length));
+      }
+    });
+    marksBox.addEventListener('input', event => {
+      const input = event.target.closest('.mg-mark-phrase');
+      if (!input || !marks[input.dataset.slot]) return;
+      marks[input.dataset.slot].phrase = input.value.trim();
+      marksTouched = true;
+    });
+
+    // ---------- Enregistrer : un livre par tome, puis ce qui concerne la série ----------
+    const dateKey = parts => parts && (parts.month || parts.year) ? parts : null;
+    async function save(tomeRecap, report) {
+      const status = ctx.status();
+      const reading = ctx.values();
+      if (!reading) return false;
+      const journalValues = status === 'reading' ? ctx.journalValues() : {};
+      if (!journalValues) return false;
+      const name = String(draft.title || '').trim();
+      if (!name) { report?.('Renseigne le nom de la série avant de l’ajouter.'); return false; }
+      const book = draft;
+      const isCurrent = () => !signal.aborted && ctx.currentBook() === book;
+      // Les couvertures encore en route (le tome 1 d'abord, puis les autres).
+      const waiting = tomes.filter(tome => !tome.cover);
+      for (const [i, tome] of waiting.entries()) {
+        report?.(`Couvertures des tomes · ${i + 1} / ${waiting.length}`);
+        await bookDocument.bounded(coverOf(tome), 90000).catch(() => null);
+        if (!isCurrent()) return false;
+      }
+      const list = readable();
+      const current = status === 'reading' ? list[readingIndex] : null;
+      const first = list[0] || tomes[0];
+      const last = list.at(-1) || tomes.at(-1);
+      const start = dateKey(reading.readingStart);
+      const end = dateKey(reading.readingEnd);
+      const entries = tomes.map(tome => {
+        const data = {
+          title: name, author: book.author || '', series: name, volume: tome.number > 0 ? String(tome.number) : '',
+          format: tome.format, file: tome.file, genres: ['Manga'], subgenres: [], tropes: [], summary: '',
+          coverData: tome === first && book.coverChosen ? book.coverData : tome.cover || (tome === first ? book.coverData : null) || undefined,
+          ...(series.publisher ? {publisher: series.publisher} : {}),
+          ...(series.total ? {seriesTotal: series.total} : {}),
+          ...(tome.pageCount ? {pageCount: tome.pageCount} : {}),
+        };
+        const one = {statusChosen: true};
+        if (status === 'finished') {
+          Object.assign(one, {status: 'Terminé'});
+          if (tome === first && start) one.readingStart = start;
+          if (tome === last) {
+            // Sans date de fin, le dernier tome compte comme fini aujourd'hui, comme un roman.
+            if (end) one.readingEnd = end;
+            if (tomeRecap) one.tomeRecap = tomeRecap;
+          } else data.finishDateUnknown = true;
+        } else if (status === 'reading' && current && list.indexOf(tome) >= 0 && list.indexOf(tome) < list.indexOf(current)) {
+          one.status = 'Terminé';
+          data.finishDateUnknown = true;
+        } else if (status === 'reading' && tome === current) {
+          Object.assign(one, {status: 'En cours'}, journalValues);
+          data.lastReadingAt = Date.now();
+        } else {
+          one.status = 'À lire';
+          if (tome === (status === 'reading' ? list[readingIndex + 1] : first) && book.readingPriority) data.readingPriority = book.readingPriority;
+        }
+        return {data, reading: one, folderId: ctx.folderId()};
+      });
+      // La série : seulement ce qu'Elisa a écrit ici, ou ce qui manquait encore (rien de ce qu'elle a déjà mis n'est écrasé).
+      const old = series.data || {};
+      const patch = {};
+      if (book.author && !old.author) patch.author = book.author;
+      if (book.author && old.author && book.author !== old.author && ctx.edited(book, 'author')) patch.author = book.author;
+      if (series.seal && (sealTouched || !old.seal)) patch.seal = series.seal;
+      else if (sealTouched && !series.seal) patch.seal = '';
+      if (series.total && !(Number(old.tomes) >= series.total)) patch.tomes = series.total;
+      if (book.summary && (book.summarySource === 'manual' || !old.summary)) { patch.summary = book.summary; patch.summarySource = book.summarySource || null; }
+      // Un arc sans nom ni texte n'apparaît pas sur la fiche : il n'est pas gardé.
+      if (arcsTouched) patch.arcs = arcs.filter(arc => arc.name || arc.text).map(arc => ({...arc}));
+      if (status === 'finished') {
+        const avis = opinion?.value.trim() || '';
+        const hidden = spoilers?.value.trim() || '';
+        if (avis) patch.review = avis;
+        if (hidden) patch.spoilers = hidden;
+        if (marksTouched) patch.marquants = marks.filter(item => Number(item.tome) > 0).map(item => ({tome: Number(item.tome), phrase: item.phrase || ''}));
+        if (Number(reading.rating) > 0) patch.rating = reading.rating;
+        if (reading.coupDeCoeur || typeof old.favorite !== 'boolean') patch.favorite = Boolean(reading.coupDeCoeur);
+        if (end) patch.finishedAt = end;
+      }
+      if ((status === 'finished' || status === 'reading') && start) patch.startedAt = start;
+      try {
+        report?.('Enregistrement de la série…');
+        const module = await seriesModule();
+        if (!isCurrent()) return false;
+        module.saveSeries(name, patch);
+        await ctx.saveTomes(entries, isCurrent, (sent, total) => {
+          if (isCurrent()) report?.(sent < total ? `Enregistrement des tomes · ${sent + 1} / ${total}` : 'Enregistrement de la série…');
+        });
+        return true;
+      } catch {
+        if (!signal.aborted) report?.('Enregistrement impossible. Vérifie ta connexion, puis réessaie.');
+        return false;
+      }
+    }
+
+    signal.addEventListener('abort', () => { ++version; lookup?.abort(); }, {once: true});
+
+    return {
+      on: () => on,
+      owns: book => Boolean(book) && book === draft,
+      question: () => on ? (series ? 'Voici ta série' : 'Quel manga veux-tu ajouter ?') : 'Quel roman veux-tu ajouter ?',
+      importFiles,
+      chooseStatus,
+      showing: () => on && Boolean(series),
+      sync,
+      retry(book) {
+        if (book !== draft) return;
+        ctx.completedMetadata.delete(book);
+        ctx.analysisIssue.delete(book);
+        lookup?.abort();
+        lookup = new AbortController();
+        const ready = findSeries(version, lookup.signal);
+        ctx.pendingMetadata.set(book, ready);
+        ctx.refresh(book);
+      },
+      pickCover: () => coverInput.click(),
+      // Morceaux des onglets : Arcs après le résumé, « Où tu en es » dans Progression, tomes marquants dans Avis.
+      units: () => draft && ctx.currentBook() === draft ? {arcs: arcsBox, where, marks: marksBox} : null,
+      noteAfterTabs: () => Boolean(draft) && ctx.currentBook() === draft && ctx.status() === 'to-read',
+      save,
+    };
+  }
+
+  globalThis.ElpMangaAjout = {mount, horsSerie, SEALS};
+})();

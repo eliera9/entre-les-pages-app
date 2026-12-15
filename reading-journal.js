@@ -24,7 +24,16 @@ function mountReadingJournal(host) {
   }
   percentInput.addEventListener('input', updateRibbon);
 
+  // Manga : pas de case Chapitre (les fichiers CBZ et CBR n'ont pas de chapitres).
+  const chapterLabel = root.querySelector('[name="chapter"]').closest('label');
+  const values = root.querySelector('.progress-values');
   return {
+    chapter(show) {
+      if (chapterLabel.hidden === !show) return;
+      chapterLabel.hidden = !show;
+      if (!show) chapterLabel.querySelector('input').value = '';
+      values.style.gridTemplateColumns = show ? '' : 'repeat(2,minmax(0,1fr))';
+    },
     open(next) {
       if (book === next) return;
       book = next;

@@ -292,7 +292,8 @@ const bookDocument = (() => {
       split: Boolean(flags & 0x18), password, redirect, target};
   }
 
-  async function rarIndex(file, {onProgress, signal} = {}) {
+  // first : on s'arrête à la première image (la couverture d'un tome, sans repérer tout le fichier).
+  async function rarIndex(file, {onProgress, signal, first: firstImage = false} = {}) {
     const total = size(file);
     const head = await rarPeek(file, 0, Math.min(total, 64));
     const kind = RAR5.every((byte, i) => head[i] === byte) ? 5 : RAR4.every((byte, i) => head[i] === byte) ? 4 : 0;
@@ -333,6 +334,7 @@ const bookDocument = (() => {
           if (same) entries.push([block.name, same[1], same[2], block.size, same[4] || same[0]]);
           else if (!block.redirect) entries.push([block.name, at, block.headerLength + block.dataLength, block.size]);
           if (entries.length > 25000) throw Error('Trop de ressources dans ce livre.');
+          if (firstImage && !/ComicInfo\.xml$/i.test(block.name) && entries.length) break;
         }
       } else if (block.type === (kind === 4 ? 0x7b : 5)) break;
       at += block.headerLength + block.dataLength;
@@ -383,9 +385,9 @@ const bookDocument = (() => {
     });
   }
 
-  async function openRar(file, {index, onIndex, onProgress, signal} = {}) {
+  async function openRar(file, {index, onIndex, onProgress, signal, first = false} = {}) {
     const total = size(file);
-    let saved = index?.v === 1 && index.size === total && Array.isArray(index.entries) && index.entries.length ? index : null;
+    let saved = first ? null : index?.v === 1 && index.size === total && Array.isArray(index.entries) && index.entries.length ? index : null;
     if (saved) {
       // Repérage gardé avec la fiche : on vérifie qu'il correspond bien à ce fichier.
       const [name, at, length] = saved.entries[0];
@@ -393,8 +395,9 @@ const bookDocument = (() => {
       if (!block?.file || block.name !== name) saved = null;
     }
     if (!saved) {
-      saved = await rarIndex(file, {onProgress, signal});
-      onIndex?.(saved);
+      saved = await rarIndex(file, {onProgress, signal, first});
+      // Un repérage arrêté à la première image n'est jamais gardé avec la fiche.
+      if (!first) onIndex?.(saved);
     }
     const frame = rarFrame(saved.kind);
     const entries = new Map(saved.entries.map(([name, at, length, unpacked, source]) => [name, {at, length, unpacked, source: source || name}]));

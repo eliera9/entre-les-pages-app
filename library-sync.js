@@ -335,7 +335,8 @@ function createReadingStorage(excludedBooks) {
   }
 
   async function write(method, args, onProgress) {
-    if (method === 'putBook' && args[1]?.size > bookDocument.maxBytes) throw new Error('Ce fichier dépasse 500 Mo.');
+    // Un fichier choisi dans le Drive y reste (relié, sans copie) : la limite de 500 Mo ne compte que pour un envoi.
+    if (method === 'putBook' && args[1]?.size > bookDocument.maxBytes && !args[1]?.driveArchive) throw new Error('Ce fichier dépasse 500 Mo.');
     let copy;
     if (method === 'putBook') ({args, copy} = await toDrive(args, onProgress));
     if (remoteOnly) return writeOnline(method, args, onProgress);
