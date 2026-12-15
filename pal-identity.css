@@ -502,20 +502,24 @@
   --volet-trait: light-dark(#a87c8a, #9a81a5);
   --volet-marque: light-dark(#703f54, #e1c9ea);
   --volet-choisi: light-dark(#e4cad2, #564264);
+  /* 15 déc. (demande d'Elisa) : comme le volet du Drive, toute la largeur et une hauteur qui suit le contenu,
+     entre un tiers et trois quarts de l'écran (jamais plus que la place laissée par le clavier). */
   position: fixed;
   inset: auto 0 var(--volet-bas, 0px);
-  width: min(100%, 640px);
+  width: 100%;
   max-width: none;
-  max-height: calc(var(--volet-hauteur, 100dvh) - 18px);
-  margin: 0 auto;
+  min-height: min(32dvh, calc(var(--volet-hauteur, 100dvh) - 18px));
+  max-height: min(75dvh, calc(var(--volet-hauteur, 100dvh) - 18px));
+  margin: 0;
   padding: 0;
   overflow: auto;
   overscroll-behavior: contain;
   color: var(--encre);
   background: var(--volet-fond);
   border: 1px solid var(--volet-trait);
+  border-inline: 0;
   border-bottom: 0;
-  border-radius: 20px 20px 0 0;
+  border-radius: 22px 22px 0 0;
   box-shadow: 0 -8px 26px #1d14232c;
 }
 #bibliotheque-app #elp-add-book .ep-tag-sheet::backdrop { background: #18121d70; }

@@ -2558,16 +2558,18 @@ body { margin: 0; }
   content: ''; inline-size: 11px; block-size: 6px; border: solid var(--accent); border-width: 0 0 2px 2px;
   transform: rotate(-45deg); margin-inline-start: auto;
 }
+/* 15 déc. (demande d'Elisa) : comme le volet du Drive, toute la largeur et une hauteur qui suit le contenu,
+   entre un tiers et trois quarts de l'écran ; le pied reste en bas. */
 #app-lecture #bibliotheque-app .library-sheet {
-  position: fixed; inset: auto 0 0; margin: 0 auto; inline-size: min(100%, 640px);
-  max-inline-size: none; max-block-size: min(88dvh, 760px); padding: 10px 17px max(12px, env(safe-area-inset-bottom));
-  border-radius: 17px 17px 0 0; overflow: hidden;
+  position: fixed; inset: auto 0 0; margin: 0; inline-size: 100%;
+  max-inline-size: none; min-block-size: 32dvh; max-block-size: 75dvh; padding: 10px 17px max(12px, env(safe-area-inset-bottom));
+  border-inline: 0; border-block-end: 0; border-radius: 22px 22px 0 0; overflow: hidden;
 }
 #app-lecture #bibliotheque-app .library-sheet[open] { display: flex; flex-direction: column; }
 #app-lecture #bibliotheque-app .library-sheet::backdrop { background: #18121975; }
 #app-lecture #bibliotheque-app .library-sheet-grip { inline-size: 39px; block-size: 3px; flex: none; border-radius: 3px; margin: 0 auto 8px; background: var(--accent); }
 #app-lecture #bibliotheque-app .library-sheet h2 { text-align: center; font: 500 26px/1.2 var(--elp-heading); font-variant-caps: small-caps; margin-block-end: 10px; }
-#app-lecture #bibliotheque-app .library-sheet-rows { overflow: auto; overscroll-behavior: contain; }
+#app-lecture #bibliotheque-app .library-sheet-rows { flex: 1 1 auto; overflow: auto; overscroll-behavior: contain; }
 #app-lecture #bibliotheque-app .library-sheet :is(summary, .library-heart-line) {
   min-block-size: 48px; display: flex; align-items: center; gap: 10px;
   border-block-start: 1px solid var(--rule); cursor: pointer; list-style: none;
@@ -3133,12 +3135,17 @@ body { margin: 0; }
   #app-lecture .eli-bibliotheque .library-sidebar .sb-page.sb-sub {min-block-size: 44px}
 }
 
-/* Ma photo : fenêtre de recadrage qui monte par le bas (centrée sur tablette). */
+/* Ma photo : fenêtre de recadrage qui monte par le bas. 15 déc. (demande d'Elisa) : comme le volet du Drive,
+   toute la largeur sur téléphone et sur tablette, hauteur selon le contenu entre un tiers et trois quarts
+   de l'écran ; le recadrage reste en colonne de 380 px au milieu. */
 #app-lecture .photo-crop {
-  inline-size: min(100%, 420px);
+  inline-size: 100%;
   max-inline-size: 100%;
-  margin: auto auto 0;
-  padding: 18px 20px max(20px, env(safe-area-inset-bottom));
+  min-block-size: 32dvh;
+  max-block-size: 75dvh;
+  margin: auto 0 0;
+  padding: 18px max(20px, calc((100% - 380px) / 2)) max(20px, env(safe-area-inset-bottom));
+  overflow-y: auto;
   border: 0;
   border-radius: 22px 22px 0 0;
   background: var(--card);
@@ -3148,10 +3155,6 @@ body { margin: 0; }
 #app-lecture .photo-crop[open] {animation: photo-crop-in 260ms cubic-bezier(.23, 1, .32, 1)}
 @keyframes photo-crop-in {from {transform: translateY(100%)}}
 #app-lecture .photo-crop::backdrop {background: light-dark(rgb(69 44 53 / .28), rgb(10 5 10 / .5))}
-@media (min-width: 650px) {
-  #app-lecture .photo-crop {margin: auto; border-radius: 22px}
-  @keyframes photo-crop-in {from {transform: translateY(12px); opacity: 0}}
-}
 @media (prefers-reduced-motion: reduce) {#app-lecture .photo-crop[open] {animation: none}}
 #app-lecture .photo-crop-title {
   margin: 0 0 14px;
