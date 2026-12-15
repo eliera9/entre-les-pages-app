@@ -1205,3 +1205,55 @@ html:has(#bibliotheque-app .reading-edp:not([hidden])) {scrollbar-gutter:auto; o
   font:400 16px/1.2 var(--serif);text-decoration:underline;text-underline-offset:3px;cursor:pointer
 }
 #bibliotheque-app .reading-edp .livre .fin-du-livre :is(.fin-remplir,.fin-plus-tard):focus-visible {outline:2px solid var(--accent);outline-offset:2px}
+
+/* Page d'ouverture d'un livre (15 déc.) : couverture qui se remplit, phrase, barre ronde, chiffres, puis « Il s'ouvre ».
+   Taille « Très grande », centrée dans la page (choix d'Elisa). */
+#bibliotheque-app .reading-edp .ouverture {
+  --ouv-cover:min(215px,55vw,calc((100svh - 330px) / 1.5)); --ouv-phrase:23px; --ouv-bar:min(260px,72vw); --ouv-bar-h:8px;
+  --ouv-pct:15px; --ouv-infos:16px; --ouv-gap:20px;
+  position:absolute; inset:0; z-index:13; display:flex; flex-direction:column; align-items:center; justify-content:center;
+  padding:56px 24px 24px; gap:var(--ouv-gap); background:var(--paper); text-align:center; box-sizing:border-box;
+}
+#bibliotheque-app[data-format="tablet"] .reading-edp .ouverture {
+  --ouv-cover:min(350px,44vw,calc((100svh - 420px) / 1.5)); --ouv-phrase:31px; --ouv-bar:min(440px,60vw); --ouv-bar-h:10px;
+  --ouv-pct:19px; --ouv-infos:21px; --ouv-gap:30px; padding-top:72px;
+}
+#bibliotheque-app .reading-edp .ouv-couverture {
+  position:relative; flex:none; width:var(--ouv-cover); aspect-ratio:2/3; border-radius:5px; overflow:hidden;
+  background:var(--panel); box-shadow:0 0 0 .5px var(--edge); transform-origin:50% 50%;
+}
+#bibliotheque-app .reading-edp .ouv-couverture img { display:block; width:100%; height:100%; object-fit:cover; }
+#bibliotheque-app .reading-edp .ouv-maison {
+  position:absolute; inset:0; display:flex; flex-direction:column; justify-content:flex-end; gap:8px; padding:11%;
+  background:#5e3f72; color:#f5eaf7; font:400 calc(var(--ouv-cover) * .13)/1.15 "Cormorant Garamond",Georgia,serif; text-align:left;
+  box-shadow:inset 0 0 0 7px #5e3f72, inset 0 0 0 8px #f5eaf766;
+}
+#bibliotheque-app .reading-edp .ouv-maison span:first-child { font-size:.6em; }
+#bibliotheque-app .reading-edp .ouv-voile {
+  position:absolute; inset:0; background:var(--paper); opacity:.72; transition:clip-path 200ms ease-out;
+}
+#bibliotheque-app .reading-edp .ouv-phrase {
+  margin:0; min-height:1.3em; color:var(--chapter); font:italic 400 var(--ouv-phrase)/1.3 "Cormorant Garamond",Georgia,serif;
+}
+#bibliotheque-app .reading-edp .ouv-phrase.ouv-erreur { font-style:normal; max-width:24ch; }
+#bibliotheque-app .reading-edp .ouv-barre { position:relative; width:var(--ouv-bar); padding-top:calc(var(--ouv-pct) + 8px); }
+#bibliotheque-app .reading-edp .ouv-pct {
+  position:absolute; top:0; left:0; color:var(--accent); font:400 var(--ouv-pct)/1 var(--serif);
+  font-variant-numeric:tabular-nums; white-space:nowrap; transition:transform 200ms ease-out;
+}
+#bibliotheque-app .reading-edp .ouv-piste {
+  display:block; height:var(--ouv-bar-h); border-radius:999px; overflow:hidden; background:var(--panel); box-shadow:inset 0 0 0 .5px var(--edge);
+}
+#bibliotheque-app .reading-edp .ouv-plein {
+  display:block; height:100%; border-radius:999px; background:var(--accent); transform:translateX(-100%); transition:transform 200ms ease-out;
+}
+#bibliotheque-app .reading-edp .ouv-infos {
+  margin:0; min-height:1.4em; color:var(--color-meta); font:400 var(--ouv-infos)/1.4 var(--serif); font-variant-numeric:tabular-nums;
+}
+#bibliotheque-app .reading-edp .ouv-reessayer {
+  min-height:44px; padding:8px 16px; border:0; background:none; color:var(--accent); cursor:pointer;
+  font:400 calc(var(--ouv-infos) + 2px)/1 var(--serif); text-decoration:underline; text-underline-offset:3px;
+}
+@media (prefers-reduced-motion: reduce) {
+  #bibliotheque-app .reading-edp :is(.ouv-voile,.ouv-pct,.ouv-plein) { transition:none; }
+}

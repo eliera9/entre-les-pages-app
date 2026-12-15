@@ -355,7 +355,8 @@ function createReadingStorage(excludedBooks) {
   // Gardés à l'avance sur l'appareil : les livres en cours et ceux en tête de pile.
   const keptAhead = book => !finished(book) && (book?.status === 'En cours' || book?.readingPriority === 'En premier');
 
-  async function getDocument(id) {
+  // onProgress(reçu, total) suit le téléchargement quand le fichier n'est pas encore sur l'appareil.
+  async function getDocument(id, {onProgress} = {}) {
     const book = remoteOnly ? remoteOnly.books.find(item => item.id === id) : await device.getBook(id);
     const revision = fileRevision(book);
     if (!revision) return undefined;
@@ -377,10 +378,12 @@ function createReadingStorage(excludedBooks) {
     if (!navigator.onLine) throw new Error('Ouvre ce livre une première fois avec Internet pour pouvoir le lire hors connexion.');
     let document;
     try {
-      document = book.hasDocument ? await backend.documentFile(id) : await backend.driveFile(book.archive);
+      const size = Number(book.archive?.taille) || 0;
+      onProgress?.(0, size);
+      document = book.hasDocument ? await backend.documentFile(id, {onProgress, size}) : await backend.driveFile(book.archive, {onProgress});
       if (!document) return undefined;
     } catch (error) {
-      if (networkUnavailable(error)) throw new Error('Ce livre doit être ouvert avec Internet avant de pouvoir être lu hors connexion.');
+      if (networkUnavailable(error)) throw new Error(navigator.onLine ? 'La connexion s’est coupée pendant le téléchargement.' : 'Ce livre doit être ouvert avec Internet avant de pouvoir être lu hors connexion.');
       if (error.status === 404 && book.hasDocument) return undefined;
       throw error;
     }

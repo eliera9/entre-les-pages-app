@@ -226,10 +226,41 @@ function createSupabaseLibrary() {
       paths.forEach(path => covers.delete(path));
     }
   }
-  async function documentFile(id) {
+  // Lit une réponse en suivant les octets reçus, pour la barre de chargement de la liseuse.
+  async function readBody(response, size, onProgress, type) {
+    const total = Number(response.headers.get('content-length')) || Number(size) || 0;
+    if (!onProgress || !response.body?.getReader) return response.blob();
+    const reader = response.body.getReader();
+    const chunks = [];
+    let loaded = 0;
+    onProgress(0, total);
+    for (;;) {
+      const {done, value} = await reader.read();
+      if (done) break;
+      chunks.push(value);
+      loaded += value.byteLength;
+      onProgress(total ? Math.min(loaded, total) : loaded, total);
+    }
+    return new Blob(chunks, {type: type || response.headers.get('content-type') || ''});
+  }
+  // Téléchargement suivi d'un fichier du stockage de l'app ; en cas d'échec, le téléchargement habituel prend le relais.
+  async function downloadTracked(path, size, onProgress) {
+    if (!path?.startsWith(owner + '/')) throw new Error('Fichier indisponible.');
+    let response;
+    try {
+      const {data, error} = await bucket.createSignedUrl(path, 300);
+      if (error || !data?.signedUrl) throw error || Error('Lien indisponible.');
+      response = await fetch(data.signedUrl, {cache: 'no-store'});
+      if (!response.ok) throw Error('Téléchargement refusé.');
+    } catch {
+      return download(path);
+    }
+    return readBody(response, size, onProgress);
+  }
+  async function documentFile(id, {onProgress, size} = {}) {
     const path = await rpc('elp_document', {book_id:id});
     if (!path) return undefined;
-    let file = await download(path);
+    let file = onProgress ? await downloadTracked(path, size, onProgress) : await download(path);
     if (file.size <= 256) {
       const manifest = await file.text();
       if (manifest.startsWith(documentManifest)) file = documentParts(path, JSON.parse(manifest.slice(documentManifest.length)));
@@ -324,13 +355,13 @@ function createSupabaseLibrary() {
       },
     };
   }
-  async function driveFile(archive, {whole = false} = {}) {
+  async function driveFile(archive, {whole = false, onProgress} = {}) {
     if (archive?.lieu !== 'google-drive' || !archive.id) return undefined;
     const size = Number(archive.taille);
     const type = driveType(archive);
     const version = 'drive:' + archive.id;
     if (whole || !(size > bookDocument.singleUploadBytes)) {
-      const blob = await (await driveFetch(archive.id)).blob();
+      const blob = await readBody(await driveFetch(archive.id), size, onProgress, type);
       if (size > 0 && blob.size !== size) throw Error('Le fichier reçu de ton Google Drive est incomplet.');
       return {file: new Blob([blob], {type}), version};
     }

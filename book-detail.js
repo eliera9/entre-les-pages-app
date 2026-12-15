@@ -1039,6 +1039,7 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
   });
 
   function stopReader() {
+    dropOpening();
     closeTomeReminder(false);
     readerSession++;
     readingPace.pause();
@@ -1828,6 +1829,127 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
     void save({tomeReminderSeen: true});
   }
 
+  // Page d'ouverture (choix d'Elisa, 15 déc.) : la couverture se colore du bas vers le haut pendant le
+  // téléchargement, une phrase, une barre ronde avec le pourcentage qui suit, la taille et le temps restant,
+  // puis la couverture « s'ouvre » quand la première page est prête.
+  let openingView = null;
+  function dropOpening() { openingView?.remove(); openingView = null; }
+  function openingScreen(retry) {
+    dropOpening();
+    const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const root = document.createElement('div');
+    root.className = 'ouverture';
+    root.hidden = true;
+    root.setAttribute('role', 'status');
+    const cover = document.createElement('div');
+    cover.className = 'ouv-couverture';
+    if (book.coverData) {
+      const image = document.createElement('img');
+      image.src = book.coverData; image.alt = ''; image.decoding = 'async';
+      cover.append(image);
+    } else {
+      const own = document.createElement('div');
+      own.className = 'ouv-maison';
+      const star = document.createElement('span'); star.textContent = '✦'; star.setAttribute('aria-hidden', 'true');
+      const title = document.createElement('span'); title.textContent = book.title || '';
+      own.append(star, title);
+      cover.append(own);
+    }
+    const veil = document.createElement('span');
+    veil.className = 'ouv-voile';
+    cover.append(veil);
+    const phrase = document.createElement('p');
+    phrase.className = 'ouv-phrase';
+    const bar = document.createElement('div');
+    bar.className = 'ouv-barre';
+    bar.innerHTML = '<span class="ouv-pct"></span><span class="ouv-piste"><span class="ouv-plein"></span></span>';
+    const infos = document.createElement('p');
+    infos.className = 'ouv-infos';
+    const again = document.createElement('button');
+    again.type = 'button'; again.className = 'ouv-reessayer'; again.textContent = 'Réessayer'; again.hidden = true;
+    again.addEventListener('click', retry);
+    root.append(cover, phrase, bar, infos, again);
+    surface.append(root);
+    const pct = bar.querySelector('.ouv-pct'), fill = bar.querySelector('.ouv-plein'), track = bar.querySelector('.ouv-piste');
+    const mo = bytes => (bytes / 1e6).toLocaleString('fr-FR', {minimumFractionDigits:1, maximumFractionDigits:1});
+    let phase = 'wait', loaded = 0, total = 0, started = 0, frame = 0, waiting = 0, done = false;
+    function say(text, italic = true) {
+      if (phrase.textContent === text) return;
+      phrase.textContent = text;
+      phrase.classList.toggle('ouv-erreur', !italic);
+      if (!root.hidden && !reduced) phrase.animate([{opacity:0, transform:'translateY(4px)'}, {opacity:1, transform:'none'}],
+        {duration:220, easing:'cubic-bezier(.23,1,.32,1)'});
+    }
+    function show() { if (root.hidden && !done) root.hidden = false; }
+    function paint() {
+      frame = 0;
+      const p = total ? Math.min(1, loaded / total) : 0;
+      const tracked = phase === 'load' || (phase !== 'wait' && started);
+      bar.hidden = infos.hidden = !tracked;
+      veil.style.clipPath = tracked ? `inset(0 0 ${Math.round(p * 100)}% 0)` : '';
+      veil.hidden = !tracked;
+      if (!tracked) return;
+      fill.style.transform = `translateX(${(p - 1) * 100}%)`;
+      pct.textContent = Math.round(p * 100) + ' %';
+      const width = track.offsetWidth || 180, tag = pct.offsetWidth || 30;
+      pct.style.transform = `translateX(${Math.round(Math.max(0, Math.min(width - tag, p * width - tag / 2)))}px)`;
+      const parts = total ? [mo(loaded) + ' sur ' + mo(total) + ' Mo'] : [];
+      const elapsed = (performance.now() - started) / 1000;
+      if (phase === 'load' && total && loaded > 0 && elapsed > 0.6) {
+        const left = (total - loaded) / (loaded / elapsed);
+        parts.push(left >= 90 ? 'encore ' + Math.ceil(left / 60) + ' min' : 'encore ' + Math.max(1, Math.ceil(left)) + ' s');
+      }
+      infos.textContent = parts.join(' · ');
+    }
+    const schedule = () => { if (!frame) frame = requestAnimationFrame(paint); };
+    waiting = setTimeout(() => { if (phase !== 'load') { say('Je prépare les pages…'); paint(); show(); } }, 300);
+    openingView = {
+      progress(received, size) {
+        if (done) return;
+        if (phase !== 'load') { phase = 'load'; started = performance.now(); say('Je récupère ton livre…'); }
+        loaded = received; total = size || total;
+        show(); schedule();
+      },
+      prepare() {
+        if (done) return;
+        if (phase === 'load') { loaded = total; phase = 'prep'; say('Je prépare les pages…'); schedule(); }
+        else phase = 'prep';
+      },
+      fail(message, canRetry = true) {
+        if (done) return;
+        clearTimeout(waiting);
+        phase = 'error';
+        say(message, false);
+        again.hidden = !canRetry;
+        paint(); show();
+      },
+      open() {
+        if (done) return;
+        done = true;
+        clearTimeout(waiting); cancelAnimationFrame(frame);
+        if (root.hidden || reduced || !root.animate) { root.remove(); if (openingView?.root === root) openingView = null; return; }
+        const ease = 'cubic-bezier(.23,1,.32,1)';
+        cover.animate([{transform:'scale(1)'}, {transform:'scale(1.3)'}], {duration:300, easing:ease, fill:'forwards'});
+        for (const part of [phrase, bar, infos]) part.animate([{opacity:1}, {opacity:0}], {duration:140, easing:'ease-out', fill:'forwards'});
+        const fade = root.animate([{opacity:1}, {opacity:0}], {duration:300, delay:60, easing:'ease-out', fill:'forwards'});
+        fade.onfinish = fade.oncancel = () => { root.remove(); if (openingView?.root === root) openingView = null; };
+      },
+      remove() { done = true; clearTimeout(waiting); cancelAnimationFrame(frame); root.remove(); },
+      root
+    };
+    return openingView;
+  }
+  // Attend le fichier : le délai ne compte que les moments où rien n'arrive.
+  function receiveFile(screen) {
+    const message = "L’ouverture a pris trop de temps. Réessaie avec une meilleure connexion.";
+    let timer, fail;
+    const quiet = () => { clearTimeout(timer); timer = setTimeout(() => fail(Object.assign(Error(message), {name:'TimeoutError'})), 30000); };
+    const watchdog = new Promise((_, reject) => { fail = reject; });
+    quiet();
+    const file = storage.getDocument(book.id, {onProgress: (received, size) => { quiet(); screen.progress(received, size); }});
+    return Promise.race([file, watchdog]).finally(() => clearTimeout(timer));
+  }
+
   async function openReader(forReading = true) {
     setPopup(false); setDelete(false); stopReader();
     trackReading = forReading;
@@ -1840,19 +1962,21 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
     setText('[data-reader-progress]', '');
     chrome.hidden = false;
     readCounts.clear();
-    setText('[data-reader-content]', 'Ouverture du livre…');
+    q('[data-reader-content]').replaceChildren();
+    const screen = openingScreen(() => openReader(forReading));
     window.scrollTo({top:0, behavior:'instant'});
     labelReaderExit();
     labelReminderButton();
     reader.tabIndex = -1;
     focus(reader);
     try {
-      if (!canOpenBookReader(book)) throw Error('Ce livre papier n’a pas de fichier à ouvrir.');
+      if (!canOpenBookReader(book)) throw Object.assign(Error('Ce livre papier n’a pas de fichier à ouvrir.'), {final:true});
       await Promise.all([initializingAnnotations,readerPositionSaves.get(book)]);
       if (!current()) return;
-      const file = await bookDocument.bounded(storage.getDocument(book.id), 30000);
+      const file = await receiveFile(screen);
       if (!current()) return;
       if (!file) throw Error('Le fichier de ce livre est introuvable sur cet appareil.');
+      screen.prepare();
       const header = await bookDocument.bounded(bookDocument.bytes(file, 0, Math.min(bookDocument.size(file), 1024)));
       if (!current()) return;
       const format = engine.formatOf(header, book.format);
@@ -1897,11 +2021,13 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
       opening = true;
       try { await drawPage(forReading,position?.unit === unit() ? position : {}); }
       finally { opening = false; }
+      if (current()) screen.open();
       if (forReading && current() && readyToRead) showPreviousTome();
     } catch (error) {
       if (!current()) return;
       if (error.name === 'TimeoutError') pdfTask?.destroy().catch(() => {});
-      setText('[data-reader-content]', error.name === 'PasswordException' ? 'Ce PDF demande un mot de passe. Ouvre une copie déverrouillée pour le lire ici.' : error.message);
+      const locked = error.name === 'PasswordException';
+      screen.fail(locked ? 'Ce PDF demande un mot de passe. Ouvre une copie déverrouillée pour le lire ici.' : error.message || 'Ce livre ne s’ouvre pas pour le moment.', !locked && !error.final);
     }
   }
   function showBookDetails() {
