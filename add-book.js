@@ -5,6 +5,8 @@ function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, e
   let selectedStatus="to-read";
   // Mode Manga (manga-ajout.js), monté plus bas une fois le formulaire prêt.
   let manga=null;
+  // Série de manga ajoutée ici, ou tome de manga (fin de lecture) : pas de petit livre « Précédemment… ».
+  const isMangaBook=book=>Boolean(book) && (Boolean(manga?.owns(book)) || Boolean(globalThis.ElpMangaSerie?.isManga(book)));
   function mountPickers(following,form) {
     const menus=new Map([...following.querySelectorAll("[data-picker]")].map(button=>{
       const list=following.querySelector("#"+button.getAttribute("aria-controls"));
@@ -1093,8 +1095,10 @@ function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, e
     edition.sync();
     palTitle.textContent=editing?'Modifier ma fiche':inProgress?'Ma lecture en cours':finished?'Fin de lecture':'Ajouter dans ma PAL';
     const caption=addButton.querySelector('.collection-submit');
-    caption.lastChild.textContent=editing?'Enregistrer les modifications':inProgress?'Ajouter à mes lectures en cours':finished?'Suivant':'Ajouter à ma PAL';
-    caption.querySelector('img').hidden=finished && !editing;
+    // Manga lu : pas de petit livre « Précédemment… » (choix d'Elisa, 15 déc.) : le bouton enregistre directement.
+    const noRecap=finished && isMangaBook(currentBook);
+    caption.lastChild.textContent=editing?'Enregistrer les modifications':inProgress?'Ajouter à mes lectures en cours':noRecap?'Ajouter à mes livres lus':finished?'Suivant':'Ajouter à ma PAL';
+    caption.querySelector('img').hidden=finished && !editing && !noRecap;
     if(finished){
       get('.ep-status-section').after(addButton.closest('.ep-confirm-zone'));
       caption.querySelector('img').src='./art/add-book/lu.png';
@@ -2284,7 +2288,7 @@ function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, e
     tomeEditor.focus();
   }
   addButton.addEventListener('click',()=>{
-    if ((!initialBook || finishing) && selectedStatus==='finished') writeTomeRecap();
+    if ((!initialBook || finishing) && selectedStatus==='finished' && !isMangaBook(currentBook)) writeTomeRecap();
     else void submitBook();
   });
   async function submitBook(tomeRecap,report){

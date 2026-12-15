@@ -2039,6 +2039,8 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
   // pour une préquelle, un spin-off, une nouvelle ou un hors-série, le dernier lu de la saga d’origine.
   function previousRecap() {
     if (typeof window.readTomeRecap !== 'function') return null;
+    // Pas de rappel « Précédemment… » pour les mangas (choix d'Elisa, 15 déc.).
+    if (mangaModule?.isManga(book)) return null;
     const {number, volumes} = sagaVolumes();
     const withRecap = volumes.filter(volume => volume.book.status === 'Terminé')
       .map(volume => ({...volume, recap:window.readTomeRecap(volume.book)}))
