@@ -320,11 +320,29 @@ function createReadingStorage(excludedBooks) {
     return saved;
   }
 
+  // Nouveau fichier : un livre choisi dans le Drive y reste (la fiche est seulement reliée), un fichier de l'appareil
+  // est d'abord rangé dans le Drive. Hors connexion, ou si le Drive ne répond pas, il passe par le stockage de l'app.
+  async function toDrive([book, file, folderId], onProgress) {
+    const picked = file?.driveArchive;
+    if (picked) return {args: [{...book, archive: picked}, null, folderId], copy: file instanceof Blob ? file : null};
+    if (!(file instanceof Blob) || book?.hasDocument || !account || !navigator.onLine) return {args: [book, file, folderId]};
+    try {
+      const archive = await backend.driveUpload(file, {onProgress});
+      return {args: [{...book, archive}, null, folderId], copy: file};
+    } catch {
+      return {args: [book, file, folderId]};
+    }
+  }
+
   async function write(method, args, onProgress) {
     if (method === 'putBook' && args[1]?.size > bookDocument.maxBytes) throw new Error('Ce fichier dépasse 500 Mo.');
+    let copy;
+    if (method === 'putBook') ({args, copy} = await toDrive(args, onProgress));
     if (remoteOnly) return writeOnline(method, args, onProgress);
     try {
       const result = await device[method](...args);
+      // Le fichier vient d'être lu : gardé tout de suite sur l'appareil s'il fait partie des livres gardés à l'avance.
+      if (copy && keptAhead(args[0])) await device.keepDocument(args[0].id, fileRevision(args[0]), copy, {finished: false}).catch(() => {});
       schedule();
       if (method === 'patchBook' || method === 'putBook') void tidyDocuments();
       return result;
@@ -462,6 +480,12 @@ function createReadingStorage(excludedBooks) {
     renameFolder: (...args) => write('renameFolder', args),
     moveBook: (...args) => write('moveBook', args),
     putPreferences,
+    // Google Drive pour « Ajouter un livre » : liste des dossiers et livres, lecture d'un fichier choisi.
+    drive: {
+      get ready() { return Boolean(account) && !suspended; },
+      list: () => backend.driveList(),
+      file: (archive, options) => backend.driveFile(archive, options),
+    },
     // Outils de la liseuse (épinglés, dernières couleurs) : partagés comme les autres réglages.
     async getReaderProfile() {
       const preferences = device ? await device.loadMetadata('library') : remoteOnly?.preferences;

@@ -4559,6 +4559,8 @@ async function activateLibrary(root) {
         openSecondary('book', book, undefined, {fromLibrary: true});
       },
     });
+    // Choisir le fichier dans Google Drive (drive-ajout.js).
+    if (!existing) globalThis.ElpDriveAjout?.attach(stage, {drive: storage.drive, books: () => books});
   }
 
   function makeCoverImage(book) {

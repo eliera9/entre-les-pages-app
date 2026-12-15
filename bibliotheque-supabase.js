@@ -367,11 +367,82 @@ function createSupabaseLibrary() {
     }
     return {file: rangedFile(size, type, (start, end) => driveFetch(archive.id, `bytes=${start}-${end - 1}`).then(response => response.blob())), version};
   }
+  // « Ajouter un livre » depuis le Drive : dossiers et fichiers de livres d'Elisa, hors corbeille.
+  const driveApi = 'https://www.googleapis.com/drive/v3/files';
+  const driveDown = status => Object.assign(new Error('Ton Google Drive ne répond pas pour le moment.'), {status});
+  async function driveJson(url, init = {}) {
+    for (let attempt = 0; ; attempt++) {
+      let response;
+      try {
+        response = await fetch(url, {...init, cache: 'no-store', headers: {...init.headers, Authorization: 'Bearer ' + await driveToken(attempt > 0)}});
+      } catch { throw driveDown(0); }
+      if (response.status === 401 && attempt === 0) continue;
+      if (!response.ok) throw driveDown(response.status);
+      return response.json();
+    }
+  }
+  async function driveList() {
+    const kinds = ['application/vnd.google-apps.folder', 'application/epub+zip', 'application/pdf', 'application/zip', 'application/x-cbz',
+      'application/vnd.comicbook+zip', 'application/x-zip-compressed', 'application/octet-stream'];
+    const q = `trashed=false and 'me' in owners and (${kinds.map(kind => `mimeType='${kind}'`).join(' or ')})`;
+    const fields = 'nextPageToken,files(id,name,mimeType,parents,size,createdTime,sha256Checksum,md5Checksum)';
+    const [root, files] = await Promise.all([driveJson(`${driveApi}/root?fields=id`), (async () => {
+      const all = [];
+      let page = '';
+      do {
+        const params = new URLSearchParams({q, fields, pageSize: '1000', spaces: 'drive'});
+        if (page) params.set('pageToken', page);
+        const data = await driveJson(`${driveApi}?${params}`);
+        all.push(...(data.files || []));
+        page = data.nextPageToken || '';
+      } while (page);
+      return all;
+    })()]);
+    return {root: root.id, files};
+  }
+  // Fichier pris sur l'appareil : rangé dans le dossier « Entre les pages » de son Drive, que l'app a créé
+  // (l'app ne peut écrire que dans ses propres dossiers).
+  let driveFolder;
+  async function driveAppFolder() {
+    if (driveFolder) return driveFolder;
+    const q = "trashed=false and mimeType='application/vnd.google-apps.folder' and appProperties has { key='entreLesPages' and value='dossier' }";
+    const found = await driveJson(`${driveApi}?${new URLSearchParams({q, fields: 'files(id)', pageSize: '1'})}`);
+    driveFolder = found.files?.[0]?.id || (await driveJson(`${driveApi}?fields=id`, {method: 'POST', headers: {'Content-Type': 'application/json; charset=UTF-8'},
+      body: JSON.stringify({name: 'Entre les pages', mimeType: 'application/vnd.google-apps.folder', appProperties: {entreLesPages: 'dossier'}})})).id;
+    return driveFolder;
+  }
+  async function driveUpload(file, {onProgress} = {}) {
+    const parent = await driveAppFolder();
+    const name = String(file.name || 'Livre').slice(0, 250);
+    const type = file.type || driveType({nom: name});
+    const boundary = 'entre-les-pages-' + crypto.randomUUID();
+    const body = new Blob([
+      `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify({name, parents: [parent]})}\r\n`,
+      `--${boundary}\r\nContent-Type: ${type}\r\n\r\n`, file, `\r\n--${boundary}--`]);
+    const url = 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,size,sha256Checksum';
+    for (let attempt = 0; ; attempt++) {
+      const token = await driveToken(attempt > 0);
+      const result = await new Promise((resolve, reject) => {
+        const request = new XMLHttpRequest();
+        request.open('POST', url);
+        request.setRequestHeader('Authorization', 'Bearer ' + token);
+        request.setRequestHeader('Content-Type', `multipart/related; boundary=${boundary}`);
+        request.upload.onprogress = event => onProgress?.(Math.min(file.size, Math.round(event.loaded * file.size / (event.total || body.size))), file.size);
+        request.onload = () => resolve(request);
+        request.onerror = () => reject(driveDown(0));
+        request.send(body);
+      });
+      if (result.status === 401 && attempt === 0) continue;
+      if (result.status < 200 || result.status >= 300) throw driveDown(result.status);
+      const saved = JSON.parse(result.responseText);
+      return {lieu: 'google-drive', id: saved.id, nom: saved.name || name, taille: Number(saved.size) || file.size, le: Date.now()};
+    }
+  }
   // Numéro de version de la bibliothèque : quelques octets, pour éviter de tout retélécharger.
   async function revision() {
     return rpc('elp_revision');
   }
-  return {snapshot,submit,documentFile,driveFile,tidy,coverBlob,revision};
+  return {snapshot,submit,documentFile,driveFile,driveList,driveUpload,tidy,coverBlob,revision};
 }
 
 // Photo du profil (barre latérale) : rangée dans le stockage sous un nom tiré de l'image ;

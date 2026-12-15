@@ -22,6 +22,8 @@ const bookDocument = (() => {
   }
 
   async function fingerprint(file) {
+    // Fichier choisi dans Google Drive : son empreinte est donnée par le Drive, sans relire tout le fichier.
+    if (file.knownFingerprint) return file.knownFingerprint;
     if (fingerprints.has(file)) return fingerprints.get(file);
     const pending = (async () => {
       let digest;
