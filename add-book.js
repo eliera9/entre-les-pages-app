@@ -534,7 +534,7 @@ function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, e
   saveStatus.setAttribute("role","status");
   addButton.after(saveStatus);
   const fileInput=get("[data-ep-document]");
-  // Les sélecteurs mobiles n’attribuent pas tous un type MIME au CBZ.
+  // Les sélecteurs mobiles n’attribuent pas tous un type MIME au CBZ et au CBR.
   if (navigator.maxTouchPoints>0) fileInput.removeAttribute("accept");
   const fileChoice=get("[data-ep-file-choice]");
   const fileLimit=get("[data-ep-file-limit]");
@@ -1753,6 +1753,7 @@ function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, e
       summary:info.summarySource ? info.summary : edition.summarySource ? edition.summary : "",
       summarySource:info.summarySource || edition.summarySource || "",
       subjects:[...(info.subjects || []),...(matched?.subjects || [])]};
+    if (info.rarIndex) book.rarIndex=info.rarIndex;
     const spinPattern=/\s*\(spin[- ]off\s+de\s+([^()]+)\)/i;
     const spin=title.match(spinPattern) || fileName.match(spinPattern);
     if (spin) {
@@ -1826,7 +1827,11 @@ function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, e
         if (current(version) && !activeSignal.aborted) pdfTask=task;
         else task.destroy().catch(()=>{});
       };
-      const illustrated=await bookDocument.bounded(bookDocument.imagePages(file,format,header,engine,track));
+      // CBR : l'app repère d'abord où commence chaque page dans le fichier (une petite lecture par page).
+      const rar=format==="CBR" ? {signal:activeSignal,onProgress:part=>{
+        if (current(version)) message(`Repérage des pages du CBR… ${Math.floor(part*100)} %`);
+      }} : undefined;
+      const illustrated=await bookDocument.bounded(bookDocument.imagePages(file,format,header,engine,track,rar),rar ? 15*60*1000 : 20000);
       if (!current(version)) return;
       let info;
       if (illustrated) info=illustrated.info;
@@ -1835,10 +1840,10 @@ function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, e
         importStep(-1);
         message("Ouverture du PDF…");
         info=await bookDocument.bounded(engine.fromPdf(file,track),30000);
-      } else throw Error("Choisis un EPUB, un PDF ou un CBZ reconnu.");
+      } else throw Error("Choisis un EPUB, un PDF, un CBZ ou un CBR reconnu.");
       if (!current(version)) return;
       const hint=bookDocument.identify(file.name);
-      const fileName=file.name.replace(/\.(epub|pdf|cbz)$/i,"").trim();
+      const fileName=file.name.replace(/\.(epub|pdf|cbz|cbr)$/i,"").trim();
       const manga=Boolean(illustrated || /\b(?:mangas?|sh[oō]nen|seinen|sh[oō]jo|josei)\b/i.test([info.publisher,...(info.subjects || [])].join(" ")) ||
         (format==="PDF" && hint.volume && !info.author && (!info.title || file.size>50*1024*1024)));
       if (manga) {
@@ -1932,12 +1937,12 @@ function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, e
       const reason=error.message || "Impossible d’ouvrir ce fichier.";
       if (error.name==="PasswordException") {
         showDropError("Ce PDF est protégé par un mot de passe. Choisis une copie sans mot de passe.");
-      } else if (!file.size || /\.cac$/i.test(file.name) || error.name==="TimeoutError" || /^Aucune page/.test(reason)) {
+      } else if (!file.size || /\.cac$/i.test(file.name) || error.name==="TimeoutError" || /^(?:Aucune page|Ce CBR )/.test(reason)) {
         showDropError(reason);
       } else if (fileChoice.hidden || file.size>bookDocument.maxBytes) {
         message(reason);
       } else {
-        showDropError("Ce fichier est illisible. Choisis un autre EPUB, PDF ou CBZ.");
+        showDropError("Ce fichier est illisible. Choisis un autre EPUB, PDF, CBZ ou CBR.");
       }
     }
   }

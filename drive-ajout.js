@@ -3,7 +3,7 @@
 // de l'appareil (« Voici ton livre », statut, fiche). La fiche est reliée au fichier du Drive, sans copie.
 (() => {
   const MiB = 1024 * 1024;
-  const BOOK = /\.(epub|pdf|cbz)$/i;
+  const BOOK = /\.(epub|pdf|cbz|cbr)$/i;
   const SORTS = [['recent', 'Récents'], ['folder', 'Par dossier'], ['az', 'A à Z']];
   const SORT_KEY = 'entre-les-pages-drive-rangement';
   const LIST_AGE = 5 * 60 * 1000;
@@ -47,7 +47,7 @@
   }
 
   // Dossiers et livres du Drive, avec ceux déjà dans la bibliothèque.
-  // PDF : seulement ceux du dossier « Ma bibliothèque » (ses autres PDF sont des papiers). CBR : pas lus par l'app.
+  // PDF : seulement ceux du dossier « Ma bibliothèque » (ses autres PDF sont des papiers).
   function build(data, books) {
     const root = data.root;
     const folders = new Map();

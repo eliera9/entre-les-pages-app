@@ -19,6 +19,34 @@ const mangaReady = import('./manga-serie.js?v=manga-1').then(module => (globalTh
 
 function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folderChoices, root, host, book, storage, engine, setReaderTheme, bookTagOptions, refreshIcons, home, startInReader, returnToLibrary, openSidebar, onSave, onRemove, onError}) {
   const readingPace = createReadingPace();
+  // Images d'un webtoon déjà reçues (octets), pour ne pas les retélécharger : 64 Mo au plus.
+  const webtoonBytes = (() => {
+    const entries = new Map();
+    let total = 0;
+    return {
+      get(section, n) {
+        const known = entries.get(n);
+        if (known) { entries.delete(n); entries.set(n, known); return known.promise; }
+        const entry = {size:0, promise:null};
+        entry.promise = section.image(n).then(bytes => {
+          if (!bytes) throw Error('Cette image du tome est illisible.');
+          if (entries.get(n) === entry) {
+            entry.size = bytes.byteLength;
+            total += entry.size;
+            for (const [key, old] of entries) {
+              if (total <= 64 * 1024 * 1024 || key === n) break;
+              entries.delete(key);
+              total -= old.size;
+            }
+          }
+          return bytes;
+        }, error => { if (entries.get(n) === entry) entries.delete(n); throw error; });
+        entries.set(n, entry);
+        return entry.promise;
+      },
+      clear() { entries.clear(); total = 0; },
+    };
+  })();
   const scope = new AbortController();
   const on = (node, type, callback) => node.addEventListener(type, callback, {signal: scope.signal});
   on(document,'visibilitychange', () => readingPace.pause());
@@ -1166,6 +1194,13 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
     pdfTask?.destroy()?.catch(() => {});
     pageTask = pdfTask = pages = null;
     readyToRead = false;
+    if (webtoon) {
+      webtoon.flushRatios();
+      webtoon.destroy();
+      webtoon = null;
+      pager = pagedPager;
+    }
+    webtoonBytes.clear();
     motion?.cancel();
     cancelAnimationFrame(layoutFrame);
     delete content.dataset.flow;
@@ -1209,7 +1244,10 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
     },
     onBookmark:() => {}
   });
-  const pager = createReaderPagination(viewport,content,annotations);
+  const pagedPager = createReaderPagination(viewport,content,annotations);
+  // Mode webtoon (CBR ou CBZ en longues bandes verticales) : la bande remplace la mise en pages.
+  let pager = pagedPager;
+  let webtoon = null;
   const railToggle = q('[data-reader-rail-toggle]');
   const rail = q('[data-rail]');
   const explorer = q('[data-reader-explorer]');
@@ -1508,7 +1546,7 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
     else openExplorer('grid',explorerMode ? Number(slider.value) : undefined);
   });
   on(switchView,'click',() => openExplorer(explorerMode === 'grid' ? 'carousel' : 'grid',Number(slider.value)));
-  on(q('[data-reader-resume]'),'click',() => {closeExplorer();focus(viewport);});
+  on(q('[data-reader-resume]'),'click',() => {closeExplorer();focus(webtoon?.element || viewport);});
   on(slider,'pointerdown',() => {if (explorerMode !== 'carousel') openExplorer('carousel',Number(slider.value));});
   on(slider,'click',() => { if (!explorerMode) openExplorer('carousel'); });
   on(slider,'input',() => {
@@ -1557,7 +1595,7 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
       pager.show(Math.floor((left-viewport.getBoundingClientRect().left+viewport.scrollLeft+1)/(viewport.clientWidth+32)));
     } else pager.show(0);
     recordPosition(true);
-    focus(viewport);
+    focus(webtoon?.element || viewport);
   });
   q('[data-fiche]').addEventListener('click',closeExplorer,{capture:true,signal:scope.signal});
 
@@ -1597,10 +1635,12 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
     focus(endPage);
   }
   function showLastLeaf() {
+    const wasFinished = finished;
     finished = false;
     reader.removeAttribute('data-finished');
     endPage.hidden = true;
     viewport.hidden = false;
+    if (webtoon && wasFinished) {webtoon.back();webtoon.focus();}
     resizePages();
   }
   bindPageTurns(endPage,scope.signal,() => finished,turn);
@@ -1640,7 +1680,7 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
     showBookDetails();
   });
   on(readerExit,'click',() => {
-    if (explorerMode) {closeExplorer();focus(viewport);}
+    if (explorerMode) {closeExplorer();focus(webtoon?.element || viewport);}
     else closeReader();
   });
   const initializingAnnotations = annotations.initialize();
@@ -1688,15 +1728,17 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
     }
     const leaf = previewPages[currentPreview()];
     const numbered = pages.printedTotal && /^\d+$/.test(leaf?.number);
-    if (info?.cover || info?.kind === 'matter' || info?.plate) readingPace.pause();
+    // Webtoon : pas de mots à compter, le rythme de lecture des romans n'est pas touché.
+    if (info?.cover || info?.kind === 'matter' || info?.plate || pages.webtoon) readingPace.pause();
     else readingPace.observe(done, bookWords, forward);
     const progressLocation = info?.cover ? 'Couverture'
       : numbered ? 'Page '+leaf.number+' sur '+pages.printedTotal
+      : pages.webtoon ? pages.outline?.find(item => index >= item.position)?.label || ''
       : unit() === 'page' ? [chapterNumber && 'Chapitre '+chapterNumber,'Page '+(index+1)+' sur '+pages.count].filter(Boolean).join(' · ') : location;
     const minutes = readingPace.remaining(remainingWords);
     const duration = last ? 'Fin du livre' : minutes === null ? 'J’apprends ton rythme'
       : 'Encore env. '+formatRemainingReadingTime(minutes);
-    const label = progressLocation+' · '+duration;
+    const label = pages.webtoon ? [progressLocation, last && 'Fin du tome'].filter(Boolean).join(' · ') : progressLocation+' · '+duration;
     const shownPercent = percent;
     setText('[data-reader-percent]',shownPercent+' %');
     if (!explorerMode) showProgressSlider();
@@ -1736,6 +1778,7 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
     trackReading = true;
     motion?.cancel();
     if (finished) {if (delta < 0) showLastLeaf();return;}
+    if (webtoon) {webtoon.screens(delta);return;}
     const dest = pager.number + delta;
     if (dest >= 0 && dest < pager.count) {
       pager.show(dest);
@@ -1804,6 +1847,17 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
     motion?.cancel();
     const section = pages;
     const current = index;
+    if (section?.webtoon) {
+      webtoon ??= startWebtoon();
+      const part = Number(position.scroll);
+      webtoon.go(current, Number.isFinite(part) ? part : position.last ? .999 : 0);
+      if (!explorerMode) webtoon.focus();
+      setText('[data-chapter-title]', section.outline.find(item => current >= item.position)?.label || '');
+      chrome.hidden = false;
+      readyToRead = true;
+      recordPosition(record,false,direction === 1);
+      return;
+    }
     try {
       pageTask?.cancel();
       const result = await (section.label==='Page' ? bookDocument.bounded(section.read(current),30000) : section.read(current));
@@ -1861,6 +1915,86 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
       chrome.hidden = false;
       content.textContent = error.message || 'Cette page est illisible.';
     }
+  }
+  // Webtoon : CBR ou CBZ dont les images sont de longues bandes (plus de 2,2 fois plus hautes que larges).
+  // Le choix est gardé avec la fiche (webtoon: false, ou les proportions des images déjà vues).
+  async function prepareWebtoon(section) {
+    if (!section.image || !section.names || section.count < 3 || book.webtoon === false) return;
+    let ratios = Array.isArray(book.webtoon?.ratios) && book.webtoon.ratios.length === section.count
+      ? book.webtoon.ratios.map(value => Number(value) / 1000 || 0) : null;
+    if (!ratios) {
+      const probe = [1,2,3].filter(n => n < section.count);
+      const found = await Promise.all(probe.map(async n => {
+        const info = engine.imageSpec(await webtoonBytes.get(section, n));
+        return info ? info.height / info.width : 0;
+      }));
+      if (found.filter(ratio => ratio >= 2.2).length < Math.min(2, probe.length)) {
+        void save({webtoon:false});
+        return;
+      }
+      ratios = Array(section.count).fill(0);
+      probe.forEach((n, i) => ratios[n] = found[i]);
+    }
+    // Chapitres d'après les noms des images : « chap_157_p_01.jpg » → Chapitre 157 ; le chapitre 0 est le prologue.
+    const outline = [];
+    section.names.forEach((name, position) => {
+      const found = /(?:^|[\\/_\s-])(?:chap(?:itre|ter)?|ch|c)[\s._-]*0*(\d{1,4})(?!\d)/i.exec(name.replace(/\.[^.\\/]+$/, ''));
+      if (!found) return;
+      const number = Number(found[1]);
+      if (outline.at(-1)?.number === number) return;
+      outline.push({key:'note-webtoon-chapter-'+number, position, number:number || null, label:number ? 'Chapitre '+number : 'Prologue'});
+    });
+    section.outline = outline.reverse();
+    section.webtoon = true;
+    section.webtoonRatios = ratios;
+    section.preview = n => bookDocument.bounded(webtoonThumbnail(section, n), 60000);
+  }
+  // Miniature d'une bande : le haut de l'image, en 3 sur 4.
+  async function webtoonThumbnail(section, n) {
+    const bytes = await webtoonBytes.get(section, n);
+    const info = engine.imageSpec(bytes);
+    if (!info) throw Error('Cette image du tome est illisible.');
+    const url = URL.createObjectURL(new Blob([bytes], {type:info.mime}));
+    try {
+      const image = new Image();
+      image.src = url;
+      await image.decode();
+      const height = Math.min(info.height, Math.round(info.width * 4 / 3));
+      const canvas = document.createElement('canvas');
+      canvas.height = 240;
+      canvas.width = Math.max(1, Math.round(info.width * 240 / height));
+      canvas.getContext('2d').drawImage(image, 0, 0, info.width, height, 0, 0, canvas.width, canvas.height);
+      return canvas;
+    } finally { URL.revokeObjectURL(url); }
+  }
+  function startWebtoon() {
+    const section = pages;
+    const livre = reader.querySelector('.livre');
+    let live = 0;
+    const labels = Array.from({length:section.count}, (_, n) => section.outline.find(item => n >= item.position)?.label || '');
+    const view = createReaderWebtoon({
+      livre, count:section.count, ratios:section.webtoonRatios, labels,
+      load:n => webtoonBytes.get(section, n),
+      spec:bytes => engine.imageSpec(bytes),
+      onMove:(n, part, user) => {
+        if (pages !== section) return;
+        if (user) trackReading = true;
+        const changed = n !== index;
+        index = n;
+        if (changed) setText('[data-chapter-title]', labels[n]);
+        // Repère et pourcentage à l'écran, au plus quatre fois par seconde.
+        if (changed || performance.now() - live > 250) { live = performance.now(); recordPosition(false); }
+      },
+      onSettle:() => { if (pages === section && readyToRead && !finished) recordPosition(true); },
+      onEnd:() => { if (pages === section && readyToRead && !explorerMode) finishBook(); },
+      onTap:() => livre.toggleAttribute('data-webtoon-barres'),
+      onRatios:ratios => {
+        if (pages === section) void save({webtoon:{ratios:ratios.map(value => Math.round(value * 1000))}});
+      },
+      signal:scope.signal,
+    });
+    pager = view;
+    return view;
   }
   async function pdfChapters(pdf) {
     try {
@@ -1998,7 +2132,7 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
     function paint() {
       frame = 0;
       const p = total ? Math.min(1, loaded / total) : 0;
-      const tracked = phase === 'load' || (phase !== 'wait' && started);
+      const tracked = phase === 'load' || phase === 'index' || (phase !== 'wait' && started);
       bar.hidden = infos.hidden = !tracked;
       veil.style.clipPath = tracked ? `inset(0 0 ${Math.round(p * 100)}% 0)` : '';
       veil.hidden = !tracked;
@@ -2007,7 +2141,7 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
       pct.textContent = Math.round(p * 100) + ' %';
       const width = track.offsetWidth || 180, tag = pct.offsetWidth || 30;
       pct.style.transform = `translateX(${Math.round(Math.max(0, Math.min(width - tag, p * width - tag / 2)))}px)`;
-      const parts = total ? [mo(loaded) + ' sur ' + mo(total) + ' Mo'] : [];
+      const parts = total && phase !== 'index' ? [mo(loaded) + ' sur ' + mo(total) + ' Mo'] : [];
       const elapsed = (performance.now() - started) / 1000;
       if (phase === 'load' && total && loaded > 0 && elapsed > 0.6) {
         const left = (total - loaded) / (loaded / elapsed);
@@ -2022,6 +2156,13 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
         if (done) return;
         if (phase !== 'load') { phase = 'load'; started = performance.now(); say('Je récupère ton livre…'); }
         loaded = received; total = size || total;
+        show(); schedule();
+      },
+      // CBR sans repérage gardé : l'app repère où commence chaque page dans le fichier.
+      steps(part) {
+        if (done) return;
+        if (phase !== 'index') { phase = 'index'; started = performance.now(); say('Je repère les pages du tome…'); }
+        loaded = part; total = 1;
         show(); schedule();
       },
       prepare() {
@@ -2095,8 +2236,15 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
       if (!current()) return;
       const format = engine.formatOf(header, book.format);
       const trackPdf = task => { if (current()) pdfTask = task; else task.destroy().catch(() => {}); };
-      let section = await bookDocument.bounded(bookDocument.imagePages(file, format, header, engine, trackPdf));
+      // CBR : le repérage des pages est gardé avec la fiche ; s'il manque, l'app le refait (barre de progression).
+      const rar = format === 'CBR' ? {index:book.rarIndex, onIndex:index => void save({rarIndex:index}),
+        onProgress:part => {if (current()) screen.steps(part);}} : undefined;
+      let section = await bookDocument.bounded(bookDocument.imagePages(file, format, header, engine, trackPdf, rar), rar ? 15*60*1000 : 20000);
       if (!current()) return;
+      if (section && (format === 'CBZ' || format === 'CBR')) {
+        await prepareWebtoon(section);
+        if (!current()) return;
+      }
       if (!section && format === 'EPUB') {
         section = {label:'Chapitre', ...await engine.openEpub(file,() => !current())};
       } else if (!section && format === 'PDF') {

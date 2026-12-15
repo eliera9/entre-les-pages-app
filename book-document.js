@@ -6,6 +6,7 @@ const bookDocument = (() => {
   const mimeTypes = {
     PDF: 'application/pdf',
     CBZ: 'application/zip',
+    CBR: 'application/vnd.comicbook-rar',
     EPUB: 'application/epub+zip',
   };
   const fingerprints = new WeakMap();
@@ -140,22 +141,295 @@ const bookDocument = (() => {
   }
 
   function identify(name) {
-    const stem = String(name || '').replace(/\.(?:pdf|epub|cbz)$/i,'').replace(/@\S+.*$/,'')
+    const stem = String(name || '').replace(/\.(?:pdf|epub|cbz|cbr)$/i,'').replace(/@\S+.*$/,'')
       .replace(/[_]+/g,' ').replace(/\s*\(\d+\)\s*$/,'').trim();
-    const part = /^(.*?)\s*(?:[-–—]\s*)?(?:#|\b(?:t(?:ome)?|vol(?:ume)?)\.?)[ .-]*0*(\d{1,4}(?:[.,]\d+)?)\b(?:\s+[^#]*)?$/i.exec(stem);
+    // CBZ et CBR : « Solo Leveling - 01 » ou « Solo Leveling 01 » donnent aussi la série et le tome.
+    const comic = /\.cb[zr]$/i.test(String(name || '')) && /^(.*\p{L}.*?)\s*[-–—]?\s+0*(\d{1,4})$|^(.*\p{L}.*?)\s*[-–—]\s*0*(\d{1,4})$/u.exec(stem);
+    const part = /^(.*?)\s*(?:[-–—]\s*)?(?:#|\b(?:t(?:ome)?|vol(?:ume)?)\.?)[ .-]*0*(\d{1,4}(?:[.,]\d+)?)\b(?:\s+[^#]*)?$/i.exec(stem) ||
+      (comic && [comic[0], comic[1] ?? comic[3], comic[2] ?? comic[4]]);
     if (!part || !part[1].trim() || /\b(?:hs|hors.s.rie|coffret|intégrale|omnibus|character book|side stories)\b/i.test(stem)) return {title:stem};
     const series=part[1].replace(/-+/g," ").trim();
     return {title:series, series, volume:part[2].replace(',','.')};
   }
 
-  async function comicArchive(file) {
-    const zip = await openZip(file);
+  // CBR : archive RAR (format 4 ou 5). Contrairement au ZIP, il n'y a pas de table des fichiers à la fin :
+  // l'app repère une seule fois où commence chaque image en sautant d'un en-tête à l'autre, puis garde ce
+  // repérage avec la fiche (rarIndex). Chaque page se lit ensuite seule : ses octets sont recopiés dans
+  // une petite archive qui ne contient qu'elle, que le décodeur unRAR (vendor/unrar.*) décompresse.
+  const RAR4 = [0x52,0x61,0x72,0x21,0x1a,0x07,0x00];
+  const RAR5 = [0x52,0x61,0x72,0x21,0x1a,0x07,0x01,0x00];
+  const rarFailure = {
+    volume: 'Ce CBR est coupé en plusieurs fichiers : l’app ne sait pas le lire.',
+    password: 'Ce CBR est protégé par un mot de passe.',
+    solid: 'Ce CBR est compressé d’un seul bloc : l’app ne peut pas le lire page par page.',
+    broken: 'Ce CBR est abîmé ou incomplet.',
+  };
+  let crcTable;
+  function crc32(data) {
+    crcTable ??= Array.from({length:256}, (_, n) => {
+      let c = n;
+      for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+      return c >>> 0;
+    });
+    let crc = 0xffffffff;
+    for (const byte of data) crc = crcTable[(crc ^ byte) & 0xff] ^ (crc >>> 8);
+    return (crc ^ 0xffffffff) >>> 0;
+  }
+  // Début et fin de la petite archive d'une page : signature, en-tête d'archive vide, fin d'archive.
+  function rarFrame(kind) {
+    const block = (body, crcBytes) => {
+      const out = new Uint8Array(crcBytes + body.length);
+      const crc = crc32(body);
+      out[0] = crc & 0xff; out[1] = crc >>> 8 & 0xff;
+      if (crcBytes === 4) { out[2] = crc >>> 16 & 0xff; out[3] = crc >>> 24; }
+      out.set(body, crcBytes);
+      return out;
+    };
+    const join = (...parts) => {
+      const out = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0));
+      parts.reduce((at, part) => (out.set(part, at), at + part.length), 0);
+      return out;
+    };
+    if (kind === 5) return {head: join(RAR5, block([3,1,0,0], 4)), end: block([3,5,0,0], 4)};
+    return {head: join(RAR4, block([0x73,0,0,13,0,0,0,0,0,0,0], 2)), end: block([0x7b,0,0x40,7,0], 2)};
+  }
+  const u16 = (data, at) => data[at] | data[at + 1] << 8;
+  const u32 = (data, at) => (data[at] | data[at + 1] << 8 | data[at + 2] << 16 | data[at + 3] << 24) >>> 0;
+  function vint(data, state) {
+    let value = 0;
+    for (let shift = 0; shift < 70; shift += 7) {
+      if (state.at >= data.length) throw Error(rarFailure.broken);
+      const byte = data[state.at++];
+      value += (byte & 0x7f) * 2 ** shift;
+      if (!(byte & 0x80)) return value;
+    }
+    throw Error(rarFailure.broken);
+  }
+  // Nom d'un fichier dans un RAR 4 : UTF-8, ou ASCII suivi d'une version Unicode encodée par RAR.
+  function rar4Name(raw, unicode) {
+    const zero = raw.indexOf(0);
+    if (!unicode) return new TextDecoder('latin1').decode(raw);
+    if (zero < 0) return new TextDecoder().decode(raw);
+    const ascii = raw.subarray(0, zero), encoded = raw.subarray(zero + 1), out = [];
+    let at = 0, flags = 0, bits = 0;
+    const high = encoded[at++] ?? 0;
+    while (at < encoded.length && out.length < 1024) {
+      if (!bits) { flags = encoded[at++]; bits = 8; }
+      const mode = flags >> 6;
+      if (mode === 0) out.push(encoded[at++]);
+      else if (mode === 1) out.push(encoded[at++] + (high << 8));
+      else if (mode === 2) { out.push(encoded[at] + (encoded[at + 1] << 8)); at += 2; }
+      else {
+        let length = encoded[at++];
+        const correction = length & 0x80 ? encoded[at++] : null;
+        for (length = (length & 0x7f) + 2; length > 0 && out.length < ascii.length; length--) {
+          const index = out.length;
+          out.push(correction === null ? ascii[index] : ((ascii[index] + correction) & 0xff) + (high << 8));
+        }
+      }
+      flags = flags << 2 & 0xff;
+      bits -= 2;
+    }
+    return String.fromCharCode(...out.filter(code => Number.isInteger(code)));
+  }
+  const rarPeek = (file, start, end) => file.peekBytes ? file.peekBytes(start, end) : bytes(file, start, end);
+
+  // En-tête d'un bloc : {kind, type, name, headerLength, dataLength, file, directory, solid, split, password}.
+  function rarBlock(kind, data) {
+    if (kind === 4) {
+      if (data.length < 7) throw Error(rarFailure.broken);
+      const type = data[2], flags = u16(data, 3), headerLength = u16(data, 5);
+      if (headerLength < 7) throw Error(rarFailure.broken);
+      const block = {type, headerLength, dataLength: flags & 0x8000 ? u32(data, 7) : 0};
+      if (type !== 0x74 || data.length < Math.min(headerLength, 32)) return block;
+      if (headerLength < 32) throw Error(rarFailure.broken);
+      let nameAt = 32;
+      block.dataLength = u32(data, 7);
+      block.size = u32(data, 11);
+      if (flags & 0x100) {
+        block.dataLength += u32(data, 32) * 2 ** 32;
+        block.size += u32(data, 36) * 2 ** 32;
+        nameAt = 40;
+      }
+      const nameEnd = nameAt + u16(data, 26);
+      if (nameEnd > headerLength) throw Error(rarFailure.broken);
+      return {...block, file: true, needs: nameEnd, name: data.length >= nameEnd ? rar4Name(data.subarray(nameAt, nameEnd), flags & 0x200) : '',
+        directory: (flags & 0xe0) === 0xe0, solid: Boolean(flags & 0x10), split: Boolean(flags & 0x03), password: Boolean(flags & 0x04)};
+    }
+    const state = {at: 4};
+    const size = vint(data, state);
+    const headerLength = state.at + size;
+    if (data.length < headerLength) return {headerLength, partial: true};
+    const type = vint(data, state), flags = vint(data, state);
+    const extra = flags & 0x01 ? vint(data, state) : 0;
+    const block = {type: type === 2 ? 0x74 : type, headerLength, dataLength: flags & 0x02 ? vint(data, state) : 0};
+    if (type === 1) block.archiveFlags = vint(data, state);
+    if (type !== 2) return block;
+    const fileFlags = vint(data, state);
+    block.size = vint(data, state);
+    vint(data, state);
+    if (fileFlags & 0x02) state.at += 4;
+    if (fileFlags & 0x04) state.at += 4;
+    const compression = vint(data, state);
+    vint(data, state);
+    const nameLength = vint(data, state);
+    block.name = new TextDecoder().decode(data.subarray(state.at, state.at + nameLength));
+    // Zone « extra » : type 1, fichier chiffré ; type 5, renvoi vers un autre fichier (lien, copie identique).
+    let password = false, redirect = 0, target = '';
+    for (const area = {at: headerLength - extra}; extra && area.at < headerLength;) {
+      const length = vint(data, area), next = area.at + length;
+      const record = vint(data, area);
+      if (record === 1) password = true;
+      if (record === 5) {
+        redirect = vint(data, area);
+        vint(data, area);
+        const size = vint(data, area);
+        target = new TextDecoder().decode(data.subarray(area.at, area.at + size));
+      }
+      area.at = next;
+    }
+    return {...block, file: true, directory: Boolean(fileFlags & 0x01), solid: Boolean(compression & 0x40),
+      split: Boolean(flags & 0x18), password, redirect, target};
+  }
+
+  async function rarIndex(file, {onProgress, signal} = {}) {
+    const total = size(file);
+    const head = await rarPeek(file, 0, Math.min(total, 64));
+    const kind = RAR5.every((byte, i) => head[i] === byte) ? 5 : RAR4.every((byte, i) => head[i] === byte) ? 4 : 0;
+    if (!kind) throw Error(rarFailure.broken);
+    const entries = [];
+    let at = kind === 5 ? 8 : 7, first = true, read = 0;
+    while (at < total) {
+      if (signal?.aborted) throw signal.reason ?? Object.assign(Error('Annulé'), {name:'AbortError'});
+      let data = await rarPeek(file, at, Math.min(total, at + 512));
+      let block = rarBlock(kind, data);
+      if ((block.partial || block.needs > data.length) && at + block.headerLength <= total) {
+        data = await rarPeek(file, at, at + block.headerLength);
+        block = rarBlock(kind, data);
+      }
+      if (block.partial || at + block.headerLength + block.dataLength > total) {
+        // Fin de fichier sans bloc de fin : on garde ce qui est entier.
+        if (entries.length) break;
+        throw Error(rarFailure.broken);
+      }
+      if (first) {
+        if (kind === 5 && block.type === 4) throw Error(rarFailure.password);
+        if (kind === 4 ? block.type !== 0x73 : block.type !== 1) throw Error(rarFailure.broken);
+        const flags = kind === 4 ? u16(data, 3) : block.archiveFlags;
+        if (flags & 0x01) throw Error(rarFailure.volume);
+        if (kind === 4 && flags & 0x80) throw Error(rarFailure.password);
+        if (kind === 4 ? flags & 0x08 : flags & 0x04) throw Error(rarFailure.solid);
+        first = false;
+      } else if (kind === 5 && block.type === 4) {
+        throw Error(rarFailure.password);
+      } else if (block.file && !block.directory) {
+        if (block.split) throw Error(rarFailure.volume);
+        if (block.password) throw Error(rarFailure.password);
+        if (block.solid) throw Error(rarFailure.solid);
+        if (/\.(?:jpe?g|png|webp|gif)$|(?:^|[\\/])ComicInfo\.xml$/i.test(block.name)) {
+          // Copie identique d'une page déjà rangée (RAR 5) : on lit la page d'origine.
+          const same = block.redirect === 4 || block.redirect === 5 ?
+            entries.find(([name]) => name.replace(/\\/g, '/') === block.target.replace(/\\/g, '/')) : null;
+          if (same) entries.push([block.name, same[1], same[2], block.size, same[4] || same[0]]);
+          else if (!block.redirect) entries.push([block.name, at, block.headerLength + block.dataLength, block.size]);
+          if (entries.length > 25000) throw Error('Trop de ressources dans ce livre.');
+        }
+      } else if (block.type === (kind === 4 ? 0x7b : 5)) break;
+      at += block.headerLength + block.dataLength;
+      if (++read % 4 === 0) onProgress?.(Math.min(1, at / total));
+    }
+    onProgress?.(1);
+    return {v:1, kind, size:total, entries};
+  }
+
+  let rarWorker, rarModule, rarBinary, rarJob = 0;
+  const rarJobs = new Map();
+  async function rarDecodeHere(data) {
+    rarModule ??= import('./vendor/unrar.min.mjs').catch(error => { rarModule = undefined; throw error; });
+    rarBinary ??= fetch(new URL('vendor/unrar.wasm', document.baseURI)).then(response => {
+      if (!response.ok) throw Error('Le lecteur de CBR est indisponible.');
+      return response.arrayBuffer();
+    }).catch(error => { rarBinary = undefined; throw error; });
+    const {createExtractorFromData} = await rarModule;
+    const extractor = await createExtractorFromData({wasmBinary: await rarBinary, data});
+    // La liste est lue jusqu'au bout : c'est ce qui referme l'archive dans le décodeur.
+    const image = [...extractor.extract().files].find(entry => !entry.fileHeader.flags.directory && entry.extraction);
+    if (!image) throw Error('Cette planche du CBR est illisible.');
+    return image.extraction;
+  }
+  function rarDecode(data) {
+    if (rarWorker === undefined) {
+      try {
+        rarWorker = new Worker('rar-worker.js?v=cbr-1', {type:'module'});
+        rarWorker.addEventListener('message', event => {
+          const job = rarJobs.get(event.data?.id);
+          if (!job) return;
+          rarJobs.delete(event.data.id);
+          if (event.data.error) job.reject(Error(event.data.error === 'password' ? rarFailure.password : 'Cette planche du CBR est illisible.'));
+          else job.resolve(event.data.bytes);
+        });
+        rarWorker.addEventListener('error', () => {
+          // Navigateur sans « module worker » : la décompression se fait sur la page.
+          rarWorker = null;
+          for (const [id, job] of rarJobs) { rarJobs.delete(id); rarDecodeHere(job.data).then(job.resolve, job.reject); }
+        });
+      } catch { rarWorker = null; }
+    }
+    if (!rarWorker) return rarDecodeHere(data);
+    return new Promise((resolve, reject) => {
+      const id = ++rarJob;
+      rarJobs.set(id, {data, resolve, reject});
+      rarWorker.postMessage({id, data});
+    });
+  }
+
+  async function openRar(file, {index, onIndex, onProgress, signal} = {}) {
+    const total = size(file);
+    let saved = index?.v === 1 && index.size === total && Array.isArray(index.entries) && index.entries.length ? index : null;
+    if (saved) {
+      // Repérage gardé avec la fiche : on vérifie qu'il correspond bien à ce fichier.
+      const [name, at, length] = saved.entries[0];
+      const block = await rarPeek(file, at, Math.min(total, at + Math.min(length, 1024))).then(data => rarBlock(saved.kind, data)).catch(() => null);
+      if (!block?.file || block.name !== name) saved = null;
+    }
+    if (!saved) {
+      saved = await rarIndex(file, {onProgress, signal});
+      onIndex?.(saved);
+    }
+    const frame = rarFrame(saved.kind);
+    const entries = new Map(saved.entries.map(([name, at, length, unpacked, source]) => [name, {at, length, unpacked, source: source || name}]));
+    return {
+      names: [...entries.keys()],
+      index: saved,
+      async readEntry(path, limit) {
+        const entry = entries.get(path);
+        if (!entry) return null;
+        if (!(entry.unpacked <= limit) || entry.length > limit + 64 * 1024) throw Error('Cette ressource du livre est trop volumineuse pour la liseuse.');
+        const block = await bytes(file, entry.at, entry.at + entry.length);
+        if (rarBlock(saved.kind, block).name !== entry.source) throw Error(rarFailure.broken);
+        const data = new Uint8Array(frame.head.length + block.length + frame.end.length);
+        data.set(frame.head);
+        data.set(block, frame.head.length);
+        data.set(frame.end, frame.head.length + block.length);
+        const result = await rarDecode(data);
+        if (result.length !== entry.unpacked) throw Error('Une ressource du livre est incomplète.');
+        return result;
+      },
+    };
+  }
+
+  async function comicArchive(file, format = 'CBZ', options = {}) {
+    const zip = format === 'CBR' ? await openRar(file, options) : await openZip(file);
     const order = new Intl.Collator('fr', {numeric:true, sensitivity:'base'});
+    // CBR : « chap_157.jpg » (titre du chapitre) passe avant « chap_157_p_01.jpg ».
+    const stem = name => name.replace(/\.[^.\\/]+$/, '');
+    const compare = format === 'CBR' ? (a, b) => order.compare(stem(a), stem(b)) || order.compare(a, b) : order.compare;
     const names = zip.names.filter(name => !/(^|[\\/])(?:\.|__MACOSX[\\/])/i.test(name) &&
-      /\.(?:jpe?g|png|webp|gif)$/i.test(name)).sort(order.compare);
-    if (!names.length) throw Error('Aucune page JPEG, PNG, GIF ou WebP dans ce CBZ.');
-    const info = {type:'CBZ', pageCount:names.length};
-    const xml = zip.names.find(name => /(^|\/)ComicInfo\.xml$/i.test(name) && !name.startsWith('__MACOSX/'));
+      /\.(?:jpe?g|png|webp|gif)$/i.test(name)).sort(compare);
+    if (!names.length) throw Error(`Aucune page JPEG, PNG, GIF ou WebP dans ce ${format}.`);
+    const info = {type:format, pageCount:names.length};
+    if (zip.index) info.rarIndex = zip.index;
+    const xml = zip.names.find(name => /(^|[\\/])ComicInfo\.xml$/i.test(name) && !/^__MACOSX[\\/]/.test(name));
     if (xml && typeof DOMParser !== 'undefined') {
       try {
         const raw = new TextDecoder().decode(await zip.readEntry(xml, 512 * 1024));
@@ -181,7 +455,7 @@ const bookDocument = (() => {
         }
       } catch { /* La notice est facultative. */ }
     }
-    return {info, image:index=>zip.readEntry(names[index], 32 * MiB)};
+    return {info, names, image:index=>zip.readEntry(names[index], 32 * MiB)};
   }
 
   // PDF constitués de planches JPEG pleine page (export SumatraPDF).
@@ -234,8 +508,8 @@ const bookDocument = (() => {
     return {info:{type:'PDF',pageCount:count}, image};
   }
 
-  async function imagePages(file, format, header, engine, track) {
-    const source = format==='CBZ' ? await comicArchive(file) :
+  async function imagePages(file, format, header, engine, track, options = {}) {
+    const source = format==='CBZ' || format==='CBR' ? await comicArchive(file, format, options) :
       format==='PDF' ? await scannedPdf(file,header).catch(()=>null) : null;
     if (!source) return null;
     let fallback;
@@ -244,9 +518,9 @@ const bookDocument = (() => {
       try {
         const data = await source.image(index);
         if (data) canvas = await engine.imageCanvas(data,edge);
-      } catch (error) { if (format==='CBZ') throw error; }
+      } catch (error) { if (format!=='PDF') throw error; }
       if (!canvas) {
-        if (format!=='PDF') throw Error('Cette planche du CBZ est illisible.');
+        if (format!=='PDF') throw Error(`Cette planche du ${format} est illisible.`);
         fallback ??= engine.fromPdf(file,track);
         const pdf=await fallback;
         return engine.renderPage(pdf.document,index+1,edge,()=>{},wrap ? {TextLayer:pdf.TextLayer} : null);
@@ -258,7 +532,8 @@ const bookDocument = (() => {
       result.append(canvas);
       return result;
     }
-    return {info:source.info, count:source.info.pageCount, label:'Page', outline:[],
+    return {info:source.info, count:source.info.pageCount, label:'Page', outline:[], names:source.names,
+      image:n=>bounded(source.image(n), 60000),
       cover:()=>bounded(page(0,900,false)), preview:n=>bounded(page(n,240,false)), read:n=>bounded(page(n,1800,true))};
   }
 

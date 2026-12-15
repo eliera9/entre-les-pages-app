@@ -24,6 +24,7 @@ function createSupabaseLibrary() {
     if (file.size > bookDocument.maxBytes) throw Error('Ce fichier dépasse 500 Mo.');
     const header = new TextDecoder().decode(await bookDocument.bytes(file, 0, Math.min(1024, file.size)));
     const type = header.includes('%PDF-') ? bookDocument.mimeTypes.PDF :
+      format === 'CBR' || /\.cbr$/i.test(file.name || '') ? bookDocument.mimeTypes.CBR :
       format === 'CBZ' || /\.cbz$/i.test(file.name || '') ? bookDocument.mimeTypes.CBZ : bookDocument.mimeTypes.EPUB;
     onProgress?.(0, file.size);
     if (file.size <= bookDocument.singleUploadBytes) {
@@ -292,7 +293,8 @@ function createSupabaseLibrary() {
   function driveType(archive) {
     const name = String(archive.nom || '');
     if (/\.pdf$/i.test(name)) return bookDocument.mimeTypes.PDF;
-    if (/\.cb[zr]$/i.test(name)) return bookDocument.mimeTypes.CBZ;
+    if (/\.cbr$/i.test(name)) return bookDocument.mimeTypes.CBR;
+    if (/\.cbz$/i.test(name)) return bookDocument.mimeTypes.CBZ;
     return bookDocument.mimeTypes.EPUB;
   }
   // Gros fichier (manga) : lu par morceaux à la demande, sans attendre le fichier entier.
@@ -335,6 +337,15 @@ function createSupabaseLibrary() {
     }
     return {
       size, type,
+      // Petite lecture exacte (en-têtes d'un CBR) : sans charger le bloc d'1 Mo autour, sauf s'il est déjà là.
+      async peekBytes(start, end) {
+        const first = Math.floor(start / block), last = Math.floor(Math.max(start, end - 1) / block);
+        if (end - start > 64 * 1024 || blocks.has(first) && blocks.has(last)) return this.readBytes(start, end);
+        if (start < 0 || end < start || end > size) throw Error('La page demandée est indisponible.');
+        const blob = await fetchRange(start, end);
+        if (blob.size !== end - start) throw Error('Une partie du fichier est incomplète.');
+        return new Uint8Array(await blob.arrayBuffer());
+      },
       async readBytes(start, end) {
         if (start < 0 || end < start || end > size) throw Error('La page demandée est indisponible.');
         const bytes = new Uint8Array(end - start);
@@ -383,7 +394,8 @@ function createSupabaseLibrary() {
   }
   async function driveList() {
     const kinds = ['application/vnd.google-apps.folder', 'application/epub+zip', 'application/pdf', 'application/zip', 'application/x-cbz',
-      'application/vnd.comicbook+zip', 'application/x-zip-compressed', 'application/octet-stream'];
+      'application/vnd.comicbook+zip', 'application/x-zip-compressed', 'application/octet-stream',
+      'application/x-cbr', 'application/vnd.comicbook-rar', 'application/x-rar-compressed', 'application/vnd.rar', 'application/x-rar'];
     const q = `trashed=false and 'me' in owners and (${kinds.map(kind => `mimeType='${kind}'`).join(' or ')})`;
     const fields = 'nextPageToken,files(id,name,mimeType,parents,size,createdTime,sha256Checksum,md5Checksum)';
     const [root, files] = await Promise.all([driveJson(`${driveApi}/root?fields=id`), (async () => {

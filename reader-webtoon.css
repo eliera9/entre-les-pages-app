@@ -1,0 +1,64 @@
+/* Liseuse, mode webtoon (choix d'Elisa du 15 décembre, « 1 · Glisser, écran libre ») :
+   la bande prend tout l'écran, sur toute la largeur (aussi sur tablette) ; un toucher montre les barres. */
+#bibliotheque-app .reading-edp .livre .webtoon {
+  position:absolute; inset:0; z-index:1; overflow-x:hidden; overflow-y:auto; overscroll-behavior:contain;
+  overflow-anchor:none; background:var(--papier); outline:0; -webkit-tap-highlight-color:transparent;
+  animation:webtoon-entree 300ms cubic-bezier(.23,1,.32,1);
+}
+@keyframes webtoon-entree { from { opacity:0; } }
+#bibliotheque-app .reading-edp .livre .webtoon:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
+#bibliotheque-app .reading-edp .livre .webtoon-bande { padding-top:env(safe-area-inset-top,0px); }
+#bibliotheque-app .reading-edp .livre .webtoon-image {
+  position:relative; display:grid; place-items:center; width:100%;
+  background:color-mix(in srgb,var(--tint) 45%,var(--papier));
+}
+#bibliotheque-app .reading-edp .livre .webtoon-image[data-pret] { background:transparent; }
+#bibliotheque-app .reading-edp .livre .webtoon-image img { position:absolute; inset:0; display:block; width:100%; height:100%; user-select:none; -webkit-user-select:none; -webkit-touch-callout:none; }
+#bibliotheque-app .reading-edp .livre .webtoon-reessayer {
+  position:sticky; top:40%; min-height:44px; padding:9px 18px; border:1px solid var(--accent); border-radius:999px;
+  background:var(--papier); color:var(--accent); font:400 15px/1.2 "Alegreya Lecture",Georgia,serif;
+  touch-action:manipulation; transition:transform 160ms cubic-bezier(.23,1,.32,1);
+}
+#bibliotheque-app .reading-edp .livre .webtoon-reessayer:active { transform:scale(.97); }
+#bibliotheque-app .reading-edp .livre .webtoon-fin {
+  display:grid; align-content:center; justify-items:center; gap:6px; min-height:max(220px,42vh);
+  padding:24px 18px calc(24px + env(safe-area-inset-bottom,0px));
+  color:var(--encre); font:italic 400 17px/1.3 "Alegreya Lecture",Georgia,serif; text-align:center;
+}
+#bibliotheque-app .reading-edp .livre .webtoon-fin-etoile { color:var(--accent); font-style:normal; font-size:20px; }
+#bibliotheque-app .reading-edp .livre .webtoon-fin-suite { font:400 13px/1.3 var(--ui); letter-spacing:.04em; color:var(--muted,var(--encre)); font-style:normal; }
+/* Fil de progression en haut, quand les barres sont cachées. */
+#bibliotheque-app .reading-edp .livre .webtoon-fil {
+  position:absolute; inset:env(safe-area-inset-top,0px) 0 auto; z-index:3; height:2px; pointer-events:none;
+  background:color-mix(in srgb,var(--piste) 70%,transparent);
+  transition:opacity 220ms cubic-bezier(.23,1,.32,1);
+}
+#bibliotheque-app .reading-edp .livre .webtoon-fil i { display:block; width:0; height:100%; background:var(--trait-lu); }
+#bibliotheque-app .reading-edp .livre[data-webtoon] .poignee { visibility:hidden; }
+/* Barres de la liseuse : posées sur la bande, d'un bord à l'autre. */
+#bibliotheque-app .reading-edp .livre[data-webtoon] .commandes-lecture {
+  inset:0 0 auto; padding:var(--haut) var(--bord-droit) 6px var(--bord-gauche); pointer-events:auto;
+  background:color-mix(in srgb,var(--papier) 94%,transparent); border-bottom:1px solid var(--piste);
+}
+#bibliotheque-app .reading-edp .livre[data-webtoon] .pied {
+  inset:auto 0 0; padding:9px var(--bord-droit) var(--pied) var(--bord-gauche);
+  background:color-mix(in srgb,var(--papier) 94%,transparent);
+}
+#bibliotheque-app .reading-edp .livre[data-webtoon] :is(.commandes-lecture,.pied) {
+  transition:transform 220ms cubic-bezier(.23,1,.32,1),opacity 220ms cubic-bezier(.23,1,.32,1),visibility 0s;
+}
+#bibliotheque-app .reading-edp:not([data-finished]) .livre[data-webtoon]:not([data-webtoon-barres]):not([data-explore]) :is(.commandes-lecture,.pied) {
+  opacity:0; visibility:hidden; pointer-events:none;
+  transition:transform 220ms cubic-bezier(.23,1,.32,1),opacity 220ms cubic-bezier(.23,1,.32,1),visibility 0s 220ms;
+}
+#bibliotheque-app .reading-edp:not([data-finished]) .livre[data-webtoon]:not([data-webtoon-barres]):not([data-explore]) .commandes-lecture { transform:translateY(-100%); }
+#bibliotheque-app .reading-edp:not([data-finished]) .livre[data-webtoon]:not([data-webtoon-barres]):not([data-explore]) .pied { transform:translateY(100%); }
+#bibliotheque-app .reading-edp .livre[data-webtoon]:is([data-webtoon-barres],[data-explore]) .webtoon-fil,
+#bibliotheque-app .reading-edp[data-finished] .livre[data-webtoon] .webtoon-fil { opacity:0; }
+#bibliotheque-app .reading-edp[data-finished] .livre .webtoon { visibility:hidden; }
+@media (prefers-reduced-motion: reduce) {
+  #bibliotheque-app .reading-edp .livre .webtoon { animation:none; }
+  #bibliotheque-app .reading-edp .livre[data-webtoon] :is(.commandes-lecture,.pied),
+  #bibliotheque-app .reading-edp .livre .webtoon-fil { transition:none !important; }
+  #bibliotheque-app .reading-edp:not([data-finished]) .livre[data-webtoon]:not([data-webtoon-barres]):not([data-explore]) :is(.commandes-lecture,.pied) { transform:none; }
+}

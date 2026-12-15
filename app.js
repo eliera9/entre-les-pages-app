@@ -566,8 +566,10 @@ function createCoverReader({zip, getPdfEngine, createCanvas, parseXml, decodeIma
 
   function formatOf(bytes, hint = '') {
     if (bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 0x03 && bytes[3] === 0x04) {
-      return /(?:^|\.)cbz$/i.test(hint) ? 'CBZ' : 'EPUB';
+      // Un « .cbr » qui est en fait un ZIP se lit comme un CBZ.
+      return /(?:^|\.)cb[zr]$/i.test(hint) ? 'CBZ' : 'EPUB';
     }
+    if ([0x52, 0x61, 0x72, 0x21, 0x1a, 0x07].every((byte, i) => bytes[i] === byte)) return 'CBR';
     if (utf8.decode(bytes.subarray(0, 1024)).includes('%PDF-')) return 'PDF';
     return '';
   }
