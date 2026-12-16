@@ -4869,7 +4869,7 @@ async function activateLibrary(root) {
       return result;
     };
   }
-  import('./succes.js?v=succes-1').then(module => {
+  import('./succes.js?v=succes-2').then(module => {
     succesApi = module.createSucces({
       root, books: () => books, cover: catalogueCover, prefs: globalThis.ElpSharedPreferences,
       // Un livre ouvert depuis Mes succès revient à Mes succès, comme depuis les bilans.
@@ -4880,6 +4880,9 @@ async function activateLibrary(root) {
       },
       openPage: () => find('[data-sb-key="balances:succes"]', sidebar)?.click(),
       quiet: () => !other.hidden && other.dataset.view === 'add',
+      // Romans | Mangas : le même choix que dans Ma bibliothèque et les bilans.
+      kind: () => libraryKind, isManga: isMangaBook, discoveries: releaseWatch.discoveries,
+      setKind: next => { libraryKind = next === 'mangas' ? 'mangas' : 'romans'; try { localStorage.setItem(libraryKindStore, libraryKind); } catch {} },
     });
     refreshSuccesAccess();
     if (!other.hidden && other.dataset.view === 'balances') balancesApi?.refresh();

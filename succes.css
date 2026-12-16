@@ -281,3 +281,17 @@
   #app-lecture .eli-bibliotheque .sx-create { transform: none; }
   #app-lecture .eli-bibliotheque .sx-badge:active, #app-lecture .eli-bibliotheque .sx-card:active, #app-lecture .eli-bibliotheque .sx-button:active, #app-lecture .eli-bibliotheque .sx-kind:active { transform: none; }
 }
+
+/* Romans | Mangas (déc. 2026) : le tour des sceaux et la petite note des défis globaux. */
+#app-lecture .eli-bibliotheque .sx-sec-note { margin: -6px 0 10px; font: italic 15px var(--sx-title); color: var(--sx-muted); }
+#app-lecture .eli-bibliotheque .sx-seals { display: flex; gap: 3px; margin-block: 6px 2px; }
+#app-lecture .eli-bibliotheque .sx-seals span { flex: 1; min-inline-size: 0; max-inline-size: 22px; block-size: 32px; display: grid; place-items: center; border-radius: 3px; border: 1px dashed color-mix(in srgb, var(--sx-line) 80%, transparent); color: var(--sx-muted); font: 500 11px/1.1 "Noto Serif JP", "Hiragino Mincho ProN", "Yu Mincho", "Apple SD Gothic Neo", serif; writing-mode: vertical-rl; white-space: nowrap; overflow: hidden; }
+#app-lecture .eli-bibliotheque .sx-seals span.latin { writing-mode: horizontal-tb; font: 600 10px/1 "Source Sans 3 Formulaire", Arial, sans-serif; }
+#app-lecture .eli-bibliotheque .sx-seals .on { background: var(--sx-accent); color: var(--sx-on-accent); border: 1px solid var(--sx-accent); transform: rotate(-4deg); }
+#app-lecture .eli-bibliotheque .sx-seals-big { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px 8px; max-inline-size: 330px; margin: 16px auto 0; }
+#app-lecture .eli-bibliotheque .sx-seals-big span { display: flex; flex-direction: column; align-items: center; gap: 5px; }
+#app-lecture .eli-bibliotheque .sx-seals-big b { display: grid; place-items: center; inline-size: 42px; block-size: 42px; border-radius: 5px; border: 1px dashed var(--sx-line); color: var(--sx-muted); font: 600 14px/1.05 "Noto Serif JP", "Hiragino Mincho ProN", "Yu Mincho", "Apple SD Gothic Neo", serif; writing-mode: vertical-rl; letter-spacing: .04em; }
+#app-lecture .eli-bibliotheque .sx-seals-big b.latin { writing-mode: horizontal-tb; font: 600 14px "Source Sans 3 Formulaire", Arial, sans-serif; }
+#app-lecture .eli-bibliotheque .sx-seals-big small { font: 14px/1.1 var(--sx-title); color: var(--sx-muted); text-align: center; }
+#app-lecture .eli-bibliotheque .sx-seals-big .on b { background: var(--sx-accent); color: var(--sx-on-accent); border: 1.5px solid var(--sx-accent); transform: rotate(-4deg); }
+#app-lecture .eli-bibliotheque .sx-seals-big .on small { color: var(--sx-ink); }

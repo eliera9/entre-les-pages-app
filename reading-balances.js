@@ -234,11 +234,11 @@ function mountReadingBalances(host, {books, goal, saveGoal, onBook, onSaga, save
   // Succès : 3e onglet. Sa page « Tout voir » cache les onglets, comme Le fil de mes lectures.
   const inSuccesFamily = () => view === 'succes' && Boolean(state.succesPage?.family);
   // Si le calcul des succès échoue, Bilans reste comme avant (sans l'onglet ni la ligne).
-  const succesSummary = () => { try { return succes()?.summary() || null; } catch { return null; } };
+  const succesSummary = side => { try { return succes()?.summary(side || kind()) || null; } catch { return null; } };
   function renderTabs(annual) {
     const hide = view === 'books' || inSuccesFamily();
     tabsBar.hidden = hide;
-    renderKind(hide || view === 'succes');
+    renderKind(hide);
     tabsBar.replaceChildren();
     if (hide) return;
     const done = succesSummary();
@@ -254,14 +254,17 @@ function mountReadingBalances(host, {books, goal, saveGoal, onBook, onSaga, save
       node(copy, 'span', 'library-tab-total', typeof total === 'string' ? total : total ? unit(total) : mangaView() ? 'aucun tome' : 'aucun livre');
     }
   }
-  // Interrupteur Romans | Mangas : le nombre de livres (ou de tomes) terminés dans l'année choisie.
+  // Interrupteur Romans | Mangas : le nombre de livres (ou de tomes) terminés dans l'année choisie ;
+  // sur Succès, les badges gagnés de chaque côté (défis globaux compris).
   function renderKind(hide) {
     kindBar.replaceChildren();
     kindBar.hidden = hide || !setKind;
     if (kindBar.hidden) return;
     const inYear = allBooks.filter(entry => entry.end.getFullYear() === year);
     const read = mangas => uniqueBooks(inYear.filter(entry => mangaBook(entry.book) === mangas)).length;
-    for (const [value, label, total] of [['romans', 'Romans', count(read(false), 'livre')], ['mangas', 'Mangas', count(read(true), 'tome')]]) {
+    const badges = side => { const done = succesSummary(side); return done ? count(done.won, 'badge') : ''; };
+    const totals = view === 'succes' ? [badges('romans'), badges('mangas')] : [count(read(false), 'livre'), count(read(true), 'tome')];
+    for (const [value, label, total] of [['romans', 'Romans', totals[0]], ['mangas', 'Mangas', totals[1]]]) {
       const choice = button(kindBar, label + ' ', () => {
         if (kind() === value) return;
         setKind(value);

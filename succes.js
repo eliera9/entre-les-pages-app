@@ -1,5 +1,5 @@
 // Page Succès : badges, défis, fiches, petite fête et accès (déc. 2026).
-import {computeSuccesses, dateLabel, FAMILIES} from './succes-engine.js?v=succes-1';
+import {computeSuccesses, dateLabel, familyLabel, nextOf} from './succes-engine.js?v=succes-2';
 
 // Petits dessins au trait en attendant les dessins d'Elisa (viewBox 24).
 const G = {
@@ -35,6 +35,11 @@ const G = {
   seed: '<path d="M12 20v-6M12 14c-4 0-6-3-6-7 4 0 6 3 6 7zM12 14c0-4 2-7 6-7 0 4-2 7-6 7z"/>',
   q: '<path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.8.4-1 1-1 1.7v.5"/><circle cx="12" cy="17" r=".6"/>',
   spark: '<path d="M12 3.5Q12.8 11.2 20.5 12Q12.8 12.8 12 20.5Q11.2 12.8 3.5 12Q11.2 11.2 12 3.5Z"/>',
+  // Mangas et défis globaux (provisoires aussi).
+  volumes: '<rect x="4.5" y="4" width="4" height="16" rx=".8"/><rect x="9.5" y="4" width="4" height="16" rx=".8"/><path d="m15.2 5.3 3.6-1 3.8 14.6-3.6 1z"/><path d="M4.5 7.5h4M9.5 7.5h4"/>',
+  seal: '<circle cx="12" cy="12" r="8"/><rect x="8.6" y="8.6" width="6.8" height="6.8" rx="1"/><path d="M12 8.6v6.8M8.6 12h3.4"/>',
+  two: '<rect x="3.5" y="5" width="7.5" height="14" rx="1"/><path d="M3.5 8.5h7.5"/><path d="m13 6.6 5.4-1.3 3.1 13.1-5.4 1.3z"/>',
+  brush: '<path d="M19.5 4.5 11 13"/><path d="M11 13c-2.2-.3-4 1.2-4 3.4 0 1.4-.9 2.4-2.5 3.1 3.6.8 7.6-.4 7.9-3.7.1-1-.4-2-1.4-2.8z"/>',
 };
 const SPARK = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round" aria-hidden="true">${G.spark}</svg>`;
 
@@ -68,15 +73,30 @@ function el(tag, className = '', text = '') { const node = document.createElemen
 function button(className, html, onClick, label) { const b = el('button', className); b.type = 'button'; b.innerHTML = html; if (label) b.setAttribute('aria-label', label); if (onClick) b.addEventListener('click', onClick); return b; }
 const tablet = () => matchMedia('(min-width: 700px)').matches;
 
-export function createSucces({root, books, cover, openBook, prefs, openPage, quiet = () => false, now = () => new Date()}) {
+export function createSucces({root, books, cover, openBook, prefs, openPage, quiet = () => false, now = () => new Date(),
+  kind = () => 'romans', setKind = null, isManga = null, discoveries = () => []}) {
   const read = () => { const value = prefs.get('succes'); return value && typeof value === 'object' ? value : {}; };
   const save = patch => prefs.put('succes', {...read(), ...patch});
   let cache = null, cacheKey = '';
+  // Empreinte courte d'un texte (ce qui est rangé pour les séries, la veille des parutions) pour savoir s'il faut recalculer.
+  const print = value => { const text = JSON.stringify(value ?? null); let h = 2166136261; for (let i = 0; i < text.length; i++) { h ^= text.charCodeAt(i); h = Math.imul(h, 16777619); } return text.length + '.' + (h >>> 0).toString(36); };
   function result() {
     const list = books();
-    const key = list.length + ':' + list.reduce((s, b) => s + (Number(b.updatedAt) || 0), 0) + ':' + JSON.stringify(read().challenges || []) + ':' + (read().height || '') + ':' + (read().quizPicks || []).length + ':' + now().toDateString();
-    if (!cache || key !== cacheKey) { cache = computeSuccesses(list, {now: now(), prefs: read()}); cacheKey = key; }
+    const series = prefs.get('mangaSeries') || {};
+    let found = [];
+    try { found = discoveries() || []; } catch { found = []; }
+    const watch = Array.isArray(found) ? found.map(item => [item?.saga || item?.series || '', item?.volume || '', item?.publicationDate || item?.date || '']) : [];
+    const key = list.length + ':' + list.reduce((s, b) => s + (Number(b.updatedAt) || 0), 0) + ':' + JSON.stringify(read().challenges || []) + ':' + (read().height || '') + ':' + (read().quizPicks || []).length + ':' + now().toDateString() + ':' + print(series) + ':' + print(watch);
+    if (!cache || key !== cacheKey) { cache = computeSuccesses(list, {now: now(), prefs: read(), mangaSeries: series, discoveries: found, ...(isManga ? {isManga} : {})}); cacheKey = key; }
     return cache;
+  }
+  // Le côté choisi (Romans ou Mangas) : ses badges, ses défis, et les défis globaux.
+  const currentKind = () => { try { return kind() === 'mangas' ? 'mangas' : 'romans'; } catch { return 'romans'; } };
+  function view(r = result(), side = currentKind()) {
+    const badges = r.badges.filter(b => b.scope === side || b.scope === 'global');
+    const challenges = r.challenges.filter(c => c.scope === side || c.scope === 'global');
+    const won = badges.filter(b => b.won).length;
+    return {...r, side, badges, challenges, won, total: badges.length, next: nextOf(badges)};
   }
   const byId = id => books().find(book => book.id === id);
   const badgeById = id => result().badges.find(b => b.id === id);
@@ -86,6 +106,16 @@ export function createSucces({root, books, cover, openBook, prefs, openPage, qui
     const v = b.value;
     switch (b.id) {
       case 'tourne-pages': return `${plural(v, 'livre lu', 'livres lus')}`;
+      case 'm-tomes': return plural(v, 'tome lu', 'tomes lus');
+      case 'm-series': return v ? `${plural(v, 'série bouclée', 'séries bouclées')} : ${esc(b.names.join(', '))}` : 'Aucune série bouclée pour l’instant';
+      case 'm-premiers': return plural(v, 'série commencée', 'séries commencées');
+      case 'm-coup-de-foudre': return v ? `${plural(v, 'série coup de cœur', 'séries coup de cœur')} : ${esc(b.names.join(', '))}` : '';
+      case 'm-mangaka': return v ? `${plural(v, 'série', 'séries')} de ${esc(b.leader)}` : '';
+      case 'm-fil-rouge': return b.current ? `${plural(b.current, 'mois', 'mois')} de suite en ce moment` : 'Pas de mois de suite en ce moment';
+      case 'm-mois-record': return b.record?.n ? `Ton record : ${plural(b.record.n, 'tome', 'tomes')} en ${dateLabel(b.record.date, {withDay: false})}` : '';
+      case 'm-plume': return plural(v, 'avis écrit', 'avis écrits');
+      case 'm-sceaux': return v ? `${plural(v, 'sceau lu', 'sceaux lus')} : ${esc(b.names.join(', '))}` : '';
+      case 'deux-mondes': return plural(v, 'mois avec un roman et un manga', 'mois avec un roman et un manga');
       case 'pile': return `${nf.format(v)} pages, environ <b>${b.display(v)}</b>`;
       case 'mot-de-la-fin': return v ? `${plural(v, 'saga finie', 'sagas finies')} : ${esc(b.names.join(', '))}` : 'Aucune saga finie pour l’instant';
       case 'passe-frontieres': return plural(v, 'genre lu', 'genres lus');
@@ -102,7 +132,7 @@ export function createSucces({root, books, cover, openBook, prefs, openPage, qui
   function remaining(b, have, need) {
     const left = need - have;
     if (b.id === 'pile') return `Encore ${plural(left, 'page', 'pages')}`;
-    const unit = {sagas: ['saga', 'sagas'], genres: ['genre', 'genres'], mois: ['mois', 'mois'], notes: ['note', 'notes']}[b.unit] || (['artichaut'].includes(b.id) ? ['coup de cœur', 'coups de cœur'] : ['plume'].includes(b.id) ? ['avis', 'avis'] : ['precedemment'].includes(b.id) ? ['petit livre', 'petits livres'] : ['livre', 'livres']);
+    const unit = {sagas: ['saga', 'sagas'], genres: ['genre', 'genres'], mois: ['mois', 'mois'], notes: ['note', 'notes'], tomes: ['tome', 'tomes'], 'séries': ['série', 'séries'], sceaux: ['sceau', 'sceaux'], avis: ['avis', 'avis']}[b.unit] || (['artichaut'].includes(b.id) ? ['coup de cœur', 'coups de cœur'] : ['plume'].includes(b.id) ? ['avis', 'avis'] : ['precedemment'].includes(b.id) ? ['petit livre', 'petits livres'] : ['livre', 'livres']);
     return `Encore ${plural(left, unit[0], unit[1])}`;
   }
   function progressText(b) {
@@ -146,9 +176,10 @@ export function createSucces({root, books, cover, openBook, prefs, openPage, qui
     if (!page.tab) Object.assign(page, {tab: 'badges', family: null, filter: 'won'});
     mountedIn = container;
     if (hooks.onNavigate) navigate = hooks.onNavigate;
-    const r = result();
+    const r = view();
     container.replaceChildren();
     const wrap = el('div', 'sx-page');
+    wrap.dataset.side = r.side;
     container.append(wrap);
     if (page.family) return renderFamily(wrap, r);
     const h = el('h2', 'sx-title', 'Mes succès'); h.tabIndex = -1; wrap.append(h);
@@ -161,8 +192,9 @@ export function createSucces({root, books, cover, openBook, prefs, openPage, qui
     }
     wrap.append(tabs);
     if (page.tab === 'badges') {
-      for (const [fam, label] of FAMILIES.slice(0, 2)) {
+      for (const fam of ['lis', 'facon']) {
         const list = r.badges.filter(b => b.family === fam);
+        const label = familyLabel(fam, r.side);
         wrap.append(rowSection(label, `${list.filter(b => b.won).length} sur ${list.length}`, sortWonFirst(list).map(b => tile(b)), () => openFamily(fam)));
       }
     } else renderChallenges(wrap, r);
@@ -197,7 +229,7 @@ export function createSucces({root, books, cover, openBook, prefs, openPage, qui
     return sec;
   }
   function renderFamily(wrap, r) {
-    const [fam, label] = FAMILIES.find(([id]) => id === page.family);
+    const fam = page.family, label = familyLabel(fam, r.side);
     const list = r.badges.filter(b => b.family === fam);
     const h = el('h2', 'sx-title sx-title-family', label); h.tabIndex = -1; wrap.append(h);
     wrap.append(el('p', 'sx-caption', `${plural(list.filter(b => b.won).length, 'badge', 'badges')} sur ${list.length}`));
@@ -217,13 +249,20 @@ export function createSucces({root, books, cover, openBook, prefs, openPage, qui
   }
 
   // ── défis
+  // Ordre des cartes : ce qui finit bientôt d'abord, puis les défis au long cours, puis les tiens.
+  const CARD_ORDER = ['rendez-vous', 'mois', 'bingo', 'sceaux', 'abecedaire', 'perso'];
   function renderChallenges(wrap, r) {
-    const cards = r.challenges.filter(c => !(c.own && c.done)).map(c => challengeCard(c));
+    const cards = r.challenges.filter(c => !(c.own && c.done))
+      .sort((a, b) => CARD_ORDER.indexOf(a.kind) - CARD_ORDER.indexOf(b.kind)).map(c => challengeCard(c));
     const running = rowSection('En cours', String(cards.length), cards, null);
     running.querySelector('.sx-row').classList.add('sx-row-cards');
     wrap.append(running);
-    const defis = r.badges.filter(b => b.family === 'defis');
-    wrap.append(rowSection('Défis à relever', `${plural(defis.filter(b => b.won).length, 'gagné', 'gagnés')}`, sortWonFirst(defis).map(b => tile(b)), () => openFamily('defis')));
+    for (const fam of ['defis', 'global']) {
+      const list = r.badges.filter(b => b.family === fam);
+      const section = rowSection(familyLabel(fam, r.side), `${plural(list.filter(b => b.won).length, 'gagné', 'gagnés')}`, sortWonFirst(list).map(b => tile(b)), () => openFamily(fam));
+      if (fam === 'global') section.querySelector('.sx-head').after(el('p', 'sx-sec-note', 'Romans et mangas comptent ensemble'));
+      wrap.append(section);
+    }
     const own = el('section', 'sx-sec');
     const box = el('div', 'sx-own');
     const done = r.challenges.filter(c => c.own && c.done).length;
@@ -237,10 +276,11 @@ export function createSucces({root, books, cover, openBook, prefs, openPage, qui
     let body = '';
     if (c.kind === 'bingo') body = `<span class="sx-bingo">${c.cells.map(x => `<span class="${x.done ? 'on' : ''}">${esc(x.label)}</span>`).join('')}</span>`;
     else if (c.kind === 'abecedaire') body = `<span class="sx-abc">${c.letters.map(l => `<span class="${l.done ? 'on' : ''}">${l.letter}</span>`).join('')}</span>`;
+    else if (c.kind === 'sceaux') body = `<span class="sx-seals">${c.seals.map(x => `<span class="${x.done ? 'on' : ''}${/^[A-Z]/.test(x.kanji) ? ' latin' : ''}" title="${esc(x.label)}">${esc(x.kanji)}</span>`).join('')}</span>`;
     else body = `<span class="sx-card-rule">${esc(c.rule)}</span>`;
-    const meta = c.kind === 'bingo' ? `${c.have} sur 9${c.lines ? ` · ${plural(c.lines, 'ligne', 'lignes')}` : ''}` : c.kind === 'abecedaire' ? `${c.have} lettres sur 26` : c.unit === 'pages' ? `${nf.format(c.have)} sur ${nf.format(c.need)} pages` : `${c.have} sur ${c.need}`;
+    const meta = c.kind === 'bingo' ? `${c.have} sur 9${c.lines ? ` · ${plural(c.lines, 'ligne', 'lignes')}` : ''}` : c.kind === 'abecedaire' ? `${c.have} lettres sur 26` : c.kind === 'sceaux' ? `${c.have} sceaux sur ${c.need}` : c.unit === 'pages' ? `${nf.format(c.have)} sur ${nf.format(c.need)} pages` : `${c.have} sur ${c.need}`;
     const days = c.daysLeft !== null && c.daysLeft !== undefined ? `<span>${plural(c.daysLeft, 'jour', 'jours')}</span>` : '';
-    const bar = c.kind === 'bingo' || c.kind === 'abecedaire' ? '' : `<span class="sx-bar sx-bar-wide"><i style="inline-size:${Math.max(4, c.have / c.need * 100).toFixed(0)}%"></i></span>`;
+    const bar = c.kind === 'bingo' || c.kind === 'abecedaire' || c.kind === 'sceaux' ? '' : `<span class="sx-bar sx-bar-wide"><i style="inline-size:${Math.max(4, c.have / c.need * 100).toFixed(0)}%"></i></span>`;
     card.innerHTML = `<span class="sx-kicker">${esc(c.kicker)}</span><span class="sx-card-name">${esc(c.name)}</span>${body}<span class="sx-card-meta"><span>${meta}</span>${days}</span>${bar}`;
     return card;
   }
@@ -360,10 +400,14 @@ export function createSucces({root, books, cover, openBook, prefs, openPage, qui
     sheet(inner => {
       const m = b ? medal(b, 78) : medal({glyph: 'seed', won: c.done, tiers: [{}], complete: c.done}, 78);
       inner.innerHTML = `${m}<p class="sx-kicker sx-center">${esc(c.kicker)}</p><h3>${esc(c.name)}</h3><p class="sx-rule">${esc(c.rule)}</p>`;
-      const amount = c.kind === 'abecedaire' ? `${c.have} lettres sur 26` : c.kind === 'bingo' ? `${c.have} cases sur 9${c.lines ? ` · ${plural(c.lines, 'ligne', 'lignes')}` : ''}` : c.unit === 'pages' ? `${nf.format(c.have)} pages sur ${nf.format(c.need)}` : `${c.have} sur ${c.need}`;
+      const amount = c.kind === 'abecedaire' ? `${c.have} lettres sur 26` : c.kind === 'sceaux' ? `${c.have} sceaux sur ${c.need}` : c.kind === 'bingo' ? `${c.have} cases sur 9${c.lines ? ` · ${plural(c.lines, 'ligne', 'lignes')}` : ''}` : c.unit === 'pages' ? `${nf.format(c.have)} pages sur ${nf.format(c.need)}` : `${c.have} sur ${c.need}`;
       inner.append(Object.assign(el('p', 'sx-amount sx-center'), {textContent: amount + (c.daysLeft !== null && c.daysLeft !== undefined ? ` · ${plural(c.daysLeft, 'jour', 'jours')} restants` : '')}), Object.assign(el('span', 'sx-bar sx-bar-mid'), {innerHTML: `<i style="inline-size:${Math.max(3, c.have / c.need * 100).toFixed(0)}%"></i>`}));
       if (c.kind === 'abecedaire') {
         inner.append(Object.assign(el('div', 'sx-abc-big'), {innerHTML: c.letters.map(l => `<span class="${l.done ? 'on' : ''}" title="${esc(l.book?.title || '')}">${l.letter}</span>`).join('')}));
+        if (c.missing.length) inner.append(el('p', 'sx-miss', `Il te manque : ${c.missing.join(', ')}`));
+      }
+      if (c.kind === 'sceaux') {
+        inner.append(Object.assign(el('div', 'sx-seals-big'), {innerHTML: c.seals.map(x => `<span class="${x.done ? 'on' : ''}" title="${esc(x.book?.title || '')}"><b class="${/^[A-Z]/.test(x.kanji) ? 'latin' : ''}">${esc(x.kanji)}</b><small>${esc(x.label)}</small></span>`).join('')}));
         if (c.missing.length) inner.append(el('p', 'sx-miss', `Il te manque : ${c.missing.join(', ')}`));
       }
       if (c.kind === 'bingo') {
@@ -578,16 +622,19 @@ export function createSucces({root, books, cover, openBook, prefs, openPage, qui
     document.addEventListener('keydown', key);
     return close;
   }
-  const goToBadge = b => { openPage?.(); setTimeout(() => openSheet(b), 380); };
+  // Un badge manga s'ouvre côté Mangas, un badge roman côté Romans (les défis globaux restent où tu es).
+  const showSide = side => { if ((side === 'romans' || side === 'mangas') && side !== currentKind()) setKind?.(side); };
+  const goToBadge = b => { showSide(b.scope); openPage?.(); setTimeout(() => openSheet(b), 380); };
+  const newLabel = (b, word = 'badge') => `Nouveau ${word}${b.scope === 'mangas' ? ' manga' : ''}`;
   function celebrateOne(e) {
     const b = badgeById(e.badge);
     if (!b) return;
     const tier = b.tiers[e.index];
     if (!e.rare) {
-      toast(`${medal(b, 44)}<span><b>${b.tiers.length > 1 ? `Nouveau palier : ${esc(b.name)}` : `Nouveau badge : ${esc(b.name)}`}</b><small>${esc(b.tiers.length > 1 ? tier.label : b.rule)} · voir</small></span>`, () => goToBadge(b));
+      toast(`${medal(b, 44)}<span><b>${b.tiers.length > 1 ? `${newLabel(b, 'palier')} : ${esc(b.name)}` : `${newLabel(b)} : ${esc(b.name)}`}</b><small>${esc(b.tiers.length > 1 ? tier.label : b.rule)} · voir</small></span>`, () => goToBadge(b));
       return;
     }
-    const kicker = b.secret ? 'Badge secret trouvé' : b.tiers.length > 1 ? 'Palier rare' : 'Nouveau badge';
+    const kicker = b.secret ? 'Badge secret trouvé' : b.tiers.length > 1 ? 'Palier rare' : newLabel(b);
     const sub = b.tiers.length > 1 ? tier.label : b.secret ? `« ${b.hint} »` : '';
     const steps = b.tiers.length > 1 ? `<div class="sx-mini-frise">${b.tiers.map((t, i) => `<span class="${i <= e.index ? 'on' : ''}">${esc(t.label)}</span>`).join('<i></i>')}</div>` : '';
     bigCard((card, close) => {
@@ -601,24 +648,38 @@ export function createSucces({root, books, cover, openBook, prefs, openPage, qui
     const items = list.map(e => ({e, b: badgeById(e.badge)})).filter(x => x.b);
     if (!items.length) return;
     if (!items.some(x => x.e.rare)) {
-      toast(`<span class="sx-stack3">${items.slice(0, 3).map(x => medal(x.b, 34)).join('')}</span><span><b>${plural(items.length, 'nouveau badge', 'nouveaux badges')}</b><small>${esc(items.map(x => x.b.name).join(', '))} · voir</small></span>`, () => openPage?.());
+      const sides = new Set(items.map(x => x.b.scope).filter(side => side !== 'global'));
+      toast(`<span class="sx-stack3">${items.slice(0, 3).map(x => medal(x.b, 34)).join('')}</span><span><b>${plural(items.length, 'nouveau badge', 'nouveaux badges')}</b><small>${esc(items.map(x => x.b.name).join(', '))} · voir</small></span>`, () => { if (sides.size === 1) showSide([...sides][0]); openPage?.(); });
       return;
     }
     bigCard((card, close) => {
       card.innerHTML = `<p class="sx-kicker">✦ ${plural(items.length, 'nouveau badge', 'nouveaux badges')} ✦</p><div class="sx-halo sx-halo-low">${sparkles(8)}${RAYS}<div class="sx-trio">${items.slice(0, 3).map((x, i) => medal(x.b, i === 1 ? 96 : 72)).join('')}</div></div><div class="sx-trio-names">${items.slice(0, 3).map(x => `<span><b>${esc(x.b.name)}</b><small>${esc(x.b.secret ? 'Secret trouvé' : x.b.tiers.length > 1 ? x.b.tiers[x.e.index].label : 'Nouveau badge')}</small></span>`).join('')}</div>${items.length > 3 ? `<p class="sx-note">et ${plural(items.length - 3, 'autre', 'autres')}</p>` : ''}`;
       const actions = el('div', 'sx-actions');
-      actions.append(button('sx-button', 'Voir mes succès', () => { close(); openPage?.(); }), button('sx-link', 'Continuer', close));
+      const sides = new Set(items.map(x => x.b.scope).filter(side => side !== 'global'));
+      actions.append(button('sx-button', 'Voir mes succès', () => { close(); if (sides.size === 1) showSide([...sides][0]); openPage?.(); }), button('sx-link', 'Continuer', close));
       card.append(actions);
     }, 'Nouveaux badges');
   }
   function welcome(r) {
     const recent = [...new Map([...r.events].reverse().map(e => [e.badge, e])).values()].slice(0, 6).map(e => badgeById(e.badge)).filter(Boolean);
     bigCard((card, close) => {
-      card.innerHTML = `<p class="sx-kicker">✦ Tes lectures comptent déjà ✦</p><div class="sx-halo sx-halo-low">${sparkles(8)}${RAYS}<div class="sx-six">${recent.map(b => medal(b, 58)).join('')}</div></div><h3>${plural(r.won, 'badge', 'badges')}</h3><p class="sx-sub">gagnés avec tes ${plural(r.finished, 'livre lu', 'livres lus')}</p><p class="sx-note">Tout ce que tu as lu avant compte, avec ses vraies dates.</p>`;
+      const with_ = [r.finished.romans ? plural(r.finished.romans, 'livre lu', 'livres lus') : '', r.finished.mangas ? plural(r.finished.mangas, 'tome de manga', 'tomes de manga') : ''].filter(Boolean).join(' et tes ');
+      card.innerHTML = `<p class="sx-kicker">✦ Tes lectures comptent déjà ✦</p><div class="sx-halo sx-halo-low">${sparkles(8)}${RAYS}<div class="sx-six">${recent.map(b => medal(b, 58)).join('')}</div></div><h3>${plural(r.won, 'badge', 'badges')}</h3><p class="sx-sub">gagnés avec tes ${with_}</p><p class="sx-note">Tout ce que tu as lu avant compte, avec ses vraies dates.</p>`;
       const actions = el('div', 'sx-actions');
       actions.append(button('sx-button', 'Découvrir mes succès', () => { close(); openPage?.(); }), button('sx-link', 'Plus tard', close));
       card.append(actions);
     }, 'Tes lectures comptent déjà');
+  }
+  // Une seule fois, quand les mangas ont reçu leurs propres succès : ce qu'ils ont déjà gagné, sans une pluie de petites fêtes.
+  function welcomeMangas(r) {
+    const won = r.badges.filter(b => b.scope === 'mangas' && b.won);
+    const recent = [...new Map([...r.events].reverse().filter(e => e.scope === 'mangas').map(e => [e.badge, e])).values()].slice(0, 6).map(e => badgeById(e.badge)).filter(Boolean);
+    bigCard((card, close) => {
+      card.innerHTML = `<p class="sx-kicker">✦ Tes mangas ont leurs succès ✦</p><div class="sx-halo sx-halo-low">${sparkles(8)}${RAYS}<div class="sx-six">${recent.map(b => medal(b, 58)).join('')}</div></div><h3>${plural(won.length, 'badge manga', 'badges mangas')}</h3><p class="sx-sub">gagnés avec tes ${plural(r.finished.mangas, 'tome lu', 'tomes lus')}</p><p class="sx-note">Romans et mangas ont maintenant chacun leurs badges et leurs défis. Les défis globaux comptent les deux.</p>`;
+      const actions = el('div', 'sx-actions');
+      actions.append(button('sx-button', 'Voir mes succès mangas', () => { close(); showSide('mangas'); openPage?.(); }), button('sx-link', 'Plus tard', close));
+      card.append(actions);
+    }, 'Tes mangas ont leurs succès');
   }
   // Compare les paliers gagnés à ceux déjà vus (gardés sur le compte, pareil sur tous les appareils).
   let checking = null;
@@ -638,8 +699,14 @@ export function createSucces({root, books, cover, openBook, prefs, openPage, qui
       const state = read();
       const keys = r.events.map(e => e.key);
       if (!state.welcomed) {
-        save({welcomed: true, seen: keys});
+        save({welcomed: true, mangasWelcomed: true, seen: keys});
         if (r.won) welcome(r);
+        return;
+      }
+      // Passage aux succès séparés : tout ce qui est déjà gagné est rangé comme vu, et une seule carte montre les badges mangas.
+      if (!state.mangasWelcomed) {
+        save({mangasWelcomed: true, seen: [...new Set([...(state.seen || []), ...keys])]});
+        if (r.badges.some(b => b.scope === 'mangas' && b.won)) welcomeMangas(r);
         return;
       }
       const seen = new Set(state.seen || []);
@@ -653,7 +720,13 @@ export function createSucces({root, books, cover, openBook, prefs, openPage, qui
   }
 
   // ── accès : pastille du profil et petite ligne de l'Objectif
-  function summary() { const r = result(); return {won: r.won, total: r.total}; }
+  // Sans précision : tous les badges (pastille du profil). Avec « romans » ou « mangas » : ce côté et les défis globaux.
+  function summary(side) {
+    const r = result();
+    if (side !== 'romans' && side !== 'mangas') return {won: r.won, total: r.total};
+    const v = view(r, side);
+    return {won: v.won, total: v.total};
+  }
   function recordQuiz(ids, random = false) {
     const picks = (read().quizPicks || []).filter(p => !ids.includes(p.id));
     save({quizPicks: [...picks, ...ids.map(id => ({id, at: Date.now(), random}))].slice(-60)});
