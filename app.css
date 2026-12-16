@@ -2447,6 +2447,29 @@ body { margin: 0; }
 }
 #app-lecture #bibliotheque-app .library-scope-tabs svg { inline-size: 75%; block-size: auto; stroke-width: 1.2; }
 
+/* Romans | Mangas : les deux vues de Ma bibliothèque, sous les onglets (validé avec Elisa le 16 décembre). */
+#app-lecture #bibliotheque-app .library-kind {
+  display: flex; inline-size: max-content; margin: 14px auto 0; padding: 4px; gap: 2px;
+  border: 1px solid color-mix(in srgb, var(--title) 25%, transparent); border-radius: 999px;
+}
+#app-lecture #bibliotheque-app .library-kind button {
+  display: flex; align-items: baseline; gap: 8px; min-block-size: 40px; padding: 8px 24px;
+  border: 0; border-radius: 999px; background: none; color: var(--title); opacity: .75;
+  font: 500 15px/1.2 "Source Sans 3 Formulaire", Arial, sans-serif;
+  cursor: pointer; touch-action: manipulation; user-select: none; -webkit-user-select: none;
+  transition: transform 160ms cubic-bezier(.23, 1, .32, 1);
+}
+#app-lecture #bibliotheque-app .library-kind [data-library-kind-total] { font-size: 13px; opacity: .75; font-variant-numeric: tabular-nums; }
+#app-lecture #bibliotheque-app .library-kind button[aria-pressed="true"] { background: light-dark(#784b5b, #d4c5ee); color: light-dark(#fff, #211c20); opacity: 1; }
+#app-lecture #bibliotheque-app .library-kind button:active { transform: scale(.97); }
+#app-lecture #bibliotheque-app .library-kind button:focus-visible { outline: 2px solid light-dark(#784b5b, #d4c5ee); outline-offset: 2px; }
+@media (hover: hover) and (pointer: fine) {
+  #app-lecture #bibliotheque-app .library-kind button:not([aria-pressed="true"]):hover { opacity: .9; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #app-lecture #bibliotheque-app .library-kind button { transition: none; }
+}
+
 #bibliotheque-app .library-book-carousel {
   margin-block: 11px 13px; padding-block-end: 12px; min-inline-size: 0;
   border-block-end: 1px solid var(--rule);

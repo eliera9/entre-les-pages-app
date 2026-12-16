@@ -803,25 +803,55 @@ async function activateLibrary(root) {
   const allSubgenres = unique([...Object.values(families).flat(), ...genres.flatMap(genre => genre.observed), ...unassigned]);
   const sorted = values => [...values].sort(collator.compare);
   const statuses = ['À lire', 'En cours', 'En pause', 'Terminé', 'Abandonné'];
+  // Ma bibliothèque a deux vues, Romans et Mangas, choisies par l'interrupteur sous les onglets
+  // (validé avec Elisa le 16 décembre). La vue reste sur l'appareil ; l'Accueil et Découverte n'en dépendent pas.
+  const libraryKindStore = 'elp-bibliotheque-vue';
+  let libraryKind = 'romans';
+  try { if (localStorage.getItem(libraryKindStore) === 'mangas') libraryKind = 'mangas'; } catch {}
+  // Même règle que isManga dans manga-serie.js (format CBZ/CBR, ou un genre manga, sceaux compris),
+  // utilisée tant que ce module n'est pas encore chargé.
+  const mangaGenreNames = new Set(['manga', 'kodomo', 'shonen', 'shojo', 'seinen', 'josei', 'yuri', 'boys love', 'manhwa', 'manhua', 'bl']);
+  const mangaNorm = value => String(value || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
+    .replace(/[’']/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+  function isMangaBook(book) {
+    const shared = globalThis.ElpMangaSerie?.isManga;
+    if (shared) return shared(book);
+    if (/^(cbz|cbr)$/i.test(String(book?.format || ''))) return true;
+    return (Array.isArray(book?.genres) ? book.genres : []).some(genre => mangaGenreNames.has(mangaNorm(genre)));
+  }
+  function libraryKindApplies() {
+    return inLibraryCatalogue() || inCoverGallery();
+  }
+  const inLibraryKind = book => !libraryKindApplies() || isMangaBook(book) === (libraryKind === 'mangas');
+  const kindText = (books, romans, mangas) => !libraryKindApplies() ? books : libraryKind === 'mangas' ? mangas : romans;
   const libraryLists = {
     all: {
       title: 'Ma bibliothèque', action: 'Afficher tous mes livres', back: 'Revenir à ma bibliothèque',
-      empty: 'Aucun livre dans la bibliothèque.', emptyDescription: 'Ajoute ton premier livre à ta bibliothèque.',
+      get empty() { return kindText('Aucun livre dans la bibliothèque.', 'Aucun roman dans la bibliothèque.', 'Aucun manga dans la bibliothèque.'); },
+      get emptyDescription() { return kindText('Ajoute ton premier livre à ta bibliothèque.', 'Ajoute ton premier roman à ta bibliothèque.', 'Ajoute ton premier manga à ta bibliothèque.'); },
       includes: () => true,
     },
     pile: {
       title: 'Ma pile à lire', action: 'Ouvrir ma pile à lire', back: 'Revenir à ma pile à lire',
-      empty: 'Aucun livre dans la pile à lire pour le moment.', emptyDescription: 'Ajoute un livre à ta pile à lire.',
+      get empty() { return kindText('Aucun livre dans la pile à lire pour le moment.', 'Aucun roman dans la pile à lire pour le moment.', 'Aucun manga dans la pile à lire pour le moment.'); },
+      get emptyDescription() { return kindText('Ajoute un livre à ta pile à lire.', 'Ajoute un roman à ta pile à lire.', 'Ajoute un manga à ta pile à lire.'); },
       includes: book => book.status === 'À lire',
     },
     finished: {
-      title: 'Mes livres lus', action: 'Afficher mes livres lus', back: 'Revenir à mes livres lus',
-      empty: 'Aucun livre lu pour le moment.', emptyDescription: 'Les livres que tu marques comme terminés apparaîtront ici.',
+      get title() { return kindText('Mes livres lus', 'Mes romans lus', 'Mes mangas lus'); },
+      action: 'Afficher mes livres lus', back: 'Revenir à mes livres lus',
+      get empty() { return kindText('Aucun livre lu pour le moment.', 'Aucun roman lu pour le moment.', 'Aucun manga lu pour le moment.'); },
+      get emptyDescription() { return kindText('Les livres que tu marques comme terminés apparaîtront ici.', 'Les romans que tu marques comme terminés apparaîtront ici.', 'Les mangas que tu marques comme terminés apparaîtront ici.'); },
       includes: book => book.status === 'Terminé',
     },
-    priority: {title: 'En tête de ma pile', empty: 'Aucun livre à lire en priorité.', includes: isPriorityBook},
+    priority: {
+      title: 'En tête de ma pile',
+      get empty() { return kindText('Aucun livre à lire en priorité.', 'Aucun roman à lire en priorité.', 'Aucun manga à lire en priorité.'); },
+      includes: isPriorityBook,
+    },
     'read-favorites': {
-      title: 'Mes coups de cœur', empty: 'Aucun livre lu marqué comme coup de cœur.',
+      title: 'Mes coups de cœur',
+      get empty() { return kindText('Aucun livre lu marqué comme coup de cœur.', 'Aucun roman lu marqué comme coup de cœur.', 'Aucun manga lu marqué comme coup de cœur.'); },
       includes: book => book.status === 'Terminé' && book.coupDeCoeur === true,
     },
     sagas: {title:'Mes sagas', empty:'Aucune saga pour le moment.', includes:book => Boolean(book.saga?.trim())},
@@ -1783,10 +1813,11 @@ async function activateLibrary(root) {
     return inLibraryCatalogue() && !currentFolder();
   }
 
-  function filterBooks(includeQuery, filters = applied) {
+  function filterBooks(includeQuery, filters = applied, byKind = true) {
     const field = catalogues.has(scope) && !inLibraryCatalogue() ? catalogueSearch : search;
     const words = includeQuery ? key(field.value).split(/\s+/).filter(Boolean) : [];
     return books.filter(book => {
+      if (byKind && !inLibraryKind(book)) return false;
       const match = (kind, values) => !filters[kind]?.length || filters[kind].some(label => values.some(value => key(value) === key(label)));
       const searchable = key([book.title, book.author, book.saga ?? ''].join(' '));
       return words.every(word => searchable.includes(word)) &&
@@ -1954,7 +1985,7 @@ async function activateLibrary(root) {
   }
 
   function catalogueListIsEmpty() {
-    return !books.some(libraryLists[scope].includes);
+    return !books.some(book => inLibraryKind(book) && libraryLists[scope].includes(book));
   }
 
   function updateCatalogueMode() {
@@ -2006,6 +2037,7 @@ async function activateLibrary(root) {
   }
 
   const libraryTabs = all('[data-library-scope]');
+  const libraryKindButtons = all('[data-library-kind]');
   const libraryToggle = find('[data-library-toggle]');
   const libraryDialogs = new Map(all('[data-library-dialog]').map(dialog => [dialog.dataset.libraryDialog, dialog]));
   const librarySheet = libraryDialogs.get('filters');
@@ -2051,10 +2083,22 @@ async function activateLibrary(root) {
       updateLibrarySwitcher(carouselReturn.mode);
       return;
     }
-    const matching = filterBooks(true).filter(book => !favoritesOnly || book.coupDeCoeur);
+    const everyKind = filterBooks(true, applied, false).filter(book => !favoritesOnly || book.coupDeCoeur);
+    const mangaCount = everyKind.filter(isMangaBook).length;
+    for (const button of libraryKindButtons) {
+      const kind = button.dataset.libraryKind;
+      button.setAttribute('aria-pressed', String(kind === libraryKind));
+      const number = String(kind === 'mangas' ? mangaCount : everyKind.length - mangaCount);
+      const total = find('[data-library-kind-total]', button);
+      if (total.textContent !== number) total.textContent = number;
+    }
+    const matching = everyKind.filter(inLibraryKind);
+    const tabLabels = {all: kindText('Tous mes livres', 'Tous mes romans', 'Tous mes mangas'), pile: 'Ma pile à lire', finished: libraryLists.finished.title};
     for (const tab of libraryTabs) {
       const tabScope = tab.dataset.libraryScope;
       tab.setAttribute('aria-pressed', String(tabScope === scope));
+      const label = find('.library-tab-copy > span:first-child', tab);
+      if (label.textContent !== tabLabels[tabScope]) label.textContent = tabLabels[tabScope];
       const count = matching.filter(libraryLists[tabScope].includes).length;
       const total = find('[data-library-tab-total]', tab);
       const number = String(count);
@@ -2078,6 +2122,14 @@ async function activateLibrary(root) {
     activeLibraryTab = next;
     renderContent();
     savePreferences().catch(showStorageError);
+  });
+
+  for (const button of libraryKindButtons) button.addEventListener('click', () => {
+    const next = button.dataset.libraryKind;
+    if (next === libraryKind) return;
+    libraryKind = next;
+    try { localStorage.setItem(libraryKindStore, next); } catch {}
+    renderContent();
   });
 
   find('[data-library-new-folder]').addEventListener('click', () => {
@@ -2745,7 +2797,7 @@ async function activateLibrary(root) {
     const counts = new Map();
     const libraryList = inLibraryCatalogue() ? libraryLists[scope] : null;
     const filterFolders = libraryList && (countFilters(applied) > 0 || favoritesOnly);
-    const folderBooks = filterFolders ? filterBooks(false) : books;
+    const folderBooks = filterFolders ? filterBooks(false) : libraryList ? books.filter(inLibraryKind) : books;
     for (const book of folderBooks) {
       if (libraryList && !libraryList.includes(book)) continue;
       if (filterFolders && favoritesOnly && !book.coupDeCoeur) continue;
@@ -4936,7 +4988,7 @@ async function activateLibrary(root) {
 
   function carouselBooks(view) {
     const rank = view === 'priority' ? accAddedRank : accFinishedAt;
-    return books.filter(libraryLists[view].includes).sort((a, b) => rank(b) - rank(a));
+    return books.filter(book => inLibraryKind(book) && libraryLists[view].includes(book)).sort((a, b) => rank(b) - rank(a));
   }
 
   function renderLibraryCarousel(view) {

@@ -18,7 +18,7 @@ html:has(#app-lecture[data-starting]):not(:has(#elp-connexion:not([hidden]))) bo
 <link rel="manifest" href="./app.webmanifest?v=accueil-direct" crossorigin="use-credentials">
 <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png?v=entre-les-pages" sizes="180x180">
 <link rel="icon" href="./icons/app-192.png?v=entre-les-pages" sizes="192x192" type="image/png">
-<link rel="stylesheet" href="./app.css?v=sans-connexion-1">
+<link rel="stylesheet" href="./app.css?v=romans-mangas-1">
 <script defer src="./vendor/lucide.min.js"></script>
 <script defer src="./book-document.js?v=manga-ajout-1"></script>
 <link rel="stylesheet" href="./compte.css?v=sans-connexion-1">
@@ -66,7 +66,7 @@ html:has(#app-lecture[data-starting]):not(:has(#elp-connexion:not([hidden]))) bo
 <script defer src="./reading-balances.js?v=succes-1"></script>
 <link rel="stylesheet" href="./reglages.css?v=sans-connexion-1">
 <script defer src="./reglages.js?v=sans-connexion-1"></script>
-<script defer src="./app.js?v=sans-connexion-1"></script>
+<script defer src="./app.js?v=romans-mangas-1"></script>
 <link rel="stylesheet" href="./mobile-surface.css?v=1">
 <script defer src="./mobile-surface.js?v=1"></script>
 </head>
@@ -343,6 +343,7 @@ html:has(#app-lecture[data-starting]):not(:has(#elp-connexion:not([hidden]))) bo
       </header>
       <div data-library-refit hidden>
 <nav class="library-scope-tabs" aria-label="Sélection de livres"><button type="button" data-library-scope="all" aria-pressed="true"><span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h4v16H4zM8 5h4v15H8zm5 0 4-1 4 15-4 1zM4 8h8M4 17h8m10-1-4 1"/></svg></span><span class="library-tab-copy"><span>Tous mes livres</span><span class="library-tab-total" data-library-tab-total>0</span></span></button><button type="button" data-library-scope="pile" aria-pressed="false"><span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 20V6a2 2 0 0 1 2-2h9v16l-5.5-4zM8 4a2 2 0 0 1 2 2v3"/></svg></span><span class="library-tab-copy"><span>Ma pile à lire</span><span class="library-tab-total" data-library-tab-total>0</span></span></button><button type="button" data-library-scope="finished" aria-pressed="false"><span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 5q0-2 2-2h12v15H7a2 2 0 1 0 0 4h12M5 5v15m3-9 2.5 2.5 5-5"/></svg></span><span class="library-tab-copy"><span>Mes livres lus</span><span class="library-tab-total" data-library-tab-total>0</span></span></button></nav>
+        <div class="library-kind" role="group" aria-label="Romans ou mangas"><button type="button" data-library-kind="romans" aria-pressed="true">Romans <span data-library-kind-total>0</span></button><button type="button" data-library-kind="mangas" aria-pressed="false">Mangas <span data-library-kind-total>0</span></button></div>
       </div>
       <div data-library-discovery hidden>
         <h2 class="search-caption" data-search-caption hidden><span class="search-book-art" aria-hidden="true"></span>Ma bibliothèque <small aria-live="polite"></small></h2>
