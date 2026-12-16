@@ -1032,6 +1032,8 @@ async function activateLibrary(root) {
   const validReadingGoal = goal => Number.isSafeInteger(goal) && goal > 0;
   let annualReadingGoal = validReadingGoal(preferences.annualReadingGoal)
     ? preferences.annualReadingGoal : DEFAULT_ANNUAL_READING_GOAL;
+  // Objectif des mangas, en tomes (Bilans, 16 décembre) : pas de valeur au départ, c'est Elisa qui le fixe.
+  let annualMangaGoal = validReadingGoal(preferences.annualMangaGoal) ? preferences.annualMangaGoal : 0;
 
   let activeLibraryTab = tabs.some(tab => tab.dataset.libraryTab === preferences.activeLibraryTab)
     ? preferences.activeLibraryTab : 'all';
@@ -1051,6 +1053,7 @@ async function activateLibrary(root) {
       genreSort: sort,
       bookSort,
       annualReadingGoal,
+      ...(annualMangaGoal ? {annualMangaGoal} : {}),
       recentTags,
       filterNames,
     });
@@ -1079,6 +1082,7 @@ async function activateLibrary(root) {
     const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
     if ((next.theme === 'dark' || next.theme === 'light') && next.theme !== root.dataset.theme) { setTheme(next.theme); changed = true; }
     if (validReadingGoal(next.annualReadingGoal) && next.annualReadingGoal !== annualReadingGoal) { annualReadingGoal = next.annualReadingGoal; changed = true; }
+    if (validReadingGoal(next.annualMangaGoal) && next.annualMangaGoal !== annualMangaGoal) { annualMangaGoal = next.annualMangaGoal; changed = true; }
     if (Array.isArray(next.savedFilters) && !same(next.savedFilters, savedFilters)) { savedFilters.splice(0, savedFilters.length, ...next.savedFilters.map(copy)); changed = true; }
     if (Array.isArray(next.genreOrder) && !same(next.genreOrder, ownOrder.map(genre => genre.name))) {
       const positions = new Map(next.genreOrder.map((name, rank) => [name, rank]));
@@ -5309,9 +5313,10 @@ async function activateLibrary(root) {
     subtitle.append(el('span', 'acc-hello-sep', ' · '), line);
   }
 
+  // L'objectif de l'année compte les romans ; les mangas ont leur propre objectif en tomes dans Bilans (16 décembre).
   function renderAnnualGoal(now) {
     const year = now.getFullYear();
-    const count = books.filter(book => finishedInYear(book, year)).length;
+    const count = books.filter(book => !isMangaBook(book) && finishedInYear(book, year)).length;
     const percent = Math.min(count / annualReadingGoal, 1) * 100;
     find('[data-acc-goal-count]', accGoal).textContent = `${count} / ${annualReadingGoal}`;
     find('[data-acc-goal-ring]', accGoal).setAttribute('stroke-dasharray', `${percent} 100`);
@@ -5324,7 +5329,7 @@ async function activateLibrary(root) {
   // En-tête de la barre latérale : l'année de lecture sous le prénom, et la photo du profil.
   function renderProfileYear(now = new Date()) {
     const year = now.getFullYear();
-    const count = books.filter(book => finishedInYear(book, year)).length;
+    const count = books.filter(book => !isMangaBook(book) && finishedInYear(book, year)).length;
     const unit = count > 1 ? 'livres lus' : 'livre lu';
     const text = find('[data-profile-year-text]', sidebar);
     text.replaceChildren(el('strong', '', String(count)), `\u00a0${unit} sur\u00a0`, el('strong', '', String(annualReadingGoal)), ` en\u00a0${year}`);
@@ -5743,6 +5748,16 @@ async function activateLibrary(root) {
         onViewChange: () => syncCatalogueView(),
         books, goal: () => annualReadingGoal, cover: catalogueCover, discoveries: releaseWatch.discoveries,
         succes: () => succesApi,
+        // Romans | Mangas : le même choix que dans Ma bibliothèque.
+        kind: () => libraryKind, isManga: isMangaBook,
+        setKind: next => { libraryKind = next === 'mangas' ? 'mangas' : 'romans'; try { localStorage.setItem(libraryKindStore, libraryKind); } catch {} },
+        mangaGoal: () => annualMangaGoal,
+        saveMangaGoal: async value => {
+          if (!validReadingGoal(value)) throw new Error('objectif invalide');
+          const previous = annualMangaGoal;
+          annualMangaGoal = value;
+          try { await savePreferences(); } catch (error) { annualMangaGoal = previous; throw error; }
+        },
         saveGoal: async value => {
           if (!validReadingGoal(value)) throw new Error('objectif invalide');
           const previous = annualReadingGoal;

@@ -268,3 +268,42 @@ button.rb-month-col:active .rb-bar{background:var(--rb-ink)}
 #app-lecture .reading-balances .rb-year-step:disabled{opacity:.28;cursor:default}
 #app-lecture .reading-balances .rb-year-step:not(:disabled):active{background:var(--rb-card)}
 @media (hover:hover) and (pointer:fine){#app-lecture .reading-balances .rb-year-step:not(:disabled):hover{background:var(--rb-card)}}
+
+/* Refonte du 16 décembre (validée avec Elisa zone par zone). */
+/* Interrupteur Romans | Mangas sous les onglets : le même que Ma bibliothèque. */
+#app-lecture #bibliotheque-app .library-kind.rb-kind{margin:14px auto 4px}
+#app-lecture #bibliotheque-app .library-kind.rb-kind[hidden]{display:none}
+/* Période « Flèches » : ‹ Décembre 2026 › */
+#app-lecture .reading-balances .rb-period-steps{align-items:center;gap:14px;padding:6px 0 8px}
+#app-lecture .reading-balances .rb-period-steps .rb-picker{min-inline-size:0}
+/* Objectif « Grand anneau » : l'anneau au centre, le texte dessous. */
+#app-lecture .reading-balances .rb-objective.rb-objective-ring{display:flex;flex-direction:column;align-items:center;text-align:center;gap:10px;padding:22px 18px 12px}
+#app-lecture .reading-balances .rb-objective.rb-objective-ring.rb-objective-editing{display:block;text-align:start}
+#app-lecture .reading-balances .rb-objective-ring .rb-ring{inline-size:132px;block-size:132px}
+#app-lecture .reading-balances .rb-objective-ring .rb-ring circle{stroke-width:1.6}
+#app-lecture .reading-balances .rb-objective-ring .rb-ring-value-text strong{font-size:46px}
+#app-lecture .reading-balances .rb-objective-ring .rb-ring-value-text small{font-size:15px}
+#app-lecture .reading-balances .rb-objective-ring .rb-objective-copy{display:grid;justify-items:center;padding:0}
+#app-lecture #bibliotheque-app .reading-balances .rb-objective-ring h3{font-size:26px}
+#app-lecture .reading-balances .rb-objective-ring .sx-goal-line{align-self:stretch}
+#app-lecture .reading-balances .rb-goal-first{min-block-size:40px;padding:6px 16px;border:1px solid var(--rb-line);border-radius:999px;color:var(--rb-accent);font:15px/1.2 var(--rb-title);touch-action:manipulation}
+#app-lecture .reading-balances .rb-goal-first:active{background:var(--rb-surface)}
+/* Vue Mangas : une ligne par série, les couvertures des tomes lus empilées. */
+#app-lecture .reading-balances .rb-series-stack{position:relative;overflow:visible;background:none;border:0}
+#app-lecture .reading-balances .rb-series-stack>*{position:absolute;inset:0;inline-size:100%;block-size:100%;object-fit:cover;border-radius:3px;border:1px solid var(--rb-line);background:var(--rb-card);box-shadow:0 1px 3px rgb(30 15 25 / 25%)}
+#app-lecture .reading-balances .rb-series-stack>:nth-last-child(2){transform:translate(-4px,-1px) rotate(-3deg)}
+#app-lecture .reading-balances .rb-series-stack>:nth-last-child(3){transform:translate(-8px,-3px) rotate(-7deg)}
+/* Sceaux en tête : le kanji dans un rond, le nom et à qui il s'adresse. */
+#app-lecture .reading-balances .rb-seal-label{display:flex;align-items:center;gap:10px}
+#app-lecture .reading-balances .rb-seal-kanji{display:grid;flex:none;place-items:center;inline-size:34px;block-size:34px;border:1px solid var(--rb-line);border-radius:50%;color:var(--rb-accent);font:400 13px/1 serif}
+#app-lecture .reading-balances .rb-seal-words{display:grid;gap:1px}
+#app-lecture .reading-balances .rb-seal-for{font:italic 13px/1.2 var(--rb-title);color:var(--rb-muted)}
+/* Le fil de mes lectures : une ligne à médaillon, comme dans Réglages. */
+#app-lecture .reading-balances .rb-access.rb-access-row{display:grid;grid-template-columns:auto minmax(0,1fr) auto;justify-items:start;align-items:center;gap:14px;text-align:start;min-height:76px;padding:14px 16px;border:1px solid var(--rb-line);border-radius:14px;background:var(--rb-card)}
+#app-lecture .reading-balances .rb-access.rb-access-row::before,#app-lecture .reading-balances .rb-access.rb-access-row::after{display:none}
+#app-lecture .reading-balances .rb-access-medal{display:grid;place-items:center;inline-size:48px;block-size:48px;border:1px solid var(--rb-line);border-radius:50%;color:var(--rb-accent)}
+#app-lecture .reading-balances .rb-access-medal svg{inline-size:26px;block-size:26px}
+#app-lecture .reading-balances .rb-access-words{display:grid;gap:3px;min-inline-size:0}
+#app-lecture #bibliotheque-app .reading-balances .rb-access-words strong{font:400 21px/1.15 var(--rb-serif)}
+#app-lecture .reading-balances .rb-access-arrow{font:400 24px/1 Georgia,serif;color:var(--rb-accent)}
+#app-lecture .reading-balances .rb-access.rb-access-row:active{background:var(--rb-surface)}
