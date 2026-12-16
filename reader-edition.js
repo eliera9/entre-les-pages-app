@@ -307,44 +307,105 @@ function formatRemainingReadingTime(minutes) {
   return hours+' h'+(remainder?' '+String(remainder).padStart(2,'0')+' min':'');
 }
 
+// Rythme de lecture (choix d'Elisa, 16 décembre) : appris à part pour chaque façon de lire.
+// Romans : mots par minute. Mangas : secondes par page. Webtoons : secondes par longueur de bande,
+// comptée en largeurs d'image (hauteur ÷ largeur), pour ne pas dépendre de l'écran.
+// Chaque rythme garde les 60 dernières mesures ; le temps restant se calcule sur la moitié du milieu,
+// pour qu'une pause (téléphone posé) ou des pages tournées en vitesse ne faussent pas l'estimation.
 function createReadingPace() {
   const key = 'elp-rythme-lecture-v1';
-  let words = 0, minutes = 0, samples = 0, previous;
+  const KEEP = 60, NEEDED = 5;
+  const RULES = {
+    roman: {
+      least: 20, // mots lus au moins entre deux mesures
+      measure: (amount, ms) => amount * 60000 / ms,
+      valid: (amount, ms, value) => ms >= 2000 && ms <= 600000 && value >= 40 && value <= 2000,
+      minutes: (amount, value) => amount / value,
+    },
+    manga: {
+      least: 0.5,
+      measure: (amount, ms) => ms / 1000 / amount,
+      valid: (amount, ms, value) => amount <= 3 && ms <= 300000 && value >= 1 && value <= 300,
+      minutes: (amount, value) => amount * value / 60,
+    },
+    webtoon: {
+      least: 0.3,
+      measure: (amount, ms) => ms / 1000 / amount,
+      valid: (amount, ms, value) => ms <= 600000 && value >= 0.5 && value <= 300,
+      minutes: (amount, value) => amount * value / 60,
+    },
+  };
+  let state = {roman: [], manga: [], webtoon: []};
+  let legacy = null, seen, previous, stamp = 0;
+  const clean = list => Array.isArray(list) ? list.map(Number).filter(value => Number.isFinite(value) && value > 0).slice(-KEEP) : [];
+  // Rythme partagé entre les appareils du compte (réglages synchronisés), sinon celui gardé sur l'appareil.
+  function adopt(stored) {
+    if (!stored || typeof stored !== 'object') return;
+    if (stored.words > 0 && stored.minutes > 0 && Number.isFinite(stored.words + stored.minutes)) legacy = {words: stored.words, minutes: stored.minutes};
+    if (stored.v === 2) state = {roman: clean(stored.roman), manga: clean(stored.manga), webtoon: clean(stored.webtoon)};
+    stamp = Math.max(stamp, Number(stored.at) || 0);
+  }
   try {
-    // Rythme partagé entre les appareils du compte (réglages synchronisés), sinon celui gardé sur l'appareil.
     const shared = globalThis.ElpSharedPreferences?.get('readingPace');
-    const stored = shared && typeof shared === 'object' ? shared : JSON.parse(localStorage.getItem(key) || '{}');
-    if (stored.words > 0 && stored.minutes > 0 && Number.isFinite(stored.words + stored.minutes)) {
-      ({words, minutes} = stored);
-      samples = Math.min(10, Number(stored.samples) || 0);
-    }
+    seen = shared;
+    adopt(shared && typeof shared === 'object' ? shared : JSON.parse(localStorage.getItem(key) || '{}'));
   } catch {}
+  // Mesures arrivées d'un autre appareil pendant que la liseuse était ouverte : reprises seulement si elles
+  // sont plus récentes que les dernières pages lues ici (une copie plus ancienne du serveur ne les efface pas).
+  function refresh() {
+    const shared = globalThis.ElpSharedPreferences?.get('readingPace');
+    if (!shared || shared === seen) return;
+    seen = shared;
+    if ((Number(shared.at) || 0) > stamp) adopt(shared);
+  }
+  function typical(kind) {
+    const values = state[kind] || [];
+    if (values.length < NEEDED) return null;
+    const sorted = [...values].sort((a, b) => a - b);
+    const from = Math.floor(sorted.length / 4), to = Math.max(from + 1, Math.ceil(sorted.length * 3 / 4));
+    const middle = sorted.slice(from, to);
+    return middle.reduce((sum, value) => sum + value, 0) / middle.length;
+  }
+  function save() {
+    // words et minutes restent pour les versions précédentes de l'app, le temps qu'elles se mettent à jour.
+    const roman = typical('roman');
+    stamp = Math.max(Date.now(), stamp + 1);
+    const value = {...(roman ? {words: Math.round(roman * 10), minutes: 10} : legacy || {}), samples: Math.min(10, state.roman.length),
+      v: 2, at: stamp, roman: state.roman, manga: state.manga, webtoon: state.webtoon};
+    seen = value;
+    try { localStorage.setItem(key, JSON.stringify(value)); } catch {}
+    globalThis.ElpSharedPreferences?.put('readingPace', value);
+  }
 
-  function observe(position, totalWords, forward) {
-    if (document.hidden) { previous = undefined; return; }
+  // position : mots lus (roman), pages passées (manga) ou largeurs de bande passées (webtoon).
+  function observe(kind, position, forward) {
+    if (document.hidden || !RULES[kind] || !Number.isFinite(position)) { previous = undefined; return; }
+    refresh();
     const now = performance.now();
     const last = previous;
-    previous = {position, time:now};
-    if (!forward || !last) return;
-    const elapsed = now - last.time;
-    const read = (position - last.position) * totalWords;
-    const rate = read * 60000 / elapsed;
-    if (elapsed < 3000 || elapsed > 300000 || rate < 30 || rate > 900 || !Number.isFinite(rate)) return;
-    // Give more weight to recent pages so the estimate follows changes in pace.
-    words = words * .92 + read;
-    minutes = minutes * .92 + elapsed / 60000;
-    samples = Math.min(10, (Number(samples) || 0) + 1);
-    try { localStorage.setItem(key, JSON.stringify({words, minutes, samples})); } catch {}
-    globalThis.ElpSharedPreferences?.put('readingPace', {words, minutes, samples});
+    previous = {kind, position, time: now};
+    if (!forward || !last || last.kind !== kind) return;
+    const rule = RULES[kind];
+    const amount = position - last.position, ms = now - last.time;
+    if (!(amount > 0) || !(ms > 0)) return;
+    // Trop peu lu depuis la dernière mesure : on continue de compter depuis elle.
+    if (amount < rule.least) { if (ms <= 600000) previous = last; return; }
+    const value = rule.measure(amount, ms);
+    if (!Number.isFinite(value) || !rule.valid(amount, ms, value)) return;
+    state[kind] = [...state[kind], Math.round(value * 10) / 10].slice(-KEEP);
+    save();
   }
 
   return {
     observe,
     pause() { previous = undefined; },
-    remaining(remainingWords) {
-      if (samples < 3 || !(minutes > 0) || !(words > 0) || !Number.isFinite(remainingWords)) return null;
-      return Math.max(1, Math.ceil(remainingWords * minutes / words));
-    }
+    // Minutes restantes pour la quantité donnée (mots, pages ou largeurs de bande), ou null tant que le rythme s'apprend.
+    remaining(kind, amount) {
+      refresh();
+      const value = typical(kind);
+      if (value === null || !RULES[kind] || !Number.isFinite(amount)) return null;
+      return Math.max(1, Math.ceil(RULES[kind].minutes(Math.max(0, amount), value)));
+    },
   };
 }
 

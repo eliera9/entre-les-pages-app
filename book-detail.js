@@ -1686,6 +1686,25 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
   const initializingAnnotations = annotations.initialize();
   refreshIcons();
 
+  // Fin de l'histoire d'un roman (en poids de sections) : après le dernier chapitre ou l'épilogue,
+  // les remerciements, la biographie ou l'extrait du livre suivant ne comptent pas dans le temps restant.
+  let storyEndOf = null, storyEndValue = 0;
+  function storyEnd() {
+    if (storyEndOf === pages) return storyEndValue;
+    storyEndOf = pages;
+    storyEndValue = pages.totalWeight;
+    const info = Array.isArray(pages.sectionInfo) ? pages.sectionInfo : [];
+    const extra = /^(?:extrait|excerpt|bonus|sneak peek|[àa] para[iî]tre|d[ée]couvrez|du m[eê]me auteur|de la m[eê]me autrice)/iu;
+    const told = /^(?:prologue|[ée]pilogue|interlude)/iu;
+    let last = -1;
+    info.forEach((item, n) => {
+      const label = String(item?.label || '');
+      if (!item?.cover && !extra.test(label) && (item?.kind === 'body' || told.test(label))) last = n;
+    });
+    if (last >= 0) storyEndValue = pages.before[last] + (pages.weights?.[last] || 1);
+    return storyEndValue;
+  }
+  const isMangaBook = () => mangaModule ? mangaModule.isManga(book) : /^(?:cbz|cbr)$/i.test(String(book.format || ''));
   function recordPosition(record,keepAnchor = false,forward = false) {
     if (!keepAnchor) {
       latestAnchor = pager.anchor();
@@ -1703,7 +1722,6 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
     }
     const wordsPerWeight = sampledWords ? sampledWords/sampledWeight : unit() === 'page' ? 250 : .14;
     const bookWords = unit() === 'chapter' ? total : total*wordsPerWeight;
-    const remainingWords = Math.max(0, (1-done)*bookWords);
     let location = pages.label+' '+(index+1)+'/'+pages.count;
     let chapterNumber = null;
     const info = pages.sectionInfo?.[index];
@@ -1728,17 +1746,34 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
     }
     const leaf = previewPages[currentPreview()];
     const numbered = pages.printedTotal && /^\d+$/.test(leaf?.number);
-    // Webtoon : pas de mots à compter, le rythme de lecture des romans n'est pas touché.
-    if (info?.cover || info?.kind === 'matter' || info?.plate || pages.webtoon) readingPace.pause();
-    else readingPace.observe(done, bookWords, forward);
+    // Temps restant (choix d'Elisa, 16 décembre) : un rythme pour les romans (mots), un pour les mangas (pages)
+    // et un pour les webtoons (longueur de bande) ; pour un roman, il s'arrête à la fin de l'histoire.
+    const paceKind = pages.webtoon ? 'webtoon' : unit() === 'page' && isMangaBook() ? 'manga' : 'roman';
+    let paceAt, paceLeft;
+    if (paceKind === 'webtoon') {
+      const span = pager.span?.();
+      paceAt = span ? span.passed : NaN;
+      paceLeft = span ? span.total - span.passed : NaN;
+    } else if (paceKind === 'manga') {
+      paceAt = done * pages.count;
+      paceLeft = Math.max(0, (1-done) * pages.count);
+    } else {
+      paceAt = done * bookWords;
+      paceLeft = Math.max(0, (storyEnd() - done * total) * bookWords / total);
+    }
+    if (info?.cover || info?.kind === 'matter' || info?.plate) readingPace.pause();
+    // Webtoon : une mesure à chaque arrêt de la bande, quand elle a avancé.
+    else if (paceKind === 'webtoon') { if (record) readingPace.observe('webtoon', paceAt, true); }
+    else readingPace.observe(paceKind, paceAt, forward);
     const progressLocation = info?.cover ? 'Couverture'
       : numbered ? 'Page '+leaf.number+' sur '+pages.printedTotal
       : pages.webtoon ? pages.outline?.find(item => index >= item.position)?.label || ''
       : unit() === 'page' ? [chapterNumber && 'Chapitre '+chapterNumber,'Page '+(index+1)+' sur '+pages.count].filter(Boolean).join(' · ') : location;
-    const minutes = readingPace.remaining(remainingWords);
-    const duration = last ? 'Fin du livre' : minutes === null ? 'J’apprends ton rythme'
+    const minutes = readingPace.remaining(paceKind, paceLeft);
+    const ended = last || (paceKind === 'roman' && !(paceLeft > 0));
+    const duration = ended ? (paceKind === 'roman' ? 'Fin du livre' : 'Fin du tome') : minutes === null ? 'J’apprends ton rythme'
       : 'Encore env. '+formatRemainingReadingTime(minutes);
-    const label = pages.webtoon ? [progressLocation, last && 'Fin du tome'].filter(Boolean).join(' · ') : progressLocation+' · '+duration;
+    const label = [progressLocation, duration].filter(Boolean).join(' · ');
     const shownPercent = percent;
     setText('[data-reader-percent]',shownPercent+' %');
     if (!explorerMode) showProgressSlider();

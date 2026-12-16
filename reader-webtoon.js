@@ -239,6 +239,19 @@ function createReaderWebtoon({livre, count, ratios, load, spec, labels = [], onM
     },
     focus() { box.focus({preventScroll: true}); },
     ratios() { return known.slice(); },
+    // Longueur de la bande en largeurs d'image (hauteur ÷ largeur), déjà passée et en tout :
+    // sert au temps restant. Les images pas encore vues comptent pour la moyenne de celles déjà vues.
+    span() {
+      const guess = average();
+      let passed = 0, total = 0;
+      for (let index = 0; index < count; index++) {
+        const length = known[index] || guess;
+        if (index < current) passed += length;
+        else if (index === current) passed += length * fraction;
+        total += length;
+      }
+      return {passed, total};
+    },
     destroy() {
       destroyed = true;
       generation++;

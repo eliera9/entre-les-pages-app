@@ -1096,7 +1096,9 @@ async function activateLibrary(root) {
         if (Array.isArray(next.recentTags[field]) && !same(next.recentTags[field], recentTags[field])) { recentTags[field] = next.recentTags[field]; changed = true; }
       }
     }
-    if (next.readingPace && typeof next.readingPace === 'object') {
+    // Rythme de lecture : le plus récent gagne. Une copie plus ancienne revenue du serveur ne remplace pas
+    // les dernières pages lues sur cet appareil (elles partent avec le prochain envoi).
+    if (next.readingPace && typeof next.readingPace === 'object' && !((Number(sharedPreferences.readingPace?.at) || 0) > (Number(next.readingPace.at) || 0))) {
       sharedPreferences.readingPace = next.readingPace;
       try { localStorage.setItem('elp-rythme-lecture-v1', JSON.stringify(next.readingPace)); } catch {}
     }
