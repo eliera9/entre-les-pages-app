@@ -180,6 +180,16 @@ function createSupabaseLibrary() {
     }));
     return result;
   }
+  // Synchro légère : l'appareil donne l'empreinte des fiches qu'il a déjà ; seules les fiches nouvelles
+  // ou modifiées reviennent (avec les images de leur petit livre), au lieu de toute la bibliothèque.
+  async function changes(known) {
+    const result = await rpc('elp_changes', {known});
+    if (!Array.isArray(result?.books)) return result;
+    await Promise.all(result.books.map(async book => {
+      if (book.tomeRecap) await loadRecapImages(book.tomeRecap);
+    }));
+    return result;
+  }
   const coverFiles = new Map();
   function coverBlob(path) {
     if (!coverFiles.has(path)) coverFiles.set(path, download(path).catch(error => { coverFiles.delete(path); throw error; }));
@@ -455,7 +465,7 @@ function createSupabaseLibrary() {
   async function revision() {
     return rpc('elp_revision');
   }
-  return {snapshot,submit,documentFile,driveFile,driveList,driveUpload,tidy,coverBlob,revision};
+  return {snapshot,changes,submit,documentFile,driveFile,driveList,driveUpload,tidy,coverBlob,revision};
 }
 
 // Photo du profil (barre latérale) : rangée dans le stockage sous un nom tiré de l'image ;

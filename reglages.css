@@ -208,7 +208,7 @@
 #app-lecture #bibliotheque-app .rg-sync {display: inline-flex; align-items: center; gap: 7px}
 #app-lecture #bibliotheque-app .rg-dot {inline-size: 8px; block-size: 8px; border-radius: 50%; background: var(--rg-ok)}
 #app-lecture #bibliotheque-app .rg-dot[data-state="pending"] {background: var(--accent)}
-#app-lecture #bibliotheque-app .rg-dot:is([data-state="offline"], [data-state="online-only"]) {background: var(--rg-alert)}
+#app-lecture #bibliotheque-app .rg-dot:is([data-state="offline"], [data-state="online-only"], [data-state="unavailable"]) {background: var(--rg-alert)}
 #app-lecture #bibliotheque-app .rg-again svg {inline-size: 16px; block-size: 16px; color: var(--accent)}
 @media (prefers-reduced-motion: no-preference) {
   #app-lecture #bibliotheque-app .rg-again[aria-busy="true"] svg {animation: rg-turn 700ms linear infinite}

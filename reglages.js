@@ -295,7 +295,8 @@ function mountSettings(host, o) {
     const out = node(page, 'div', 'rg-card rg-out');
     const leave = pressable(out, 'rg-row rg-link', '', () => o.logout(leave));
     medal(leave, 'out');
-    node(leave, 'span', 'rg-label rg-grow', 'Se déconnecter');
+    // Lecture sans connexion : la même ligne ramène à la page de connexion, sans rien effacer.
+    node(leave, 'span', 'rg-label rg-grow', o.deviceOnly?.() ? 'Se connecter' : 'Se déconnecter');
 
     const motto = node(page, 'p', 'rg-motto');
     node(motto, 'i', '', '✦').setAttribute('aria-hidden', 'true');

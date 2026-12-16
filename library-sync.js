@@ -4,6 +4,9 @@ function createReadingStorage(excludedBooks) {
   const identity = compteLecture.owner;
   const listeners = new Set();
   const networkUnavailable = error => !navigator.onLine || error?.name === 'TypeError' || error?.name === 'AbortError';
+  // Serveur injoignable ou qui refuse (forfait dépassé, panne, trop de demandes) : la synchro attend, sans rien oublier.
+  const serverDown = error => Boolean(error?.unavailable) || [0, 402, 408, 425, 429].includes(error?.status) || error?.status >= 500;
+  let restingUntil = 0;
   let device;
   let account;
   let initial;
@@ -31,12 +34,78 @@ function createReadingStorage(excludedBooks) {
     } catch { return null; }
   }
 
-  async function snapshot() {
-    const value = await backend.snapshot();
+  function checked(value) {
     if (!/^[a-f\d]{64}$/.test(value?.account ?? '') || !Number.isSafeInteger(value.revision) || !Array.isArray(value.books) || !Array.isArray(value.folders)) {
       throw new Error('Réponse de la bibliothèque indisponible.');
     }
     return value;
+  }
+
+  // Synchro légère (elp_changes) : l'appareil donne l'empreinte de chaque fiche qu'il a déjà et ne reçoit
+  // que les fiches nouvelles ou modifiées. Si le serveur ne la connaît pas encore, retour à la bibliothèque complète.
+  const hashesKey = 'library-sync-hashes';
+  let lightSync = true;
+  async function legacySnapshot() {
+    return checked(await backend.snapshot());
+  }
+  async function lightChanges(known) {
+    if (!lightSync || typeof backend.changes !== 'function') return null;
+    try {
+      const value = await backend.changes(known);
+      if (!/^[a-f\d]{64}$/.test(value?.account ?? '') || !Number.isSafeInteger(value.revision) || !Array.isArray(value.books) ||
+          !value.hashes || typeof value.hashes !== 'object' || !Array.isArray(value.removed)) {
+        throw new Error('Réponse de la bibliothèque indisponible.');
+      }
+      return value;
+    } catch (error) {
+      if (error?.status !== 404) throw error;
+      lightSync = false;
+      return null;
+    }
+  }
+
+  // Bibliothèque complète : pour un appareil qui n'a encore rien.
+  async function snapshot() {
+    const value = await lightChanges({books: {}, parts: {}});
+    if (!value) return legacySnapshot();
+    return checked({...value, folders: value.folders ?? [], preferences: value.preferences ?? {}});
+  }
+
+  // Ce qui a changé depuis la dernière synchro, ajouté à ce que l'appareil a déjà : le résultat a la même forme
+  // que la bibliothèque complète, pour être rangé de la même façon.
+  async function pull({withPreferences = false} = {}) {
+    if (!device || remoteOnly || !account || !lightSync) return snapshot();
+    const [library, saved] = await Promise.all([device.load(), device.loadMetadata(hashesKey).catch(() => null)]);
+    const same = saved?.account === account;
+    const onDevice = new Set(library.books.map(book => book.id));
+    const books = {};
+    if (same && saved.books && typeof saved.books === 'object') {
+      for (const [id, hash] of Object.entries(saved.books)) if (onDevice.has(id) && typeof hash === 'string') books[id] = hash;
+    }
+    const parts = {};
+    if (same && !withPreferences && typeof saved.parts?.preferences === 'string') parts.preferences = saved.parts.preferences;
+    if (same && library.folders?.length && typeof saved.parts?.folders === 'string') parts.folders = saved.parts.folders;
+    const value = await lightChanges({books, parts});
+    if (!value) return legacySnapshot();
+    const removed = new Set(value.removed);
+    const changed = new Set(value.books.map(book => book.id));
+    const kept = library.books.filter(book => books[book.id] && !removed.has(book.id) && !changed.has(book.id));
+    const hashes = Object.fromEntries(Object.entries(books).filter(([id]) => !removed.has(id) && !changed.has(id)));
+    return checked({
+      account: value.account,
+      revision: value.revision,
+      books: [...kept, ...value.books],
+      folders: value.folders ?? library.folders ?? [],
+      preferences: value.preferences ?? null,
+      hashes: {...hashes, ...value.hashes},
+      parts: value.parts,
+    });
+  }
+
+  // Empreintes de ce que l'appareil vient de ranger : la prochaine synchro ne demandera que la suite.
+  async function rememberHashes(remote, target = device) {
+    if (!target || !remote?.hashes || !remote.parts) return;
+    await target.putMetadata(hashesKey, {account: remote.account, books: remote.hashes, parts: remote.parts}).catch(() => {});
   }
 
   function notify(mode, library) {
@@ -56,7 +125,7 @@ function createReadingStorage(excludedBooks) {
     remember(account);
     try {
       await ensureCovers(nextDevice, remote);
-      await nextDevice.applyRemote(remote);
+      if (await nextDevice.applyRemote(remote)) await rememberHashes(remote, nextDevice);
     } catch {
       remoteOnly = await withCoverUrls(remote);
       device = undefined;
@@ -70,6 +139,8 @@ function createReadingStorage(excludedBooks) {
   async function matchingDeviceAccount() {
     const previous = remembered();
     if (!previous || !identity) return null;
+    // Lecture sans connexion : la bibliothèque de l'appareil a déjà été vérifiée à l'ouverture.
+    if (compteLecture.deviceOnly) return previous;
     const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(identity));
     const current = Array.from(new Uint8Array(digest), value => value.toString(16).padStart(2,'0')).join('');
     return current === previous ? previous : null;
@@ -184,27 +255,34 @@ function createReadingStorage(excludedBooks) {
     return remote;
   }
 
-  function synchronize() {
+  function synchronize({force = false} = {}) {
     if ((!device && !remoteOnly) || suspended) return Promise.resolve();
     if (!navigator.onLine) {
       notify('offline');
       return Promise.resolve();
     }
+    // Lecture sans connexion, ou serveur qui vient de refuser : pas de demande pour rien.
+    if (compteLecture.deviceOnly) {
+      notify('unavailable');
+      return Promise.resolve();
+    }
+    if (!force && Date.now() < restingUntil) return Promise.resolve();
     syncing ??= (async () => {
       // Rien à envoyer : on demande d'abord le numéro de version (quelques octets) ;
-      // la bibliothèque complète (environ 2 Mo) n'est téléchargée que s'il a changé.
+      // s'il a changé, seules les fiches modifiées sont téléchargées (synchro légère).
       // Une fois par ouverture, tant que les réglages n'ont jamais été partagés : la bibliothèque complète est relue.
       const shareCheck = !preferencesChecked && device && !(await device.loadMetadata('preferences-shared').catch(() => true));
       if (device && account && !remoteOnly && !shareCheck && !(await device.pending()).length) {
         const current = await backend.revision().catch(() => null);
         if (Number.isSafeInteger(current) && current === lastSnapshot) {
+          restingUntil = 0;
           notify('synced');
           healCovers();
           if (!documentsChecked) { documentsChecked = true; void tidyDocuments(); }
           return;
         }
       }
-      let remote = await snapshot();
+      let remote = await pull({withPreferences: shareCheck});
       await connect(remote);
       if (remoteOnly) {
         remoteOnly = await withCoverUrls(remote);
@@ -238,20 +316,25 @@ function createReadingStorage(excludedBooks) {
           arrangementConflict = true;
         }
       }
-      if (pending.length) { remote = await snapshot(); void backend.tidy().catch(() => {}); }
+      if (pending.length) { remote = await pull(); void backend.tidy().catch(() => {}); }
       if (remote.account !== account) throw Object.assign(new Error('La session a changé.'), {status: 401});
       await ensureCovers(device, remote);
       const applied = await device.applyRemote(remote);
       if (!applied) { schedule(); return; }
+      await rememberHashes(remote);
+      restingUntil = 0;
       const changed = lastSnapshot !== remote.revision;
       lastSnapshot = remote.revision;
       notify('synced', changed ? await device.load() : undefined);
       if (arrangementConflict) notify('arrangement-conflict');
       if (changed || !documentsChecked) { documentsChecked = true; void tidyDocuments(); }
     })().catch(error => {
+      const down = serverDown(error);
       if (error.status === 401) remember(null);
-      notify(networkUnavailable(error) ? 'offline' : 'pending');
-      if (navigator.onLine && error.status !== 401) schedule(12000);
+      notify(networkUnavailable(error) ? 'offline' : down ? 'unavailable' : 'pending');
+      // Serveur indisponible : nouvel essai dans une minute, pas toutes les 12 secondes.
+      if (down) restingUntil = Date.now() + 60000;
+      if (navigator.onLine && error.status !== 401) schedule(down ? 60000 : 12000);
     }).finally(() => { syncing = undefined; });
     return syncing;
   }
@@ -312,11 +395,11 @@ function createReadingStorage(excludedBooks) {
     const before = await snapshot();
     if (before.account !== account) throw new Error('La session de la bibliothèque a changé.');
     await uploadBook(book, file, folderId, before.books.find(item => item.id === book.id), onProgress);
-    const remote = await snapshot();
+    const remote = await pull();
     if (remote.account !== account) throw new Error('La session de la bibliothèque a changé.');
     const saved = remote.books.find(item => item.id === book.id);
     if (!saved) throw new Error('Ce livre est indisponible.');
-    await device.applyRemote(remote).catch(() => false);
+    if (await device.applyRemote(remote).catch(() => false)) await rememberHashes(remote);
     return saved;
   }
 
@@ -458,7 +541,8 @@ function createReadingStorage(excludedBooks) {
   }
 
   setInterval(() => { if (!document.hidden && navigator.onLine && !suspended) void synchronize(); }, 30000);
-  window.addEventListener('online', () => { void synchronize(); });
+  window.addEventListener('online', () => { void synchronize({force: true}); });
+  window.addEventListener('elp:session-renouvelee', () => { if (restingUntil) void synchronize({force: true}); });
   window.addEventListener('offline', () => notify('offline'));
   window.addEventListener('focus', () => { void synchronize(); });
   window.addEventListener('storage', event => {
@@ -494,13 +578,14 @@ function createReadingStorage(excludedBooks) {
     },
     putReaderProfile: value => putPreferences({readerProfile: value}),
     // Bouton ↻ du Compte : relance la synchronisation tout de suite.
-    syncNow: () => synchronize(),
+    syncNow: () => synchronize({force: true}),
     // Livre gardé sur l'appareil pour la lecture hors connexion (le dernier ouvert).
     offlineBook: () => device?.loadMetadata('library-sync-offline-document') ?? Promise.resolve(null),
     getDocument,
     subscribe(listener) {
       listeners.add(listener);
       if (!navigator.onLine) listener('offline');
+      else if (compteLecture.deviceOnly) listener('unavailable');
       else if (remoteOnly) listener('online-only');
     },
     endSession() {

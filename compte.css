@@ -195,8 +195,11 @@
 #elp-connexion[data-symbol="enveloppe"] .account-actions .submit-envelope {display:block;width:17px;height:17px}
 #elp-connexion .account-alternate {display:flex;align-items:center;justify-content:center;gap:7px}
 #elp-connexion .account-link {display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:0 5px;text-align:center}
-#elp-connexion .account-alternate [data-switch] {min-height:44px}
-#elp-connexion .account-alternate [data-switch-lead] {color:var(--muted);font-size:13px}
+#elp-connexion .account-alternate [data-switch], #elp-connexion .account-alternate [data-offline-open] {min-height:44px}
+#elp-connexion .account-alternate [data-switch-lead], #elp-connexion .account-alternate [data-offline-lead] {color:var(--muted);font-size:13px}
+/* Lecture sans connexion : un second lien, sous le premier. */
+#elp-connexion .account-alternate:has([data-offline-entry]:not([hidden])) {flex-direction:column;gap:0}
+#elp-connexion [data-offline-entry][hidden] {display:none}
 #elp-connexion .demo-trigger {display:flex;justify-content:center;margin-top:5px}
 html, body { margin:0; min-height:100%; }
 body { background:#f7eeeb; }

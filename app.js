@@ -5519,7 +5519,8 @@ async function activateLibrary(root) {
         return {used: octets(estimate?.usage), offline: title || ''};
       },
       news: () => APP_NEWS,
-      logout: () => find('[data-exit-trigger]').click(),
+      logout: () => compteLecture.deviceOnly ? compteLecture.signIn() : find('[data-exit-trigger]').click(),
+      deviceOnly: () => compteLecture.deviceOnly,
     };
   }
 
@@ -6307,10 +6308,13 @@ async function activateLibrary(root) {
     return minutes < 1 ? 'à l’instant' : minutes < 60 ? `il y a ${minutes} min` : `il y a ${Math.round(minutes / 60)} h`;
   };
   const syncLabel = () => syncState === 'offline' ? 'Hors connexion · tes changements seront envoyés plus tard'
+    : syncState === 'unavailable' ? (compteLecture.deviceOnly ? 'Lecture sans connexion · connecte-toi dans Réglages › Compte pour tout synchroniser'
+      : 'Serveur indisponible · tes changements seront envoyés à son retour')
     : syncState === 'pending' ? 'Synchronisation en attente…'
     : syncState === 'online-only' ? 'Stockage de cet appareil indisponible' : `Tout est à jour · ${since()}`;
   // Bulle à côté du point, sur la ligne du prénom : quelques mots seulement.
   const syncShort = () => syncState === 'offline' ? 'Hors connexion'
+    : syncState === 'unavailable' ? (compteLecture.deviceOnly ? 'Sans connexion' : 'Serveur indisponible')
     : syncState === 'pending' ? 'En attente…'
     : syncState === 'online-only' ? 'Stockage indisponible' : `À jour · ${since()}`;
   function showSync(state) {
@@ -6333,7 +6337,9 @@ async function activateLibrary(root) {
     }
     showSync(state);
     syncStatus.hidden = state === 'synced';
-    syncStatus.textContent = state === 'offline' ? 'Hors connexion' : state === 'pending' ? 'Synchronisation en attente'
+    syncStatus.textContent = state === 'offline' ? 'Hors connexion'
+      : state === 'unavailable' ? (compteLecture.deviceOnly ? 'Sans connexion' : 'Serveur indisponible')
+      : state === 'pending' ? 'Synchronisation en attente'
       : state === 'online-only' ? 'Lecture en ligne · Le stockage de cet appareil est indisponible.' : '';
     settingsApi?.sync();
     if (!library) return;
