@@ -148,3 +148,37 @@
   color: var(--accent); font: 14.5px var(--rg-serif); font-variant: small-caps; letter-spacing: .1em; cursor: pointer; touch-action: manipulation;
 }
 #app-lecture #bibliotheque-app .rg-back:focus-visible {outline: 2px solid var(--accent); outline-offset: 2px}
+
+/* Mes dossiers (Réglages, 17 déc. 2026) : arbre des dossiers avec une croix par dossier, dossiers vides en pâle,
+   volet « Où ranger ce que contient… ». Même volet et mêmes lignes que Genres et tropes. */
+#app-lecture #bibliotheque-app .rg-tree .rg-folder {gap: 8px; padding-inline-start: calc(var(--depth, 0) * 22px); min-block-size: calc(var(--rg-row) - 6px)}
+#app-lecture #bibliotheque-app[data-format="tablet"] .rg-tree .rg-folder {padding-inline-start: calc(var(--depth, 0) * 28px)}
+#app-lecture #bibliotheque-app .rg-tree .rg-twist {
+  position: relative; display: grid; place-items: center; flex: none; inline-size: 26px; block-size: 26px; margin: 0 -2px 0 -6px; padding: 0;
+  border: 0; border-radius: 50%; background: none; color: var(--muted); cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent;
+}
+#app-lecture #bibliotheque-app .rg-tree .rg-twist::before {content: ""; position: absolute; inline-size: 44px; block-size: 44px}
+#app-lecture #bibliotheque-app .rg-tree .rg-twist svg {inline-size: 16px; block-size: 16px; transition: transform 180ms cubic-bezier(.23, 1, .32, 1)}
+#app-lecture #bibliotheque-app .rg-tree .rg-twist[aria-expanded="true"] svg {transform: rotate(90deg)}
+#app-lecture #bibliotheque-app .rg-tree .rg-twist:disabled {visibility: hidden; cursor: default}
+#app-lecture #bibliotheque-app .rg-tree .rg-twist:focus-visible {outline: 2px solid var(--accent); outline-offset: 1px}
+#app-lecture #bibliotheque-app .rg-tree .rg-folder-icon {display: grid; place-items: center; flex: none; color: var(--accent)}
+#app-lecture #bibliotheque-app .rg-tree .rg-folder-icon svg {inline-size: 21px; block-size: 21px}
+#app-lecture #bibliotheque-app[data-format="tablet"] .rg-tree .rg-folder-icon svg {inline-size: 23px; block-size: 23px}
+#app-lecture #bibliotheque-app .rg-tree .rg-folder-empty :is(.rg-folder-icon, .rg-text) {opacity: .55}
+#app-lecture #bibliotheque-app .rg-tree .rg-round {position: relative; transition: transform 140ms cubic-bezier(.23, 1, .32, 1)}
+#app-lecture #bibliotheque-app .rg-tree .rg-round::before {content: ""; position: absolute; inline-size: 44px; block-size: 44px}
+#app-lecture #bibliotheque-app .rg-tree .rg-round:active {transform: scale(.92)}
+#app-lecture #bibliotheque-app .other-view .rg-help {margin-block: -6px 18px}
+#app-lecture #bibliotheque-app .et-option-name small {display: block; margin-block-start: 2px; font: italic var(--et-hint)/1.25 var(--et-title); color: var(--muted)}
+#app-lecture #bibliotheque-app .et-folder-list {
+  display: grid; margin: 4px 0 6px; padding: 2px 14px; list-style: none;
+  border: 1px solid var(--quiet-line); border-radius: 14px;
+}
+#app-lecture #bibliotheque-app .et-folder-list li {padding: 9px 0; font: var(--et-label)/1.25 var(--et-serif); color: var(--title); overflow-wrap: anywhere}
+#app-lecture #bibliotheque-app .et-folder-list li + li {border-block-start: 1px solid var(--quiet-line)}
+#app-lecture #bibliotheque-app .et-folder-list small {display: block; font: italic var(--et-hint)/1.25 var(--et-title); color: var(--muted)}
+#app-lecture #bibliotheque-app .et-actions-stick {
+  position: sticky; inset-block-end: calc(-18px - env(safe-area-inset-bottom)); margin-block-end: calc(-18px - env(safe-area-inset-bottom));
+  padding-block: 12px calc(18px + env(safe-area-inset-bottom)); background: var(--card); box-shadow: 0 -10px 14px -10px #0000002e;
+}

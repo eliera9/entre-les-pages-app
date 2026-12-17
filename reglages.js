@@ -26,6 +26,8 @@ function mountSettings(host, o) {
     swap: stroke('<path d="M4 8h14l-3-3M20 16H6l3 3"/>', 1.4),
     hide: stroke('<path d="m7 7 10 10m0-10L7 17"/>', 1.4),
     search: stroke('<circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 4.5 4.5"/>', 1.4),
+    folder: stroke('<path d="M3.5 7.5a2 2 0 0 1 2-2h3.8l2 2h7.2a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/>'),
+    chev: stroke('<path d="m9.5 6.5 5.5 5.5-5.5 5.5"/>', 1.6),
   };
   const node = (parent, tag, className, text) => {
     const item = document.createElement(tag);
@@ -43,8 +45,8 @@ function mountSettings(host, o) {
   };
   const medal = (parent, icon) => { const item = node(parent, 'span', 'rg-medal'); item.innerHTML = ICON[icon]; item.setAttribute('aria-hidden', 'true'); return item; };
   const chevron = parent => node(parent, 'span', 'rg-chevron', '›').setAttribute('aria-hidden', 'true');
-  const TITLES = {home: 'Réglages', authors: 'Auteurs suivis', filters: 'Filtres enregistrés', tags: 'Genres et tropes', account: 'Compte', news: 'Nouveautés'};
-  const PARENT = {authors: 'home', filters: 'home', tags: 'home', account: 'home', news: 'account'};
+  const TITLES = {home: 'Réglages', authors: 'Auteurs suivis', filters: 'Filtres enregistrés', tags: 'Genres et tropes', folders: 'Mes dossiers', account: 'Compte', news: 'Nouveautés'};
+  const PARENT = {authors: 'home', filters: 'home', tags: 'home', folders: 'home', account: 'home', news: 'account'};
 
   const page = node(null, 'div', 'rg');
   const bubble = node(null, 'div', 'rg-undo');
@@ -58,6 +60,7 @@ function mountSettings(host, o) {
     clearTimeout(bubbleTimer);
     bubbleText.textContent = text;
     bubble.hidden = false;
+    bubbleUndo.hidden = !undo;
     bubbleUndo.onclick = () => { clearTimeout(bubbleTimer); bubble.hidden = true; undo(); };
     bubbleTimer = setTimeout(() => { bubble.hidden = true; }, 5000);
   }
@@ -131,6 +134,7 @@ function mountSettings(host, o) {
     link(lists, 'feather', 'Auteurs suivis', authors ? String(authors) : '', 'authors');
     link(lists, 'filter', 'Filtres enregistrés', filters ? String(filters) : '', 'filters');
     if (o.tags) link(lists, 'tag', 'Genres et tropes', String(o.tags.total()), 'tags');
+    if (o.folders) link(lists, 'folder', 'Mes dossiers', String(o.folders.list().length || ''), 'folders');
     caption('Mon compte');
     link(node(page, 'div', 'rg-card'), 'user', 'Compte', '', 'account');
   }
@@ -325,6 +329,182 @@ function mountSettings(host, o) {
     fillTags();
   }
 
+  // Mes dossiers (choix d'Elisa, 17 déc.) : tout l'arbre, même les dossiers vides (en pâle), avec une croix par dossier.
+  // Un dossier qui contient des livres ou des sous-dossiers : elle choisit d'abord où les ranger. En haut, un bouton
+  // pour supprimer d'un coup tous les dossiers vides (aucun livre dedans ni dans leurs sous-dossiers).
+  const openFolders = new Set();
+  let foldersOpened = false;
+  const books = n => n > 1 ? `${n} livres` : n === 1 ? '1 livre' : 'Vide';
+  const subs = n => n > 1 ? `${n} sous-dossiers` : '1 sous-dossier';
+  function folderTools() {
+    const all = o.folders.list();
+    const byId = new Map(all.map(entry => [entry.id, entry]));
+    const ordered = list => list.slice().sort((a, b) => (b.total > 0) - (a.total > 0) || a.order - b.order);
+    const below = id => byId.get(id).children.flatMap(child => [byId.get(child), ...below(child)]);
+    const path = entry => { const names = []; let up = entry.parent && byId.get(entry.parent); while (up) { names.unshift(up.name); up = up.parent && byId.get(up.parent); } return names.join(' › '); };
+    return {all, byId, ordered, below, path};
+  }
+  function foldersPage() {
+    const {all, byId, ordered} = folderTools();
+    const empties = all.filter(entry => entry.total === 0);
+    if (empties.length) {
+      const card = node(page, 'div', 'rg-card');
+      const clean = pressable(card, 'rg-row rg-link', '', () => askEmptyFolders());
+      clean.dataset.rgClean = '';
+      medal(clean, 'trash');
+      const text = node(clean, 'span', 'rg-text');
+      node(text, 'span', 'rg-label', empties.length > 1 ? `Supprimer les ${empties.length} dossiers vides` : 'Supprimer le dossier vide');
+      node(text, 'span', 'rg-hint', 'Sans aucun livre, sous-dossiers compris');
+      chevron(clean);
+    }
+    const roots = ordered(all.filter(entry => !entry.parent));
+    if (!foldersOpened) { foldersOpened = true; roots.forEach(root => { if (root.total && root.children.length) openFolders.add(root.id); }); }
+    caption('Dossiers maîtres', String(roots.length));
+    if (!roots.length) { node(page, 'p', 'rg-empty', 'Aucun dossier pour l’instant.'); return; }
+    const card = node(page, 'div', 'rg-card rg-tree');
+    const draw = (entry, depth) => {
+      const row = node(card, 'div', 'rg-row rg-folder' + (entry.total ? '' : ' rg-folder-empty'));
+      row.style.setProperty('--depth', String(depth));
+      const has = entry.children.length, open = openFolders.has(entry.id);
+      const twist = pressable(row, 'rg-twist', has ? `${open ? 'Fermer' : 'Ouvrir'} ${entry.name}` : '', () => {
+        open ? openFolders.delete(entry.id) : openFolders.add(entry.id);
+        render();
+        page.querySelector(`[data-folder-twist="${CSS.escape(entry.id)}"]`)?.focus({preventScroll: true});
+      });
+      twist.dataset.folderTwist = entry.id;
+      twist.innerHTML = ICON.chev;
+      if (has) twist.setAttribute('aria-expanded', String(open));
+      else { twist.disabled = true; twist.tabIndex = -1; twist.setAttribute('aria-hidden', 'true'); }
+      const mark = node(row, 'span', 'rg-folder-icon');
+      mark.innerHTML = ICON.folder;
+      mark.setAttribute('aria-hidden', 'true');
+      const text = node(row, 'span', 'rg-text');
+      node(text, 'span', 'rg-label', entry.name);
+      node(text, 'span', 'rg-hint', books(entry.total) + (has ? ' · ' + subs(entry.children.length) : ''));
+      const remove = pressable(row, 'rg-round', `Supprimer le dossier ${entry.name}`, () => askDeleteFolder(entry.id));
+      remove.innerHTML = ICON.hide;
+      if (has && open) ordered(entry.children.map(id => byId.get(id))).forEach(child => draw(child, depth + 1));
+    };
+    roots.forEach(root => draw(root, 0));
+    if (empties.length) node(page, 'p', 'rg-help', 'Les dossiers vides sont en pâle : ta bibliothèque ne les montre pas, mais ils apparaissent quand tu ranges un livre.');
+  }
+  const sheetActions = (sheet, body, buttons, sticky) => {
+    const row = sheet.el(body, 'div', 'et-actions' + (sticky ? ' et-actions-stick' : ''));
+    buttons.forEach(([label, action, main], index) => {
+      const button = sheet.press(row, 'et-button' + (main ? ' et-main' : ''), label, action);
+      if (index === 0) button.dataset.etFocus = '';
+    });
+  };
+  async function runFolderWork(work, done) {
+    o.folders.sheet.close();
+    try { await work(); render(); offerUndo(done, null); }
+    catch { render(); offerUndo('La suppression n’a pas pu être enregistrée. Réessaie.', null); }
+  }
+  function askEmptyFolders() {
+    const {all, byId, path} = folderTools();
+    const empties = all.filter(entry => entry.total === 0);
+    const tops = empties.filter(entry => !entry.parent || byId.get(entry.parent).total > 0);
+    const sheet = o.folders.sheet;
+    sheet.open(body => {
+      sheet.title(body, empties.length > 1 ? `Supprimer les ${empties.length} dossiers vides ?` : 'Supprimer le dossier vide ?');
+      sheet.el(body, 'p', 'et-text', 'Aucun livre n’est dedans ni dans leurs sous-dossiers.');
+      const list = sheet.el(body, 'ul', 'et-folder-list');
+      for (const entry of empties) {
+        const item = sheet.el(list, 'li', '', entry.name);
+        if (entry.parent) sheet.el(item, 'small', '', path(entry));
+      }
+      sheetActions(sheet, body, [
+        [empties.length > 1 ? `Supprimer les ${empties.length} dossiers` : 'Supprimer le dossier', () => runFolderWork(() => o.folders.removeEmpty(tops.map(entry => entry.id)),
+          empties.length > 1 ? `${empties.length} dossiers vides supprimés.` : 'Dossier vide supprimé.'), true],
+        ['Garder', () => sheet.close()],
+      ], true);
+    });
+  }
+  function askDeleteFolder(id) {
+    const {byId, below, path, ordered} = folderTools();
+    const entry = byId.get(id);
+    if (!entry) return;
+    const sheet = o.folders.sheet;
+    const inside = below(id);
+    if (!entry.total) {
+      sheet.open(body => {
+        sheet.title(body, `Supprimer «\u00a0${entry.name}\u00a0» ?`);
+        sheet.el(body, 'p', 'et-text', inside.length ? `Ce dossier et ${inside.length > 1 ? `ses ${inside.length} sous-dossiers sont vides` : 'son sous-dossier sont vides'}.` : 'Ce dossier est vide.');
+        sheetActions(sheet, body, [
+          ['Supprimer le dossier', () => runFolderWork(() => o.folders.remove(id, null), `«\u00a0${entry.name}\u00a0» supprimé.`), true],
+          ['Garder', () => sheet.close()],
+        ]);
+      });
+      return;
+    }
+    const children = entry.children.map(child => byId.get(child));
+    const content = [entry.total ? books(entry.total) : '', children.length === 1 ? `le sous-dossier «\u00a0${children[0].name}\u00a0»` : children.length ? subs(children.length) : '']
+      .filter(Boolean).join(' et ');
+    const excluded = new Set([id, ...inside.map(item => item.id)]);
+    const rank = new Map();
+    const walk = list => ordered(list).forEach(item => { rank.set(item.id, rank.size); walk(item.children.map(child => byId.get(child))); });
+    walk([...byId.values()].filter(item => !item.parent));
+    const choices = [...byId.values()].filter(item => !excluded.has(item.id));
+    const parent = entry.parent && byId.get(entry.parent);
+    const option = (list, target) => {
+      const button = sheet.press(list, 'et-option', '', () => confirm(target));
+      const name = sheet.el(button, 'span', 'et-option-name', target ? target.name : 'Hors dossier');
+      const where = target ? path(target) : children.length ? 'Les sous-dossiers deviennent des dossiers maîtres' : 'Les livres restent dans ta bibliothèque';
+      if (where) sheet.el(name, 'small', '', where);
+      if (target) sheet.el(button, 'span', 'et-option-count', books(target.total));
+    };
+    function choose() {
+      sheet.open(body => {
+        sheet.title(body, `Supprimer «\u00a0${entry.name}\u00a0»`);
+        sheet.el(body, 'p', 'et-text', `Il contient ${content}. Où ${entry.total + children.length > 1 ? 'les' : 'le'} ranger avant de le supprimer ?`);
+        const search = sheet.el(body, 'label', 'et-search');
+        search.insertAdjacentHTML('afterbegin', ICON.search);
+        const field = sheet.el(search, 'input');
+        Object.assign(field, {type: 'search', placeholder: 'Chercher un dossier', autocomplete: 'off', enterKeyHint: 'search'});
+        field.setAttribute('aria-label', 'Chercher un dossier');
+        const first = sheet.el(body, 'div');
+        sheet.el(first, 'p', 'et-group', parent ? 'Le dossier du dessus' : 'Tout en haut');
+        option(sheet.el(first, 'div', 'et-options'), parent || null);
+        const allTitle = sheet.el(body, 'p', 'et-group', 'Tous tes dossiers');
+        const list = sheet.el(body, 'div', 'et-options');
+        const fill = () => {
+          const term = o.tags?.key?.(field.value) ?? field.value.trim().toLowerCase();
+          first.hidden = !!term;
+          allTitle.textContent = term ? 'Résultats' : 'Tous tes dossiers';
+          list.replaceChildren();
+          const found = choices.filter(item => (!term && item !== parent) || (term && (o.tags?.key?.(item.name) ?? item.name.toLowerCase()).includes(term)));
+          found.sort((a, b) => rank.get(a.id) - rank.get(b.id));
+          found.forEach(item => option(list, item));
+          if (parent && !term) option(list, null);
+          if (!list.childElementCount) sheet.el(list, 'p', 'et-empty', 'Aucun dossier ne correspond.');
+        };
+        field.addEventListener('input', fill);
+        fill();
+      });
+    }
+    function confirm(target) {
+      sheet.open(body => {
+        sheet.title(body, `Supprimer «\u00a0${entry.name}\u00a0» ?`);
+        const what = content.charAt(0).toUpperCase() + content.slice(1);
+        const loose = [entry.direct ? `${entry.direct > 1 ? `ses ${entry.direct} livres rangés directement dedans seront` : 'son livre rangé directement dedans sera'} sans dossier (toujours dans ta bibliothèque)` : '',
+          children.length ? `${children.length > 1 ? 'ses sous-dossiers deviendront des dossiers maîtres' : 'son sous-dossier deviendra un dossier maître'}, avec leurs livres` : ''].filter(Boolean).join(' et ');
+        const same = text => (o.tags?.key?.(text) ?? text.toLocaleLowerCase('fr'));
+        const shared = target ? children.filter(child => target.children.some(c => same(byId.get(c).name) === same(child.name))).length : 0;
+        sheet.el(body, 'p', 'et-text', target
+          ? `${what} ${entry.total + children.length > 1 ? 'iront' : 'ira'} dans «\u00a0${target.name}\u00a0»${shared > 1 ? ` (${shared} sous-dossiers du même nom déjà là sont réutilisés)` : shared ? ' (un sous-dossier du même nom déjà là est réutilisé)' : ''}, puis «\u00a0${entry.name}\u00a0» sera supprimé.`
+          : `${loose.charAt(0).toUpperCase() + loose.slice(1)}, puis «\u00a0${entry.name}\u00a0» sera supprimé.`);
+        sheetActions(sheet, body, [
+          ['Ranger et supprimer', () => runFolderWork(() => o.folders.remove(id, target ? target.id : null),
+            target ? `«\u00a0${entry.name}\u00a0» supprimé, ${content} rangé${entry.total + children.length > 1 ? 's' : ''} dans «\u00a0${target.name}\u00a0».`
+              : `«\u00a0${entry.name}\u00a0» supprimé${children.length ? `, ${children.length > 1 ? 'ses sous-dossiers sont devenus des dossiers maîtres' : 'son sous-dossier est devenu un dossier maître'}` : ', ses livres restent dans ta bibliothèque'}.`), true],
+          ['Choisir un autre dossier', choose],
+          ['Garder', () => sheet.close()],
+        ]);
+      });
+    }
+    choose();
+  }
+
   // Compte : la carte à bandeau (photo, prénom, e-mail, depuis quand, chiffres), puis l'appareil, puis la déconnexion.
   function accountPage() {
     const info = o.account();
@@ -425,7 +605,7 @@ function mountSettings(host, o) {
     page.dataset.rgPage = state.page;
     header(TITLES[state.page]);
     fillTags = null;
-    ({home: homePage, authors: authorsPage, filters: filtersPage, tags: tagsPage, account: accountPage, news: newsPage})[state.page]();
+    ({home: homePage, authors: authorsPage, filters: filtersPage, tags: tagsPage, folders: foldersPage, account: accountPage, news: newsPage})[state.page]();
   }
   function go(target, from) {
     state.from = from?.dataset.rgOpen || '';

@@ -337,5 +337,6 @@ function createTagUi(root) {
     openMenu(anchor, items);
   }
 
-  return {replaceFlow, hold, chipMenu, toastIn, closeSheet, ICON};
+  // Le même volet sert aussi à Mes dossiers (Réglages).
+  return {replaceFlow, hold, chipMenu, toastIn, closeSheet, ICON, sheet: {open: openSheet, close: closeSheet, title, el, press}};
 }

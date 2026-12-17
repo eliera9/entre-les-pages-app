@@ -5536,6 +5536,67 @@ async function activateLibrary(root) {
     if (go >= 1) return go.toLocaleString('fr-FR', {maximumFractionDigits: 1}) + ' Go';
     return Math.max(1, Math.round(bytes / 1e6)).toLocaleString('fr-FR') + ' Mo';
   };
+  // Mes dossiers (Réglages, 17 déc.) : l'arbre de ses dossiers avec leurs livres, même les dossiers vides que la
+  // bibliothèque ne montre pas. Supprimer un dossier qui contient des livres ou des sous-dossiers les range d'abord
+  // là où elle l'a choisi (les sous-dossiers gardent leur nom ; un dossier du même nom déjà là est réutilisé).
+  function folderSummary() {
+    const known = new Set(folders.map(folder => folder.id));
+    const byId = new Map(folders.map((folder, order) => [folder.id, {id: folder.id, name: folder.name,
+      parent: known.has(folder.parent) ? folder.parent : null, order, direct: 0, books: new Set(), children: []}]));
+    for (const entry of byId.values()) if (entry.parent) byId.get(entry.parent).children.push(entry.id);
+    for (const book of books) for (const id of new Set(book.folderIds ?? [])) {
+      let entry = byId.get(id);
+      if (entry) entry.direct++;
+      const seen = new Set();
+      while (entry && !seen.has(entry.id)) { seen.add(entry.id); entry.books.add(book.id); entry = entry.parent && byId.get(entry.parent); }
+    }
+    return [...byId.values()].map(({books: inside, ...entry}) => ({...entry, total: inside.size}));
+  }
+  let folderWork = null;
+  function afterFolderChange(library) {
+    updateStoredLibrary(library);
+    if (!catalogueView.hidden) drawCollections();
+  }
+  async function moveFolderContent(from, parent) {
+    for (const child of folders.filter(folder => folder.parent === from)) {
+      const nameKey = child.nameKey ?? key(child.name);
+      let target = folders.find(folder => folder.parent === parent && (folder.nameKey ?? key(folder.name)) === nameKey && folder.id !== child.id);
+      if (!target) {
+        const id = `folder:${crypto.randomUUID()}`;
+        const result = await storage.createFolder({name: child.name, nameKey, parent, id});
+        folders = result.folders;
+        target = folders.find(folder => folder.id === id) || folders.find(folder => folder.parent === parent && folder.nameKey === nameKey);
+      }
+      if (!target) throw Error('Dossier introuvable.');
+      for (const book of books.filter(item => item.folderIds?.includes(child.id))) {
+        const moved = await storage.moveBook(book.id, child.id, target.id);
+        if (moved?.book) Object.assign(book, moved.book);
+      }
+      await moveFolderContent(child.id, target.id);
+    }
+  }
+  function removeLibraryFolder(id, destination = null) {
+    if (folderWork) return folderWork;
+    folderWork = (async () => {
+      if (!folders.some(folder => folder.id === id)) return;
+      await moveFolderContent(id, destination ?? libraryFolderRoot);
+      for (const book of books.filter(item => item.folderIds?.includes(id))) {
+        const moved = await storage.moveBook(book.id, id, destination);
+        if (moved?.book) Object.assign(book, moved.book);
+      }
+      afterFolderChange(await storage.removeSelection({books: [], folders: [id]}));
+    })().finally(() => { folderWork = null; });
+    return folderWork;
+  }
+  function removeEmptyFolders(ids) {
+    if (folderWork) return folderWork;
+    folderWork = (async () => {
+      const present = ids.filter(id => folders.some(folder => folder.id === id));
+      if (present.length) afterFolderChange(await storage.removeSelection({books: [], folders: present}));
+    })().finally(() => { folderWork = null; });
+    return folderWork;
+  }
+
   function settingsOptions() {
     return {
       state: settingsState,
@@ -5555,6 +5616,12 @@ async function activateLibrary(root) {
       },
       authors: () => releaseWatch.authorSettings(),
       authorCount: () => releaseWatch.authors().length,
+      folders: {
+        list: folderSummary,
+        remove: removeLibraryFolder,
+        removeEmpty: removeEmptyFolders,
+        sheet: tagUi.sheet,
+      },
       tags: {
         total: () => tagStore.total(),
         key: bookTagKey,
