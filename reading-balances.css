@@ -307,3 +307,10 @@ button.rb-month-col:active .rb-bar{background:var(--rb-ink)}
 #app-lecture #bibliotheque-app .reading-balances .rb-access-words strong{font:400 21px/1.15 var(--rb-serif)}
 #app-lecture .reading-balances .rb-access-arrow{font:400 24px/1 Georgia,serif;color:var(--rb-accent)}
 #app-lecture .reading-balances .rb-access.rb-access-row:active{background:var(--rb-surface)}
+
+/* Tablette (choix d'Elisa, 17 décembre : version 4 « Grande ») : sur tablette, Bilans gardait les tailles du téléphone.
+   Tout le contenu des zones est 45 % plus grand (texte 14 → 20 px, anneau 132 → 191 px, couvertures 44 × 64 → 64 × 93 px,
+   graphique 135 → 196 px) ; les zones gardent toute la largeur. Le haut de page (période, flèches) ne change pas, comme les
+   onglets et l'interrupteur Romans | Mangas qui sont ceux de Ma bibliothèque. Coups de cœur et Sagas passent l'un sous l'autre. */
+#app-lecture [data-format="tablet"] .reading-balances > :is(.rb-objective,.rb-chart,.rb-recap,.rb-genres,.rb-access,.rb-month-summary,.rb-month,.rb-month-empty,.rb-empty){zoom:1.45}
+#app-lecture [data-format="tablet"] .reading-balances .rb-recap:not(.rb-recap-single){grid-template-columns:minmax(0,1fr)}
