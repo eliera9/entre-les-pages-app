@@ -283,6 +283,7 @@ function mountPalIdentity(root, {tagOptions, change, coverOf, editCover, signal}
   groupe.hidden=noms.length===0;
   groupe.querySelector('.ep-tag-sheet-chips').replaceChildren(...noms.map(nom=>{
    const b=bouton('','option-genre',()=>choisirValeur(nom,true));
+   b.dataset.tagValue=nom;
    b.append(el('span','etiquette',nom));
    b.setAttribute('aria-pressed',String(actifs.has(bookTagKey(nom))));
    return b;
@@ -312,6 +313,30 @@ function mountPalIdentity(root, {tagOptions, change, coverOf, editCover, signal}
   creer.textContent='+ Ajouter « '+canon(saisie.value)+' »';
   annonce.textContent=terme&&!resultats.length?'Aucun terme correspondant.':'';
  }
+ // Appui long sur une pastille (17 déc.) : Retirer de ce livre, Supprimer des propositions, Remplacer par…
+ const gerer=tagOptions.manage;
+ if(gerer)gerer.ui.hold(palette,'.option-genre',pastille=>{
+  const nom=pastille.dataset.tagValue,k=rubrique,champ=rubriquesTags[k].champ,cle=bookTagKey(nom);
+  const surCeLivre=selection().some(n=>bookTagKey(n)===cle);
+  gerer.ui.chipMenu(gerer.store,pastille,{
+   field:champ,label:nom,onBook:surCeLivre,
+   removeFromBook(){
+    if(k==='genre'){change(book,'genres',[]);donnees.genre='';afficher('genre');rafraichir();annonce.textContent=nom+' retiré.';return}
+    choisirValeur(nom,true);
+   },
+   refresh:rafraichir,
+   onReplaced(vers,annule){
+    if(annule){rafraichir();return}
+    if(k==='genre'){
+     if(bookTagKey(donnees.genre)===cle){donnees.genre=vers;change(book,'genres',[vers]);afficher('genre');ajusterGenreFerme()}
+    }else if(donnees[k].some(n=>bookTagKey(n)===cle)){
+     donnees[k]=uniqueBookTags(donnees[k].map(n=>bookTagKey(n)===cle?vers:n));
+     change(book,k,[...donnees[k]]);afficher(k);
+    }
+    rafraichir();
+   },
+  });
+ });
  function choisirValeur(texte,basculer){
   const propre=canon(texte);
   if(!propre)return;

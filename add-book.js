@@ -715,7 +715,11 @@ function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, e
     for (const label of [...(book.subjects || []),...(data.subjects || [])]) {
       if (typeof label==="string" && !subject(label)) label.split(/[/;,>|]/).forEach(subject);
     }
-    for (const name of fields) if (!editedTags.get(book)?.has(name)) book[name]=[...result[name].values()];
+    // Ce qu'elle a supprimé des propositions (Réglages › Genres et tropes) n'est pas ajouté tout seul ; ce que la fiche avait déjà reste.
+    for (const name of fields) if (!editedTags.get(book)?.has(name)) {
+      const had=new Set((book[name] || []).map(normTag));
+      book[name]=[...result[name].values()].filter(label=>had.has(normTag(label)) || !bookTagOptions.isHidden?.(name,label));
+    }
   }
 
   digital.id="ep-fiche-numerique";
@@ -894,10 +898,11 @@ function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, e
     const id=value=>normTag(value).replace(/\s+(?:x|\/|&)\s+/g," x ");
     const merge=(...lists)=>{const seen=new Map();for(const value of lists.flat())if(typeof value==="string"&&value.trim()&&!seen.has(id(value)))seen.set(id(value),value.trim());return [...seen.values()];};
     const ranked=field=>bookTagOptions.ranked?.(field) || bookTagOptions.used?.(field) || [];
+    const shown=(field,labels)=>bookTagOptions.visible?.(field,labels) || labels;
     analysisModule.then(module=>module.setVocabulary?.({
       genres:merge(ranked("genres"),bookTagOptions.genres),
       subgenres:merge(ranked("subgenres"),bookTagOptions.subgenres),
-      tropes:merge(ranked("tropes"),tropeNames),
+      tropes:shown("tropes",merge(ranked("tropes"),tropeNames)),
       exemples:bookTagOptions.examples?.() || [],
     })).catch(()=>{});
   }

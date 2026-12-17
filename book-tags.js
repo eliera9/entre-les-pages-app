@@ -17,7 +17,8 @@ function uniqueBookTags(values) {
   });
 }
 
-function suggestBookTags(books, field, genre) {
+// hidden : les étiquettes qu'elle a supprimées des propositions (Réglages › Genres et tropes), jamais suggérées.
+function suggestBookTags(books, field, genre, hidden = new Set()) {
   const withinGenre = field !== 'genres';
   const genreKey = bookTagKey(genre);
   if (withinGenre && !genreKey) return [];
@@ -30,6 +31,7 @@ function suggestBookTags(books, field, genre) {
     const values = Array.isArray(book[field]) ? book[field] : [];
     for (const value of uniqueBookTags(withinGenre ? values : values.slice(0, 1))) {
       const key = bookTagKey(value);
+      if (hidden.has(key)) continue;
       const entry = counts.get(key);
       if (entry) entry.count++;
       else counts.set(key, {label: value.trim(), count: 1});
@@ -93,6 +95,8 @@ function mountBookTags(container, options, refreshIcons) {
   function chip(value, remove, create = false) {
     const button = element('button', 'ep-tag cursor-interaction', create ? '+ Ajouter « ' + value + ' »' : value);
     button.type = 'button';
+    button.dataset.tagValue = value;
+    if (create) button.dataset.etNoHold = '';
     button.setAttribute('aria-label', (remove ? 'Retirer ' : 'Ajouter ') + value);
     if (remove) {
       const mark = element('span', 'ep-tag-symbol', '×');
@@ -160,6 +164,26 @@ function mountBookTags(container, options, refreshIcons) {
     });
     tabs.append(button);
   }
+
+  // Appui long sur une pastille : Retirer de ce livre, Supprimer des propositions, Remplacer par… (comme dans Réglages).
+  const manage = options.manage;
+  if (manage) manage.ui.hold(panel, '.ep-tag', chip => {
+    const value = chip.dataset.tagValue, field = active;
+    const onBook = values[field].some(item => bookTagKey(item) === bookTagKey(value));
+    manage.ui.chipMenu(manage.store, chip, {
+      field, label: value, onBook,
+      removeFromBook: () => select(value, true),
+      refresh: render,
+      onReplaced(to, undone) {
+        if (undone) return render();
+        if (values[field].some(item => bookTagKey(item) === bookTagKey(value))) {
+          values[field] = uniqueBookTags(values[field].map(item => bookTagKey(item) === bookTagKey(value) ? to : item));
+          changed.add(field);
+        }
+        render();
+      },
+    });
+  });
 
   input.addEventListener('input', render);
   input.addEventListener('keydown', event => {

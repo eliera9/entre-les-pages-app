@@ -1,5 +1,5 @@
 // Réglages (déc. 2026) : un sommaire en trois encadrés (Mes réglages, Mes listes, Mon compte),
-// puis une page par rubrique : Auteurs suivis, Filtres enregistrés, Compte (et ses Nouveautés).
+// puis une page par rubrique : Auteurs suivis, Filtres enregistrés, Genres et tropes, Compte (et ses Nouveautés).
 function mountSettings(host, o) {
   const state = o.state;
   state.page ??= 'home';
@@ -22,6 +22,10 @@ function mountSettings(host, o) {
     badge: stroke('<path d="M3 6h6a3 3 0 0 1 3 3v10a2 2 0 0 0-2-2H3zM21 6h-6a3 3 0 0 0-3 3v10a2 2 0 0 1 2-2h7z"/>', 1.5),
     minus: stroke('<path d="M6 12h12"/>', 1.5),
     plus: stroke('<path d="M12 6v12M6 12h12"/>', 1.5),
+    tag: stroke('<path d="M3.5 12.3V4.5a1 1 0 0 1 1-1h7.8l8.2 8.2a1.4 1.4 0 0 1 0 2l-6.8 6.8a1.4 1.4 0 0 1-2 0z"/><circle cx="8" cy="8" r="1.4"/>'),
+    swap: stroke('<path d="M4 8h14l-3-3M20 16H6l3 3"/>', 1.4),
+    hide: stroke('<path d="m7 7 10 10m0-10L7 17"/>', 1.4),
+    search: stroke('<circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 4.5 4.5"/>', 1.4),
   };
   const node = (parent, tag, className, text) => {
     const item = document.createElement(tag);
@@ -39,8 +43,8 @@ function mountSettings(host, o) {
   };
   const medal = (parent, icon) => { const item = node(parent, 'span', 'rg-medal'); item.innerHTML = ICON[icon]; item.setAttribute('aria-hidden', 'true'); return item; };
   const chevron = parent => node(parent, 'span', 'rg-chevron', '›').setAttribute('aria-hidden', 'true');
-  const TITLES = {home: 'Réglages', authors: 'Auteurs suivis', filters: 'Filtres enregistrés', account: 'Compte', news: 'Nouveautés'};
-  const PARENT = {authors: 'home', filters: 'home', account: 'home', news: 'account'};
+  const TITLES = {home: 'Réglages', authors: 'Auteurs suivis', filters: 'Filtres enregistrés', tags: 'Genres et tropes', account: 'Compte', news: 'Nouveautés'};
+  const PARENT = {authors: 'home', filters: 'home', tags: 'home', account: 'home', news: 'account'};
 
   const page = node(null, 'div', 'rg');
   const bubble = node(null, 'div', 'rg-undo');
@@ -126,6 +130,7 @@ function mountSettings(host, o) {
     const filters = o.filters().length;
     link(lists, 'feather', 'Auteurs suivis', authors ? String(authors) : '', 'authors');
     link(lists, 'filter', 'Filtres enregistrés', filters ? String(filters) : '', 'filters');
+    if (o.tags) link(lists, 'tag', 'Genres et tropes', String(o.tags.total()), 'tags');
     caption('Mon compte');
     link(node(page, 'div', 'rg-card'), 'user', 'Compte', '', 'account');
   }
@@ -221,6 +226,103 @@ function mountSettings(host, o) {
       document.removeEventListener('keydown', escape);
     }
     return row;
+  }
+
+  // Genres et tropes (choix d'Elisa, 17 déc.) : Genres, Sous-genres, Tropes et Retirés ; sur chaque ligne ⇄ Remplacer par…
+  // et ✕ Supprimer des propositions (ses fiches gardent l'étiquette) ; dans Retirés, « Remettre ».
+  const TAG_TABS = [['genres', 'Genres'], ['subgenres', 'Sous-genres'], ['tropes', 'Tropes'], ['off', 'Retirés']];
+  const TAG_ONE = {genres: 'genre', subgenres: 'sous-genre', tropes: 'trope'};
+  const TAG_TITLE = {genres: 'Genre', subgenres: 'Sous-genre', tropes: 'Trope'};
+  const fiches = n => n > 1 ? `${n} fiches` : n === 1 ? '1 fiche' : 'Sur aucune fiche';
+  let fillTags = null;
+  function tagsPage() {
+    const t = o.tags;
+    state.tagTab ??= 'tropes';
+    const tabs = node(page, 'div', 'rg-tabs');
+    tabs.setAttribute('role', 'tablist');
+    tabs.setAttribute('aria-label', 'Genres, sous-genres, tropes et étiquettes retirées');
+    const tabButtons = TAG_TABS.map(([id, label]) => {
+      const tab = pressable(tabs, '', '', () => { state.tagTab = id; field.value = ''; fillTags(); });
+      tab.setAttribute('role', 'tab');
+      tab.dataset.tagTab = id;
+      node(tab, 'span', '', label);
+      node(tab, 'i');
+      return tab;
+    });
+    tabs.addEventListener('keydown', event => {
+      if (!['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
+      event.preventDefault();
+      const index = TAG_TABS.findIndex(([id]) => id === state.tagTab);
+      state.tagTab = TAG_TABS[(index + (event.key === 'ArrowLeft' ? -1 : 1) + TAG_TABS.length) % TAG_TABS.length][0];
+      fillTags();
+      tabs.querySelector('[aria-selected="true"]')?.focus();
+    });
+    const find = node(page, 'label', 'rg-find');
+    find.insertAdjacentHTML('afterbegin', ICON.search);
+    const field = node(find, 'input');
+    Object.assign(field, {type: 'search', autocomplete: 'off', enterKeyHint: 'search'});
+    const list = node(page, 'div', 'rg-tag-list');
+    const notify = (text, undo) => undo ? offerUndo(text, undo) : offerUndo(text, () => {});
+    field.addEventListener('input', () => fillTags(true));
+    fillTags = (keepFocus = false) => {
+      if (!list.isConnected) return;
+      const tab = state.tagTab;
+      const hidden = t.hidden();
+      for (const button of tabButtons) {
+        const id = button.dataset.tagTab, on = id === tab;
+        button.setAttribute('aria-selected', String(on));
+        button.tabIndex = on ? 0 : -1;
+        button.lastChild.textContent = String(id === 'off' ? hidden.length : t.visibleEntries(id).length);
+      }
+      const placeholder = tab === 'off' ? 'Chercher dans les retirés' : 'Chercher un ' + TAG_ONE[tab];
+      field.placeholder = placeholder;
+      field.setAttribute('aria-label', placeholder);
+      const term = t.key(field.value);
+      list.replaceChildren();
+      if (tab === 'off') {
+        const rows = hidden.filter(entry => t.key(entry.label).includes(term));
+        if (!rows.length) {
+          node(list, 'p', 'rg-empty', hidden.length ? 'Aucune étiquette retirée ne correspond.' : 'Rien de retiré pour l’instant. Les étiquettes que tu supprimes des propositions arrivent ici.');
+          return;
+        }
+        const card = node(list, 'div', 'rg-card');
+        for (const entry of rows) {
+          const row = node(card, 'div', 'rg-row rg-tag rg-off');
+          const text = node(row, 'span', 'rg-text');
+          node(text, 'span', 'rg-label', entry.label);
+          node(text, 'span', 'rg-hint', `${TAG_TITLE[entry.field]} · ${fiches(entry.count)}`);
+          const back = pressable(row, 'rg-back', `Proposer de nouveau ${entry.label}`, () => {
+            const undo = t.unhide(entry.field, entry.label);
+            fillTags();
+            notify(`«\u00a0${entry.label}\u00a0» est de nouveau proposé.`, () => { undo(); fillTags(); });
+          });
+          back.textContent = 'Remettre';
+        }
+        return;
+      }
+      const rows = t.visibleEntries(tab).filter(entry => entry.key.includes(term));
+      if (!rows.length) {
+        node(list, 'p', 'rg-empty', term ? 'Aucun ' + TAG_ONE[tab] + ' ne correspond.' : 'Aucun ' + TAG_ONE[tab] + ' sur tes fiches.');
+        return;
+      }
+      const card = node(list, 'div', 'rg-card');
+      for (const entry of rows) {
+        const row = node(card, 'div', 'rg-row rg-tag');
+        const text = node(row, 'span', 'rg-text');
+        node(text, 'span', 'rg-label', entry.label);
+        node(text, 'span', 'rg-hint', fiches(entry.count));
+        const swap = pressable(row, 'rg-round', `Remplacer ${entry.label} par…`, () => t.replace(tab, entry.label, {notify, onReplaced: () => fillTags()}));
+        swap.innerHTML = ICON.swap;
+        const hide = pressable(row, 'rg-round', `Supprimer ${entry.label} des propositions`, () => {
+          const undo = t.hide(tab, entry.label);
+          fillTags();
+          notify(`«\u00a0${entry.label}\u00a0» n’est plus proposé.${entry.count > 1 ? ` Tes ${entry.count} fiches le gardent.` : entry.count === 1 ? ' Ta fiche le garde.' : ''}`, () => { undo(); fillTags(); });
+        });
+        hide.innerHTML = ICON.hide;
+      }
+      if (keepFocus) field.focus({preventScroll: true});
+    };
+    fillTags();
   }
 
   // Compte : la carte à bandeau (photo, prénom, e-mail, depuis quand, chiffres), puis l'appareil, puis la déconnexion.
@@ -322,7 +424,8 @@ function mountSettings(host, o) {
     page.replaceChildren();
     page.dataset.rgPage = state.page;
     header(TITLES[state.page]);
-    ({home: homePage, authors: authorsPage, filters: filtersPage, account: accountPage, news: newsPage})[state.page]();
+    fillTags = null;
+    ({home: homePage, authors: authorsPage, filters: filtersPage, tags: tagsPage, account: accountPage, news: newsPage})[state.page]();
   }
   function go(target, from) {
     state.from = from?.dataset.rgOpen || '';
@@ -351,6 +454,7 @@ function mountSettings(host, o) {
       if (!page.isConnected || renaming !== -1) return;
       if (state.page === 'account' && accountSync) { accountSync(); return; }
       if (state.page === 'authors') return;
+      if (state.page === 'tags') { fillTags?.(page.contains(document.activeElement) && document.activeElement?.type === 'search'); return; }
       if (page.contains(document.activeElement) && state.page !== 'home') return;
       const focused = document.activeElement?.closest?.('[data-rg-open]')?.dataset.rgOpen;
       render();

@@ -905,11 +905,31 @@ async function activateLibrary(root) {
     return [...counts.keys()].sort((a, b) => score(b) - score(a))
       .map(id => [...spellings.get(id)].sort((a, b) => b[1] - a[1])[0][0]);
   }
+  // Genres, sous-genres et tropes (17 déc.) : ceux qu'elle a supprimés des propositions ne sont plus proposés
+  // (suggestions, recherche, remplissage automatique) ; ses fiches les gardent. « Remplacer par… » change ses fiches.
+  const tagStore = createTagStore({
+    books: () => books,
+    shared: {get: name => globalThis.ElpSharedPreferences?.get(name), put: (name, value) => globalThis.ElpSharedPreferences?.put(name, value)},
+    async saveBook(book, patch) {
+      const updated = {...book, ...patch};
+      await storage.putBook(updated);
+      Object.assign(book, updated);
+    },
+    onChange(kind) {
+      if (kind === 'replace') options.trope = sorted(unique(books.flatMap(book => book.tropes ?? [])));
+    },
+  });
+  const tagUi = createTagUi(root);
   const bookTagOptions = {
-    genres: options.genre, subgenres: options.subgenre, get tropes() { return options.trope; },
-    ranked: rankedTags,
-    suggestions: (field, genre) => suggestBookTags(books, field, genre),
-    used: field => uniqueBookTags(books.flatMap(book => book[field] ?? [])),
+    get genres() { return tagStore.visible('genres', options.genre); },
+    get subgenres() { return tagStore.visible('subgenres', options.subgenre); },
+    get tropes() { return tagStore.visible('tropes', options.trope); },
+    ranked: field => tagStore.visible(field, rankedTags(field)),
+    suggestions: (field, genre) => suggestBookTags(books, field, genre, tagStore.hiddenKeys(field)),
+    used: field => tagStore.visible(field, uniqueBookTags(books.flatMap(book => book[field] ?? []))),
+    isHidden: (field, label) => tagStore.isHidden(field, label),
+    visible: (field, labels) => tagStore.visible(field, labels),
+    manage: {store: tagStore, ui: tagUi},
     // Ses propres notes sur d'autres livres : l'analyse s'en sert pour noter comme elle (noirceur, piment, humeurs).
     examples: ()=>{
       const rated = books.filter(book=>Number.isInteger(book.promesse?.noirceur) && book.title && (book.promesse?.humeur?.length || 0) > 0)
@@ -1101,6 +1121,11 @@ async function activateLibrary(root) {
     if (next.readingPace && typeof next.readingPace === 'object' && !((Number(sharedPreferences.readingPace?.at) || 0) > (Number(next.readingPace.at) || 0))) {
       sharedPreferences.readingPace = next.readingPace;
       try { localStorage.setItem('elp-rythme-lecture-v1', JSON.stringify(next.readingPace)); } catch {}
+    }
+    // Genres, sous-genres et tropes retirés des propositions : la même liste sur tous les appareils.
+    if (next.hiddenTags && typeof next.hiddenTags === 'object' && !same(next.hiddenTags, sharedPreferences.hiddenTags)) {
+      sharedPreferences.hiddenTags = next.hiddenTags;
+      changed = true;
     }
     // Séries de manga (résumé, sceau, arcs, avis) : même fiche sur tous les appareils.
     if (next.mangaSeries && typeof next.mangaSeries === 'object' && !same(next.mangaSeries, sharedPreferences.mangaSeries)) {
@@ -5530,6 +5555,15 @@ async function activateLibrary(root) {
       },
       authors: () => releaseWatch.authorSettings(),
       authorCount: () => releaseWatch.authors().length,
+      tags: {
+        total: () => tagStore.total(),
+        key: bookTagKey,
+        visibleEntries: field => { const hidden = tagStore.hiddenKeys(field); return tagStore.entries(field).filter(entry => !hidden.has(entry.key)); },
+        hidden: () => tagStore.hidden(),
+        hide: (field, label) => tagStore.hide(field, label),
+        unhide: (field, label) => tagStore.unhide(field, label),
+        replace: (field, label, handlers) => tagUi.replaceFlow(tagStore, field, label, handlers),
+      },
       filters: () => savedFilters.map(filters => ({label: filterLabel(filters), name: filterNames[filterSignature(filters)] || ''})),
       applyFilter(index) {
         const filters = savedFilters[index];

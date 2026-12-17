@@ -1,0 +1,150 @@
+/* Genres, sous-genres et tropes (17 déc. 2026) : volet « Remplacer par… », menu de l'appui long, bulle « Annuler ».
+   Volet comme Mon Drive : toute la largeur (téléphone et tablette), hauteur qui suit le contenu entre un tiers et trois quarts
+   de l'écran, colonne de 600 px au milieu sur tablette. */
+#app-lecture #bibliotheque-app :is(.et-sheet, .et-menu, .et-toast) {
+  --et-serif: BalanceBaskervville, Baskervville, Georgia, serif;
+  --et-title: "Cormorant Garamond", Georgia, serif;
+  --et-label: 17px;
+  --et-hint: 14.5px;
+}
+#app-lecture #bibliotheque-app[data-format="tablet"] :is(.et-sheet, .et-menu, .et-toast) {--et-label: 19px; --et-hint: 16px}
+
+#app-lecture #bibliotheque-app .et-sheet {
+  position: fixed; inset: auto 0 0 0; inline-size: 100%; max-inline-size: none; block-size: auto;
+  min-block-size: 32vh; min-block-size: 32dvh; max-block-size: 75vh; max-block-size: 75dvh;
+  margin: 0; padding: 0; border: 0; border-radius: 22px 22px 0 0; overflow: hidden;
+  background: var(--card); color: var(--title); box-shadow: 0 -8px 30px #0000001f;
+}
+#app-lecture #bibliotheque-app .et-sheet[open] {display: flex; flex-direction: column}
+#app-lecture #bibliotheque-app .et-sheet::backdrop {background: rgb(20 10 16 / 42%)}
+@media (prefers-reduced-motion: no-preference) {
+  #app-lecture #bibliotheque-app .et-sheet[open]::backdrop {animation: et-shade 200ms ease-out}
+}
+@keyframes et-shade {from {opacity: 0}}
+#app-lecture #bibliotheque-app .et-sheet-in {
+  display: flex; flex-direction: column; flex: 1; min-block-size: 0; overflow: auto; overscroll-behavior: contain;
+  padding: 10px max(18px, env(safe-area-inset-right)) calc(18px + env(safe-area-inset-bottom)) max(18px, env(safe-area-inset-left));
+}
+#app-lecture #bibliotheque-app .et-grip {display: block; flex: none; inline-size: 40px; block-size: 5px; margin: 0 auto 12px; border-radius: 3px; background: var(--quiet-line)}
+#app-lecture #bibliotheque-app .et-sheet-in {position: relative}
+#app-lecture #bibliotheque-app .et-x {
+  position: absolute; inset-block-start: 10px; inset-inline-end: max(12px, env(safe-area-inset-right)); display: grid; place-items: center;
+  inline-size: 40px; block-size: 40px; margin: 0; padding: 0; border: 0; border-radius: 50%; background: var(--tint); color: var(--muted);
+  cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; transition: transform 140ms cubic-bezier(.23, 1, .32, 1);
+}
+#app-lecture #bibliotheque-app .et-x svg {inline-size: 18px; block-size: 18px}
+#app-lecture #bibliotheque-app .et-x:active {transform: scale(.94)}
+#app-lecture #bibliotheque-app .et-x:focus-visible {outline: 2px solid var(--accent); outline-offset: 2px}
+#app-lecture #bibliotheque-app .et-sheet-body > .et-title {padding-inline: 44px}
+#app-lecture #bibliotheque-app .et-sheet-body {display: flex; flex-direction: column; flex: 1; inline-size: 100%; max-inline-size: 600px; margin: 0 auto}
+#app-lecture #bibliotheque-app .et-title {margin: 2px 0 8px; text-align: center; font: 400 25px/1.15 var(--et-title); color: var(--title); text-wrap: balance; outline: none; overflow-wrap: anywhere}
+#app-lecture #bibliotheque-app[data-format="tablet"] .et-title {font-size: 29px}
+#app-lecture #bibliotheque-app .et-text {margin: 0 0 16px; text-align: center; font: italic calc(var(--et-label) - .5px)/1.4 var(--et-title); color: var(--muted); text-wrap: pretty; overflow-wrap: anywhere}
+#app-lecture #bibliotheque-app .et-actions {display: grid; gap: 8px; margin-block-start: auto; padding-block-start: 4px}
+#app-lecture #bibliotheque-app .et-button {
+  min-block-size: 48px; margin: 0; padding: 0 16px; border: 1px solid var(--quiet-line); border-radius: 999px; background: none;
+  color: var(--title); font: var(--et-label)/1.2 var(--et-serif); cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent;
+  transition: transform 140ms cubic-bezier(.23, 1, .32, 1);
+}
+#app-lecture #bibliotheque-app .et-button.et-main {border-color: var(--accent); background: var(--accent); color: var(--card)}
+#app-lecture #bibliotheque-app .et-button:active {transform: scale(.97)}
+#app-lecture #bibliotheque-app :is(.et-button, .et-option, .et-menu-item, .et-toast-undo):focus-visible {outline: 2px solid var(--accent); outline-offset: 2px}
+#app-lecture #bibliotheque-app .et-search {
+  display: flex; align-items: center; gap: 10px; min-block-size: 48px; margin: 4px 0 6px; padding: 0 16px;
+  border: 1px solid var(--quiet-line); border-radius: 999px; color: var(--muted);
+}
+#app-lecture #bibliotheque-app .et-search:focus-within {border-color: var(--accent)}
+#app-lecture #bibliotheque-app .et-search svg {flex: none; inline-size: 18px; block-size: 18px}
+#app-lecture #bibliotheque-app .et-search input {
+  flex: 1; min-inline-size: 0; margin: 0; padding: 10px 0; border: 0; background: none; color: var(--title);
+  font: max(16px, var(--et-label)) var(--et-title); outline: none; box-shadow: none; -webkit-appearance: none; appearance: none;
+}
+#app-lecture #bibliotheque-app .et-search input::placeholder {color: var(--muted); font-style: italic; opacity: 1}
+#app-lecture #bibliotheque-app .et-group {margin: 14px 4px 4px; font: 13.5px var(--et-serif); font-variant: small-caps; letter-spacing: .1em; color: var(--muted)}
+#app-lecture #bibliotheque-app .et-options {display: grid}
+#app-lecture #bibliotheque-app .et-option {
+  display: flex; justify-content: space-between; align-items: baseline; gap: 12px; min-block-size: 50px; margin: 0; padding: 10px 4px;
+  border: 0; border-block-start: 1px solid var(--quiet-line); border-radius: 0; background: none; color: var(--title); text-align: start;
+  cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent;
+}
+#app-lecture #bibliotheque-app .et-option:first-child {border-block-start: 0}
+#app-lecture #bibliotheque-app .et-option:active {background: color-mix(in srgb, var(--tint) 60%, transparent)}
+#app-lecture #bibliotheque-app .et-option-name {min-inline-size: 0; font: var(--et-label)/1.25 var(--et-serif); overflow-wrap: anywhere}
+#app-lecture #bibliotheque-app .et-option-count {flex: none; font: italic var(--et-hint) var(--et-title); color: var(--muted)}
+#app-lecture #bibliotheque-app .et-empty {margin: 10px 4px; font: italic 16px var(--et-title); color: var(--muted)}
+
+/* Menu de l'appui long : posé sous la pastille. */
+#app-lecture #bibliotheque-app .et-menu {
+  position: fixed; inset: auto; margin: 0; padding: 6px 0; border: 0; border-radius: 14px; inline-size: max-content; min-inline-size: 236px; max-inline-size: calc(100vw - 20px);
+  background: var(--card); color: var(--title); box-shadow: 0 12px 32px rgb(30 14 26 / 24%), 0 0 0 1px var(--quiet-line); overflow: visible;
+}
+#app-lecture #bibliotheque-app[data-format="tablet"] .et-menu {min-inline-size: 270px}
+#app-lecture #bibliotheque-app .et-menu::backdrop {background: transparent}
+#app-lecture #bibliotheque-app .et-menu-list {display: grid}
+#app-lecture #bibliotheque-app .et-menu-item {
+  display: flex; align-items: center; gap: 12px; min-block-size: 48px; margin: 0; padding: 0 18px; border: 0; background: none;
+  color: var(--title); font: var(--et-label) var(--et-serif); text-align: start; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent;
+}
+#app-lecture #bibliotheque-app .et-menu-item + .et-menu-item {border-block-start: 1px solid var(--quiet-line)}
+#app-lecture #bibliotheque-app .et-menu-item svg {flex: none; inline-size: 18px; block-size: 18px; color: var(--accent)}
+#app-lecture #bibliotheque-app .et-menu-item:active {background: color-mix(in srgb, var(--tint) 60%, transparent)}
+
+/* Pastille tenue : elle se soulève un peu pendant que le menu est ouvert. */
+#app-lecture #bibliotheque-app .et-held {transform: scale(1.05); box-shadow: 0 0 0 2px var(--accent); transition: transform 160ms cubic-bezier(.23, 1, .32, 1)}
+#app-lecture #bibliotheque-app :is(.option-genre, .ep-tag) {-webkit-touch-callout: none; -webkit-user-select: none; user-select: none}
+
+/* Bulle « Annuler » : comme celle des Réglages ; dans un volet, posée en bas du volet. */
+#app-lecture #bibliotheque-app .et-toast {
+  position: fixed; z-index: 30; inset: auto max(12px, env(safe-area-inset-right)) calc(86px + env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  display: flex; justify-content: space-between; align-items: center; gap: 10px; inline-size: min(100% - 24px, 440px); margin-inline: auto;
+  padding: 8px 8px 8px 16px; border: 1px solid var(--quiet-line); border-radius: 14px; background: var(--card); color: var(--title);
+  box-shadow: 0 10px 28px rgb(30 14 26 / 18%); font: 15.5px/1.3 var(--et-serif);
+}
+#app-lecture #bibliotheque-app .et-toast.et-toast-in-sheet {inset-block-end: calc(16px + env(safe-area-inset-bottom))}
+#app-lecture #bibliotheque-app .et-toast[hidden] {display: none}
+#app-lecture #bibliotheque-app .et-toast > span {min-inline-size: 0; overflow-wrap: anywhere}
+#app-lecture #bibliotheque-app .et-toast-undo {
+  flex: none; min-block-size: 40px; padding: 0 12px; border: 0; border-radius: 10px; background: var(--tint); color: var(--accent);
+  font: 15px var(--et-serif); font-variant: small-caps; letter-spacing: .1em; cursor: pointer;
+}
+#app-lecture #bibliotheque-app .et-toast-undo[hidden] {display: none}
+@media (prefers-reduced-motion: no-preference) {
+  #app-lecture #bibliotheque-app .et-toast:not([hidden]) {animation: et-rise 220ms cubic-bezier(.23, 1, .32, 1)}
+}
+@keyframes et-rise {from {opacity: 0; transform: translateY(8px)}}
+
+/* Réglages · Genres et tropes : quatre onglets, la recherche, une ligne par étiquette avec ⇄ et ✕. */
+#app-lecture #bibliotheque-app .rg-tabs {display: flex; gap: 3px; margin: 0 0 12px; padding: 3px; border-radius: 999px; background: var(--tint)}
+#app-lecture #bibliotheque-app .rg-tabs button {
+  flex: 1 1 0; min-inline-size: 0; display: grid; justify-items: center; gap: 1px; min-block-size: 46px; margin: 0; padding: 5px 2px;
+  border: 0; border-radius: 999px; background: none; color: var(--muted); font: 14.5px/1.1 var(--rg-serif, Georgia, serif); white-space: nowrap;
+  cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; transition: background-color 150ms ease-out, color 150ms ease-out;
+}
+#app-lecture #bibliotheque-app[data-format="tablet"] .rg-tabs button {font-size: 16.5px; min-block-size: 52px}
+#app-lecture #bibliotheque-app .rg-tabs button i {font: italic 13px/1 var(--rg-title, Georgia, serif)}
+#app-lecture #bibliotheque-app[data-format="tablet"] .rg-tabs button i {font-size: 15px}
+#app-lecture #bibliotheque-app .rg-tabs button[aria-selected="true"] {background: var(--accent); color: var(--card)}
+#app-lecture #bibliotheque-app .rg-tabs button:focus-visible {outline: 2px solid var(--accent); outline-offset: 2px}
+@media (max-width: 360px) {#app-lecture #bibliotheque-app .rg-tabs button {font-size: 13px}}
+#app-lecture #bibliotheque-app .rg-find {
+  display: flex; align-items: center; gap: 10px; min-block-size: 48px; margin: 0 0 14px; padding: 0 16px;
+  border: 1px solid var(--quiet-line); border-radius: 999px; background: var(--card); color: var(--muted);
+}
+#app-lecture #bibliotheque-app .rg-find:focus-within {border-color: var(--accent)}
+#app-lecture #bibliotheque-app .rg-find svg {flex: none; inline-size: 18px; block-size: 18px}
+#app-lecture #bibliotheque-app .rg-find input {
+  flex: 1; min-inline-size: 0; margin: 0; padding: 10px 0; border: 0; background: none; color: var(--title);
+  font: max(16px, var(--rg-label)) var(--rg-title); outline: none; box-shadow: none; -webkit-appearance: none; appearance: none;
+}
+#app-lecture #bibliotheque-app .rg-find input::placeholder {color: var(--muted); font-style: italic; opacity: 1}
+#app-lecture #bibliotheque-app .rg-tag {gap: 8px; min-block-size: calc(var(--rg-row) - 6px)}
+#app-lecture #bibliotheque-app .rg-tag .rg-round {position: relative}
+#app-lecture #bibliotheque-app .rg-tag .rg-round::before {content: ""; position: absolute; inline-size: 44px; block-size: 44px}
+#app-lecture #bibliotheque-app .rg-tag .rg-round:active {transform: scale(.92)}
+#app-lecture #bibliotheque-app .rg-tag .rg-round {transition: transform 140ms cubic-bezier(.23, 1, .32, 1)}
+#app-lecture #bibliotheque-app .rg-tag.rg-off .rg-label {opacity: .7}
+#app-lecture #bibliotheque-app .rg-back {
+  flex: none; min-block-size: 38px; margin: 0; padding: 0 14px; border: 1px solid var(--quiet-line); border-radius: 999px; background: none;
+  color: var(--accent); font: 14.5px var(--rg-serif); font-variant: small-caps; letter-spacing: .1em; cursor: pointer; touch-action: manipulation;
+}
+#app-lecture #bibliotheque-app .rg-back:focus-visible {outline: 2px solid var(--accent); outline-offset: 2px}
