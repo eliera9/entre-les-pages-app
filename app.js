@@ -810,7 +810,7 @@ async function activateLibrary(root) {
   try { if (localStorage.getItem(libraryKindStore) === 'mangas') libraryKind = 'mangas'; } catch {}
   // Même règle que isManga dans manga-serie.js (format CBZ/CBR, ou un genre manga, sceaux compris),
   // utilisée tant que ce module n'est pas encore chargé.
-  const mangaGenreNames = new Set(['manga', 'kodomo', 'shonen', 'shojo', 'seinen', 'josei', 'yuri', 'boys love', 'manhwa', 'manhua', 'bl']);
+  const mangaGenreNames = new Set(['manga', 'kodomo', 'shonen', 'shojo', 'seinen', 'josei', 'yuri', 'boys love', 'manhwa', 'manhua', 'bl', 'webtoon']);
   const mangaNorm = value => String(value || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
     .replace(/[’']/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
   function isMangaBook(book) {
@@ -3758,6 +3758,12 @@ async function activateLibrary(root) {
       copy.append(meta);
     }
     if (action && book.readingOrderNote) copy.append(el('span', 'elp-book-meta', book.readingOrderNote));
+    // Webtoon (rangé avec les mangas, choix d'Elisa du 18 déc.) : son sceau et le chapitre où elle en est.
+    if ((book.genres || []).some(genre => key(genre) === 'webtoon')) {
+      const chapter = Number(book.chapter) || 0, chapters = Number(book.chapters) || 0;
+      const where = book.status === 'En cours' && chapter ? `ch. ${chapter}${chapters ? ' / ' + chapters : ''}` : chapters ? `${chapters} chapitres` : '';
+      copy.append(el('span', 'elp-book-meta elp-webtoon-meta', ['Webtoon', where.replace(/ /g, '\u00a0')].filter(Boolean).join(' · ')));
+    }
     copy.append(el('span', 'elp-title', book.title));
     if (book.author) copy.append(el('span', 'elp-book-author', book.author));
     // Statut sur la couverture : ✓ pour un livre lu, anneau de progression pour un livre en cours
@@ -3901,7 +3907,9 @@ async function activateLibrary(root) {
       const n = Number(String(found.volume ?? '').replace(',', '.'));
       if (found.saga && key(found.saga) === key(first.saga) && Number.isFinite(n) && n >= 1 && Number.isInteger(n)) numbers.add(n);
     }
-    const total = Math.max(owned.length, numbers.size ? Math.max(...numbers) : 0);
+    // Série de manga ajoutée « Sans fichier » (choix T2, 18 déc.) : les tomes parus comptent, même ceux qu'elle n'a pas.
+    const published = isMangaBook(first) ? Number(globalThis.ElpSharedPreferences?.get('mangaSeries')?.[mangaNorm(first.saga)]?.tomes) : 0;
+    const total = Math.max(owned.length, numbers.size ? Math.max(...numbers) : 0, Number.isFinite(published) ? published : 0);
     return total > 1 ? `${read} / ${total} lus` : '';
   }
 
@@ -4623,7 +4631,8 @@ async function activateLibrary(root) {
     };
   }
 
-  function showAddBook(existing, returnToBook, {finishing = false, slide = null} = {}) {
+  // linkTo : « Ajouter le fichier » d'un livre ajouté sans fichier (choix d'Elisa, 18 déc.) : le fichier choisi se relie à sa fiche.
+  function showAddBook(existing, returnToBook, {finishing = false, slide = null, linkTo = null} = {}) {
     const template = find('template[data-add-book-template]');
     addBookPage.append(template.content.cloneNode(true));
     addBookPage.hidden = false;
@@ -4662,7 +4671,9 @@ async function activateLibrary(root) {
         Object.assign(existing,updated);
         if (current()) returnToBook();
       } : saveAddedBook,
-      close: existing ? returnToBook : returnFromSecondary,
+      close: existing ? returnToBook : linkTo ? () => openSecondary('book', linkTo, undefined, {fromLibrary: true}) : returnFromSecondary,
+      linkTo,
+      linkFile: existing ? null : (book, file, format) => replaceTwinFile(book, file, format),
       home() {
         setScope('home');
         window.scrollTo({top: 0, behavior: 'instant'});
@@ -4922,7 +4933,7 @@ async function activateLibrary(root) {
       return result;
     };
   }
-  import('./succes.js?v=succes-2').then(module => {
+  import('./succes.js?v=sans-fichier-1').then(module => {
     succesApi = module.createSucces({
       root, books: () => books, cover: catalogueCover, prefs: globalThis.ElpSharedPreferences,
       // Un livre ouvert depuis Mes succès revient à Mes succès, comme depuis les bilans.
@@ -5888,7 +5899,7 @@ async function activateLibrary(root) {
     settings: {title: 'Réglages'},
   };
 
-  function openSecondary(view, book = null, source = document.activeElement, {read = false, fromLibrary = false, finishing = false, slide = null} = {}) {
+  function openSecondary(view, book = null, source = document.activeElement, {read = false, fromLibrary = false, finishing = false, slide = null, linkTo = null} = {}) {
     if (libraryMove) cancelLibraryMove();
     libraryOrganising = false;
     root.removeAttribute('data-library-organising');
@@ -5928,6 +5939,7 @@ async function activateLibrary(root) {
         editPal: ({finishing = false, slide = null} = {}) => openSecondary('add', book, source, {fromLibrary, finishing, slide}),
         relations: {
           books, key, cover: catalogueCover, askFinishedReading,
+          addFile: target => openSecondary('add', null, undefined, {linkTo: target}),
           discover: releaseWatch.discoveries, openDiscovery: discoveryPage.openBook,
           openSaved(nextBook) {
             const libraryReturn = libraryBookReturn;
@@ -6045,7 +6057,7 @@ async function activateLibrary(root) {
       return;
     }
     if (view === 'add') {
-      showAddBook(book, () => openSecondary('book',book,source,{fromLibrary}), {finishing, slide});
+      showAddBook(book, () => openSecondary('book',book,source,{fromLibrary}), {finishing, slide, linkTo});
       return;
     }
     if (view === 'collections') for (const entry of collections) otherBody.append(button(entry.name,'menu-row',() => setScope('collection',entry)));

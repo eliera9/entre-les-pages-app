@@ -47,7 +47,7 @@ export const SEALS = [['kodomo', 'Kodomo', '子供'], ['shonen', 'Shōnen', '少
   ['yuri', 'Yuri', '百合'], ['boys love', 'Boys’ Love', 'BL'], ['manhwa', 'Manhwa', '만화'], ['manhua', 'Manhua', '漫画']];
 const sealKey = value => { const v = norm(value); if (v === 'bl' || v === 'yaoi') return 'boys love'; return SEALS.some(([key]) => key === v) ? v : ''; };
 // Même règle que la bibliothèque : format CBZ/CBR, ou un genre manga (sceaux compris).
-const MANGA_GENRES = new Set(['manga', 'bl', ...SEALS.map(([key]) => key)]);
+const MANGA_GENRES = new Set(['manga', 'bl', 'webtoon', ...SEALS.map(([key]) => key)]);
 export function isMangaBook(book) {
   if (/^(cbz|cbr)$/i.test(String(book?.format || ''))) return true;
   return (Array.isArray(book?.genres) ? book.genres : []).some(genre => MANGA_GENRES.has(norm(genre)));

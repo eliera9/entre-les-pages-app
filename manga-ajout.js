@@ -30,7 +30,7 @@
   };
   const plural = (n, one, many) => `${n} ${n > 1 ? many : one}`;
   const isRead = book => book?.status === 'Terminé' || book?.status === 'Lu';
-  const seriesModule = () => globalThis.ElpMangaSerie ? Promise.resolve(globalThis.ElpMangaSerie) : import('./manga-serie.js?v=manga-1');
+  const seriesModule = () => globalThis.ElpMangaSerie ? Promise.resolve(globalThis.ElpMangaSerie) : import('./manga-serie.js?v=sans-fichier-1');
 
   // « Tokyo Revengers - Hors-série » : le nom de la série devant la marque du hors-série.
   function horsSerie(name) {
@@ -82,8 +82,10 @@
     const seg = make('div', 'mg-seg');
     seg.setAttribute('role', 'group');
     seg.setAttribute('aria-label', 'Type de livre');
+    // Webtoon (choix d'Elisa, 18 déc.) : avec un fichier, il s'ajoute comme un manga ; sans fichier, sans-fichier.js le compte en chapitres.
     seg.innerHTML = '<button type="button" class="cursor-interaction" data-kind="roman" aria-pressed="true">Roman</button>' +
-      '<button type="button" class="cursor-interaction" data-kind="manga" aria-pressed="false">Manga</button>';
+      '<button type="button" class="cursor-interaction" data-kind="manga" aria-pressed="false">Manga</button>' +
+      '<button type="button" class="cursor-interaction" data-kind="webtoon" aria-pressed="false">Webtoon</button>';
     fileChoice.prepend(seg);
     const frameIcon = document.createRange().createContextualFragment(ICON).firstChild;
     (drop.querySelector('.ep-art') || drop.querySelector('[data-ep-document]')).after(frameIcon);
@@ -98,9 +100,14 @@
     digitalPreview.append(coverInput);
 
     let on = false;
+    let webtoon = false;
+    const kindName = () => on ? (webtoon ? 'webtoon' : 'manga') : 'roman';
+    // « Ajouter le fichier » depuis une fiche : la question nomme ce livre (add-book.js, lockQuestion).
+    let questionOverride = '';
     function applyMode() {
       stage.toggleAttribute('data-manga-mode', on);
-      for (const button of seg.querySelectorAll('button')) button.setAttribute('aria-pressed', String((button.dataset.kind === 'manga') === on));
+      stage.dataset.kind = kindName();
+      for (const button of seg.querySelectorAll('button')) button.setAttribute('aria-pressed', String(button.dataset.kind === kindName()));
       const drive = stage.hasAttribute('data-drive');
       if (frameTitle) frameTitle.textContent = on ? (drive ? 'Choisir des tomes dans mon Drive' : 'Choisir des tomes') : (drive ? 'Choisir dans mon Drive' : 'Choisir un fichier');
       if (frameDetail) frameDetail.textContent = on ? 'CBZ, CBR ou PDF · autant de tomes que tu veux' : 'EPUB ou PDF';
@@ -109,17 +116,24 @@
         : 'Le livre reste dans ton Drive : l’app le relie, sans copie.';
       fileInput.multiple = on;
       if (fileInput.hasAttribute('accept')) fileInput.setAttribute('accept', on ? '.cbz,.cbr,.pdf,application/pdf,application/zip,application/x-cbz,application/vnd.comicbook+zip,application/vnd.comicbook-rar,application/x-cbr,application/x-rar-compressed,application/vnd.rar,application/octet-stream' : ask.accept);
-      if (!series || !on) pageQuestion.textContent = on ? 'Quel manga veux-tu ajouter ?' : 'Quel roman veux-tu ajouter ?';
+      if (questionOverride) pageQuestion.textContent = questionOverride;
+      else if (!series || !on) pageQuestion.textContent = on ? (webtoon ? 'Quel webtoon veux-tu ajouter ?' : 'Quel manga veux-tu ajouter ?') : 'Quel roman veux-tu ajouter ?';
       otherFile.innerHTML = on ? 'Pas les bons tomes ? <button type="button" class="cursor-interaction">Choisir d’autres tomes</button>' : ask.other;
       otherFile.querySelector('button').addEventListener('click', () => fileInput.click());
     }
-    seg.addEventListener('click', event => {
-      const button = event.target.closest('[data-kind]');
-      if (!button || (button.dataset.kind === 'manga') === on) return;
-      on = !on;
-      if (!on) reset();
+    function setKind(kind) {
+      if (kind === kindName()) return;
+      const wasOn = on;
+      on = kind !== 'roman';
+      webtoon = kind === 'webtoon';
+      if (!on || !wasOn) reset();
       ctx.message();
       applyMode();
+      stage.dispatchEvent(new CustomEvent('elp-kind', {detail: kind}));
+    }
+    seg.addEventListener('click', event => {
+      const button = event.target.closest('[data-kind]');
+      if (button) setKind(button.dataset.kind);
     });
     applyMode();
     // Le Drive se branche juste après (drive-ajout.js) : les textes du cadre suivent.
@@ -196,13 +210,36 @@
       notes = [];
       const kept = [];
       const seen = new Set();
+      // Un tome ajouté sans fichier (« Sans fichier ») reçoit le fichier choisi : sa fiche, ses dates et sa note restent.
+      const linked = [];
       for (const tome of found.sort((a, b) => (a.number || 1e9) - (b.number || 1e9) || a.label.localeCompare(b.label, 'fr', {numeric: true}))) {
         const id = tome.file.driveArchive?.id || tome.file.knownFingerprint;
+        const bare = tome.number > 0 && ctx.linkFile && existing.find(book => Number(String(book.volume ?? '').replace(',', '.')) === tome.number
+          && !book.fileFingerprint && !book.archive?.id && !book.hasDocument);
+        if (bare && !(id && ownedFiles.has(id))) { linked.push({book: bare, tome}); continue; }
         if (tome.number > 0 && owned.has(tome.number) || id && ownedFiles.has(id)) { notes.push(tome.number > 0 ? tome.number : tome.label); continue; }
         const twice = tome.number > 0 ? 'n' + tome.number : 'f' + tome.label;
         if (seen.has(twice)) continue;
         seen.add(twice);
         kept.push(tome);
+      }
+      if (linked.length) {
+        ctx.message(linked.length > 1 ? `Je relie les fichiers à tes ${linked.length} tomes…` : 'Je relie le fichier à ton tome…');
+        try {
+          for (const {book, tome} of linked) {
+            await ctx.linkFile(book, tome.file, tome.format);
+            if (mine !== version) return;
+          }
+        } catch {
+          return fail('Le fichier n’a pas pu être relié. Vérifie ta connexion, puis réessaie.');
+        }
+        const numbers = linked.map(item => item.tome.number).sort((a, b) => a - b);
+        if (!kept.length) {
+          ctx.message(`${rangeText(numbers)} : ${linked.length > 1 ? 'fichiers reliés' : 'fichier relié'} à ${linked.length > 1 ? 'leurs fiches' : 'sa fiche'}. Tu peux ${linked.length > 1 ? 'les' : 'le'} lire dans l’app.`);
+          ctx.linked?.(linked[0].book);
+          return;
+        }
+        notes.push(...numbers);
       }
       if (!kept.length) return fail(found.length > 1 ? 'Ces tomes sont déjà dans ta bibliothèque.' : 'Ce tome est déjà dans ta bibliothèque.');
       tomes = kept.map(tome => ({...tome, cover: null, coverReady: null}));
@@ -750,7 +787,7 @@
       const entries = tomes.map(tome => {
         const data = {
           title: name, author: book.author || '', series: name, volume: tome.number > 0 ? String(tome.number) : '',
-          format: tome.format, file: tome.file, genres: ['Manga'], subgenres: [], tropes: [], summary: '',
+          format: tome.format, file: tome.file, genres: [webtoon ? 'Webtoon' : 'Manga'], subgenres: [], tropes: [], summary: '',
           coverData: tome === first && book.coverChosen ? book.coverData : tome.cover || (tome === first ? book.coverData : null) || undefined,
           ...(series.publisher ? {publisher: series.publisher} : {}),
           ...(series.total ? {seriesTotal: series.total} : {}),
@@ -819,7 +856,11 @@
     return {
       on: () => on,
       owns: book => Boolean(book) && book === draft,
-      question: () => on ? (series ? 'Voici ta série' : 'Quel manga veux-tu ajouter ?') : 'Quel roman veux-tu ajouter ?',
+      lockQuestion(text) { questionOverride = String(text || ''); applyMode(); },
+      question: () => questionOverride || (on ? (series ? 'Voici ta série' : webtoon ? 'Quel webtoon veux-tu ajouter ?' : 'Quel manga veux-tu ajouter ?') : 'Quel roman veux-tu ajouter ?'),
+      kind: kindName,
+      setKind,
+      seg,
       importFiles,
       chooseStatus,
       showing: () => on && Boolean(series),

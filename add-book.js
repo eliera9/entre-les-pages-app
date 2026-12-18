@@ -1,4 +1,6 @@
-function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, engine, veille, folderOptions, initialFolder, saveBook, close, home, openSidebar, bookTagOptions, refreshIcons, findTwin=null, openTwin=null, replaceTwinFile=null, libraryBooks=null, saveTomes=null}) {
+function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, engine, veille, folderOptions, initialFolder, saveBook, close, home, openSidebar, bookTagOptions, refreshIcons, findTwin=null, openTwin=null, replaceTwinFile=null, libraryBooks=null, saveTomes=null, linkFile=null, linkTo=null}) {
+  // linkTo : « Ajouter le fichier » depuis la fiche d'un livre sans fichier ; le fichier choisi est relié à cette fiche.
+  if (linkTo) findTwin=()=>({book:linkTo,sameFile:false});
   const root=stage;
   const copy=selector=>root.querySelector(selector).content.cloneNode(true);
   const lifecycle=new AbortController();
@@ -600,8 +602,9 @@ function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, e
   // Une fois le livre choisi, la question laisse place à « Voici ton livre ».
   const pageQuestion=get(".ep-question");
   const askedQuestion=pageQuestion.textContent;
+  let linkQuestion="";
   function drawTwin() {
-    pageQuestion.textContent=digitalBook ? "Voici ton livre" : manga?.question() || askedQuestion;
+    pageQuestion.textContent=digitalBook ? "Voici ton livre" : linkQuestion || manga?.question() || askedQuestion;
     const twin=digitalBook && twins.get(digitalBook);
     twinNote.hidden=!twin;
     startStatuses.hidden=Boolean(twin);
@@ -610,9 +613,14 @@ function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, e
     const tome=String(twin.book.volume ?? "").trim();
     twinState.textContent="✦ "+(tome ? "Tome "+tome+" · " : "")+twinStateText(twin.book)+" ✦";
     twinReplace.hidden=twin.sameFile || !replaceTwinFile;
-    // Même titre, même autrice, mais un autre fichier : ce peut être un autre tome, on le laisse ajouter.
-    twinOther.hidden=twin.sameFile;
-    twinOpen.hidden=!openTwin;
+    // Livre ajouté « Sans fichier » : le fichier se relie à sa fiche (ses dates, sa note et ses notes restent).
+    const bare=!twin.book.fileFingerprint && !twin.book.archive?.id && !twin.book.hasDocument;
+    twinReplace.textContent=bare ? "Relier ce fichier à sa fiche" : "Remplacer le fichier";
+    if (bare) readingQuestion.textContent=linkTo ? "Ce fichier sera relié à «\u00a0"+(twin.book.title || "ce livre")+"\u00a0»" : "Ce livre est déjà dans ta bibliothèque, sans fichier";
+    twinOther.hidden=twin.sameFile || Boolean(linkTo);
+    // Venue de la fiche : « Relier » est le bouton principal, la fiche est juste derrière (la croix y ramène).
+    twinOpen.hidden=!openTwin || Boolean(linkTo);
+    twinReplace.classList.toggle("is-main",Boolean(linkTo));
     twinMessage.hidden=true;
   }
   twinOpen.addEventListener("click",()=>{
@@ -631,7 +639,8 @@ function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, e
     const twin=imported && twins.get(imported);
     if (!twin || !replaceTwinFile) return;
     twinOpen.disabled=twinReplace.disabled=true;
-    twinReplace.textContent="Remplacement…";
+    const label=twinReplace.textContent;
+    twinReplace.textContent=label.startsWith("Relier") ? "Je relie le fichier…" : "Remplacement…";
     twinMessage.hidden=true;
     try {
       await replaceTwinFile(twin.book,imported.file,imported.format);
@@ -640,7 +649,7 @@ function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, e
       twinMessage.textContent=error?.message || "Le fichier n’a pas pu être remplacé.";
       twinMessage.hidden=false;
       twinOpen.disabled=twinReplace.disabled=false;
-      twinReplace.textContent="Remplacer le fichier";
+      twinReplace.textContent=label;
     }
   });
   const signal=lifecycle.signal;
@@ -2371,7 +2380,7 @@ function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, e
   }
   if (!initialBook) manga=globalThis.ElpMangaAjout?.mount({
     stage,signal,engine,drawBook,drop,fileInput,fileChoice,fileLimit,digitalPreview,readingQuestion,startStatuses,startButtons,otherFile,pageQuestion,
-    following,palHost,journal,journalHost,analysisIssue,completedMetadata,pendingMetadata,message,showDropError,libraryBooks,saveTomes,
+    following,palHost,journal,journalHost,analysisIssue,completedMetadata,pendingMetadata,message,showDropError,libraryBooks,saveTomes,linkFile,
     hasBook:()=>Boolean(digitalBook),
     currentBook:()=>currentBook,
     status:()=>selectedStatus,
@@ -2386,6 +2395,22 @@ function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, e
       following.querySelector('input[name="ep-statut-lecture"][value="'+status+'"]').click();
     },
   }) || null;
+  // « Sans fichier » (choix d'Elisa, 18 déc.) : onglets sous Roman | Manga | Webtoon, recherche sans fichier.
+  const noFile=!initialBook && manga ? globalThis.ElpSansFichier?.mount({
+    stage,signal,manga,pageQuestion,digital,paper,fileChoice,showStep,saveTomes,libraryBooks,drawBook,
+    folderId:()=>folderPicker.id(),
+    step:()=>stage.dataset.step,
+    linkTo,
+  }) : null;
+  if (linkTo && manga) {
+    const kind=(linkTo.genres || []).some(genre=>/webtoon/i.test(genre)) ? "webtoon" : globalThis.ElpMangaSerie?.isManga?.(linkTo) || /^(cbz|cbr)$/i.test(linkTo.format || "") ? "manga" : "roman";
+    if (kind!=="roman") manga.setKind(kind);
+    // On relie un fichier à une fiche précise : pas de choix Roman | Manga | Webtoon, la question nomme le livre.
+    if (manga.seg) manga.seg.hidden=true;
+    const series=kind==="manga" ? String(linkTo.saga || linkTo.series || "").trim() : "";
+    linkQuestion=series ? "Choisis les fichiers de «\u00a0"+series+"\u00a0»" : "Choisis le fichier de «\u00a0"+(linkTo.title || "ce livre")+"\u00a0»";
+    if (manga.lockQuestion) manga.lockQuestion(linkQuestion); else pageQuestion.textContent=linkQuestion;
+  }
   readingFields.clear();
   if(initialBook){
     const draft=structuredClone(initialBook);

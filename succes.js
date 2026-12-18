@@ -1,5 +1,5 @@
 // Page Succès : badges, défis, fiches, petite fête et accès (déc. 2026).
-import {computeSuccesses, dateLabel, familyLabel, nextOf} from './succes-engine.js?v=succes-2';
+import {computeSuccesses, dateLabel, familyLabel, nextOf} from './succes-engine.js?v=sans-fichier-1';
 
 // Petits dessins au trait en attendant les dessins d'Elisa (viewBox 24).
 const G = {

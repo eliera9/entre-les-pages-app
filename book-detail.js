@@ -15,7 +15,7 @@ let palDetailModule = null;
 const palDetailReady = import('./promesse-form.js?v=manga-1').then(module => (palDetailModule = module));
 // Fiche d'une série de manga (manga-serie.js) : tous les tomes sur une seule fiche.
 let mangaModule = null;
-const mangaReady = import('./manga-serie.js?v=manga-1').then(module => (globalThis.ElpMangaSerie = mangaModule = module)).catch(() => null);
+const mangaReady = import('./manga-serie.js?v=sans-fichier-1').then(module => (globalThis.ElpMangaSerie = mangaModule = module)).catch(() => null);
 
 function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folderChoices, root, host, book, storage, engine, setReaderTheme, bookTagOptions, refreshIcons, home, startInReader, returnToLibrary, openSidebar, onSave, onRemove, onError}) {
   const readingPace = createReadingPace();
@@ -105,6 +105,16 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
     + '<span class="ep-resume-play" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13l10.5-6.5z"/></svg></span>';
   resumeCard.addEventListener('click', () => read.click());
   access.append(resumeCard);
+  // Livre ajouté « Sans fichier » (choix d'Elisa F1, 18 déc.) : à la place de « Lire », relier son fichier depuis le Drive ou l'appareil.
+  const addFile = access.cloneNode(false);
+  addFile.removeAttribute('data-reader-access');
+  addFile.classList.add('ep-add-file');
+  addFile.hidden = true;
+  addFile.innerHTML = '<button class="ep-read-book cursor-interaction" type="button" data-add-file><span class="ep-read-content"><span class="ep-read-caption">'
+    + '<span class="ep-read-label" data-add-file-label>Ajouter le fichier</span><span class="ep-add-file-hint">Depuis ton Drive ou ton appareil</span></span></span>'
+    + '<span class="ep-read-arrow" aria-hidden="true"></span></button>';
+  access.after(addFile);
+  on(addFile.querySelector('[data-add-file]'), 'click', () => relations.addFile?.(book));
   // La même carte pour les trois statuts : en cours (pourcentage et barre), lu (✓ et la date de fin),
   // à lire (✦ et la priorité). Les autres statuts gardent le bouton simple.
   const months = ['janvier','février','mars','avril','mai','juin','juillet','août','septembre','octobre','novembre','décembre'];
@@ -746,6 +756,8 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
     editor.hidden = form.hidden = q('#saved-summary-editor').hidden = !editing;
     summary.hidden = !viewing || !book.summary;
     access.hidden = !viewing || !canOpenBookReader(book);
+    addFile.hidden = !viewing || canOpenBookReader(book) || !relations.addFile;
+    addFile.querySelector('[data-add-file-label]').textContent = manga ? 'Ajouter les fichiers des tomes' : 'Ajouter le fichier';
     renderRelatedBooks(viewing);
     note.hidden = !readingNote;
     reader.hidden = mode !== 'reader';
@@ -809,6 +821,8 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
     detail.hidden = !pal;
     host.removeAttribute('data-detail-loading');
     if (!pal && !sagaReading.contains(access)) volumeButtons[0].after(access);
+    // « Ajouter le fichier » suit toujours la place de « Lire le livre ».
+    if (!pal) access.after(addFile);
     if (pal) {
       preview.hidden = summary.hidden = true;
       const showDetail = module => {
@@ -817,7 +831,8 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
         if (manga) {
           mangaModule.renderMangaDetail(detail, book, manga, mangaActions);
           detail.querySelector('.pal-detail-hero')?.after(access);
-          access.after(nextTome);
+          access.after(addFile);
+          addFile.after(nextTome);
           showDetailParts();
           sagaReading.hidden = true;
           recapLink.hidden = true;
@@ -840,6 +855,7 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
         },askingStatusChange,finishedBook ? favorite : null,finishedBook ? sheetLink : null,{fillPromesse: () => editPal({slide: 'promesse'}), fillBrief: () => editPal({slide: 'edition'}), fillProgress: () => editPal({slide: 'progression'})});
         // « Lire le livre » sous l'en-tête ; « Tome 1 » et « Tome 3 » restent en bas de la fiche.
         detail.querySelector('.pal-detail-hero')?.after(access);
+        access.after(addFile);
         showDetailParts();
         sagaReading.hidden = !adjacentVolumes.some(Boolean);
         const previous = previousRecap();

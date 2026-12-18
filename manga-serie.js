@@ -33,7 +33,8 @@ export function sealOf(value) {
   if (!wanted) return null;
   return SEALS.find(([name]) => norm(name) === wanted) || (wanted === 'bl' || wanted === 'yaoi' ? SEALS[6] : null);
 }
-const MANGA_GENRES = new Set(['manga', ...SEALS.map(([name]) => norm(name)), 'bl']);
+// Webtoon : rangé avec les mangas (choix d'Elisa, 18 déc.).
+const MANGA_GENRES = new Set(['manga', ...SEALS.map(([name]) => norm(name)), 'bl', 'webtoon']);
 export function isManga(book) {
   if (/^(cbz|cbr)$/i.test(String(book?.format || ''))) return true;
   return (Array.isArray(book?.genres) ? book.genres : []).some(genre => MANGA_GENRES.has(norm(genre)));
