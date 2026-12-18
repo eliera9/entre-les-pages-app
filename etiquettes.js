@@ -113,6 +113,8 @@ function createTagUi(root) {
     hide: svg('<path d="m7 7 10 10m0-10L7 17"/>'),
     minus: svg('<path d="M6 12h12"/>'),
     search: svg('<circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 4.5 4.5"/>'),
+    open: svg('<path d="M3 6h6a3 3 0 0 1 3 3v10a2 2 0 0 0-2-2H3zM21 6h-6a3 3 0 0 0-3 3v10a2 2 0 0 1 2-2h7z"/>'),
+    trash: svg('<path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12"/>'),
   };
   const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -338,5 +340,5 @@ function createTagUi(root) {
   }
 
   // Le même volet sert aussi à Mes dossiers (Réglages).
-  return {replaceFlow, hold, chipMenu, toastIn, closeSheet, ICON, sheet: {open: openSheet, close: closeSheet, title, el, press}};
+  return {replaceFlow, hold, chipMenu, toastIn, closeSheet, ICON, menu: openMenu, sheet: {open: openSheet, close: closeSheet, title, el, press, onClose: fn => { afterClose = fn; }}};
 }

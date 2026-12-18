@@ -825,6 +825,9 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
         }
         nextTome.remove();
         module.renderPalDetail(detail,book,async (changes,{focusStatus=false}={}) => {
+          // La question « Tu avais lu… ? » rend les changements une fois la réponse donnée (rien si elle garde « Terminé »).
+          changes = await changes;
+          if (!changes) return;
           const wasFinished = book.status === 'Terminé';
           if (!await save(changes)) return;
           if (!wasFinished && book.status === 'Terminé') {editPal({finishing:true});return;}
@@ -834,7 +837,7 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
             const statusTrigger = detail.querySelector('[data-pal-status-trigger]');
             if (mode === 'book' && statusTrigger) focus(statusTrigger);
           }
-        },readingStatusChange,finishedBook ? favorite : null,finishedBook ? sheetLink : null,{fillPromesse: () => editPal({slide: 'promesse'}), fillBrief: () => editPal({slide: 'edition'}), fillProgress: () => editPal({slide: 'progression'})});
+        },askingStatusChange,finishedBook ? favorite : null,finishedBook ? sheetLink : null,{fillPromesse: () => editPal({slide: 'promesse'}), fillBrief: () => editPal({slide: 'edition'}), fillProgress: () => editPal({slide: 'progression'})});
         // « Lire le livre » sous l'en-tête ; « Tome 1 » et « Tome 3 » restent en bas de la fiche.
         detail.querySelector('.pal-detail-hero')?.after(access);
         showDetailParts();
@@ -885,6 +888,12 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
     }
     if (moveFocus) focus(open ? q('[data-cancel]') : trash);
   }
+  // Un livre lu qui repasse en pile à lire : l'app demande s'il avait vraiment été lu (choix d'Elisa, 17 déc.).
+  function askingStatusChange(target, status) {
+    if (target.status !== 'Terminé' || status === 'Terminé' || status === 'En cours' || !relations.askFinishedReading) return readingStatusChange(target, status);
+    return relations.askFinishedReading(target)
+      .then(answer => answer ? readingStatusChange(target, status, new Date(), {keepReading: answer === 'keep'}) : null);
+  }
   async function save(changes) {
     try { onSave(await storage.patchBook(book.id, changes)); return !scope.signal.aborted; }
     catch { onError(); return false; }
@@ -909,8 +918,10 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
     const choice = event.target.closest('[data-pick-status]');
     if (!choice) return;
     const status = statuses[choice.dataset.pickStatus][0];
-    const changes = readingStatusChange(book,status);
     const wasFinished = book.status === 'Terminé';
+    if (wasFinished && status !== 'Terminé') setPopup(false);
+    const changes = await askingStatusChange(book, status);
+    if (!changes) return;
     if (await save(changes)) {
       if (!wasFinished && book.status === 'Terminé') {setPopup(false);editPal({finishing:true});return;}
       render(); setPopup(false, true);

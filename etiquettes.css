@@ -182,3 +182,9 @@
   position: sticky; inset-block-end: calc(-18px - env(safe-area-inset-bottom)); margin-block-end: calc(-18px - env(safe-area-inset-bottom));
   padding-block: 12px calc(18px + env(safe-area-inset-bottom)); background: var(--card); box-shadow: 0 -10px 14px -10px #0000002e;
 }
+
+/* Lectures en trop (17 déc. 2026) : question « Tu avais lu… ? » et appui long dans Bilans. */
+#app-lecture #bibliotheque-app .et-choice small {display: block; margin-block-start: 1px; font: italic var(--et-hint)/1.25 var(--et-title); opacity: .85}
+#app-lecture #bibliotheque-app .reading-balances .rb-row.et-held {transform: none; box-shadow: none; border-radius: 12px; background: color-mix(in srgb, var(--tint) 75%, transparent)}
+#app-lecture #bibliotheque-app .reading-balances .rb-row {-webkit-touch-callout: none; -webkit-user-select: none; user-select: none}
+#app-lecture #bibliotheque-app .et-choice {padding-block: 8px}

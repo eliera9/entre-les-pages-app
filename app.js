@@ -4042,7 +4042,11 @@ async function activateLibrary(root) {
     label.append(select);
     const favorite = button('', 'plain', () => save({coupDeCoeur: !book.coupDeCoeur}));
     favorite.append(icon('heart'), document.createTextNode(' Coup de cœur'));
-    select.addEventListener('change', () => save(readingStatusChange(book,select.value)));
+    select.addEventListener('change', async () => {
+      const change = await statusChangeFor(book, select.value);
+      if (!change) { select.value = book.status || 'À lire'; return; }
+      save(change);
+    });
     const folderLabel = el('label', '', 'Ajouter à un dossier');
     const folderSelect = el('select');
     folderLabel.append(folderSelect);
@@ -4138,7 +4142,9 @@ async function activateLibrary(root) {
           return;
         }
         choice.disabled = true;
-        const updated = {...book,...readingStatusChange(book,status)};
+        const change = await statusChangeFor(book, status);
+        if (!change) { choice.disabled = false; return; }
+        const updated = {...book,...change};
         try {
           await storage.putBook(updated);
         } catch {
@@ -4803,7 +4809,7 @@ async function activateLibrary(root) {
     }
     return next.sort((a, b) => b.readAt - a.readAt);
   }
-  function accCard(book, {label, sub, volumeLabel, extra, heart, homeCover, priority, stars} = {}) {
+  function accCard(book, {label, sub, volumeLabel, extra, heart, homeCover, priority, stars, open} = {}) {
     const card = el('button', 'acc-card cursor-interaction');
     card.type = 'button';
     card.setAttribute('role', 'listitem');
@@ -4844,8 +4850,28 @@ async function activateLibrary(root) {
       card.removeAttribute('role');
       bindBookGesture(card, () => book);
     } else {
-      card.addEventListener('click', () => openSecondary('book', book, card, {fromLibrary:true}));
+      card.addEventListener('click', () => openSecondary('book', open || book, card, {fromLibrary:true}));
     }
+    return card;
+  }
+  // Lus récemment : une seule carte par série de manga (choix d'Elisa, 17 déc.) : couverture du dernier tome lu,
+  // « T. 1 à 31 » sur le bandeau, « 31 tomes · il y a 4 jours » dessous ; elle ouvre la fiche de la série.
+  function accSeriesCard({series, books: read}) {
+    const volumeOf = book => Number(String(book.volume ?? '').replace(',', '.'));
+    const numbered = read.filter(book => Number.isFinite(volumeOf(book)) && volumeOf(book) > 0)
+      .sort((a, b) => volumeOf(a) - volumeOf(b));
+    const last = numbered.at(-1) || read[0];
+    const numbers = [...new Set(numbered.map(volumeOf))];
+    const text = value => String(value).replace('.', ',');
+    const following = numbers.length > 1 && numbers.every(Number.isInteger) && numbers.at(-1) - numbers[0] === numbers.length - 1;
+    const band = !numbers.length ? '' : numbers.length === 1 ? `T. ${text(numbers[0])}`
+      : following ? `T. ${text(numbers[0])} à ${text(numbers.at(-1))}` : `Jusqu’au T. ${text(numbers.at(-1))}`;
+    const ago = accAgo(Math.max(...read.map(accFinishedAt)));
+    const volumes = books.filter(book => isMangaBook(book) && key(sagaName(book)) === key(series));
+    const entry = (() => { try { return globalThis.ElpMangaSerie?.seriesEntry?.(volumes) || null; } catch { return null; } })();
+    const card = accCard(last, {label: series, volumeLabel: band, sub: read.length > 1 ? `${read.length} tomes · ${ago}` : ago,
+      heart: read.some(book => book.coupDeCoeur === true), stars: read.length === 1, open: entry || last});
+    card.setAttribute('aria-label', [`Série ${series}`, band.replace('T.', 'tomes').replace('Jusqu’au tomes', 'jusqu’au tome'), read.length > 1 ? `${read.length} tomes lus` : '', ago].filter(Boolean).join(', '));
     return card;
   }
 
@@ -5098,7 +5124,9 @@ async function activateLibrary(root) {
       return;
     }
     const cards = items.slice(0, ACC_MAX);
-    if (total > cards.length && moreTarget) cards.push(accMore(total - cards.length, noun(total - cards.length), moreTarget));
+    // Lus récemment : une carte de série vaut plusieurs livres, le reste se compte en livres.
+    const remaining = moreTarget?.remaining ? moreTarget.remaining(cards.length) : total - cards.length;
+    if (remaining > 0 && moreTarget) cards.push(accMore(remaining, noun(remaining), moreTarget));
     track.replaceChildren(...cards);
     const dots = find('[data-acc-dots]', row);
     dots.replaceChildren(...cards.map((_, index) => el('i', index === 0 ? 'on' : '')));
@@ -5267,8 +5295,20 @@ async function activateLibrary(root) {
     const since = Date.now() - 30 * 86400000;
     const lus = books.filter(book => book.status === 'Terminé' && accFinishedAt(book) >= since)
       .sort((a, b) => accFinishedAt(b) - accFinishedAt(a));
-    accFill('lus', lus.map(book => accCard(book, {sub: accAgo(accFinishedAt(book)), heart: book.coupDeCoeur === true, stars: true})),
-      lus.length, {label: 'Tout voir', open: accOpenList('finished')}, n => n === 1 ? 'autre livre' : 'autres livres');
+    // Les tomes d'une même série de manga se rangent sur une carte, à la date du dernier tome lu ; les romans restent un par un.
+    const lusGroups = [], lusSeries = new Map();
+    for (const book of lus) {
+      const series = isMangaBook(book) ? sagaName(book) : '';
+      if (!series) { lusGroups.push({books: [book]}); continue; }
+      const id = key(series);
+      if (!lusSeries.has(id)) { const group = {series, books: []}; lusSeries.set(id, group); lusGroups.push(group); }
+      lusSeries.get(id).books.push(book);
+    }
+    const lusCards = lusGroups.map(group => group.series ? accSeriesCard(group)
+      : accCard(group.books[0], {sub: accAgo(accFinishedAt(group.books[0])), heart: group.books[0].coupDeCoeur === true, stars: true}));
+    accFill('lus', lusCards, lus.length, {label: 'Tout voir', open: accOpenList('finished'),
+      remaining: shown => lusGroups.slice(shown).reduce((sum, group) => sum + group.books.length, 0)},
+      n => n === 1 ? 'autre livre' : 'autres livres');
   }
   for (const more of all('[data-acc-more]')) {
     more.addEventListener('click', () => openCatalogue({pile: 'pile', sagas: 'sagas', lus: 'finished'}[more.dataset.accMore]));
@@ -5597,6 +5637,98 @@ async function activateLibrary(root) {
     return folderWork;
   }
 
+  // Lectures en trop (choix d'Elisa, 17 déc.) : un livre lu qui repasse en pile à lire demande s'il avait vraiment été lu,
+  // et un appui long sur un livre de Bilans propose « Ouvrir la fiche » ou « Retirer de mes bilans ».
+  function readingDateText(parts, stamp, precision = parts?.year && !parts?.day ? 'month' : 'day') {
+    let date = null;
+    if (parts?.year && parts?.month) date = new Date(Number(parts.year), Number(parts.month) - 1, Number(parts.day) || 1);
+    else if (stamp) date = new Date(Number(stamp));
+    if (!date || Number.isNaN(+date)) return '';
+    if (precision === 'year') return 'de ' + date.getFullYear();
+    if (precision === 'month') return 'de ' + new Intl.DateTimeFormat('fr', {month: 'long', year: 'numeric'}).format(date);
+    return 'du ' + new Intl.DateTimeFormat('fr', {day: 'numeric', month: 'long', year: 'numeric'}).format(date);
+  }
+  function askFinishedReading(book) {
+    return new Promise(resolve => {
+      const sheet = tagUi.sheet;
+      let answered = false;
+      const done = value => { if (answered) return; answered = true; resolve(value); };
+      sheet.open(body => {
+        sheet.title(body, `Tu avais lu «\u00a0${book.title}\u00a0» ?`);
+        const when = readingDateText(book.readingEnd, book.finishedAt);
+        sheet.el(body, 'p', 'et-text', when ? `Il est noté comme lu ${when.replace(/^du /, 'le ').replace(/^de /, 'en ')}.` : 'Il est noté comme lu.');
+        const row = sheet.el(body, 'div', 'et-actions');
+        const choice = (label, hint, value, main) => {
+          const control = sheet.press(row, 'et-button et-choice' + (main ? ' et-main' : ''), label, () => { done(value); sheet.close(); });
+          if (hint) sheet.el(control, 'small', '', hint);
+          return control;
+        };
+        choice('Non, je ne l’ai pas lu', 'Il ne compte plus dans tes bilans', 'forget', true).dataset.etFocus = '';
+        choice('Oui, je le relirai', 'La lecture reste dans tes bilans', 'keep');
+        choice('Garder « Terminé »', '', null);
+      });
+      sheet.onClose(() => done(null));
+    });
+  }
+  // Statut choisi ailleurs que dans la fiche (listes) : même question avant de quitter « Terminé ».
+  async function statusChangeFor(book, status) {
+    if (book.status !== 'Terminé' || status === 'Terminé' || status === 'En cours') return readingStatusChange(book, status);
+    const answer = await askFinishedReading(book);
+    return answer ? readingStatusChange(book, status, new Date(), {keepReading: answer === 'keep'}) : null;
+  }
+  function reopenBalances() {
+    if (other.hidden || other.dataset.view !== 'balances') return;
+    const top = window.scrollY;
+    balancesRestoring = true;
+    try { openSecondary('balances', null, sidebarToggle); } finally { balancesRestoring = false; }
+    window.scrollTo({top, behavior: 'instant'});
+  }
+  async function forgetReading(book, records) {
+    const history = book.readingHistory || [];
+    const kept = history.filter((_, index) => !records.includes(index));
+    const changes = {updatedAt: Date.now()};
+    if (kept.length !== history.length) changes.readingHistory = kept;
+    if (records.includes(-1) && book.status === 'Terminé') {
+      Object.assign(changes, readingStatusChange({...book, readingHistory: kept}, 'À lire', new Date(), {keepReading: false}));
+    }
+    Object.assign(book, await storage.patchBook(book.id, changes));
+    collections[0].ids = books.filter(item => item.status === 'À lire').map(item => item.id);
+  }
+  function askForgetReading(row) {
+    const book = books.find(item => item.id === row.dataset.bookId);
+    if (!book) return;
+    const records = row.dataset.records.split(',').map(Number).filter(Number.isInteger);
+    const current = records.includes(-1) && book.status === 'Terminé';
+    const when = readingDateText(null, Number(row.dataset.end), row.dataset.precision);
+    const sheet = tagUi.sheet;
+    sheet.open(body => {
+      sheet.title(body, `Retirer «\u00a0${book.title}\u00a0» de tes bilans ?`);
+      sheet.el(body, 'p', 'et-text', `${when ? `Sa lecture ${when}` : 'Cette lecture'} ne comptera plus. ${current
+        ? 'Le livre repassera en pile à lire.' : 'Le livre reste dans ta bibliothèque.'}`);
+      const actions = sheet.el(body, 'div', 'et-actions');
+      sheet.press(actions, 'et-button et-main', 'Retirer de mes bilans', async () => {
+        sheet.close();
+        const notify = tagUi.toastIn(null);
+        try { await forgetReading(book, records); }
+        catch { notify('Le retrait n’a pas pu être enregistré. Réessaie.'); return; }
+        reopenBalances();
+        notify(`«\u00a0${book.title}\u00a0» ne compte plus dans tes bilans.`);
+      }).dataset.etFocus = '';
+      sheet.press(actions, 'et-button', 'Garder', () => sheet.close());
+    });
+  }
+  tagUi.hold(otherBody, '.reading-balances button.rb-row[data-records]', row => {
+    tagUi.menu(row, [
+      {icon: 'open', label: 'Ouvrir la fiche', action: () => {
+        const book = books.find(item => item.id === row.dataset.bookId);
+        if (!book) return;
+        balancesReturn = {top: window.scrollY, focusId: row.id};
+        openSecondary('book', book, row, {fromLibrary: true});
+      }},
+      {icon: 'trash', label: 'Retirer de mes bilans', action: () => askForgetReading(row)},
+    ]);
+  });
+
   function settingsOptions() {
     return {
       state: settingsState,
@@ -5795,7 +5927,7 @@ async function activateLibrary(root) {
       disposeBook = mountSavedBook({
         editPal: ({finishing = false, slide = null} = {}) => openSecondary('add', book, source, {fromLibrary, finishing, slide}),
         relations: {
-          books, key, cover: catalogueCover,
+          books, key, cover: catalogueCover, askFinishedReading,
           discover: releaseWatch.discoveries, openDiscovery: discoveryPage.openBook,
           openSaved(nextBook) {
             const libraryReturn = libraryBookReturn;

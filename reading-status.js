@@ -1,5 +1,6 @@
 // Each entry records a completed reading before a new one starts.
-function readingStatusChange(book, status, now = new Date()) {
+// keepReading:false (« Non, je ne l'ai pas lu ») : la lecture terminée n'est pas gardée, elle ne compte plus dans les bilans.
+function readingStatusChange(book, status, now = new Date(), {keepReading = true} = {}) {
   const changes = {status, updatedAt: now.getTime()};
   if (book.status === status) return changes;
   if (status === 'Terminé') {
@@ -12,7 +13,7 @@ function readingStatusChange(book, status, now = new Date()) {
     const completed = {readingStart:book.readingStart, readingEnd:book.readingEnd,
       finishedAt:book.finishedAt || (book.finishDateUnknown ? null : book.updatedAt),
       rating:book.rating, readingPosition:book.readingPosition};
-    Object.assign(changes,{readingHistory:[...(book.readingHistory || []),completed],
+    Object.assign(changes,{readingHistory:keepReading ? [...(book.readingHistory || []),completed] : [...(book.readingHistory || [])],
       finishedAt:null, readingEnd:null, finishDateUnknown:false, readingStart:null,
       readingPosition:null, progress:0, chapter:null});
   }

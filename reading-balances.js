@@ -53,8 +53,10 @@ function mountReadingBalances(host, {books, goal, saveGoal, onBook, onSaga, save
   }
   function entries(book) {
     const current = book.status === 'Terminé' ? [book] : [];
-    const seen = new Set();
-    return [...current, ...(book.readingHistory || [])].flatMap(record => {
+    const seen = new Map();
+    // records : -1 pour la lecture en cours de la fiche, sinon la place dans readingHistory (pour « Retirer de mes bilans »).
+    return [...current, ...(book.readingHistory || [])].flatMap((record, place) => {
+      const index = record === book ? -1 : place - current.length;
       // Livre terminé sans aucune date : il compte dans l'année de sa fiche, mais dans aucun mois.
       const undated = record === book && !record.readingEnd?.year && !record.finishedAt;
       const end = undated ? (book.updatedAt ? {value: new Date(new Date(Number(book.updatedAt)).getFullYear(), 11, 31), precision: 'year'} : null)
@@ -62,11 +64,12 @@ function mountReadingBalances(host, {books, goal, saveGoal, onBook, onSaga, save
       if (!end) return [];
       // Une même lecture enregistrée deux fois (même fin) ne compte qu'une fois.
       const id = end.precision + ':' + end.value.toDateString();
-      if (seen.has(id)) return [];
-      seen.add(id);
-      return [{book, end: end.value, precision: end.precision, start: date(record.readingStart)?.value || null,
+      if (seen.has(id)) { seen.get(id).records.push(index); return []; }
+      const entry = {book, records: [index], end: end.value, precision: end.precision, start: date(record.readingStart)?.value || null,
         startPrecision: date(record.readingStart)?.precision || '', rating: record === book ? book.rating : record.rating,
-        favorite: record.coupDeCoeur ?? book.coupDeCoeur}];
+        favorite: record.coupDeCoeur ?? book.coupDeCoeur};
+      seen.set(id, entry);
+      return [entry];
     });
   }
   const allBooks = books.flatMap(entries).sort((a, b) => b.end - a.end);
@@ -141,6 +144,8 @@ function mountReadingBalances(host, {books, goal, saveGoal, onBook, onSaga, save
         // Toute la ligne ouvre le livre.
         const row = button(li,'',() => onBook?.(book, row),'rb-row');
         row.id = `rb-row-${book.id}-${+end}`;
+        // Appui long : « Ouvrir la fiche » ou « Retirer de mes bilans » (choix d'Elisa, 17 déc.).
+        Object.assign(row.dataset, {bookId: book.id, records: item.records.join(','), end: String(+end), precision: item.precision});
         const endLabel = item.precision === 'day' ? formatDate.format(end) : item.precision === 'month' ? shortMonths[end.getMonth()] + '.' : '—';
         // Début en petit et pâle au-dessus, fin plus marquée avec le point de la frise.
         const dates = node(row,'span','rb-date');
