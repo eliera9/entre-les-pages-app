@@ -1,12 +1,23 @@
 // « Ajouter un livre » sans fichier (choix d'Elisa, 18 décembre, doc projet claude/ajouter-lecture-sans-fichier.md) :
 // onglets « Avec un fichier » / « Sans fichier » sous l'interrupteur Roman | Manga | Webtoon.
 // Roman : la recherche papier qui existait déjà (titre, auteur ou ISBN). Manga : une série cherchée dans Apple Books,
-// puis « Toute la série », « Jusqu'au tome… » (et le tome suivant en cours) ou « Choisir les tomes » ; seuls les tomes
-// lus sont ajoutés, la série garde son nombre de tomes (« 12 / 31 lus »). Webtoon : cherché sur MangaUpdates, une seule
-// fiche comptée en chapitres. Le fichier pourra être relié plus tard (bouton « Ajouter le fichier » de la fiche).
+// puis « Toute la série », « Jusqu'au tome… » (le tome suivant en cours, les autres dans la pile) ou « Choisir les tomes »
+// (couvertures ; un tome touché montre son résumé de l'éditeur dans le volet du bas). Webtoon : cherché sur MangaUpdates,
+// une seule fiche comptée en chapitres. Le fichier pourra être relié plus tard (« Ajouter le fichier » de la fiche).
+// Visuel revu avec Elisa le 18 déc. au soir (maquettes « page par page » et « la série en détail ») : barre comme la
+// recherche de la bibliothèque, résultats en lignes, retour par la flèche du haut, dates au jour, au mois ou à l'année.
 (() => {
-  const SEARCH = '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6"/><path d="m15 15 4.5 4.5"/></svg>';
-  const BACK = '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="m14.5 6-6 6 6 6"/></svg>';
+  const LOUPE = '<svg class="sf-loupe" aria-hidden="true" width="22" height="22" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="7"/><path d="m17.5 18.5 5 5"/><path d="M8.5 11.5a4 4 0 0 1 3-3"/><path d="M22 4.5l.8 1.6 1.6.8-1.6.8-.8 1.6-.8-1.6-1.6-.8 1.6-.8zM5 3.5l.5 1 1 .5-1 .5-.5 1-.5-1-1-.5 1-.5z"/></svg>';
+  const CLEAR = '<svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>';
+  const BACK = '<svg class="navigation-icon" aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>';
+  const BADGE = {
+    lu: '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>',
+    cours: '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><path d="M3 5.5c3-1 6-1 9 1 3-2 6-2 9-1V19c-3-1-6-1-9 1-3-2-6-2-9-1z"/></svg>',
+    pile: '<svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><path d="M6 3h12v18l-6-4.5L6 21z"/></svg>',
+  };
+  const STATUS = {lu: 'Terminé', cours: 'En cours', pile: 'À lire'};
+  const LABEL = {lu: 'Lu', cours: 'En cours', pile: 'À lire', '': 'Rien'};
+  const MONTHS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
   const norm = value => String(value || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
     .replace(/[’']/g, '').replace(/œ/g, 'oe').replace(/[^a-z0-9]+/g, ' ').trim();
   const make = (tag, className, text) => {
@@ -28,6 +39,11 @@
   const artwork = url => {
     const big = globalThis.BookMetadata?.coverUrl?.(url);
     return big || String(url || '').replace(/\/\d+x\d+(bb)?\.(jpe?g|png)$/i, '/600x900bb.$2');
+  };
+  // Texte d'une description HTML (Apple Books) : DOMParser ne charge ni image ni script.
+  const plainText = html => {
+    const text = new DOMParser().parseFromString(String(html || '').replace(/<br\s*\/?>/gi, '\n').replace(/<\/p>/gi, '\n'), 'text/html').body.textContent || '';
+    return text.replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
   };
   // « Tokyo Revengers - Tome 12 », « One Piece T03 », « Solo Leveling, Vol. 2 » → nom de la série et numéro.
   function tomeOf(name) {
@@ -58,7 +74,8 @@
     return data || {};
   }
 
-  // Séries de mangas dans Apple Books (la boutique française) : un résultat par série, avec ses tomes et leurs couvertures.
+  // Séries de mangas dans Apple Books (la boutique française) : un résultat par série, avec ses tomes, leurs couvertures
+  // et leur description (repli quand l'éditeur ne donne pas le résumé d'un tome).
   async function mangaSeries(q, signal) {
     const params = new URLSearchParams({term: q, country: 'fr', media: 'ebook', entity: 'ebook', limit: '200'});
     const response = await fetch('https://itunes.apple.com/search?' + params, {credentials: 'omit', referrerPolicy: 'no-referrer', signal});
@@ -71,11 +88,12 @@
       const genres = (row.genres || []).join(' ');
       const id = norm(part.series);
       if (!id) continue;
-      const group = groups.get(id) || {key: id, name: part.series, author: '', tomes: new Map(), manga: false};
+      const group = groups.get(id) || {key: id, name: part.series, author: '', tomes: new Map(), texts: new Map(), manga: false};
       group.manga ||= /mang|bd|comic|bande/i.test(genres);
       if (!group.author && row.artistName) group.author = String(row.artistName).trim();
       if (!group.tomes.has(part.number) && row.artworkUrl100) group.tomes.set(part.number, artwork(row.artworkUrl100));
       else if (!group.tomes.has(part.number)) group.tomes.set(part.number, '');
+      if (!group.texts.has(part.number) && row.description) group.texts.set(part.number, String(row.description).slice(0, 6000));
       groups.set(id, group);
     }
     const wanted = norm(q);
@@ -88,6 +106,7 @@
   function mount(ctx) {
     const {stage, signal, manga, pageQuestion, paper, fileChoice, showStep, saveTomes, libraryBooks, drawBook, folderId, step, linkTo} = ctx;
     if (!manga?.seg || !paper || linkTo) return null;
+    const volet = () => globalThis.ElpVolet;
 
     // ---------- Roman | Manga | Webtoon, puis « Avec un fichier » / « Sans fichier » ----------
     const box = make('div', 'sf-switches');
@@ -109,6 +128,21 @@
       (tab === 'none' ? activeSearch() : null)?.focus({preventScroll: true});
     }
     const kind = () => manga.kind();
+
+    // Retour aux résultats (choix R1) : la flèche prend la place de la maison dans la barre du haut, comme dans les fiches.
+    const home = stage.querySelector('[data-add-home]');
+    const navBack = make('button', 'ep-icon-button cursor-interaction sf-nav-back');
+    navBack.type = 'button';
+    navBack.hidden = true;
+    navBack.setAttribute('aria-label', 'Revenir aux résultats');
+    navBack.innerHTML = BACK;
+    home?.before(navBack);
+    navBack.addEventListener('click', () => {
+      const block = kind() === 'webtoon' ? webtoonBlock : mangaBlock;
+      closeDetail(block);
+      block.querySelector('.ep-search-input')?.focus({preventScroll: true});
+    });
+
     function sync() {
       const now = step();
       box.hidden = !(now === 'paper' || (now === 'digital' && !fileChoice.hidden));
@@ -118,11 +152,15 @@
       mangaBlock.hidden = kind() !== 'manga';
       webtoonBlock.hidden = kind() !== 'webtoon';
       stage.toggleAttribute('data-sans-fichier', now === 'paper');
+      const block = kind() === 'manga' ? mangaBlock : kind() === 'webtoon' ? webtoonBlock : null;
+      const open = now === 'paper' && Boolean(block) && !block.querySelector('.sf-detail').hidden;
+      navBack.hidden = !open;
+      if (home) home.hidden = open;
     }
     const watch = new MutationObserver(sync);
     watch.observe(stage, {attributes: true, attributeFilter: ['data-step', 'data-kind']});
     watch.observe(fileChoice, {attributes: true, attributeFilter: ['hidden']});
-    signal.addEventListener('abort', () => watch.disconnect(), {once: true});
+    signal.addEventListener('abort', () => { watch.disconnect(); navBack.remove(); if (home) home.hidden = false; }, {once: true});
 
     // Le titre de la recherche papier est remplacé par les onglets.
     const paperTitle = paper.querySelector(':scope > h3');
@@ -131,17 +169,28 @@
     const library = () => libraryBooks?.() || [];
     const isCurrent = () => !signal.aborted;
 
-    // Champ de recherche commun aux deux blocs.
+    // Barre de recherche (choix C) : la même pilule que la recherche de la bibliothèque, avec un rond pour effacer.
+    function clearButton(field, input, onClear) {
+      const clear = make('button', 'cursor-interaction sf-clear');
+      clear.type = 'button';
+      clear.setAttribute('aria-label', 'Effacer la recherche');
+      clear.innerHTML = CLEAR;
+      clear.hidden = !input.value;
+      clear.addEventListener('click', () => { input.value = ''; clear.hidden = true; onClear(); input.focus({preventScroll: true}); });
+      input.addEventListener('input', () => { clear.hidden = !input.value; });
+      field.append(clear);
+    }
     function searchField(block, placeholder, onSearch) {
       const form = make('form', 'sf-search-form');
       form.setAttribute('role', 'search');
       const label = make('label', 'ep-search-field sf-search');
-      label.insertAdjacentHTML('afterbegin', SEARCH);
+      label.insertAdjacentHTML('afterbegin', LOUPE);
       const input = make('input', 'ep-search-input');
       Object.assign(input, {type: 'search', maxLength: 120, placeholder, enterKeyHint: 'search', autocomplete: 'off'});
       input.setAttribute('aria-label', placeholder);
       label.append(input);
       form.append(label);
+      clearButton(label, input, () => onSearch(''));
       block.append(form);
       let timer = 0;
       input.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(() => onSearch(input.value.trim()), 420); });
@@ -149,114 +198,119 @@
       signal.addEventListener('abort', () => clearTimeout(timer), {once: true});
       return input;
     }
-    const activeSearch = () => kind() === 'manga' ? mangaInput : kind() === 'webtoon' ? webtoonInput : paper.querySelector('.ep-search-input');
+    // La recherche papier des romans prend la même pilule.
+    const paperField = paper.querySelector('.ep-paper-search .ep-search-field');
+    const paperInput = paperField?.querySelector('.ep-search-input');
+    if (paperField && paperInput && !paperField.querySelector('.sf-loupe')) {
+      paperField.insertAdjacentHTML('afterbegin', LOUPE);
+      clearButton(paperField, paperInput, () => paperInput.dispatchEvent(new Event('input', {bubbles: true})));
+    }
+    const activeSearch = () => kind() === 'manga' ? mangaInput : kind() === 'webtoon' ? webtoonInput : paperInput;
 
-    // Petites dates : « Ce mois-ci », « Choisir une date » (calendrier de l'appareil) ou « Je ne sais plus ».
+    // Une ligne de résultat (choix B) : petite couverture, titre, auteur et infos, étiquette à droite.
+    function resultRow(list, {title, cover, sub, tag, tagKind, label}, action) {
+      const item = make('li');
+      const button = press(item, 'ep-result sf-result sf-row', '', action);
+      const art = drawBook({title, coverData: cover || ''}, false).querySelector('.ep-cover');
+      const thumb = make('span', 'sf-row-cover');
+      if (art) thumb.append(art);
+      const copy = make('span', 'sf-row-copy');
+      copy.append(make('span', 'sf-row-title', title), make('span', 'sf-row-sub', sub));
+      button.append(thumb, copy, make('span', 'sf-tag' + (tagKind ? ' is-' + tagKind : ''), tag));
+      button.setAttribute('aria-label', label);
+      list.append(item);
+      return button;
+    }
+
+    // Dates (choix D3) : les pastilles, et « Choisir une date » ouvre le jour, le mois et l'année, chacun facultatif.
+    function picker(title, options, current, onPick) {
+      const sheet = volet();
+      if (!sheet) return;
+      sheet.open(body => {
+        sheet.title(body, title);
+        const list = sheet.el(body, 'div', 'et-options sf-picker');
+        const choice = (value, label, extra = '') => {
+          const button = sheet.press(list, 'et-option' + extra, '', () => { sheet.close(); onPick(value); });
+          sheet.el(button, 'span', 'et-option-name', label);
+          if (value === current) { button.setAttribute('aria-current', 'true'); button.dataset.etFocus = ''; }
+        };
+        choice('', 'Laisser vide', ' sf-empty-choice');
+        for (const [value, label] of options) choice(value, label);
+      });
+    }
     function dateChoice(parent, title, choices, initial) {
       const wrap = make('div', 'sf-date');
       wrap.append(make('p', 'sf-label', title));
       const row = make('div', 'sf-chips');
       wrap.append(row);
-      const input = make('input', 'sf-date-input');
-      input.type = 'date';
-      input.max = new Date().toISOString().slice(0, 10);
-      input.hidden = true;
-      input.setAttribute('aria-label', title);
-      wrap.append(input);
+      const boxes = make('div', 'sf-boxes');
+      wrap.append(boxes);
+      const date = {day: '', month: '', year: ''};
+      const names = {day: 'Jour', month: 'Mois', year: 'Année'};
+      const parts = {};
+      for (const part of ['day', 'month', 'year']) {
+        const button = press(boxes, 'sf-box', '', () => {
+          const now = new Date().getFullYear();
+          const days = new Date(Number(date.year) || 2000, Number(date.month) || 1, 0).getDate();
+          const options = part === 'day' ? Array.from({length: date.month ? days : 31}, (_, i) => [String(i + 1), String(i + 1)])
+            : part === 'month' ? MONTHS.map((name, i) => [String(i + 1), name])
+            : Array.from({length: now - 1949}, (_, i) => [String(now - i), String(now - i)]);
+          picker(`${title.replace(/\s*\?$/, '')} : ${names[part].toLowerCase()}`, options, date[part], value => {
+            date[part] = value;
+            const longest = new Date(Number(date.year) || 2000, Number(date.month) || 1, 0).getDate();
+            if (date.month && Number(date.day) > longest) date.day = '';
+            draw();
+          });
+        });
+        button.append(make('span', 'sf-box-name', names[part]), make('span', 'sf-box-value'));
+        parts[part] = button;
+      }
       let value = initial;
       const buttons = choices.map(([key, label]) => {
-        const button = press(row, 'sf-chip', label, () => { value = key; draw(); if (key === 'date') { input.hidden = false; input.focus(); input.showPicker?.(); } });
+        const button = press(row, 'sf-chip', label, () => { value = key; draw(); });
         button.dataset.choice = key;
         return button;
       });
       function draw() {
         for (const button of buttons) button.setAttribute('aria-pressed', String(button.dataset.choice === value));
-        input.hidden = value !== 'date';
+        boxes.hidden = value !== 'date';
+        for (const [part, button] of Object.entries(parts)) {
+          const v = date[part];
+          const shown = part === 'month' && v ? MONTHS[v - 1] : v;
+          button.querySelector('.sf-box-value').textContent = shown || '—';
+          button.toggleAttribute('data-empty', !v);
+          button.setAttribute('aria-label', `${names[part]} : ${shown || 'vide'}`);
+        }
       }
       draw();
       parent.append(wrap);
       return {
-        // {year, month, day} comme les dates de lecture de l'app, ou null.
+        // {day, month, year} comme les dates de lecture de l'app (chaque partie peut rester vide), ou null.
         parts() {
           const now = new Date();
-          if (value === 'month') return {year: now.getFullYear(), month: now.getMonth() + 1};
-          if (value === 'date' && input.value) {
-            const [year, month, day] = input.value.split('-').map(Number);
-            return {year, month, day};
-          }
+          if (value === 'month') return {day: '', month: String(now.getMonth() + 1), year: String(now.getFullYear())};
+          if (value === 'date' && date.year) return {day: date.month ? date.day : '', month: date.month, year: date.year};
           return null;
         },
         wrap,
       };
     }
 
-    // ---------- Manga : une série ----------
-    const mangaBlock = make('section', 'sf-block sf-manga');
-    mangaBlock.setAttribute('aria-label', 'Ajouter une série de manga sans fichier');
-    paper.append(mangaBlock);
-    const mangaInput = searchField(mangaBlock, 'Titre de la série ou autrice, auteur', text => findSeries(text));
-    const mangaMessage = make('p', 'ep-message sf-message');
-    mangaMessage.setAttribute('role', 'status');
-    const mangaResults = make('ul', 'ep-results sf-results');
-    mangaResults.setAttribute('aria-label', 'Séries trouvées');
-    mangaResults.hidden = true;
-    const mangaDetail = make('div', 'sf-detail');
-    mangaDetail.hidden = true;
-    mangaBlock.append(mangaMessage, mangaResults, mangaDetail);
-    let mangaRequest = null;
-    let found = [];
-
-    async function findSeries(text) {
-      mangaRequest?.abort();
-      closeDetail(mangaBlock);
-      mangaResults.replaceChildren();
-      mangaResults.hidden = true;
-      mangaMessage.textContent = '';
-      if (text.length < 2) return;
-      const request = new AbortController();
-      mangaRequest = request;
-      mangaMessage.textContent = 'Je cherche la série…';
-      try {
-        found = await mangaSeries(text, AbortSignal.any([request.signal, signal, AbortSignal.timeout(15000)]));
-      } catch {
-        if (mangaRequest !== request || signal.aborted) return;
-        mangaMessage.textContent = navigator.onLine ? 'La recherche n’a pas répondu. Réessaie dans un instant.' : 'Pas de connexion : la recherche a besoin d’internet.';
-        return;
-      }
-      if (mangaRequest !== request) return;
-      mangaMessage.textContent = found.length ? '' : 'Aucune série trouvée. Essaie le titre exact ou le nom de l’autrice, de l’auteur.';
-      for (const group of found) {
-        const first = Math.min(...group.tomes.keys());
-        const owned = library().filter(book => norm(seriesOf(book)) === group.key).length;
-        const item = make('li');
-        const button = press(item, 'ep-result sf-result', '', () => openSeries(group));
-        const card = drawBook({title: group.name, author: group.author, coverData: group.tomes.get(first) || ''}, false);
-        button.append(card);
-        const line = make('span', 'sf-result-line', [plural(group.max, 'tome', 'tomes'), owned ? `déjà ${owned} chez toi` : ''].filter(Boolean).join(' · '));
-        (button.querySelector('.ep-book-copy') || button).append(line);
-        button.setAttribute('aria-label', [group.name, group.author, plural(group.max, 'tome', 'tomes'), owned ? `déjà ${owned} dans ta bibliothèque` : ''].filter(Boolean).join(', '));
-        mangaResults.append(item);
-      }
-      mangaResults.hidden = !found.length;
-    }
-
+    // Le détail (série ou webtoon) s'ouvre sous la barre, qui reste là ; les résultats se cachent.
     function closeDetail(block) {
       const detail = block.querySelector('.sf-detail');
       detail.hidden = true;
       detail.replaceChildren();
       block.querySelector('.sf-results').hidden = !block.querySelector('.sf-results').children.length;
-      block.querySelector('.sf-search-form').hidden = false;
       pageQuestion.textContent = manga.question();
+      sync();
     }
-    function detailHead(detail, block, {cover, title, lines, chip}) {
-      const back = press(detail, 'sf-back', '', () => { closeDetail(block); block.querySelector('.ep-search-input').focus({preventScroll: true}); });
-      back.insertAdjacentHTML('afterbegin', BACK);
-      back.append(make('span', '', 'Autres résultats'));
+    function detailHead(detail, {cover, title, lines, chip}) {
       const head = make('div', 'sf-head');
       const art = drawBook({title, coverData: cover || ''}, false).querySelector('.ep-cover');
       if (art) head.append(art);
       const copy = make('div', 'sf-head-copy');
-      copy.append(make('h3', 'sf-name', title));
+      copy.append(make('p', 'sf-name', title));
       // Une ligne par entrée, même vide : elle se remplit quand la fiche de la série arrive.
       for (const line of lines) copy.append(make('p', 'sf-sub', line || ''));
       if (chip) copy.append(make('span', 'sf-chip-info', chip));
@@ -267,11 +321,17 @@
     function showDetail(block) {
       const detail = block.querySelector('.sf-detail');
       block.querySelector('.sf-results').hidden = true;
-      block.querySelector('.sf-search-form').hidden = true;
       block.querySelector('.sf-message').textContent = '';
       detail.hidden = false;
       detail.replaceChildren();
-      window.scrollTo({top: 0, behavior: 'instant'});
+      sync();
+      // La barre reste en haut de l'écran, la série ou le webtoon juste dessous.
+      const form = block.querySelector('.sf-search-form');
+      const nav = stage.querySelector('.ep-top-nav');
+      if (form) {
+        const y = form.getBoundingClientRect().top + window.scrollY - Math.max(0, nav?.getBoundingClientRect().bottom || 0) - 10;
+        window.scrollTo({top: Math.max(0, y), behavior: 'instant'});
+      }
       return detail;
     }
     function saveZone(detail, label, run) {
@@ -297,17 +357,72 @@
       detail.append(zone);
       return {note, button, status};
     }
+    const check = (parent, text) => {
+      const line = make('label', 'sf-check');
+      const input = make('input');
+      input.type = 'checkbox';
+      const span = make('span', '', text);
+      line.append(input, span);
+      parent.append(line);
+      return {line, input, text: span};
+    };
+
+    // ---------- Manga : une série ----------
+    const mangaBlock = make('section', 'sf-block sf-manga');
+    mangaBlock.setAttribute('aria-label', 'Ajouter une série de manga sans fichier');
+    paper.append(mangaBlock);
+    const mangaInput = searchField(mangaBlock, 'Titre de la série ou auteur', text => findSeries(text));
+    const mangaMessage = make('p', 'ep-message sf-message');
+    mangaMessage.setAttribute('role', 'status');
+    const mangaResults = make('ul', 'ep-results sf-results');
+    mangaResults.setAttribute('aria-label', 'Séries trouvées');
+    mangaResults.hidden = true;
+    const mangaDetail = make('div', 'sf-detail');
+    mangaDetail.hidden = true;
+    mangaBlock.append(mangaMessage, mangaResults, mangaDetail);
+    let mangaRequest = null;
+    let found = [];
+
+    async function findSeries(text) {
+      mangaRequest?.abort();
+      if (!mangaDetail.hidden) closeDetail(mangaBlock);
+      mangaResults.replaceChildren();
+      mangaResults.hidden = true;
+      mangaMessage.textContent = '';
+      if (text.length < 2) return;
+      const request = new AbortController();
+      mangaRequest = request;
+      mangaMessage.textContent = 'Je cherche la série…';
+      try {
+        found = await mangaSeries(text, AbortSignal.any([request.signal, signal, AbortSignal.timeout(15000)]));
+      } catch {
+        if (mangaRequest !== request || signal.aborted) return;
+        mangaMessage.textContent = navigator.onLine ? 'La recherche n’a pas répondu. Réessaie dans un instant.' : 'Pas de connexion : la recherche a besoin d’internet.';
+        return;
+      }
+      if (mangaRequest !== request) return;
+      mangaMessage.textContent = found.length ? '' : 'Aucune série trouvée. Essaie le titre exact ou le nom de l’autrice, de l’auteur.';
+      for (const group of found) {
+        const first = Math.min(...group.tomes.keys());
+        const owned = library().filter(book => norm(seriesOf(book)) === group.key).length;
+        const sub = [group.author, plural(group.max, 'tome', 'tomes'), owned ? `déjà ${owned} chez toi` : ''].filter(Boolean).join(' · ');
+        resultRow(mangaResults, {title: group.name, cover: group.tomes.get(first), sub, tag: 'Série', tagKind: 'manga',
+          label: [group.name, group.author, plural(group.max, 'tome', 'tomes'), owned ? `déjà ${owned} dans ta bibliothèque` : ''].filter(Boolean).join(', ')}, () => openSeries(group));
+      }
+      mangaResults.hidden = !found.length;
+    }
 
     async function openSeries(group) {
       const detail = showDetail(mangaBlock);
       pageQuestion.textContent = 'Voici ta série';
       const owned = library().filter(book => norm(seriesOf(book)) === group.key);
-      const ownedNumbers = new Set(owned.map(volumeOf).filter(n => n > 0));
+      const ownedBy = new Map(owned.map(book => [volumeOf(book), book]).filter(([n]) => n > 0));
+      const ownedNumbers = new Set(ownedBy.keys());
       const name = owned.map(seriesOf).find(Boolean) || group.name;
       const first = Math.min(...group.tomes.keys());
       const info = {name, author: group.author || owned.find(book => book.author)?.author || '', publisher: owned.find(book => book.publisher)?.publisher || '',
         total: Math.max(group.max, ...owned.map(book => Number(book.seriesTotal) || 0), ...ownedNumbers), seal: '', summary: '', summarySource: null};
-      const copy = detailHead(detail, mangaBlock, {cover: group.tomes.get(first), title: name,
+      const copy = detailHead(detail, {cover: group.tomes.get(first), title: name,
         lines: [info.author], chip: plural(info.total, 'tome paru', 'tomes parus')});
       const totalChip = copy.querySelector('.sf-chip-info');
       const authorLine = copy.querySelector('.sf-sub');
@@ -323,8 +438,7 @@
         info.summary = data.summary || '';
         info.summarySource = data.summarySource || null;
         totalChip.textContent = [info.seal, plural(info.total, 'tome paru', 'tomes parus')].filter(Boolean).join(' · ');
-        const line = [info.author, info.publisher].filter(Boolean).join(' · ');
-        authorLine.textContent = line;
+        authorLine.textContent = [info.author, info.publisher].filter(Boolean).join(' · ');
         draw();
       }).catch(() => {});
 
@@ -332,7 +446,7 @@
       detail.append(make('p', 'sf-label', 'Ce que tu as lu'));
       let mode = 'upto';
       let upto = Math.min(Math.max(1, ...ownedNumbers), info.total || 1);
-      const picked = new Set();
+      const picked = new Map();
       const option = (key, title, hint) => {
         const row = make('div', 'sf-radio');
         row.dataset.mode = key;
@@ -357,36 +471,87 @@
       const plus = press(stepper, 'sf-round', '+', () => { upto = Math.min(info.total || 999, upto + 1); mode = 'upto'; draw(); });
       plus.setAttribute('aria-label', 'Un tome de plus');
       until.append(stepper);
-      // E1 : le tome suivant, en cours.
-      const currentLine = make('label', 'sf-check');
-      const currentBox = make('input');
-      currentBox.type = 'checkbox';
-      const currentText = make('span');
-      currentLine.append(currentBox, currentText);
-      currentBox.addEventListener('change', draw);
-      detail.append(currentLine);
-      const choose = option('pick', 'Choisir les tomes', 'Un par un');
-      const grid = make('div', 'sf-grid');
-      grid.setAttribute('aria-label', 'Tomes lus');
+      // E1 : le tome suivant, en cours. P1 : les tomes d'après, dans la pile.
+      const current = check(detail, '');
+      const later = check(detail, '');
+      current.input.addEventListener('change', draw);
+      later.input.addEventListener('change', draw);
+      const choose = option('pick', 'Choisir les tomes', 'Touche une couverture');
+      // T1 : les couvertures ; une couverture touchée ouvre le volet avec le résumé du tome.
+      const grid = make('div', 'sf-tomes');
+      grid.setAttribute('aria-label', 'Les tomes de la série');
       grid.addEventListener('click', event => {
-        const chip = event.target.closest('[data-tome]');
-        if (!chip || chip.disabled) return;
-        const n = Number(chip.dataset.tome);
-        picked.has(n) ? picked.delete(n) : picked.add(n);
-        draw();
+        const tome = event.target.closest('[data-tome]');
+        if (tome) openTome(Number(tome.dataset.tome));
       });
       detail.append(grid);
-      // D2 : début de la série et fin du dernier tome lu.
+      // D3 : début de la série et fin du dernier tome lu.
       const started = dateChoice(detail, 'Série commencée', [['date', 'Choisir une date'], ['unknown', 'Je ne sais plus']], 'unknown');
-      const ended = dateChoice(detail, 'Dernier tome lu, fini quand ?', [['month', 'Ce mois-ci'], ['date', 'Choisir une date'], ['unknown', 'Je ne sais plus']], 'month');
+      const ended = dateChoice(detail, 'Dernier tome fini', [['month', 'Ce mois-ci'], ['date', 'Choisir une date'], ['unknown', 'Je ne sais plus']], 'month');
       const save = saveZone(detail, 'Ajouter à mes livres lus', report => saveSeriesTomes(report));
+
+      // Le résumé officiel d'un tome : l'éditeur français d'abord, sinon la description d'Apple Books.
+      const texts = new Map();
+      function tomeText(n) {
+        if (!texts.has(n)) {
+          texts.set(n, invoke('tome', {title: name, volume: String(n), publisher: info.publisher}, AbortSignal.any([signal, AbortSignal.timeout(12000)]))
+            .then(data => data?.summary ? {text: data.summary, from: 'Résumé de l’éditeur' + (data.publisher ? ' · ' + data.publisher : ''), source: data.summarySource || ''} : null)
+            .catch(() => null)
+            .then(hit => hit || (group.texts.get(n) ? {text: plainText(group.texts.get(n)), from: 'Résumé d’Apple Books', source: ''} : null)));
+        }
+        return texts.get(n);
+      }
+      function openTome(n) {
+        const sheet = volet();
+        if (!sheet) return;
+        const mine = ownedBy.get(n);
+        sheet.open(body => {
+          const head = sheet.el(body, 'div', 'sf-tome-head');
+          const art = drawBook({title: `${name} ${n}`, coverData: group.tomes.get(n) || mine?.coverData || ''}, false).querySelector('.ep-cover');
+          if (art) head.append(art);
+          const words = sheet.el(head, 'div', 'sf-tome-words');
+          sheet.title(words, `Tome ${n}`);
+          const from = sheet.el(words, 'p', 'sf-tome-from', 'Je cherche le résumé…');
+          const text = sheet.el(body, 'p', 'sf-tome-text');
+          (mine?.summary ? Promise.resolve({text: mine.summary, from: 'Ton résumé'}) : tomeText(n)).then(hit => {
+            if (!text.isConnected) return;
+            from.textContent = hit ? hit.from : 'Pas de résumé trouvé pour ce tome.';
+            text.textContent = hit?.text || '';
+            text.hidden = !hit?.text;
+          });
+          if (mine) {
+            sheet.el(body, 'p', 'et-text sf-tome-owned', 'Déjà dans ta bibliothèque : il ne change pas.');
+            return;
+          }
+          const row = sheet.el(body, 'div', 'sf-tome-statuses');
+          row.setAttribute('role', 'group');
+          row.setAttribute('aria-label', `Tome ${n}`);
+          for (const key of ['lu', 'cours', 'pile', '']) {
+            const button = sheet.press(row, 'sf-tome-status', LABEL[key], () => {
+              if (key) picked.set(n, key); else picked.delete(n);
+              mode = 'pick';
+              draw();
+              sheet.close();
+            });
+            button.setAttribute('aria-pressed', String((picked.get(n) || '') === key));
+            if ((picked.get(n) || '') === key) button.dataset.etFocus = '';
+          }
+        });
+      }
 
       function chosen() {
         const total = info.total || upto;
-        const numbers = mode === 'all' ? Array.from({length: total}, (_, i) => i + 1)
-          : mode === 'upto' ? Array.from({length: upto}, (_, i) => i + 1) : [...picked].sort((a, b) => a - b);
-        const reading = mode === 'upto' && currentBox.checked && upto < total ? upto + 1 : 0;
-        return {read: numbers.filter(n => !ownedNumbers.has(n)), reading: ownedNumbers.has(reading) ? 0 : reading, numbers};
+        const lu = [], cours = [], pile = [];
+        if (mode === 'all') for (let n = 1; n <= total; n++) lu.push(n);
+        if (mode === 'upto') {
+          for (let n = 1; n <= upto; n++) lu.push(n);
+          const next = current.input.checked && upto < total ? upto + 1 : 0;
+          if (next) cours.push(next);
+          if (later.input.checked) for (let n = (next || upto) + 1; n <= total; n++) pile.push(n);
+        }
+        if (mode === 'pick') for (const [n, key] of [...picked].sort((a, b) => a[0] - b[0])) ({lu, cours, pile})[key].push(n);
+        const fresh = list => list.filter(n => !ownedNumbers.has(n));
+        return {lu: fresh(lu), cours: fresh(cours), pile: fresh(pile)};
       }
       function draw() {
         const total = info.total || 0;
@@ -396,46 +561,71 @@
         value.textContent = String(upto);
         minus.disabled = upto <= 1;
         plus.disabled = Boolean(total) && upto >= total;
-        currentLine.hidden = mode !== 'upto' || !total || upto >= total;
-        currentText.textContent = `Je lis le tome ${upto + 1} en ce moment`;
+        const next = current.input.checked && upto < total ? upto + 2 : upto + 1;
+        current.line.hidden = mode !== 'upto' || !total || upto >= total;
+        current.text.textContent = `Je lis le tome ${upto + 1} en ce moment`;
+        later.line.hidden = mode !== 'upto' || !total || next > total;
+        later.text.textContent = next === total ? `Mettre le tome ${total} dans ma pile` : `Mettre les tomes ${next} à ${total} dans ma pile`;
         grid.hidden = mode !== 'pick';
         if (!grid.hidden && grid.childElementCount !== total) {
           grid.replaceChildren(...Array.from({length: total}, (_, i) => {
-            const chip = make('button', 'sf-tome cursor-interaction', String(i + 1));
-            chip.type = 'button';
-            chip.dataset.tome = String(i + 1);
-            return chip;
+            const n = i + 1;
+            const tome = make('button', 'sf-tome cursor-interaction');
+            tome.type = 'button';
+            tome.dataset.tome = String(n);
+            const art = drawBook({title: `${name} ${n}`, coverData: group.tomes.get(n) || ownedBy.get(n)?.coverData || ''}, false).querySelector('.ep-cover');
+            if (art) tome.append(art);
+            tome.append(make('span', 'sf-badge'), make('span', 'sf-tome-number', `T. ${n}`));
+            return tome;
           }));
         }
-        for (const chip of grid.children) {
-          const n = Number(chip.dataset.tome);
-          chip.disabled = ownedNumbers.has(n);
-          chip.classList.toggle('is-owned', ownedNumbers.has(n));
-          chip.setAttribute('aria-pressed', String(picked.has(n)));
-          chip.setAttribute('aria-label', `Tome ${n}${ownedNumbers.has(n) ? ', déjà dans ta bibliothèque' : ''}`);
+        for (const tome of grid.children) {
+          const n = Number(tome.dataset.tome);
+          const mine = ownedBy.get(n);
+          const state = mine ? (mine.status === 'Terminé' ? 'lu' : mine.status === 'En cours' ? 'cours' : 'pile') : picked.get(n) || '';
+          tome.dataset.state = state;
+          tome.toggleAttribute('data-owned', Boolean(mine));
+          tome.querySelector('.sf-badge').innerHTML = BADGE[state] || '';
+          tome.setAttribute('aria-label', `Tome ${n}, ${mine ? 'déjà dans ta bibliothèque' : LABEL[state].toLowerCase()}`);
         }
-        const {read, reading} = chosen();
-        const parts = [read.length ? plural(read.length, 'tome lu', 'tomes lus') : '', reading ? `tome ${reading} en cours` : ''].filter(Boolean);
-        const counted = new Set([...ownedNumbers, ...read].filter(n => !total || n <= total));
+        const {lu, cours, pile} = chosen();
+        const parts = [lu.length ? plural(lu.length, 'tome lu', 'tomes lus') : '',
+          cours.length === 1 ? `tome ${cours[0]} en cours` : cours.length ? `${cours.length} en cours` : '',
+          pile.length ? `${pile.length} dans ta pile` : ''].filter(Boolean);
+        const counted = new Set([...ownedNumbers, ...lu, ...cours, ...pile].filter(n => !total || n <= total));
+        const readCount = owned.filter(book => book.status === 'Terminé').length + lu.length;
         save.note.textContent = parts.length
-          ? parts.join(' · ') + (total && counted.size < total ? ` · la série montrera «\u00a0${library().filter(book => norm(seriesOf(book)) === group.key && book.status === 'Terminé').length + read.length}\u00a0/\u00a0${total}\u00a0lus\u00a0»` : '')
-          : mode === 'pick' ? 'Touche les tomes que tu as lus.' : 'Ces tomes sont déjà dans ta bibliothèque.';
-        save.button.disabled = !read.length && !reading;
-        save.button.textContent = read.length ? 'Ajouter à mes livres lus' : 'Ajouter à mes lectures en cours';
+          ? parts.join(' · ') + (total && counted.size < total ? ` · la série montrera «\u00a0${readCount}\u00a0/\u00a0${total}\u00a0lus\u00a0»` : '')
+          : mode === 'pick' ? 'Touche une couverture pour dire où tu en es.' : 'Ces tomes sont déjà dans ta bibliothèque.';
+        save.button.disabled = !lu.length && !cours.length && !pile.length;
+        // Bouton A : « Ajouter à mes livres lus », et la pile quand il y en a une.
+        save.button.textContent = pile.length && (lu.length || cours.length) ? 'Ajouter à ma bibliothèque'
+          : pile.length ? 'Ajouter à ma pile' : lu.length ? 'Ajouter à mes livres lus' : 'Ajouter à mes lectures en cours';
       }
       draw();
 
       async function saveSeriesTomes(report) {
-        const {read, reading} = chosen();
-        if (!read.length && !reading) return false;
+        const {lu, cours, pile} = chosen();
+        if (!lu.length && !cours.length && !pile.length) return false;
         const start = started.parts();
         const end = ended.parts();
-        const first = read[0];
-        const last = read.at(-1);
-        const make1 = (n, status) => {
+        const first = lu[0];
+        const last = lu.at(-1);
+        report('Je prépare les tomes…');
+        // Les résumés déjà trouvés (tomes touchés) partent avec leur tome.
+        const known = new Map();
+        for (const n of [...lu, ...cours, ...pile]) {
+          if (!texts.has(n)) continue;
+          const hit = await texts.get(n);
+          if (hit?.source) known.set(n, hit);
+        }
+        const make1 = (n, key) => {
+          const status = STATUS[key];
+          const hit = known.get(n);
           const data = {
             title: name, author: info.author || '', series: name, volume: String(n), format: 'Papier',
-            genres: ['Manga'], subgenres: info.seal ? [info.seal] : [], tropes: [], summary: '',
+            genres: ['Manga'], subgenres: info.seal ? [info.seal] : [], tropes: [], summary: hit?.text || '',
+            ...(hit ? {summarySource: hit.source} : {}),
             coverData: group.tomes.get(n) || undefined,
             ...(info.publisher ? {publisher: info.publisher} : {}),
             ...(info.total ? {seriesTotal: info.total} : {}),
@@ -445,13 +635,13 @@
             if (n === first && start) one.readingStart = start;
             if (n === last && end) one.readingEnd = end;
             else data.finishDateUnknown = true;
-          } else {
+          } else if (status === 'En cours') {
             data.lastReadingAt = Date.now();
-            if (!read.length && start) one.readingStart = start;
+            if (!lu.length && start) one.readingStart = start;
           }
           return {data, reading: one, folderId: folderId()};
         };
-        const entries = [...read.map(n => make1(n, 'Terminé')), ...(reading ? [make1(reading, 'En cours')] : [])];
+        const entries = [...lu.map(n => make1(n, 'lu')), ...cours.map(n => make1(n, 'cours')), ...pile.map(n => make1(n, 'pile'))];
         // La série : seulement ce qui manquait encore (rien de ce qu'Elisa a déjà écrit n'est remplacé).
         const module = globalThis.ElpMangaSerie || await import('./manga-serie.js?v=sans-fichier-1');
         const old = module.seriesData?.(name) || {};
@@ -461,8 +651,8 @@
         if (info.author && !old.author) patch.author = info.author;
         if (info.publisher && !old.publisher) patch.publisher = info.publisher;
         if (info.summary && !old.summary) { patch.summary = info.summary; patch.summarySource = info.summarySource; }
-        if (start && !old.startedAt) patch.startedAt = start;
-        const everything = info.total && new Set([...ownedNumbers, ...read]).size >= info.total && !reading;
+        if (start && lu.length && !old.startedAt) patch.startedAt = start;
+        const everything = info.total && new Set([...ownedNumbers, ...lu]).size >= info.total && !cours.length;
         if (everything && end) patch.finishedAt = end;
         report('Enregistrement de la série…');
         module.saveSeries(name, patch);
@@ -489,7 +679,7 @@
 
     async function findWebtoons(text) {
       webtoonRequest?.abort();
-      closeDetail(webtoonBlock);
+      if (!webtoonDetail.hidden) closeDetail(webtoonBlock);
       webtoonResults.replaceChildren();
       webtoonResults.hidden = true;
       webtoonMessage.textContent = '';
@@ -510,13 +700,8 @@
       if (webtoonRequest !== request) return;
       webtoonMessage.textContent = rows.length ? '' : 'Aucun webtoon trouvé. Essaie son titre en anglais ou en coréen.';
       for (const row of rows) {
-        const item = make('li');
-        const button = press(item, 'ep-result sf-result', '', () => openWebtoon(row));
-        button.append(drawBook({title: row.title, coverData: row.image || ''}, false));
-        const line = [row.type === 'Manhua' ? 'Manhua' : row.type === 'OEL' ? 'Webtoon' : row.type, row.year, row.chapters ? plural(row.chapters, 'chapitre', 'chapitres') : ''].filter(Boolean).join(' · ');
-        (button.querySelector('.ep-book-copy') || button).append(make('span', 'sf-result-line', line));
-        button.setAttribute('aria-label', [row.title, line].filter(Boolean).join(', '));
-        webtoonResults.append(item);
+        const sub = [row.type === 'OEL' ? 'Webtoon' : row.type, row.year, row.chapters ? plural(row.chapters, 'chapitre', 'chapitres') : ''].filter(Boolean).join(' · ');
+        resultRow(webtoonResults, {title: row.title, cover: row.image, sub, tag: 'Webtoon', tagKind: 'webtoon', label: [row.title, sub].filter(Boolean).join(', ')}, () => openWebtoon(row));
       }
       webtoonResults.hidden = !rows.length;
     }
@@ -525,7 +710,7 @@
       const detail = showDetail(webtoonBlock);
       pageQuestion.textContent = 'Voici ton webtoon';
       const info = {title: row.title, image: row.image, chapters: Number(row.chapters) || 0, authors: [], completed: false, type: row.type};
-      const copy = detailHead(detail, webtoonBlock, {cover: row.image, title: row.title, lines: [''],
+      const copy = detailHead(detail, {cover: row.image, title: row.title, lines: [''],
         chip: ['Webtoon', info.chapters ? plural(info.chapters, 'chapitre', 'chapitres') : ''].filter(Boolean).join(' · ')});
       const chip = copy.querySelector('.sf-chip-info');
       const authorLine = copy.querySelector('.sf-sub');
@@ -537,7 +722,7 @@
         info.chapters = Math.max(info.chapters, Number(data.chapters) || 0);
         info.completed = Boolean(data.completed);
         info.image ||= data.image;
-        if (authorLine) authorLine.textContent = info.authors.join(' · ');
+        authorLine.textContent = info.authors.join(' · ');
         chip.textContent = ['Webtoon', info.chapters ? plural(info.chapters, 'chapitre', 'chapitres') : '', info.completed ? 'terminé' : ''].filter(Boolean).join(' · ');
         draw();
       }).catch(() => {});
@@ -588,7 +773,6 @@
         startedAt.wrap.hidden = status === 'À lire';
         endedAt.wrap.hidden = status !== 'Terminé';
         save.note.textContent = '';
-        save.button.textContent = status === 'Terminé' ? 'Ajouter à mes livres lus' : status === 'En cours' ? 'Ajouter à mes lectures en cours' : 'Ajouter à ma PAL';
         save.button.disabled = Boolean(twin);
       }
       draw();

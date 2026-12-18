@@ -1,4 +1,4 @@
-function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, engine, veille, folderOptions, initialFolder, saveBook, close, home, openSidebar, bookTagOptions, refreshIcons, findTwin=null, openTwin=null, replaceTwinFile=null, libraryBooks=null, saveTomes=null, linkFile=null, linkTo=null}) {
+function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, engine, veille, folderOptions, initialFolder, saveBook, close, home, openSidebar, bookTagOptions, refreshIcons, findTwin=null, openTwin=null, replaceTwinFile=null, libraryBooks=null, saveTomes=null, linkFile=null, linkTo=null, linkStart=null}) {
   // linkTo : « Ajouter le fichier » depuis la fiche d'un livre sans fichier ; le fichier choisi est relié à cette fiche.
   if (linkTo) findTwin=()=>({book:linkTo,sameFile:false});
   const root=stage;
@@ -603,24 +603,46 @@ function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, e
   const pageQuestion=get(".ep-question");
   const askedQuestion=pageQuestion.textContent;
   let linkQuestion="";
+  // Fiche déjà là, sans fichier (maquettes F2 et page 6, choix C du 18 déc.) : on voit la fiche à relier, pas le fichier.
+  const twinFiche=document.createElement("div");
+  twinFiche.className="ep-twin-fiche";
+  twinFiche.hidden=true;
+  twinFiche.innerHTML='<span class="ep-twin-cover"></span><span class="ep-twin-copy"><span class="ep-twin-title"></span><span class="ep-twin-author"></span><span class="ep-twin-chip"></span></span>';
+  readingQuestion.before(twinFiche);
+  function drawTwinFiche(book) {
+    const art=drawBook(book,false).querySelector(".ep-cover");
+    twinFiche.querySelector(".ep-twin-cover").replaceChildren(...(art ? [art] : []));
+    const tome=String(book.volume ?? "").trim();
+    twinFiche.querySelector(".ep-twin-title").textContent=book.title || "";
+    twinFiche.querySelector(".ep-twin-author").textContent=[book.author,tome && (book.saga || book.series) ? "Tome "+tome : ""].filter(Boolean).join(" · ");
+    const status=book.status==="Terminé" ? "Lu" : book.status==="En cours" ? "En cours" : "À lire";
+    twinFiche.querySelector(".ep-twin-chip").textContent=status+" · sans fichier";
+  }
   function drawTwin() {
     pageQuestion.textContent=digitalBook ? "Voici ton livre" : linkQuestion || manga?.question() || askedQuestion;
     const twin=digitalBook && twins.get(digitalBook);
     twinNote.hidden=!twin;
     startStatuses.hidden=Boolean(twin);
     readingQuestion.textContent=twin ? "Ce livre est déjà dans ta bibliothèque" : "Où en es-tu dans ta lecture\u00a0?";
+    // Livre ajouté « Sans fichier » : le fichier se relie à sa fiche (ses dates, sa note et ses notes restent).
+    const bare=Boolean(twin) && !twin.sameFile && !twin.book.fileFingerprint && !twin.book.archive?.id && !twin.book.hasDocument;
+    stage.toggleAttribute("data-twin-bare",bare);
+    twinFiche.hidden=!bare;
     if (!twin) return;
     const tome=String(twin.book.volume ?? "").trim();
     twinState.textContent="✦ "+(tome ? "Tome "+tome+" · " : "")+twinStateText(twin.book)+" ✦";
     twinReplace.hidden=twin.sameFile || !replaceTwinFile;
-    // Livre ajouté « Sans fichier » : le fichier se relie à sa fiche (ses dates, sa note et ses notes restent).
-    const bare=!twin.book.fileFingerprint && !twin.book.archive?.id && !twin.book.hasDocument;
-    twinReplace.textContent=bare ? "Relier ce fichier à sa fiche" : "Remplacer le fichier";
-    if (bare) readingQuestion.textContent=linkTo ? "Ce fichier sera relié à «\u00a0"+(twin.book.title || "ce livre")+"\u00a0»" : "Ce livre est déjà dans ta bibliothèque, sans fichier";
+    twinReplace.textContent=bare ? "Relier le fichier à cette fiche" : "Remplacer le fichier";
+    if (bare) {
+      drawTwinFiche(twin.book);
+      pageQuestion.textContent="Ce livre est déjà dans ta bibliothèque";
+      const name=digitalBook.file?.name || "";
+      readingQuestion.textContent=(name ? "Le fichier choisi «\u00a0"+name+"\u00a0» sera relié à cette fiche." : "Le fichier choisi sera relié à cette fiche.")+" Ta lecture, tes dates et ta note restent.";
+    }
     twinOther.hidden=twin.sameFile || Boolean(linkTo);
-    // Venue de la fiche : « Relier » est le bouton principal, la fiche est juste derrière (la croix y ramène).
-    twinOpen.hidden=!openTwin || Boolean(linkTo);
-    twinReplace.classList.toggle("is-main",Boolean(linkTo));
+    // Venue de la fiche, ou fiche sans fichier : « Relier » est le bouton principal (la croix ramène à la fiche).
+    twinOpen.hidden=!openTwin || Boolean(linkTo) || bare;
+    twinReplace.classList.toggle("is-main",Boolean(linkTo) || bare);
     twinMessage.hidden=true;
   }
   twinOpen.addEventListener("click",()=>{
@@ -2410,6 +2432,26 @@ function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, e
     const series=kind==="manga" ? String(linkTo.saga || linkTo.series || "").trim() : "";
     linkQuestion=series ? "Choisis les fichiers de «\u00a0"+series+"\u00a0»" : "Choisis le fichier de «\u00a0"+(linkTo.title || "ce livre")+"\u00a0»";
     if (manga.lockQuestion) manga.lockQuestion(linkQuestion); else pageQuestion.textContent=linkQuestion;
+  }
+  // Volet « Ajouter le fichier » de la fiche : le fichier de l'appareil est déjà choisi, ou le Drive s'ouvre tout seul.
+  if (linkTo && linkStart?.files?.length) {
+    setTimeout(()=>{
+      if (signal.aborted) return;
+      if (manga?.on()) manga.importFiles(linkStart.files);
+      else importDocument(linkStart.files[0]);
+    },0);
+  } else if (linkTo && linkStart?.drive) {
+    const openDrive=()=>{
+      const frame=stage.querySelector("[data-ep-file-choice] .ep-drop[data-drive]");
+      if (frame) frame.click();
+      return Boolean(frame);
+    };
+    if (!openDrive()) {
+      const watch=new MutationObserver(()=>{ if (openDrive()) watch.disconnect(); });
+      watch.observe(stage,{attributes:true,attributeFilter:["data-drive"]});
+      setTimeout(()=>watch.disconnect(),5000);
+      signal.addEventListener("abort",()=>watch.disconnect(),{once:true});
+    }
   }
   readingFields.clear();
   if(initialBook){

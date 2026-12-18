@@ -920,6 +920,8 @@ async function activateLibrary(root) {
     },
   });
   const tagUi = createTagUi(root);
+  // Le volet du bas sert aussi au formulaire « Sans fichier » (tomes, dates) : sans-fichier.js le trouve ici.
+  globalThis.ElpVolet = tagUi.sheet;
   const bookTagOptions = {
     get genres() { return tagStore.visible('genres', options.genre); },
     get subgenres() { return tagStore.visible('subgenres', options.subgenre); },
@@ -4632,7 +4634,7 @@ async function activateLibrary(root) {
   }
 
   // linkTo : « Ajouter le fichier » d'un livre ajouté sans fichier (choix d'Elisa, 18 déc.) : le fichier choisi se relie à sa fiche.
-  function showAddBook(existing, returnToBook, {finishing = false, slide = null, linkTo = null} = {}) {
+  function showAddBook(existing, returnToBook, {finishing = false, slide = null, linkTo = null, linkStart = null} = {}) {
     const template = find('template[data-add-book-template]');
     addBookPage.append(template.content.cloneNode(true));
     addBookPage.hidden = false;
@@ -4672,7 +4674,7 @@ async function activateLibrary(root) {
         if (current()) returnToBook();
       } : saveAddedBook,
       close: existing ? returnToBook : linkTo ? () => openSecondary('book', linkTo, undefined, {fromLibrary: true}) : returnFromSecondary,
-      linkTo,
+      linkTo, linkStart,
       linkFile: existing ? null : (book, file, format) => replaceTwinFile(book, file, format),
       home() {
         setScope('home');
@@ -5659,6 +5661,40 @@ async function activateLibrary(root) {
     if (precision === 'month') return 'de ' + new Intl.DateTimeFormat('fr', {month: 'long', year: 'numeric'}).format(date);
     return 'du ' + new Intl.DateTimeFormat('fr', {day: 'numeric', month: 'long', year: 'numeric'}).format(date);
   }
+  // « Ajouter le fichier » d'un livre sans fichier (maquette page 5, choix B) : un volet, Drive ou appareil.
+  // Le fichier de l'appareil se choisit tout de suite (geste de l'utilisatrice), puis le formulaire le relie à la fiche.
+  let fileSourceInput = null;
+  function askFileSource(target) {
+    const sheet = tagUi.sheet;
+    const isManga = isMangaBook(target);
+    sheet.open(body => {
+      sheet.title(body, 'Ajouter le fichier');
+      sheet.el(body, 'p', 'et-text', 'Le livre garde sa fiche, tes dates et ta note.');
+      const row = sheet.el(body, 'div', 'et-actions');
+      const drive = sheet.press(row, 'et-button et-main', 'Choisir dans mon Drive', () => {
+        sheet.close(() => openSecondary('add', null, undefined, {linkTo: target, linkStart: {drive: true}}));
+      });
+      drive.dataset.etFocus = '';
+      sheet.press(row, 'et-button', 'Choisir sur mon appareil', () => {
+        fileSourceInput?.remove();
+        const input = document.createElement('input');
+        input.type = 'file';
+        input.hidden = true;
+        input.multiple = isManga;
+        input.accept = isManga ? '.cbz,.cbr,.pdf,application/pdf,application/zip,application/x-cbz,application/vnd.comicbook+zip,application/vnd.comicbook-rar,application/x-cbr,application/x-rar-compressed,application/vnd.rar'
+          : '.epub,.pdf,application/epub+zip,application/pdf';
+        input.addEventListener('change', () => {
+          const files = [...(input.files || [])];
+          input.remove();
+          if (files.length) openSecondary('add', null, undefined, {linkTo: target, linkStart: {files}});
+        }, {once: true});
+        document.body.append(input);
+        fileSourceInput = input;
+        input.click();
+        sheet.close();
+      });
+    });
+  }
   function askFinishedReading(book) {
     return new Promise(resolve => {
       const sheet = tagUi.sheet;
@@ -5899,7 +5935,7 @@ async function activateLibrary(root) {
     settings: {title: 'Réglages'},
   };
 
-  function openSecondary(view, book = null, source = document.activeElement, {read = false, fromLibrary = false, finishing = false, slide = null, linkTo = null} = {}) {
+  function openSecondary(view, book = null, source = document.activeElement, {read = false, fromLibrary = false, finishing = false, slide = null, linkTo = null, linkStart = null} = {}) {
     if (libraryMove) cancelLibraryMove();
     libraryOrganising = false;
     root.removeAttribute('data-library-organising');
@@ -5939,7 +5975,7 @@ async function activateLibrary(root) {
         editPal: ({finishing = false, slide = null} = {}) => openSecondary('add', book, source, {fromLibrary, finishing, slide}),
         relations: {
           books, key, cover: catalogueCover, askFinishedReading,
-          addFile: target => openSecondary('add', null, undefined, {linkTo: target}),
+          addFile: target => askFileSource(target),
           discover: releaseWatch.discoveries, openDiscovery: discoveryPage.openBook,
           openSaved(nextBook) {
             const libraryReturn = libraryBookReturn;
@@ -6057,7 +6093,7 @@ async function activateLibrary(root) {
       return;
     }
     if (view === 'add') {
-      showAddBook(book, () => openSecondary('book',book,source,{fromLibrary}), {finishing, slide, linkTo});
+      showAddBook(book, () => openSecondary('book',book,source,{fromLibrary}), {finishing, slide, linkTo, linkStart});
       return;
     }
     if (view === 'collections') for (const entry of collections) otherBody.append(button(entry.name,'menu-row',() => setScope('collection',entry)));

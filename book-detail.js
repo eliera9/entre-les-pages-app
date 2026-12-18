@@ -105,14 +105,17 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
     + '<span class="ep-resume-play" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13l10.5-6.5z"/></svg></span>';
   resumeCard.addEventListener('click', () => read.click());
   access.append(resumeCard);
-  // Livre ajouté « Sans fichier » (choix d'Elisa F1, 18 déc.) : à la place de « Lire », relier son fichier depuis le Drive ou l'appareil.
+  // Livre ajouté « Sans fichier » (choix d'Elisa F1, 18 déc. ; carte C du 18 déc. au soir) : à la place de « Lire »,
+  // la même carte que « Commencer ma lecture », qui ouvre le volet « Drive ou appareil ».
   const addFile = access.cloneNode(false);
   addFile.removeAttribute('data-reader-access');
   addFile.classList.add('ep-add-file');
   addFile.hidden = true;
-  addFile.innerHTML = '<button class="ep-read-book cursor-interaction" type="button" data-add-file><span class="ep-read-content"><span class="ep-read-caption">'
-    + '<span class="ep-read-label" data-add-file-label>Ajouter le fichier</span><span class="ep-add-file-hint">Depuis ton Drive ou ton appareil</span></span></span>'
-    + '<span class="ep-read-arrow" aria-hidden="true"></span></button>';
+  addFile.innerHTML = '<button class="ep-resume-card cursor-interaction" type="button" data-mode="file" data-add-file>'
+    + '<span class="ep-resume-percent"><span class="ep-add-file-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M7 18h10a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.2 9.2 4.4 4.4 0 0 0 7 18z"/><path d="M12 10.5v5M9.5 13h5" stroke-linecap="round"/></svg></span><span class="ep-resume-small">Fichier</span></span>'
+    + '<span class="ep-resume-copy"><span class="ep-resume-small" data-add-file-label>Ajouter le fichier</span><span class="ep-resume-title" data-add-file-title></span>'
+    + '<span class="ep-resume-left">Depuis ton Drive ou ton appareil</span></span>'
+    + '<span class="ep-resume-play" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></span></button>';
   access.after(addFile);
   on(addFile.querySelector('[data-add-file]'), 'click', () => relations.addFile?.(book));
   // La même carte pour les trois statuts : en cours (pourcentage et barre), lu (✓ et la date de fin),
@@ -757,7 +760,9 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
     summary.hidden = !viewing || !book.summary;
     access.hidden = !viewing || !canOpenBookReader(book);
     addFile.hidden = !viewing || canOpenBookReader(book) || !relations.addFile;
-    addFile.querySelector('[data-add-file-label]').textContent = manga ? 'Ajouter les fichiers des tomes' : 'Ajouter le fichier';
+    addFile.querySelector('[data-add-file-label]').textContent = manga ? 'Ajouter les fichiers' : 'Ajouter le fichier';
+    addFile.querySelector('[data-add-file-title]').textContent = manga ? manga.name : book.title;
+    addFile.querySelector('[data-add-file]').setAttribute('aria-label', (manga ? 'Ajouter les fichiers des tomes de ' + manga.name : 'Ajouter le fichier de ' + book.title) + ', depuis ton Drive ou ton appareil');
     renderRelatedBooks(viewing);
     note.hidden = !readingNote;
     reader.hidden = mode !== 'reader';
