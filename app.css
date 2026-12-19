@@ -2283,6 +2283,47 @@ body { margin: 0; }
 #app-lecture #bibliotheque-app:not([data-accueil-page]) .next-reading-card,
 #app-lecture #bibliotheque-app[data-book-open] .next-reading-card { display: none; }
 #app-lecture .next-reading-card:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+
+/* Accueil · « Mon année de lecture » : « le ruban » (choix d'Elisa le 19 décembre), du 1er décembre au 15 janvier.
+   Une pastille comme « Quel sera mon prochain livre ? », aux couleurs de la 1re page de l'histoire (rose puis lilas). */
+@font-face { font-family: "Annee Instrument"; src: url("./fonts/instrument.woff2") format("woff2"); font-display: swap; }
+#app-lecture #bibliotheque-app .annee-banner {
+  --an-bg: light-dark(#f2d2db, #2a1521); --an-bg2: light-dark(#e4d8f2, #1f1834); --an-ink: light-dark(#5a2a3d, #ffdbe6);
+  --an-acc: light-dark(#8f4b66, #ff9cbc); --an-lilac: light-dark(#b58bd6, #b89cf5); --an-line: light-dark(#EBCFD6, #4A3A50);
+  position: relative; box-sizing: border-box; display: flex; align-items: center; gap: 14px;
+  inline-size: 100%; min-block-size: 66px; margin: 0 auto 12px; padding: 8px 18px 8px 9px; border-radius: 999px;
+  background: linear-gradient(100deg, var(--an-bg), var(--an-bg2)); border: 1px solid var(--an-line);
+  box-shadow: 0 6px 14px -10px rgba(69, 44, 53, .45);
+  font: inherit; color: var(--an-ink); text-align: start; cursor: pointer; -webkit-tap-highlight-color: transparent;
+  transition: transform 160ms cubic-bezier(.23, 1, .32, 1), opacity 200ms ease;
+}
+#app-lecture #bibliotheque-app .annee-banner[hidden],
+#app-lecture #bibliotheque-app:not([data-accueil-page]) .annee-banner,
+#app-lecture #bibliotheque-app[data-book-open] .annee-banner { display: none; }
+#app-lecture #bibliotheque-app .annee-banner:active { transform: scale(.98); }
+#app-lecture #bibliotheque-app .annee-banner[aria-busy] { opacity: .72; }
+#app-lecture #bibliotheque-app .annee-banner:focus-visible { outline: 2px solid var(--an-acc); outline-offset: 3px; }
+#app-lecture #bibliotheque-app .annee-ring {
+  flex: none; display: grid; place-items: center; inline-size: 48px; block-size: 48px; border-radius: 50%;
+  background: radial-gradient(closest-side, var(--an-bg) 84%, transparent 86%), conic-gradient(from 200deg, var(--an-acc), var(--an-lilac), var(--an-acc));
+  font: italic 400 22px/1 "Annee Instrument", Georgia, serif; color: var(--an-acc); letter-spacing: -.02em;
+}
+#app-lecture #bibliotheque-app .annee-copy { display: grid; gap: 3px; min-inline-size: 0; flex: 1; }
+#app-lecture #bibliotheque-app .annee-title { font: 400 21px/1.1 "Cormorant Garamond", Georgia, serif; }
+#app-lecture #bibliotheque-app .annee-year { font-style: italic; color: var(--an-acc); }
+#app-lecture #bibliotheque-app .annee-sub { font: italic 400 15px/1.25 "Annee Instrument", Georgia, serif; opacity: .78; }
+#app-lecture #bibliotheque-app .annee-go { flex: none; display: grid; place-items: center; }
+#app-lecture #bibliotheque-app .annee-go::before {
+  content: ""; inline-size: 9px; block-size: 9px; border: solid currentColor; border-width: 1.6px 1.6px 0 0; transform: rotate(45deg); opacity: .7;
+}
+/* Tablette : la largeur de « Quel sera mon prochain livre ? », le contenu au centre et la flèche à droite */
+#app-lecture #bibliotheque-app[data-format="tablet"] .annee-banner { inline-size: 71%; min-block-size: 78px; margin-block-end: 18px; padding-inline: 12px 60px; gap: 18px; justify-content: center; }
+#app-lecture #bibliotheque-app[data-format="tablet"] .annee-copy { flex: none; }
+#app-lecture #bibliotheque-app[data-format="tablet"] .annee-ring { inline-size: 56px; block-size: 56px; font-size: 26px; }
+#app-lecture #bibliotheque-app[data-format="tablet"] .annee-title { font-size: 26px; }
+#app-lecture #bibliotheque-app[data-format="tablet"] .annee-sub { font-size: 17px; }
+#app-lecture #bibliotheque-app[data-format="tablet"] .annee-go { position: absolute; inset-inline-end: 28px; inset-block: 0; }
+@media (prefers-reduced-motion: reduce) { #app-lecture #bibliotheque-app .annee-banner { transition: none; } #app-lecture #bibliotheque-app .annee-banner:active { transform: none; } }
 @media (prefers-reduced-motion: no-preference) {
   #app-lecture .next-reading-die { transform-origin: center; transform-box: fill-box; animation: next-reading-breathe 4.4s ease-in-out infinite; }
   @keyframes next-reading-breathe { 0%, 100% { transform: scale(.94); } 50% { transform: scale(1.08); } }

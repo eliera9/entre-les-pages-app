@@ -3344,7 +3344,8 @@ async function activateLibrary(root) {
     const idOf = saga => `${saga.name}|${saga.author}`.toLocaleLowerCase('fr');
     const tried = new Set();
     let pending = false;
-    return (sagas, changed) => {
+    // settled (facultatif) : appelé quand la réponse de Hardcover est rangée (pour « Mon année de lecture »)
+    return (sagas, changed, settled) => {
       const memory = read(), now = Date.now(), known = new Map(), missing = [];
       for (const saga of sagas) {
         const hit = memory[idOf(saga)];
@@ -3367,7 +3368,7 @@ async function activateLibrary(root) {
         }
         try { localStorage.setItem(key, JSON.stringify(store)); } catch {}
         if (finished) changed?.();
-      }).catch(() => {}).finally(() => { pending = false; });
+      }).catch(() => {}).finally(() => { pending = false; settled?.(); });
       return known;
     };
   })();
@@ -5282,7 +5283,100 @@ async function activateLibrary(root) {
     });
   }
 
+  // « Mon année de lecture » (16-19 décembre 2026) : une bannière en haut de l'Accueil, du 1er décembre au 15 janvier
+  // (en janvier, c'est l'année d'avant), seulement s'il y a des livres lus cette année-là. Elle revient seule chaque année.
+  // L'histoire, ses dessins et ses polices ne se chargent qu'en l'ouvrant.
+  const ANNEE_V = 'annee-1';
+  const anneeBanner = find('[data-annee-banner]');
+  let anneeCalc = null, anneeLoading = null, anneeMemo = {key: '', recap: null}, anneeOpening = false, anneeAsked = false;
+  const anneeYear = now => now.getMonth() === 11 ? now.getFullYear() : now.getMonth() === 0 && now.getDate() <= 15 ? now.getFullYear() - 1 : 0;
+  const anneeLoad = () => anneeLoading ||= import(`./annee-lecture.js?v=${ANNEE_V}`).then(module => (anneeCalc = module));
+  const anneeSaga = value => String(value || '').normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase('fr').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  function anneeRecap(year, now) {
+    const key = `${year}|${now.toDateString()}|${books.length}|${books.reduce((sum, book) => sum + (Number(book.updatedAt) || 0), 0)}`;
+    if (anneeMemo.key !== key) {
+      let recap = null;
+      try { recap = anneeCalc.yearRecap(books, {year, isManga: isMangaBook, today: now}); } catch { recap = null; }
+      anneeMemo = {key, recap};
+    }
+    return anneeMemo.recap;
+  }
+  function renderAnnee(show) {
+    const now = new Date(), year = show ? anneeYear(now) : 0;
+    if (!year) { anneeBanner.hidden = true; return; }
+    if (!anneeCalc) {
+      anneeBanner.hidden = true;
+      anneeLoad().then(() => { if (!accueil.hidden) renderAnnee(true); }).catch(() => {});
+      return;
+    }
+    const recap = anneeRecap(year, now), total = recap?.mur?.total || 0;
+    anneeBanner.hidden = !total;
+    if (!total) return;
+    // « Le ruban » (choix d'Elisa le 19 décembre) : l'anneau avec la fin de l'année, puis « Ton année 2026 »
+    const read = `${total}\u00a0livre${total > 1 ? 's' : ''} lu${total > 1 ? 's' : ''}`;
+    find('[data-annee-ring]', anneeBanner).textContent = String(year).slice(-2);
+    find('[data-annee-title]', anneeBanner).replaceChildren('Ton année ', el('span', 'annee-year', String(year)));
+    find('[data-annee-sub]', anneeBanner).textContent = `${read}, ton histoire est prête`;
+    anneeBanner.setAttribute('aria-label', `Ouvrir ton année de lecture ${year}, ${read}`);
+  }
+  anneeBanner?.addEventListener('click', () => openAnnee());
+  async function openAnnee() {
+    const now = new Date(), year = anneeYear(now);
+    if (!year || anneeOpening) return;
+    anneeOpening = true;
+    anneeBanner.setAttribute('aria-busy', 'true');
+    try {
+      const calc = anneeCalc || await anneeLoad();
+      const todayKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+      let found = [];
+      try { found = releaseWatch.discoveries() || []; } catch { found = []; }
+      // Une sortie annoncée dans la veille des parutions : la saga n'est pas terminée (même règle que Bilans)
+      const soon = new Set(found.filter(item => item.saga && String(item.publicationDate || item.date || '') > todayKey).map(item => anneeSaga(item.saga)));
+      const upcoming = id => soon.has(id);
+      const completed = (name, author, total) => {
+        const info = sagaChecks([{name, author}]).get(name);
+        return Boolean(info?.completed && info.count > 0 && info.count <= total);
+      };
+      // Hardcover dit si une saga est finie : on lui demande les sagas de l'année pas encore connues (2,5 s au plus)
+      const waitSagas = (() => {
+        let list = [];
+        try {
+          const probe = calc.yearRecap(books, {year, isManga: isMangaBook, upcoming, completed: () => true, today: now});
+          list = [...probe.sagas, ...probe.mangas.finished].map(({name, author}) => ({name, author}));
+        } catch { list = []; }
+        if (!list.length || navigator.onLine === false || anneeAsked) return Promise.resolve();
+        anneeAsked = true;
+        return new Promise(done => { const known = sagaChecks(list, done, done); if (known.size >= list.length) done(); else setTimeout(done, 2500); });
+      })();
+      const [story, manga] = await Promise.all([
+        import(`./annee-histoire.js?v=${ANNEE_V}`),
+        import('./manga-serie.js?v=sans-fichier-1').catch(() => null),
+        waitSagas,
+      ]);
+      // Le sceau d'une série de manga : celui de sa fiche manga d'abord, sinon ses genres
+      const sealOf = book => {
+        let label = null;
+        try { label = manga?.mangaContext?.(book, books)?.seal?.[0] || null; } catch { label = null; }
+        return (label && calc.SEALS.find(seal => seal[1] === label)) || calc.sealFromGenres(book);
+      };
+      let catalogue = null;
+      try { catalogue = JSON.parse(find('[data-catalogue]').textContent); } catch { catalogue = null; }
+      await story.openYear({
+        books: books.slice(), year, prefs: {annualReadingGoal, annualMangaGoal}, catalogue, name: PRENOM,
+        theme: root.dataset.theme === 'dark' ? 'dark' : 'light', isManga: isMangaBook, upcoming, completed, sealOf,
+        cover: book => book.coverData || null, today: now,
+        onClose: () => { if (!anneeBanner.hidden) anneeBanner.focus({preventScroll: true}); },
+      });
+    } catch (error) {
+      console.warn('Mon année de lecture', error);
+      try { tagUi.toastIn(null)('Ton année ne s\u2019est pas ouverte. Réessaie dans un instant.'); } catch { announce('Ton année ne s\u2019est pas ouverte. Réessaie dans un instant.'); }
+    } finally {
+      anneeOpening = false;
+      anneeBanner.removeAttribute('aria-busy');
+    }
+  }
   function renderAccueil(show) {
+    renderAnnee(show);
     accDice.hidden = !show;
     accueil.hidden = !show;
     if (!show) return;
