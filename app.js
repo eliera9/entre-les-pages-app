@@ -6790,6 +6790,13 @@ async function activateLibrary(root) {
     {id: 'cover-import-69d050dd998856a57c924d35340d15708dced470dcdfcfcc0562527f39883af7', wrong: 'cover-0123eeb7-f708-4f4e-adb5-fd085fdbe04c',
       url: 'https://is1-ssl.mzstatic.com/image/thumb/Publication116/v4/13/54/21/13542123-71eb-574a-c736-ff79577bd0a2/9782505080510.jpg/1800x1800bb.jpg'},
   ];
+  // Réparation du 19 décembre (soir) : le tome 15 de L'Atelier des Sorciers, ajouté sous « L Atelier Des Sorciers »
+  // (sans apostrophe), rejoint sa série. Seulement s'il porte encore ce nom ; l'auteur et le nombre de tomes ne sont
+  // remplis que s'ils manquent.
+  const seriesRepairs = [
+    {id: 'cover-import-ba09a02f269b44cf6e45d06c363103dd6d2ff71222f725967e0f72fc4e109403', wrong: 'L Atelier Des Sorciers',
+      name: "L'Atelier Des Sorciers", author: 'Kamome Shirahama', total: 16},
+  ];
   let coverRepair;
   function repairCovers() {
     if (coverRepair || compteLecture.deviceOnly || !navigator.onLine || !compteLecture.db?.functions) return;
@@ -6811,6 +6818,18 @@ async function activateLibrary(root) {
           });
           const changes = {coverData};
           if (fix.isbn && book.isbn === fix.wrongIsbn) changes.isbn = fix.isbn;
+          Object.assign(book, await storage.patchBook(book.id, changes));
+          repaired = true;
+        } catch { /* Nouvel essai à la prochaine ouverture de l'app. */ }
+      }
+      for (const fix of seriesRepairs) {
+        const book = books.find(item => item.id === fix.id);
+        if (!book || String(book.saga || '').trim() !== fix.wrong) continue;
+        const changes = {saga: fix.name, series: fix.name};
+        if (String(book.title || '').trim() === fix.wrong) changes.title = fix.name;
+        if (!String(book.author || '').trim()) changes.author = fix.author;
+        if (!(Number(book.seriesTotal) > 0)) changes.seriesTotal = fix.total;
+        try {
           Object.assign(book, await storage.patchBook(book.id, changes));
           repaired = true;
         } catch { /* Nouvel essai à la prochaine ouverture de l'app. */ }

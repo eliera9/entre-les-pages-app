@@ -373,6 +373,13 @@ function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, e
   const separateSeriesTitle=meta.separateTitle;
   const selectedCovers=new WeakSet();
   const coverAreas=new WeakMap();
+  // Nom d'une série déjà là, comparé sans accents, apostrophes, tirets ni espaces.
+  const compactName=value=>String(value || "").normalize("NFD").replace(/\p{M}/gu,"").toLowerCase().replace(/[^a-z0-9]+/g,"");
+  function librarySeries(name) {
+    const key=compactName(name);
+    if (!key) return "";
+    return (libraryBooks?.() || []).map(book=>String(book.saga || book.series || "").trim()).find(other=>other && compactName(other)===key) || "";
+  }
   // Fichier avec sa propre couverture : ISBN lu dans le fichier (vide s'il n'en a pas),
   // et images devinées par la veille sans preuve d'être la même édition.
   const ownCovers=new WeakMap();
@@ -1915,6 +1922,12 @@ function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, e
         info.series ||= embedded.series || hint.series;
         info.title=embedded.series || info.title || info.series || hint.title;
         info.volume ||= embedded.volume || hint.volume;
+        // Série déjà dans la bibliothèque, écrite un peu autrement (« L Atelier Des Sorciers T15.cbz ») : elle garde son nom.
+        const known=librarySeries(info.series);
+        if (known && known!==info.series) {
+          if (info.title===info.series) info.title=known;
+          info.series=known;
+        }
       }
       separateSeriesTitle(info);
       const imported=digitalDraft(info,file,fileName,format);

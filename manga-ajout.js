@@ -21,6 +21,9 @@
   const BOOK = /\.(cbz|cbr|pdf|epub)$/i;
   const norm = value => String(value || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
     .replace(/[’']/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+  // Même série malgré une apostrophe, un tiret ou un espace en plus (« L Atelier Des Sorciers T15.cbz » et
+  // « L'Atelier Des Sorciers ») : les noms se comparent sans ces signes.
+  const sameName = value => norm(value).replace(/ /g, '');
   const sealOf = value => SEALS.find(([name]) => norm(name) === norm(value)) || (/^(bl|yaoi)$/.test(norm(value)) ? SEALS[6] : null);
   const make = (tag, className, text) => {
     const node = document.createElement(tag);
@@ -199,12 +202,12 @@
       }
       const unknown = found.find(tome => !tome.name || !(tome.number >= 0));
       if (unknown) return fail(`Je ne trouve pas le numéro du tome dans « ${unknown.label} ». Renomme le fichier avec son numéro, par exemple « Série - 01 ».`);
-      const names = new Map(found.map(tome => [norm(tome.name), tome.name]));
+      const names = new Map(found.map(tome => [sameName(tome.name), tome.name]));
       if (names.size > 1) return fail('Choisis les tomes d’une seule série à la fois.');
       const key = [...names.keys()][0];
       // 2. Les tomes déjà dans la bibliothèque ne sont pas ajoutés une deuxième fois.
       const nameOf = book => String(book?.saga || book?.series || '').trim();
-      const existing = library.filter(book => norm(nameOf(book)) === key);
+      const existing = library.filter(book => sameName(nameOf(book)) === key);
       const owned = new Set(existing.map(book => Number(String(book.volume ?? '').replace(',', '.'))).filter(n => n > 0));
       const ownedFiles = new Set(existing.flatMap(book => [book.archive?.id, book.fileFingerprint]).filter(Boolean));
       notes = [];
