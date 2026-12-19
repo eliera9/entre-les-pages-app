@@ -492,3 +492,150 @@ export function renderMangaDetail(root, book, ctx, actions = {}) {
     if (review) root.append(review);
   }
 }
+
+// ---------- Webtoon sans fichier : une seule fiche, comptée en chapitres (choix d'Elisa, 19 déc. : « Comme un manga ») ----------
+// Le sceau sous l'auteur, « Chapitres » sous le statut, l'anneau de progression en chapitres ; onglets Résumé, Progression, Avis.
+export const isSoloWebtoon = book => (Array.isArray(book?.genres) ? book.genres : []).some(genre => norm(genre) === 'webtoon') && !seriesName(book);
+export function webtoonChapter(book) {
+  const position = book?.readingPosition;
+  if (position?.unit === 'chapter' && Number(position.value) > 0) return Math.round(Number(position.value));
+  if (Number(position?.chapter) > 0) return Math.round(Number(position.chapter));
+  if (Number(book?.chapter) > 0) return Math.round(Number(book.chapter));
+  const total = Number(book?.chapters) || 0;
+  return total && Number(book?.progress) > 0 ? Math.max(1, Math.round(total * Number(book.progress) / 100)) : 0;
+}
+// L'avis garde ses spoilers à la fin, après une ligne « ⚠️ Spoilers ».
+function splitOpinion(text) {
+  const lines = String(text || '').split('\n');
+  const at = lines.findIndex(line => /^\s*(?:\u26a0\ufe0f?|\u26a0\ufe0e)?\s*spoilers?\s*:?\s*$/iu.test(line));
+  if (at < 0) return {review: String(text || '').trim(), spoilers: ''};
+  return {review: lines.slice(0, at).join('\n').trim(), spoilers: lines.slice(at + 1).join('\n').trim()};
+}
+const plural = (n, one, many) => `${n} ${n > 1 ? many : one}`;
+export function renderWebtoonDetail(root, book, actions = {}) {
+  const read = isRead(book);
+  const status = read ? 'Terminé' : book.status === 'En cours' ? 'En cours' : 'À lire';
+  const total = Number(book.chapters) || 0;
+  const hero = make('div', 'pal-detail-hero elp-manga-hero');
+  const meta = make('div', 'pal-detail-meta');
+  const cover = make('img', 'pal-detail-cover');
+  cover.alt = book.title || '';
+  if (book.coverData) cover.src = book.coverData; else cover.hidden = true;
+  hero.append(cover, meta);
+  const title = make('div', 'pal-detail-title');
+  title.append(make('h1', '', book.title || ''));
+  meta.append(title);
+  if (book.author) meta.append(make('div', 'pal-detail-author', 'par ' + book.author));
+  const seal = [...(book.subgenres || []), ...(book.genres || [])].map(sealOf).find(Boolean);
+  if (seal) {
+    const [name, kanji, phrase] = seal;
+    const box = make('div', 'elp-seal');
+    const mark = make('span', 'elp-seal-mark' + (/^[A-Z]/.test(kanji) ? ' is-latin' : ''), kanji);
+    mark.setAttribute('aria-hidden', 'true');
+    const copy = make('span', 'elp-seal-copy');
+    copy.append(make('b', '', name), make('em', '', phrase));
+    box.append(mark, copy);
+    meta.append(box);
+  }
+  const controls = make('div', 'pal-detail-controls pal-detail-box');
+  const statusRow = make('div', 'pal-detail-status pal-row');
+  statusRow.append(make('span', 'pal-row-label', 'Statut'));
+  const disclosure = make('details');
+  const selected = detailStatuses.find(item => item.value === status) || detailStatuses[0];
+  const trigger = make('summary');
+  trigger.innerHTML = selected.art;
+  trigger.append(make('span', '', selected.label));
+  trigger.dataset.palStatusTrigger = '';
+  trigger.setAttribute('aria-label', 'Statut : ' + selected.label);
+  const menu = make('div', 'pal-detail-status-menu');
+  menu.setAttribute('role', 'group');
+  menu.setAttribute('aria-label', 'Statuts de lecture');
+  for (const item of detailStatuses) {
+    const option = make('button');
+    option.type = 'button';
+    option.innerHTML = item.art;
+    option.append(make('span', '', item.label));
+    option.setAttribute('aria-pressed', String(item === selected));
+    option.addEventListener('click', () => {
+      disclosure.open = false;
+      trigger.focus();
+      if (item !== selected) actions.setStatus?.(item.value);
+    });
+    menu.append(option);
+  }
+  disclosure.append(trigger, menu);
+  disclosure.addEventListener('focusout', event => {
+    if (event.relatedTarget && !disclosure.contains(event.relatedTarget)) disclosure.open = false;
+  });
+  disclosure.addEventListener('keydown', event => {
+    if (event.key !== 'Escape' || !disclosure.open) return;
+    event.preventDefault();
+    disclosure.open = false;
+    trigger.focus();
+  });
+  statusRow.append(disclosure);
+  controls.append(statusRow);
+  if (total) {
+    const row = make('div', 'pal-row elp-tomes-row');
+    row.append(make('span', 'pal-row-label', 'Chapitres'), make('span', 'pal-row-value', String(total) + (book.completed ? ' · terminé' : '')));
+    controls.append(row);
+  }
+  meta.append(controls);
+  // Résumé : celui de la fiche, sinon une invitation à l'écrire avec le crayon.
+  const summary = make('section', 'pal-detail-part elp-manga-resume');
+  summary.dataset.detailPart = 'resume';
+  summary.append(illustratedHeading('Résumé', 'resume'));
+  const text = String(book.summary || '').trim();
+  if (text) {
+    const cut = text.indexOf('\n');
+    const head = cut > 0 ? text.slice(0, cut).trim() : '';
+    const hook = head && head.length <= 110 && (head.match(/[.!?…]/g) || []).length <= 2;
+    if (hook) summary.append(make('p', 'pal-summary-hook', head), make('p', 'pal-detail-summary', text.slice(cut + 1).trim()));
+    else summary.append(make('p', 'pal-detail-summary', text));
+  } else summary.append(make('p', 'elp-manga-empty', 'Aucun résumé pour ce webtoon. Tu peux l’écrire avec le crayon.'));
+  root.replaceChildren(hero, summary);
+  if (status !== 'À lire') root.append(progressWebtoon(book, status, total));
+  if (status === 'Terminé') {
+    const sheet = book.readingSheet;
+    const {review, spoilers} = splitOpinion((typeof sheet === 'string' ? sheet : sheet?.text) ?? book.readingOpinion ?? '');
+    const part = reviewPart({data: {review, spoilers}, numbered: []});
+    if (part) root.append(part);
+  }
+}
+function progressWebtoon(book, status, total) {
+  const part = make('section', 'pal-detail-part ongoing-progress elp-manga-progress');
+  part.dataset.detailPart = 'progression';
+  const chapter = webtoonChapter(book);
+  const done = status === 'Terminé' ? total || chapter : chapter;
+  const percent = total ? Math.max(0, Math.min(100, Math.round(100 * chapter / total))) : Math.round(Number(book.progress) || 0);
+  const ratio = status === 'Terminé' ? 1 : total ? Math.min(1, chapter / total) : 0;
+  const ring = make('div', 'elp-ring');
+  const r = 42, length = 2 * Math.PI * r;
+  ring.innerHTML = `<svg viewBox="0 0 100 100" aria-hidden="true"><circle class="elp-ring-track" cx="50" cy="50" r="${r}"/>`
+    + `<circle class="elp-ring-fill" cx="50" cy="50" r="${r}" stroke-dasharray="${(length * ratio).toFixed(1)} ${length.toFixed(1)}"/></svg>`;
+  const center = make('span', 'elp-ring-center');
+  center.append(make('b', '', String(done || 0)), make('small', '', total ? 'sur ' + total : 'chapitres'));
+  ring.append(center);
+  ring.setAttribute('role', 'img');
+  ring.setAttribute('aria-label', total ? `${done} chapitres lus sur ${total}` : `${done} chapitres lus`);
+  const start = dateParts(book.readingStart);
+  const end = dateParts(book.readingEnd) || dateParts(book.finishedAt);
+  const lines = [];
+  if (status === 'Terminé') {
+    lines.push(['Commencé', dateText(start) || '?'], ['Fini', dateText(end) || '?']);
+    const span = spanText(start, end);
+    if (span) lines.push(['Lu en', span]);
+  } else {
+    lines.push(['En cours', chapter ? `Chapitre ${chapter}${total ? ` · ${percent} %` : ''}` : '?'], ['Commencé', dateText(start) || '?']);
+    if (total) {
+      const left = Math.max(0, total - chapter);
+      lines.push(['Il reste', left ? plural(left, 'chapitre', 'chapitres') : 'aucun chapitre paru']);
+    }
+  }
+  const facts = make('dl', 'elp-ring-facts');
+  for (const [label, value] of lines) facts.append(make('dt', '', label), make('dd', '', value));
+  const box = make('div', 'elp-ring-box');
+  box.append(ring, facts);
+  part.append(artHeading('Ma progression', '<path d="M16 4l3 9 9 3-9 3-3 9-3-9-9-3 9-3z"/>'), box);
+  return part;
+}

@@ -5362,7 +5362,7 @@ async function activateLibrary(root) {
       })();
       const [story, manga] = await Promise.all([
         import(`./annee-histoire.js?v=${ANNEE_V}`),
-        import('./manga-serie.js?v=sans-fichier-1').catch(() => null),
+        import('./manga-serie.js?v=webtoon-1').catch(() => null),
         waitSagas,
       ]);
       // Le sceau d'une série de manga : celui de sa fiche manga d'abord, sinon ses genres

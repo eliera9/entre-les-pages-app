@@ -724,7 +724,7 @@
         };
         const entries = [...lu.map(n => make1(n, 'lu')), ...cours.map(n => make1(n, 'cours')), ...pile.map(n => make1(n, 'pile'))];
         // La série : seulement ce qui manquait encore (rien de ce qu'Elisa a déjà écrit n'est remplacé).
-        const module = globalThis.ElpMangaSerie || await import('./manga-serie.js?v=sans-fichier-1');
+        const module = globalThis.ElpMangaSerie || await import('./manga-serie.js?v=webtoon-1');
         const old = module.seriesData?.(name) || {};
         const patch = {};
         if (info.total && !(Number(old.tomes) >= info.total)) patch.tomes = info.total;
@@ -863,10 +863,13 @@
         if (twin) return false;
         const chapter = Number(range.value);
         const data = {
-          title: info.title, author: info.authors.join(' et '), series: '', volume: '', format: 'Papier',
+          // Les auteurs avec des virgules, le dernier après « et » (choix d'Elisa, 19 déc.) : « Redice, singNsong, UMI (II) et Sleepy-C ».
+          title: info.title, author: info.authors.length > 1 ? info.authors.slice(0, -1).join(', ') + ' et ' + info.authors.at(-1) : info.authors.join(''),
+          series: '', volume: '', format: 'Papier',
           genres: ['Webtoon'], subgenres: info.type === 'Manhua' ? ['Manhua'] : info.type === 'Manhwa' ? ['Manhwa'] : [], tropes: [], summary: '',
           coverData: info.image || undefined,
           ...(info.chapters ? {chapters: info.chapters} : {}),
+          ...(info.completed ? {completed: true} : {}),
           ...(row.id ? {mangaupdates: {id: row.id}} : {}),
         };
         const one = {statusChosen: true, status};

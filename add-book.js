@@ -1041,7 +1041,8 @@ function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, e
     genreRow.append(label);
   }
   // Toucher la ligne entière ouvre le choix du genre, comme pour les deux autres lignes.
-  genreRow.addEventListener('click',event=>{if(!genreButton.contains(event.target))genreButton.click();});
+  // Manga et webtoon : la ligne porte les sceaux, et toucher un sceau ne doit pas ouvrir le choix du genre.
+  genreRow.addEventListener('click',event=>{if(!stage.hasAttribute('data-manga-form') && !genreButton.contains(event.target))genreButton.click();});
   function groupGenres(grouped){
     if (!genreButton || !subgenresBox || !tropesBox) return;
     if (grouped && !genreFrame.isConnected) {
@@ -2179,6 +2180,7 @@ function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, e
     push(get(".ep-edition-section"),"edition");
     push(progressStart,"progression");
     if (mangaUnits) push(mangaUnits.where,"progression");
+    if (mangaUnits?.chapters) push(mangaUnits.chapters,"progression");
     push(journalHost,"progression");
     // Série de manga modifiée : « Tome par tome » sous la progression (série en cours) ; dans « Ma lecture » quand elle est lue.
     if (mangaUnits?.tomes && selectedStatus==="reading") push(mangaUnits.tomes,"progression");
@@ -2198,7 +2200,7 @@ function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, e
     if (ongoingCrayon && startField.parentElement!==progressStart) {progressStart.append(startField);startLabel.textContent="Commencé le";readingFields.refreshStart();}
     else if (!ongoingCrayon && startField.parentElement===progressStart) {startHome.after(startField);startLabel.textContent=startCaption;readingFields.refreshStart();}
     progressStart.hidden=!ongoingCrayon;
-    if (ongoingCrayon) {const label=manga?.owns(currentBook) ? "Série commencée le" : "Commencé le";if (startLabel.textContent!==label) startLabel.textContent=label;}
+    if (ongoingCrayon) {const label=manga?.owns(currentBook) && !manga.solo?.() ? "Série commencée le" : "Commencé le";if (startLabel.textContent!==label) startLabel.textContent=label;}
     const units=slideUnits();
     for (const [element] of units) element.classList.remove("ep-slide-off");
     const keys=[];
@@ -2440,7 +2442,10 @@ function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, e
   // « Modifier ma fiche » d'un tome de manga : le formulaire de la série, pré-rempli (choix d'Elisa, 19 déc.).
   const mangaEdit=Boolean(initialBook && !finishing && patchTomes && globalThis.ElpMangaAjout &&
     globalThis.ElpMangaSerie?.mangaContext?.(initialBook,libraryBooks?.() || [])?.numbered.length);
-  if (!initialBook || mangaEdit) manga=globalThis.ElpMangaAjout?.mount({
+  // Webtoon sans fichier (une fiche comptée en chapitres) : le formulaire « Plus simple » (choix d'Elisa, 19 déc.).
+  const webtoonEdit=Boolean(initialBook && !finishing && patchTomes && globalThis.ElpMangaAjout && !mangaEdit &&
+    (initialBook.genres || []).some(genre=>/webtoon/i.test(genre)) && !String(initialBook.saga || initialBook.series || "").trim());
+  if (!initialBook || mangaEdit || webtoonEdit) manga=globalThis.ElpMangaAjout?.mount({
     stage,signal,engine,drawBook,drop,fileInput,fileChoice,fileLimit,digitalPreview,readingQuestion,startStatuses,startButtons,otherFile,pageQuestion,
     following,palHost,journal,journalHost,analysisIssue,completedMetadata,pendingMetadata,message,showDropError,libraryBooks,saveTomes,linkFile,
     hasBook:()=>Boolean(digitalBook),
@@ -2501,7 +2506,7 @@ function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, e
     }
   }
   readingFields.clear();
-  if(mangaEdit && manga?.editSeries(initialBook)){
+  if((mangaEdit && manga?.editSeries(initialBook)) || (webtoonEdit && manga?.editWebtoon(initialBook))){
     palTitle.textContent="Modifier ma fiche";
     addButton.querySelector(".collection-submit").lastChild.textContent="Enregistrer les modifications";
   }else if(initialBook){

@@ -15,7 +15,7 @@ let palDetailModule = null;
 const palDetailReady = import('./promesse-form.js?v=manga-1').then(module => (palDetailModule = module));
 // Fiche d'une série de manga (manga-serie.js) : tous les tomes sur une seule fiche.
 let mangaModule = null;
-const mangaReady = import('./manga-serie.js?v=sans-fichier-1').then(module => (globalThis.ElpMangaSerie = mangaModule = module)).catch(() => null);
+const mangaReady = import('./manga-serie.js?v=webtoon-1').then(module => (globalThis.ElpMangaSerie = mangaModule = module)).catch(() => null);
 
 function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folderChoices, root, host, book, storage, engine, setReaderTheme, bookTagOptions, refreshIcons, home, startInReader, returnToLibrary, openSidebar, onSave, onRemove, onError}) {
   const readingPace = createReadingPace();
@@ -750,6 +750,7 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
 
   function render() {
     manga = mangaModule?.mangaContext(book, relations.books) || null;
+    if (!manga && mangaModule?.isSoloWebtoon?.(book)) refreshWebtoonChapters();
     host.toggleAttribute('data-manga-series', Boolean(manga));
     const editing = mode === 'edit';
     const viewing = mode === 'book';
@@ -844,7 +845,7 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
           return;
         }
         nextTome.remove();
-        module.renderPalDetail(detail,book,async (changes,{focusStatus=false}={}) => {
+        const palSave = async (changes,{focusStatus=false}={}) => {
           // La question « Tu avais lu… ? » rend les changements une fois la réponse donnée (rien si elle garde « Terminé »).
           changes = await changes;
           if (!changes) return;
@@ -857,7 +858,18 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
             const statusTrigger = detail.querySelector('[data-pal-status-trigger]');
             if (mode === 'book' && statusTrigger) focus(statusTrigger);
           }
-        },askingStatusChange,finishedBook ? favorite : null,finishedBook ? sheetLink : null,{fillPromesse: () => editPal({slide: 'promesse'}), fillBrief: () => editPal({slide: 'edition'}), fillProgress: () => editPal({slide: 'progression'})});
+        };
+        // Webtoon sans fichier (choix d'Elisa, 19 déc.) : la fiche d'un manga, comptée en chapitres.
+        if (mangaModule?.isSoloWebtoon?.(book)) {
+          mangaModule.renderWebtoonDetail(detail, book, {setStatus: value => palSave(askingStatusChange(book, value), {focusStatus: true})});
+          detail.querySelector('.pal-detail-hero')?.after(access);
+          access.after(addFile);
+          showDetailParts();
+          sagaReading.hidden = true;
+          recapLink.hidden = true;
+          return;
+        }
+        module.renderPalDetail(detail,book,palSave,askingStatusChange,finishedBook ? favorite : null,finishedBook ? sheetLink : null,{fillPromesse: () => editPal({slide: 'promesse'}), fillBrief: () => editPal({slide: 'edition'}), fillProgress: () => editPal({slide: 'progression'})});
         // « Lire le livre » sous l'en-tête ; « Tome 1 » et « Tome 3 » restent en bas de la fiche.
         detail.querySelector('.pal-detail-hero')?.after(access);
         access.after(addFile);
@@ -914,6 +926,32 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
     if (target.status !== 'Terminé' || status === 'Terminé' || status === 'En cours' || !relations.askFinishedReading) return readingStatusChange(target, status);
     return relations.askFinishedReading(target)
       .then(answer => answer ? readingStatusChange(target, status, new Date(), {keepReading: answer === 'keep'}) : null);
+  }
+  // Webtoon sans fichier : le nombre de chapitres parus se met à jour tout seul (choix d'Elisa, 19 déc.),
+  // au plus une fois par jour et par webtoon, d'après sa fiche MangaUpdates. Rien n'est écrit s'il n'a pas changé.
+  let webtoonChecked = false;
+  function refreshWebtoonChapters() {
+    if (webtoonChecked) return;
+    webtoonChecked = true;
+    const id = String(book.mangaupdates?.id || '');
+    const db = typeof compteLecture !== 'undefined' ? compteLecture.db : null;
+    if (!/^\d{1,15}$/.test(id) || !db || !navigator.onLine) return;
+    const key = 'elp-webtoon-chapitres-' + id;
+    const today = new Date().toDateString();
+    try { if (localStorage.getItem(key) === today) return; } catch { /* Sans stockage : la vérification se refait. */ }
+    db.functions.invoke('mangas', {body: {action: 'webtoon', params: {id}}}).then(async ({data, error}) => {
+      if (error || !data || data.failed || scope.signal.aborted) return;
+      try { localStorage.setItem(key, today); } catch { /* idem */ }
+      const changes = {};
+      const chapters = Number(data.chapters) || 0;
+      if (chapters > (Number(book.chapters) || 0)) changes.chapters = chapters;
+      if (typeof data.completed === 'boolean' && data.completed !== Boolean(book.completed)) changes.completed = data.completed;
+      if (!Object.keys(changes).length) return;
+      // Un webtoon en cours : son pourcentage suit le nouveau nombre de chapitres.
+      const chapter = mangaModule.webtoonChapter(book);
+      if (changes.chapters && book.status === 'En cours' && chapter) changes.progress = Math.min(100, Math.round(100 * chapter / changes.chapters));
+      if (await save(changes)) render();
+    }).catch(() => {});
   }
   async function save(changes) {
     try { onSave(await storage.patchBook(book.id, changes)); return !scope.signal.aborted; }

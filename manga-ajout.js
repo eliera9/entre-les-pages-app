@@ -33,7 +33,7 @@
   };
   const plural = (n, one, many) => `${n} ${n > 1 ? many : one}`;
   const isRead = book => book?.status === 'Terminé' || book?.status === 'Lu';
-  const seriesModule = () => globalThis.ElpMangaSerie ? Promise.resolve(globalThis.ElpMangaSerie) : import('./manga-serie.js?v=sans-fichier-1');
+  const seriesModule = () => globalThis.ElpMangaSerie ? Promise.resolve(globalThis.ElpMangaSerie) : import('./manga-serie.js?v=webtoon-1');
 
   // « Tokyo Revengers - Hors-série » : le nom de la série devant la marque du hors-série.
   function horsSerie(name) {
@@ -84,6 +84,9 @@
     // et chaque tome lu peut recevoir le jour où il a été fini (mosaïque « Tome par tome »).
     let editing = null;
     const dated = new Map();
+    // Webtoon sans fichier (une seule fiche, comptée en chapitres) : « Plus simple », sceau, résumé, chapitres, sans arcs.
+    let solo = null;
+    let chapterNow = 1;
 
     // Le choix Roman | Manga, en haut du cadre (version « Interrupteur »).
     const seg = make('div', 'mg-seg');
@@ -526,6 +529,7 @@
     arcsBox.setAttribute('aria-label', 'Les arcs de la série');
     const where = make('p', 'mg-where');
     const marksBox = make('div', 'mg-marks');
+    const chapterBox = make('div', 'mg-chapters sf-where');
     const tomesBox = make('section', 'mg-tomes');
     tomesBox.setAttribute('aria-label', 'Le jour où tu as fini chaque tome');
     let drawnFor = null;
@@ -535,29 +539,43 @@
       const mine = Boolean(draft) && ctx.currentBook() === draft;
       stage.toggleAttribute('data-manga-form', mine && stage.dataset.step === 'next');
       journal.chapter?.(!mine);
-      if (summaryCopy) summaryCopy.placeholder = mine ? 'Écrire le résumé de la série…' : ask.placeholder;
+      if (summaryCopy) summaryCopy.placeholder = mine && !solo ? 'Écrire le résumé de la série…' : ask.placeholder;
       if (!mine) {
-        for (const node of [line, seals, arcsBox, where, marksBox, tomesBox]) node.remove();
+        for (const node of [line, seals, arcsBox, where, marksBox, tomesBox, chapterBox]) node.remove();
+        journalHost.style.removeProperty('display');
         return;
       }
       const status = ctx.status();
       const list = readable();
       const count = plural(tomes.length, 'tome', 'tomes');
-      line.textContent = status === 'reading' ? `${count} · ${tomeName(list[readingIndex])} en cours` : status === 'finished' ? `${count} · ${tomes.length > 1 ? 'lus' : 'lu'}` : `${count} · à lire`;
+      line.textContent = solo ? soloLine(status)
+        : status === 'reading' ? `${count} · ${tomeName(list[readingIndex])} en cours` : status === 'finished' ? `${count} · ${tomes.length > 1 ? 'lus' : 'lu'}` : `${count} · à lire`;
       const place = palHost.querySelector('.place-saga');
       if (place && place.nextElementSibling !== line) place.after(line);
       const genreRow = palHost.querySelector('.collection-genre');
       if (genreRow && !genreRow.contains(seals)) genreRow.append(seals);
       drawSeals();
-      if (summaryFrame && summaryFrame.nextElementSibling !== arcsBox) summaryFrame.after(arcsBox);
+      if (solo) arcsBox.remove();
+      else if (summaryFrame && summaryFrame.nextElementSibling !== arcsBox) summaryFrame.after(arcsBox);
       if (drawnFor !== draft) { drawnFor = draft; openArc = -1; picking = -1; drawArcs(); drawMarks(); }
       // La mosaïque dépend du statut (tome en cours) : redessinée quand il change.
       if (editing && tomesDrawn !== status + ':' + readingIndex) { tomesDrawn = status + ':' + readingIndex; drawTomes(); }
-      where.textContent = list[readingIndex]?.number > 0 ? `Où tu en es dans le tome ${list[readingIndex].number}` : 'Où tu en es dans le hors-série';
+      where.textContent = solo ? 'Où tu en es' : list[readingIndex]?.number > 0 ? `Où tu en es dans le tome ${list[readingIndex].number}` : 'Où tu en es dans le hors-série';
       where.hidden = status !== 'reading';
       if (journalHost.previousElementSibling !== where) journalHost.before(where);
+      // Webtoon : le chapitre avec le curseur et − / + (comme à l'ajout), à la place de Page et Pourcentage.
+      if (solo) {
+        journalHost.style.display = 'none';
+        chapterBox.hidden = status !== 'reading';
+        if (where.nextElementSibling !== chapterBox) where.after(chapterBox);
+        if (!chapterBox.firstChild) drawChapters();
+      } else {
+        journalHost.style.removeProperty('display');
+        chapterBox.remove();
+      }
       marksBox.hidden = status !== 'finished';
-      if (finishedOpinion && finishedOpinion.nextElementSibling !== marksBox) finishedOpinion.after(marksBox);
+      if (solo) marksBox.remove();
+      else if (finishedOpinion && finishedOpinion.nextElementSibling !== marksBox) finishedOpinion.after(marksBox);
       // Tome par tome : sous la progression pour une série en cours, dans « Ma lecture » (avant l'avis) pour une série lue.
       tomesBox.hidden = !editing || status === 'to-read';
       if (!editing) tomesBox.remove();
@@ -966,6 +984,139 @@
       return true;
     }
 
+    // ---------- Webtoon sans fichier : « Modifier ma fiche » plus simple (choix d'Elisa, 19 déc.) ----------
+    const isSolo = book => (book?.genres || []).some(genre => /webtoon/i.test(genre)) && !String(book?.saga || book?.series || '').trim();
+    const chaptersOf = () => Number(solo?.chapters) || 0;
+    function chapterOf(book) {
+      const position = book?.readingPosition;
+      if (position?.unit === 'chapter' && Number(position.value) > 0) return Math.round(Number(position.value));
+      if (Number(position?.chapter) > 0) return Math.round(Number(position.chapter));
+      if (Number(book?.chapter) > 0) return Math.round(Number(book.chapter));
+      const total = Number(book?.chapters) || 0;
+      return total && Number(book?.progress) > 0 ? Math.max(1, Math.round(total * Number(book.progress) / 100)) : 0;
+    }
+    function soloLine(status) {
+      const total = chaptersOf();
+      const count = total ? plural(total, 'chapitre', 'chapitres') : 'Webtoon';
+      return status === 'reading' ? `${count} · chapitre ${chapterNow} en cours` : status === 'finished' ? `${count} · lu` : `${count} · à lire`;
+    }
+    function drawChapters() {
+      const total = chaptersOf();
+      chapterBox.innerHTML = `<p class="sf-big"></p>
+        <div class="sf-slide"><button type="button" class="sf-round cursor-interaction" data-step="-1" aria-label="Un chapitre de moins">−</button>
+          <input class="sf-range" type="range" min="1" aria-label="Chapitre où tu en es">
+          <button type="button" class="sf-round cursor-interaction" data-step="1" aria-label="Un chapitre de plus">+</button></div>
+        <p class="sf-summary"></p>`;
+      const range = chapterBox.querySelector('.sf-range');
+      range.max = String(Math.max(total || 300, chapterNow));
+      range.value = String(chapterNow);
+      showChapter();
+    }
+    function showChapter() {
+      const total = chaptersOf();
+      const range = chapterBox.querySelector('.sf-range');
+      if (!range) return;
+      range.value = String(chapterNow);
+      range.setAttribute('aria-valuetext', total ? `Chapitre ${chapterNow} sur ${total}` : `Chapitre ${chapterNow}`);
+      chapterBox.querySelector('.sf-big').textContent = total ? `Chapitre ${chapterNow} sur ${total}` : `Chapitre ${chapterNow}`;
+      chapterBox.querySelector('.sf-summary').textContent = total ? (total - chapterNow > 0 ? `Encore ${plural(total - chapterNow, 'chapitre', 'chapitres')}` : 'Dernier chapitre paru') : '';
+      chapterBox.querySelector('[data-step="-1"]').disabled = chapterNow <= 1;
+      chapterBox.querySelector('[data-step="1"]').disabled = chapterNow >= Number(range.max);
+      line.textContent = soloLine(ctx.status());
+    }
+    chapterBox.addEventListener('input', event => {
+      if (!event.target.matches('.sf-range')) return;
+      chapterNow = Math.max(1, Math.round(Number(event.target.value)) || 1);
+      ctx.touched();
+      showChapter();
+    });
+    chapterBox.addEventListener('click', event => {
+      const step = event.target.closest('[data-step]');
+      if (!step || step.disabled) return;
+      const range = chapterBox.querySelector('.sf-range');
+      chapterNow = Math.max(1, Math.min(Number(range.max), chapterNow + Number(step.dataset.step)));
+      ctx.touched();
+      showChapter();
+      chapterBox.dispatchEvent(new Event('change', {bubbles: true}));
+    });
+
+    function editWebtoon(book) {
+      if (!isSolo(book)) return false;
+      ++version;
+      solo = book;
+      editing = null;
+      tomes = [];
+      readingIndex = 0;
+      const statusOf = {'Terminé': 'finished', 'Lu': 'finished', 'En cours': 'reading'}[book.status] || 'to-read';
+      chapterNow = Math.max(1, chapterOf(book) || 1);
+      const seal = [...(book.subgenres || []), ...(book.genres || [])].map(sealOf).find(Boolean);
+      series = {name: String(book.title || '').trim(), key: sameName(book.title), author: String(book.author || '').trim(), publisher: book.publisher || '',
+        summary: String(book.summary || '').trim(), summarySource: book.summarySource, total: Number(book.chapters) || 0, seal: seal?.[0] || '',
+        data: {}, existing: [book], owned: new Set(), looked: true};
+      arcs = []; marks = [];
+      arcsTouched = marksTouched = sealTouched = false;
+      draft = {title: series.name, author: series.author, series: '', saga: '', volume: '',
+        genres: book.genres?.length ? [...book.genres] : ['Webtoon'], subgenres: [...(book.subgenres || [])], tropes: [],
+        summary: series.summary, summarySource: series.summarySource, coverData: book.coverData || null, format: book.format,
+        readingStart: book.readingStart || null, readingEnd: book.readingEnd || null, rating: book.rating, coupDeCoeur: book.coupDeCoeur === true,
+        readingSheet: book.readingSheet, readingOpinion: book.readingOpinion, chapters: book.chapters};
+      webtoon = true;
+      on = true;
+      seg.hidden = true;
+      applyMode();
+      chapterBox.replaceChildren();
+      ctx.completedMetadata.add(draft);
+      ctx.openSeries(draft, statusOf, null);
+      ctx.prefill(draft, statusOf);
+      return true;
+    }
+
+    async function saveSolo(report) {
+      const status = ctx.status();
+      const reading = ctx.values();
+      if (!reading) return false;
+      const book = draft, item = solo;
+      const name = String(book.title || '').replace(/\s+/g, ' ').trim();
+      if (!name) { report?.('Renseigne le titre du webtoon avant d’enregistrer.'); return false; }
+      const changes = {};
+      if (name !== String(item.title || '').trim()) changes.title = name;
+      const author = String(book.author || '').trim();
+      if (author !== String(item.author || '').trim()) changes.author = author;
+      const summary = String(book.summary || '').trim();
+      if (summary !== String(item.summary || '').trim()) { changes.summary = summary; changes.summarySource = book.summarySource || 'manual'; }
+      if (sealTouched) changes.subgenres = [...(item.subgenres || []).filter(name => !sealOf(name)), ...(series.seal ? [series.seal] : [])];
+      if (book.coverChosen) changes.coverData = book.coverData;
+      const folderId = ctx.folderChange?.();
+      if (folderId !== undefined) changes.folderIds = [...new Set([folderId, ...(item.folderIds || []).slice(1)].filter(Boolean))];
+      if (status !== 'to-read' && reading.readingStart !== book.readingStart) changes.readingStart = reading.readingStart || null;
+      if (status === 'reading' && chapterNow !== chapterOf(item)) {
+        const total = chaptersOf();
+        Object.assign(changes, {readingPosition: {unit: 'chapter', value: chapterNow}, chapter: chapterNow});
+        if (total) changes.progress = Math.max(0, Math.min(100, Math.round(100 * chapterNow / total)));
+      }
+      if (status === 'finished') {
+        if (reading.readingEnd !== book.readingEnd) changes.readingEnd = reading.readingEnd || null;
+        const rating = Number(reading.rating) > 0 ? Number(reading.rating) : null;
+        if (rating !== (Number(item.rating) > 0 ? Number(item.rating) : null)) changes.rating = rating;
+        if (Boolean(reading.coupDeCoeur) !== Boolean(item.coupDeCoeur)) changes.coupDeCoeur = Boolean(reading.coupDeCoeur);
+        const sheet = item.readingSheet;
+        const before = String((typeof sheet === 'string' ? sheet : sheet?.text) ?? item.readingOpinion ?? '').trim();
+        const opinionText = String(reading.readingOpinion || '').trim();
+        if (opinionText !== before) {
+          changes.readingOpinion = opinionText;
+          if (sheet) changes.readingSheet = typeof sheet === 'string' ? opinionText : {...sheet, text: opinionText};
+        }
+      }
+      try {
+        report?.('Enregistrement du webtoon…');
+        await ctx.patchTomes(Object.keys(changes).length ? [{book: item, changes}] : [], () => !signal.aborted && ctx.currentBook() === book);
+        return true;
+      } catch {
+        if (!signal.aborted) report?.('Enregistrement impossible. Vérifie ta connexion, puis réessaie.');
+        return false;
+      }
+    }
+
     // Enregistrer « Modifier ma fiche » : ce qui a changé pour la série, puis chaque tome touché.
     async function saveEdit(report) {
       const status = ctx.status();
@@ -1048,6 +1199,7 @@
     // ---------- Enregistrer : un livre par tome, puis ce qui concerne la série ----------
     const dateKey = parts => parts && (parts.month || parts.year) ? parts : null;
     async function save(tomeRecap, report) {
+      if (solo) return saveSolo(report);
       if (editing) return saveEdit(report);
       const status = ctx.status();
       const reading = ctx.values();
@@ -1164,10 +1316,14 @@
       },
       pickCover: () => coverInput.click(),
       // Morceaux des onglets : Arcs après le résumé, « Où tu en es » dans Progression, tomes marquants dans Avis.
-      units: () => draft && ctx.currentBook() === draft ? {arcs: arcsBox, where, marks: marksBox, tomes: editing ? tomesBox : null} : null,
+      units: () => draft && ctx.currentBook() === draft ? {arcs: solo ? null : arcsBox, where, marks: solo ? null : marksBox, tomes: editing ? tomesBox : null,
+        chapters: solo ? chapterBox : null} : null,
       noteAfterTabs: () => Boolean(draft) && ctx.currentBook() === draft && ctx.status() === 'to-read',
       save,
       editSeries,
+      editWebtoon,
+      isSolo,
+      solo: () => Boolean(solo),
       editing: () => Boolean(editing),
     };
   }
