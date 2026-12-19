@@ -5286,7 +5286,7 @@ async function activateLibrary(root) {
   // « Mon année de lecture » (16-19 décembre 2026) : une bannière en haut de l'Accueil, du 1er décembre au 15 janvier
   // (en janvier, c'est l'année d'avant), seulement s'il y a des livres lus cette année-là. Elle revient seule chaque année.
   // L'histoire, ses dessins et ses polices ne se chargent qu'en l'ouvrant.
-  const ANNEE_V = 'annee-1';
+  const ANNEE_V = 'annee-2';
   const anneeBanner = find('[data-annee-banner]');
   let anneeCalc = null, anneeLoading = null, anneeMemo = {key: '', recap: null}, anneeOpening = false, anneeAsked = false;
   const anneeYear = now => now.getMonth() === 11 ? now.getFullYear() : now.getMonth() === 0 && now.getDate() <= 15 ? now.getFullYear() - 1 : 0;

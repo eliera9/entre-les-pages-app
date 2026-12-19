@@ -2,11 +2,11 @@
 // construite page par page avec Elisa (16-19 décembre 2026). Tout se calcule à partir de la bibliothèque,
 // chaque année, jusqu'au jour où on l'ouvre. Module chargé seulement quand on ouvre l'histoire.
 // Fait à partir de la maquette validée (tools/build-app.py) : la mise en page de chaque page en vient telle quelle.
-import * as CALC from './annee-lecture.js?v=annee-1';
-import ILLUS from './annee-dessins.js?v=annee-1';
+import * as CALC from './annee-lecture.js?v=annee-2';
+import ILLUS from './annee-dessins.js?v=annee-2';
 
 const BASE = new URL('.', import.meta.url);
-const CSS_HREF = new URL('./annee-histoire.css?v=annee-1', BASE).href, POLICES_HREF = new URL('./annee-polices.css?v=annee-1', BASE).href;
+const CSS_HREF = new URL('./annee-histoire.css?v=annee-2', BASE).href, POLICES_HREF = new URL('./annee-polices.css?v=annee-2', BASE).href;
 // Une couverture qui ne se charge pas devient transparente dans l'image (la couverture dessinée reste derrière)
 const COVER_BLANK = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
 // Les 13 pages validées, dans l'ordre ; une page sans rien à dire saute toute seule
@@ -23,7 +23,7 @@ function polices() {
   let link = document.querySelector('link[data-annee-polices]');
   if (!link) {
     link = document.createElement('link'); link.rel = 'stylesheet'; link.dataset.anneePolices = '';
-    link.href = new URL('./annee-polices.css?v=annee-1', BASE).href; document.head.append(link);
+    link.href = new URL('./annee-polices.css?v=annee-2', BASE).href; document.head.append(link);
   }
   return new Promise(ok => { if (link.sheet) ok(); else { link.addEventListener('load', ok, {once: true}); link.addEventListener('error', ok, {once: true}); } })
     .then(() => Promise.all(['1em ElpAnneeInstr', '1em ElpAnneeSans', '1em ElpAnneeSceau'].map(f => document.fonts.load(f).catch(() => null))));
@@ -38,7 +38,7 @@ export async function openYear(options) {
   const host = document.createElement('div');
   host.className = 'elp-annee'; host.setAttribute('role', 'dialog'); host.setAttribute('aria-modal', 'true'); host.setAttribute('aria-label', `Ton année ${year}`);
   const R = host.attachShadow({mode: 'open'});
-  const sheet = document.createElement('link'); sheet.rel = 'stylesheet'; sheet.href = new URL('./annee-histoire.css?v=annee-1', BASE).href;
+  const sheet = document.createElement('link'); sheet.rel = 'stylesheet'; sheet.href = new URL('./annee-histoire.css?v=annee-2', BASE).href;
   const loaded = new Promise(ok => { sheet.addEventListener('load', ok, {once: true}); sheet.addEventListener('error', ok, {once: true}); });
   R.append(sheet);
   const wrap = document.createElement('template');
@@ -1400,7 +1400,7 @@ function paint(target, i) {
 function themeStage(i) {
   const [bg, ink] = COL[THEME][i];
   stage.style.setProperty('--ink', ink);
-  if (T === 2) { stage.style.setProperty('--sbg', bg); paint(shapesEl, i); }
+  if (T === 2) { stage.style.setProperty('--sbg', bg); story.style.setProperty('--sbg-full', bg); paint(shapesEl, i); }
   story.style.setProperty('--amb', shade(bg, THEME === 'light' ? -.12 : -.35));
 }
 function shade(hex, k) { const n = parseInt(hex.slice(1), 16); return '#' + [n >> 16, n >> 8 & 255, n & 255].map(v => Math.round(Math.max(0, Math.min(255, v + v * k))).toString(16).padStart(2, '0')).join(''); }

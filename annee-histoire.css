@@ -8,7 +8,14 @@
 .story { position: fixed; inset: 0; display: grid; place-items: center; background: var(--amb); transition: background-color 700ms ease; }
 .stage { position: relative; inline-size: 100vw; block-size: 100dvh; overflow: hidden; container-type: size; background: var(--sbg, transparent); color: var(--ink); isolation: isolate; transition: background-color 700ms var(--inout); }
 @media (min-width: 650px) and (min-height: 500px) {
-  .stage { block-size: calc(100dvh - 72px); inline-size: calc((100dvh - 72px) * 9 / 16); border-radius: 22px; box-shadow: 0 30px 80px -30px var(--shadow), 0 0 0 1px var(--frame); }
+  .story { background: var(--sbg-full, var(--amb)); transition: background-color 700ms var(--inout); }
+  .stage { block-size: 100dvh; inline-size: min(100vw, 100dvh * 9 / 16); overflow: visible; }
+  .stage .tap { inset-inline: calc((100cqw - 100vw) / 2); }
+  .stage .page { overflow-x: visible; overflow-y: clip; }
+  .stage .pm2 .hole { isolation: isolate; --band: calc((100vw - 100cqw) / 2); }
+  .stage .pm2 .hole-paper > g { filter: none; }
+  .stage .pm2 .hole::before { content: ""; position: absolute; z-index: -1; inset-block: 0 -10cqw; inset-inline: calc(-1 * var(--band)); background: linear-gradient(var(--pbg), var(--pbg)) left top / var(--band) 100% no-repeat, linear-gradient(var(--pbg), var(--pbg)) right top / var(--band) 100% no-repeat, linear-gradient(var(--pbg), var(--pbg)) left var(--band) top 0 / 7.5cqw 7.5cqw no-repeat, linear-gradient(var(--pbg), var(--pbg)) right var(--band) top 0 / 7.5cqw 7.5cqw no-repeat; }
+  .stage .pm2 .hole::after { content: ""; position: absolute; inset-inline: calc(-1 * var(--band)); inset-block-end: 100%; block-size: 2.4cqw; pointer-events: none; background: linear-gradient(to top, rgba(20, 10, 15, .16), rgba(20, 10, 15, 0)); }
 }
 .pages, .shapes { position: absolute; inset: 0; }
 .page { position: absolute; inset: 0; overflow: hidden; display: flex; flex-direction: column; isolation: isolate; background: var(--pbg); color: var(--pink); padding: 25cqw 7cqw 9cqw; }
@@ -28,7 +35,7 @@
 .tap button { all: unset; cursor: pointer; }
 .arrows { display: none; }
 @media (min-width: 650px) and (min-height: 500px) {
-  .arrows { display: flex; position: fixed; inset: 0; align-items: center; justify-content: center; gap: calc((100dvh - 72px) * 9 / 16 + 56px); pointer-events: none; }
+  .arrows { display: none; position: fixed; inset: 0; align-items: center; justify-content: center; gap: calc((100dvh - 72px) * 9 / 16 + 56px); pointer-events: none; }
   .arrows button { pointer-events: auto; inline-size: 52px; block-size: 52px; border-radius: 50%; border: 1px solid var(--frame); background: var(--close-bg); color: var(--ink); display: grid; place-items: center; cursor: pointer; transition: transform 160ms var(--out); }
   .arrows button:active { transform: scale(.96); }
   .arrows svg { inline-size: 20px; block-size: 20px; }
