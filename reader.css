@@ -1210,6 +1210,18 @@ html:has(#bibliotheque-app .reading-edp:not([hidden])) {scrollbar-gutter:auto; o
   font:400 16px/1.2 var(--serif);text-decoration:underline;text-underline-offset:3px;cursor:pointer
 }
 #bibliotheque-app .reading-edp .livre .fin-du-livre :is(.fin-remplir,.fin-plus-tard):focus-visible {outline:2px solid var(--accent);outline-offset:2px}
+/* Fin d'un tome de manga ou de webtoon (19 déc., idée « Deux couvertures ») : le tome lu, grisé et coché, puis le suivant en grand.
+   Roman d'une saga : « Lire le tome 2 » sous « Remplir ma fin de lecture », avec un contour. */
+#bibliotheque-app .reading-edp .livre .fin-du-livre .fin-couvertures {display:flex;align-items:center;justify-content:center;gap:clamp(12px,3vw,26px);inline-size:100%}
+#bibliotheque-app .reading-edp .livre .fin-du-livre .fin-couvertures[hidden] {display:none}
+#bibliotheque-app .reading-edp .livre .fin-du-livre .fin-couvertures img {width:auto;max-height:none;aspect-ratio:2/3;object-fit:cover;box-shadow:0 8px 22px #0006}
+#bibliotheque-app .reading-edp .livre .fin-du-livre .fin-lu {position:relative;display:grid}
+#bibliotheque-app .reading-edp .livre .fin-du-livre .fin-lu img {height:min(clamp(126px,28.5vw,225px),26dvh);opacity:.5;filter:saturate(.6)}
+#bibliotheque-app .reading-edp .livre .fin-du-livre .fin-lu b {position:absolute;right:-8px;bottom:-8px;display:grid;place-items:center;width:34px;height:34px;border-radius:50%;background:var(--title);color:var(--paper);font:600 18px/1 system-ui,sans-serif}
+#bibliotheque-app .reading-edp .livre .fin-du-livre .fin-fleche {color:var(--color-meta);font:400 30px/1 var(--serif)}
+#bibliotheque-app .reading-edp .livre .fin-du-livre .fin-suivant {height:min(clamp(186px,45vw,345px),40dvh)}
+#bibliotheque-app .reading-edp .livre .fin-du-livre .fin-remplir[hidden] {display:none}
+#bibliotheque-app .reading-edp .livre .fin-du-livre .fin-remplir.fin-contour {border:1.5px solid var(--title);background:transparent;color:var(--title)}
 
 /* Page d'ouverture d'un livre (15 déc.) : couverture qui se remplit, phrase, barre ronde, chiffres, puis « Il s'ouvre ».
    Taille « Très grande », centrée dans la page (choix d'Elisa). */

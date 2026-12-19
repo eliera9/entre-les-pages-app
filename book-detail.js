@@ -1633,29 +1633,125 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
 
   const endPage = q('[data-reader-end]');
   const endActions = q('[data-reader-end-actions]');
-  on(q('[data-reader-fill]'), 'click', async event => {
+  const fillButton = q('[data-reader-fill]');
+  const nextButton = q('[data-reader-next]');
+  let nextAction = null;
+  // Le livre fini passe en « Terminé », une seule fois, après la dernière position enregistrée.
+  let finishSave = null;
+  function markFinished() {
+    finishSave ??= (async () => {
+      await readerPositionSaves.get(book);
+      return book.status === 'Terminé' || await save(readingStatusChange(book,'Terminé'));
+    })().then(ok => { if (!ok) finishSave = null; return ok; });
+    return finishSave;
+  }
+  on(fillButton, 'click', async event => {
     const button = event.currentTarget;
     button.disabled = true;
     try {
-      await readerPositionSaves.get(book);
-      if (book.status !== 'Terminé' && !await save(readingStatusChange(book,'Terminé'))) return;
-      if (scope.signal.aborted) return;
+      if (!await markFinished() || scope.signal.aborted) return;
       showBookDetails();
       editPal({finishing:true});
     } finally { button.disabled = false; }
   });
+  on(nextButton, 'click', async () => {
+    if (!nextAction || nextButton.disabled) return;
+    nextButton.disabled = true;
+    try { await nextAction(); } finally { nextButton.disabled = false; }
+  });
   on(q('[data-reader-later]'), 'click', () => closeReader());
+  // Le tome suivant s'ouvre dans la liseuse : le livre fini est lu, le suivant passe en cours (comme « Passer au tome »).
+  async function readNext(next) {
+    if (!await markFinished() || scope.signal.aborted) return;
+    try {
+      if (next.status !== 'En cours' && relations.saveBook) await relations.saveBook(next, readingStatusChange(next,'En cours'));
+    } catch { onError(); return; }
+    if (!scope.signal.aborted) relations.readSaved?.(next);
+  }
+  const wholeVolume = value => {
+    const number = Number(String(value ?? '').trim().replace(',', '.'));
+    return Number.isInteger(number) && number > 0 ? number : null;
+  };
+  // Fin d'un tome de manga ou de webtoon (choix d'Elisa, 19 déc.) : la suite plutôt que la fin de lecture.
+  function mangaEnding() {
+    if (!mangaModule?.isManga?.(book)) return null;
+    const series = mangaModule.mangaContext(book, relations.books);
+    if (!series) return null;
+    const number = wholeVolume(book.volume);
+    if (!number) return {heading:'Livre terminé', text:[book.title,book.author].filter(Boolean).join(' · ')};
+    const heading = `Tome ${number} terminé`;
+    const following = number + 1;
+    const next = series.numbered.find(other => other.id !== book.id && wholeVolume(other.volume) === following) || null;
+    if (next && canOpenBookReader(next)) return {heading, text:'Tu lis la suite ?', next, number, label:`Lire le tome ${following}`, action:() => readNext(next)};
+    if (next) return {heading, text:`Le tome ${following} est dans ta bibliothèque, sans son fichier.`,
+      label:`Ajouter le fichier du tome ${following}`, action:relations.addFile ? () => relations.addFile(next) : null};
+    if (number < series.total) return {heading, text:`Le tome ${following} n’est pas encore dans ta bibliothèque.`,
+      label:`Ajouter le tome ${following}`, action:relations.addBook ? () => relations.addBook() : null};
+    const allRead = series.numbered.every(other => other.id === book.id || ['Terminé','Lu'].includes(other.status));
+    if (allRead && series.numbered.length >= series.total) return {heading:'Série terminée',
+      text:series.total > 1 ? `Tu as lu les ${series.total} tomes de ${series.name}.` : `Tu as lu toute la série ${series.name}.`,
+      label:'Remplir la fin de lecture de la série', action:async () => {
+        if (!await markFinished() || scope.signal.aborted) return;
+        showBookDetails();
+        editPal({finishing:true});
+      }};
+    return {heading, text:'C’était le dernier tome de la série.'};
+  }
+  // Roman d'une saga : le livre qui suit dans l'ordre de lecture, s'il s'ouvre dans la liseuse.
+  function sagaNext() {
+    const {number, volumes} = sagaVolumes();
+    if (!Number.isFinite(number)) return null;
+    const next = volumes.find(volume => volume.number > number)?.book;
+    return next && canOpenBookReader(next) ? next : null;
+  }
+  function nextLabel(next) {
+    const place = sagaPlace(next);
+    const label = sagaPlaceLabel(next);
+    return (place === 'tome' || place === 'intermediaire') && label ? 'Lire le ' + label.charAt(0).toLowerCase() + label.slice(1) : 'Lire la suite';
+  }
   function finishBook() {
     if (finished) return;
     finished = true;
     recordPosition(true);
     annotations.closeForReading();
+    const ending = mangaEnding();
     const cover = q('[data-reader-end-cover]');
-    cover.hidden = !book.coverData;
-    if (book.coverData) cover.src = book.coverData;
-    setText('[data-reader-end-title]',[book.title,book.author].filter(Boolean).join(' · '));
-    // Proposer la fin de lecture tant que la note ou l’histoire du tome manque.
-    endActions.hidden = Boolean(book.rating && hasTomeRecap(window.readTomeRecap?.(book)));
+    const pair = q('[data-reader-end-pair]');
+    // Les deux couvertures : le tome lu, grisé et coché, puis le tome suivant en grand.
+    const paired = Boolean(ending?.next && book.coverData && ending.next.coverData);
+    pair.hidden = !paired;
+    if (paired) {
+      const done = q('[data-reader-end-done]');
+      const following = q('[data-reader-end-next]');
+      done.src = book.coverData;
+      done.alt = `Tome ${ending.number}, lu`;
+      following.src = ending.next.coverData;
+      following.alt = `Tome ${ending.number + 1}`;
+    }
+    cover.hidden = paired || !book.coverData;
+    if (!cover.hidden) cover.src = book.coverData;
+    setText('[data-reader-end-heading]', ending ? ending.heading : 'Livre terminé');
+    setText('[data-reader-end-title]', ending ? ending.text : [book.title,book.author].filter(Boolean).join(' · '));
+    let nextText = '';
+    if (ending) {
+      // Comme tout livre, le tome est déjà passé en « Lu » à la dernière page (recordPosition) : pas de fin de lecture à remplir.
+      fillButton.hidden = true;
+      nextAction = ending.action || null;
+      nextText = ending.label || '';
+      nextButton.classList.remove('fin-contour');
+      endActions.hidden = false;
+    } else {
+      // Proposer la fin de lecture tant que la note ou l’histoire du tome manque, et le tome suivant d'une saga.
+      const needsSheet = !(book.rating && hasTomeRecap(window.readTomeRecap?.(book)));
+      const next = sagaNext();
+      fillButton.hidden = !needsSheet;
+      nextAction = next ? () => readNext(next) : null;
+      nextText = next ? nextLabel(next) : '';
+      nextButton.classList.toggle('fin-contour', needsSheet);
+      endActions.hidden = !needsSheet && !next;
+    }
+    nextButton.hidden = !nextAction;
+    nextButton.textContent = nextAction ? nextText : '';
     const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
     reader.setAttribute('data-finished','');
     endPage.hidden = false;

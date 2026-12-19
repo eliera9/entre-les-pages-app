@@ -52,13 +52,13 @@ html:has(#app-lecture[data-starting]):not(:has(#elp-connexion:not([hidden]))) bo
 <script defer src="./reading-sheet-tablet.js?v=place-saga-1"></script>
 <link rel="stylesheet" href="./book-detail.css?v=envies-1">
 <link rel="stylesheet" href="./manga-serie.css?v=manga-1">
-<link rel="stylesheet" href="./reader.css?v=marge-planche-1">
+<link rel="stylesheet" href="./reader.css?v=fin-de-tome-1">
 <link rel="stylesheet" href="./reader-webtoon.css?v=webtoon-1">
 <link rel="stylesheet" href="./annotation-recap.css?v=liseuse-ensemble-1">
 <script defer src="./annotation-pdf.js?v=1"></script>
 <script defer src="./annotation-recap.js?v=liseuse-ensemble-1"></script>
 <script defer src="./reader.js?v=liseuse-ensemble-1"></script>
-<script defer src="./reader-edition.js?v=temps-lecture-1"></script><script defer src="./reader-pagination.js?v=liseuse-marges-b-1"></script><script defer src="./reader-webtoon.js?v=temps-lecture-1"></script><script defer src="./book-detail.js?v=sans-fichier-2"></script>
+<script defer src="./reader-edition.js?v=temps-lecture-1"></script><script defer src="./reader-pagination.js?v=liseuse-marges-b-1"></script><script defer src="./reader-webtoon.js?v=temps-lecture-1"></script><script defer src="./book-detail.js?v=fin-de-tome-1"></script>
 <script defer src="./reading-status.js?v=lectures-1"></script>
 <script defer src="./veille-parutions.js?v=couvertures-1"></script>
 <link rel="stylesheet" href="./decouverte.css?v=supprimer-1">
@@ -933,8 +933,9 @@ html:has(#app-lecture[data-starting]):not(:has(#elp-connexion:not([hidden]))) bo
         <div class="retour-position"><button class="reprendre" type="button" data-reader-resume><i data-lucide="corner-up-left" aria-hidden="true"></i><span data-resume-label></span></button></div>
       </section>
       <section class="fin-du-livre" data-reader-end hidden aria-label="Fin du livre" tabindex="-1">
-        <img data-reader-end-cover alt="" hidden><h2>Livre terminé</h2><p data-reader-end-title></p>
-        <div class="fin-actions" data-reader-end-actions hidden><button type="button" class="fin-remplir" data-reader-fill>Remplir ma fin de lecture</button><button type="button" class="fin-plus-tard" data-reader-later>Plus tard</button></div>
+        <div class="fin-couvertures" data-reader-end-pair hidden><span class="fin-lu"><img data-reader-end-done alt=""><b aria-hidden="true">✓</b></span><span class="fin-fleche" aria-hidden="true">›</span><img class="fin-suivant" data-reader-end-next alt=""></div>
+        <img data-reader-end-cover alt="" hidden><h2 data-reader-end-heading>Livre terminé</h2><p data-reader-end-title></p>
+        <div class="fin-actions" data-reader-end-actions hidden><button type="button" class="fin-remplir" data-reader-fill>Remplir ma fin de lecture</button><button type="button" class="fin-remplir" data-reader-next hidden></button><button type="button" class="fin-plus-tard" data-reader-later>Plus tard</button></div>
       </section>
       <footer class="pied" data-reader-chrome hidden>
         <button type="button" class="pastille bascule-pages" data-reader-switch hidden><span></span></button>
