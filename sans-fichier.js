@@ -137,7 +137,15 @@
     navBack.setAttribute('aria-label', 'Revenir aux résultats');
     navBack.innerHTML = BACK;
     home?.before(navBack);
+    // Un roman touché se referme en le touchant encore : la flèche fait la même chose (revue du 19 déc., page 3).
+    const chosenRoman = () => kind() === 'roman' ? paper.querySelector('.ep-result[aria-expanded="true"]') : null;
     navBack.addEventListener('click', () => {
+      const roman = chosenRoman();
+      if (roman) {
+        roman.click();
+        paper.querySelector('.ep-paper-search .ep-search-input')?.focus({preventScroll: true});
+        return;
+      }
       const block = kind() === 'webtoon' ? webtoonBlock : mangaBlock;
       closeDetail(block);
       block.querySelector('.ep-search-input')?.focus({preventScroll: true});
@@ -153,13 +161,14 @@
       webtoonBlock.hidden = kind() !== 'webtoon';
       stage.toggleAttribute('data-sans-fichier', now === 'paper');
       const block = kind() === 'manga' ? mangaBlock : kind() === 'webtoon' ? webtoonBlock : null;
-      const open = now === 'paper' && Boolean(block) && !block.querySelector('.sf-detail').hidden;
+      const open = now === 'paper' && (block ? !block.querySelector('.sf-detail').hidden : Boolean(chosenRoman()));
       navBack.hidden = !open;
       if (home) home.hidden = open;
     }
     const watch = new MutationObserver(sync);
     watch.observe(stage, {attributes: true, attributeFilter: ['data-step', 'data-kind']});
     watch.observe(fileChoice, {attributes: true, attributeFilter: ['hidden']});
+    watch.observe(paper, {subtree: true, attributes: true, attributeFilter: ['aria-expanded']});
     signal.addEventListener('abort', () => { watch.disconnect(); navBack.remove(); if (home) home.hidden = false; }, {once: true});
 
     // Le titre de la recherche papier est remplacé par les onglets.
@@ -223,21 +232,55 @@
     }
 
     // Dates (choix D3) : les pastilles, et « Choisir une date » ouvre le jour, le mois et l'année, chacun facultatif.
-    function picker(title, options, current, onPick) {
-      const sheet = volet();
-      if (!sheet) return;
-      sheet.open(body => {
-        sheet.title(body, title);
-        const list = sheet.el(body, 'div', 'et-options sf-picker');
-        const choice = (value, label, extra = '') => {
-          const button = sheet.press(list, 'et-option' + extra, '', () => { sheet.close(); onPick(value); });
-          sheet.el(button, 'span', 'et-option-name', label);
-          if (value === current) { button.setAttribute('aria-current', 'true'); button.dataset.etFocus = ''; }
-        };
-        choice('', 'Laisser vide', ' sf-empty-choice');
-        for (const [value, label] of options) choice(value, label);
-      });
+    // Chaque case ouvre un menu déroulant comme les dates de lecture de l'app (revue du 19 déc., page 6, zone 4).
+    let openedList = null;
+    function closeList(focus = false) {
+      if (!openedList) return;
+      const {button, list} = openedList;
+      openedList = null;
+      list.hidden = true;
+      button.setAttribute('aria-expanded', 'false');
+      if (focus) button.focus({preventScroll: true});
     }
+    function openList(button, list, options, current, onPick) {
+      if (openedList?.list === list) { closeList(); return; }
+      closeList();
+      list.replaceChildren(...[['', 'Laisser vide'], ...options].map(([value, label]) => {
+        const option = make('button', 'ep-picker-option cursor-interaction', label);
+        option.type = 'button';
+        option.setAttribute('aria-pressed', String(value === current));
+        option.addEventListener('click', () => { closeList(true); onPick(value); });
+        return option;
+      }));
+      list.hidden = false;
+      openedList = {button, list};
+      button.setAttribute('aria-expanded', 'true');
+      // Comme l'app : le menu s'ouvre dessous, ou dessus quand il y a plus de place.
+      const anchor = button.getBoundingClientRect();
+      const below = window.innerHeight - anchor.bottom - 8;
+      const above = anchor.top - 8;
+      list.style.maxBlockSize = '';
+      const up = list.offsetHeight > below && above > below;
+      list.dataset.side = up ? 'above' : 'below';
+      list.style.maxBlockSize = Math.max(44, Math.min(205, up ? above : below)) + 'px';
+      list.querySelector('[aria-pressed="true"]')?.scrollIntoView({block: 'nearest'});
+    }
+    stage.addEventListener('pointerdown', event => {
+      if (openedList && !openedList.button.contains(event.target) && !openedList.list.contains(event.target)) closeList();
+    }, {signal});
+    stage.addEventListener('keydown', event => {
+      if (!openedList) return;
+      if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); closeList(true); return; }
+      if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+      const options = [...openedList.list.children];
+      const now = options.indexOf(document.activeElement);
+      event.preventDefault();
+      const next = event.key === 'Home' ? 0 : event.key === 'End' ? options.length - 1
+        : now === -1 ? options.findIndex(option => option.getAttribute('aria-pressed') === 'true')
+        : (now + (event.key === 'ArrowDown' ? 1 : -1) + options.length) % options.length;
+      options[Math.max(0, next)]?.focus();
+    }, {signal, capture: true});
+    window.addEventListener('resize', () => closeList(), {signal});
     function dateChoice(parent, title, choices, initial) {
       const wrap = make('div', 'sf-date');
       wrap.append(make('p', 'sf-label', title));
@@ -249,20 +292,29 @@
       const names = {day: 'Jour', month: 'Mois', year: 'Année'};
       const parts = {};
       for (const part of ['day', 'month', 'year']) {
-        const button = press(boxes, 'sf-box', '', () => {
+        const holder = make('div', 'ep-picker sf-box-picker');
+        boxes.append(holder);
+        const list = make('div', 'ep-picker-list');
+        list.setAttribute('role', 'group');
+        list.setAttribute('aria-label', `${title.replace(/\s*\?$/, '')} : ${names[part].toLowerCase()}`);
+        list.hidden = true;
+        const button = press(holder, 'sf-box', '', () => {
           const now = new Date().getFullYear();
           const days = new Date(Number(date.year) || 2000, Number(date.month) || 1, 0).getDate();
           const options = part === 'day' ? Array.from({length: date.month ? days : 31}, (_, i) => [String(i + 1), String(i + 1)])
             : part === 'month' ? MONTHS.map((name, i) => [String(i + 1), name])
             : Array.from({length: now - 1949}, (_, i) => [String(now - i), String(now - i)]);
-          picker(`${title.replace(/\s*\?$/, '')} : ${names[part].toLowerCase()}`, options, date[part], value => {
+          openList(button, list, options, date[part], value => {
             date[part] = value;
             const longest = new Date(Number(date.year) || 2000, Number(date.month) || 1, 0).getDate();
             if (date.month && Number(date.day) > longest) date.day = '';
             draw();
           });
         });
-        button.append(make('span', 'sf-box-name', names[part]), make('span', 'sf-box-value'));
+        button.setAttribute('aria-expanded', 'false');
+        button.append(make('span', 'sf-box-name', names[part]), make('span', 'sf-box-value'), make('span', 'ep-picker-chevron'));
+        button.lastChild.setAttribute('aria-hidden', 'true');
+        holder.append(list);
         parts[part] = button;
       }
       let value = initial;
@@ -274,6 +326,7 @@
       function draw() {
         for (const button of buttons) button.setAttribute('aria-pressed', String(button.dataset.choice === value));
         boxes.hidden = value !== 'date';
+        if (boxes.hidden && openedList && boxes.contains(openedList.list)) closeList();
         for (const [part, button] of Object.entries(parts)) {
           const v = date[part];
           const shown = part === 'month' && v ? MONTHS[v - 1] : v;
@@ -318,6 +371,13 @@
       detail.append(head);
       return copy;
     }
+    // Sur tablette, l'en-tête à gauche et le reste à droite (revue du 19 déc. : « Deux colonnes »).
+    // Sur téléphone, la colonne ne change rien : tout reste l'un sous l'autre.
+    function columns(detail) {
+      const col = make('div', 'sf-col');
+      col.append(...[...detail.children].filter(el => !el.classList.contains('sf-head')));
+      detail.append(col);
+    }
     function showDetail(block) {
       const detail = block.querySelector('.sf-detail');
       block.querySelector('.sf-results').hidden = true;
@@ -357,12 +417,16 @@
       detail.append(zone);
       return {note, button, status};
     }
+    // Les coches en interrupteurs (revue du 19 déc.) : le texte à gauche, l'interrupteur à droite.
     const check = (parent, text) => {
       const line = make('label', 'sf-check');
       const input = make('input');
       input.type = 'checkbox';
-      const span = make('span', '', text);
-      line.append(input, span);
+      input.setAttribute('role', 'switch');
+      const span = make('span', 'sf-check-text', text);
+      const knob = make('span', 'sf-switch');
+      knob.setAttribute('aria-hidden', 'true');
+      line.append(span, input, knob);
       parent.append(line);
       return {line, input, text: span};
     };
@@ -489,6 +553,7 @@
       const started = dateChoice(detail, 'Série commencée', [['date', 'Choisir une date'], ['unknown', 'Je ne sais plus']], 'unknown');
       const ended = dateChoice(detail, 'Dernier tome fini', [['month', 'Ce mois-ci'], ['date', 'Choisir une date'], ['unknown', 'Je ne sais plus']], 'month');
       const save = saveZone(detail, 'Ajouter à mes livres lus', report => saveSeriesTomes(report));
+      save.note.parentElement.classList.add('sf-recap');
 
       // Le résumé officiel d'un tome : l'éditeur français d'abord, sinon la description d'Apple Books.
       const texts = new Map();
@@ -594,15 +659,31 @@
           pile.length ? `${pile.length} dans ta pile` : ''].filter(Boolean);
         const counted = new Set([...ownedNumbers, ...lu, ...cours, ...pile].filter(n => !total || n <= total));
         const readCount = owned.filter(book => book.status === 'Terminé').length + lu.length;
-        save.note.textContent = parts.length
-          ? parts.join(' · ') + (total && counted.size < total ? ` · la série montrera «\u00a0${readCount}\u00a0/\u00a0${total}\u00a0lus\u00a0»` : '')
-          : mode === 'pick' ? 'Touche une couverture pour dire où tu en es.' : 'Ces tomes sont déjà dans ta bibliothèque.';
+        // Carte récap (revue du 19 déc.) : ce qui sera ajouté, ligne par ligne, avec les icônes des tomes.
+        if (parts.length) {
+          const row = (icon, text) => {
+            const line = make('span', 'sf-recap-line');
+            line.innerHTML = BADGE[icon];
+            line.append(text);
+            return line;
+          };
+          const nums = list => rangeText(list).replace(/^Tomes? /, '');
+          const lines = [make('span', 'sf-recap-title', 'Ce qui sera ajouté')];
+          if (lu.length) lines.push(row('lu', lu.length === 1 ? `Le tome ${lu[0]} lu` : `${lu.length} tomes lus (${nums(lu)})`));
+          if (cours.length) lines.push(row('cours', cours.length === 1 ? `Le tome ${cours[0]} en cours` : `${cours.length} tomes en cours (${nums(cours)})`));
+          if (pile.length) lines.push(row('pile', pile.length === 1 ? `Le tome ${pile[0]} dans ta pile` : `${pile.length} tomes dans ta pile (${nums(pile)})`));
+          if (total && counted.size < total) lines.push(make('span', 'sf-recap-more', `La série montrera «\u00a0${readCount}\u00a0/\u00a0${total}\u00a0lus\u00a0»`));
+          save.note.replaceChildren(...lines);
+        } else {
+          save.note.textContent = mode === 'pick' ? 'Touche une couverture pour dire où tu en es.' : 'Ces tomes sont déjà dans ta bibliothèque.';
+        }
         save.button.disabled = !lu.length && !cours.length && !pile.length;
         // Bouton A : « Ajouter à mes livres lus », et la pile quand il y en a une.
         save.button.textContent = pile.length && (lu.length || cours.length) ? 'Ajouter à ma bibliothèque'
           : pile.length ? 'Ajouter à ma pile' : lu.length ? 'Ajouter à mes livres lus' : 'Ajouter à mes lectures en cours';
       }
       draw();
+      columns(detail);
 
       async function saveSeriesTomes(report) {
         const {lu, cours, pile} = chosen();
@@ -776,6 +857,7 @@
         save.button.disabled = Boolean(twin);
       }
       draw();
+      columns(detail);
 
       async function saveWebtoon(report) {
         if (twin) return false;

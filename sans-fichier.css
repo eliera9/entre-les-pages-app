@@ -19,15 +19,21 @@
 #bibliotheque-app #elp-add-book .sf-switches { display:grid; justify-items:center; margin:0 0 14px; }
 #bibliotheque-app #elp-add-book .sf-switches[hidden], #bibliotheque-app #elp-add-book .mg-seg[hidden] { display:none; }
 #bibliotheque-app #elp-add-book .sf-switches .mg-seg { margin:0 auto 12px; }
-#bibliotheque-app #elp-add-book .sf-tabs { display:flex; inline-size:min(100%,520px); border-block-end:1px solid var(--ep-line); }
-#bibliotheque-app #elp-add-book .sf-tab {
-  flex:1; min-block-size:44px; padding:6px 10px; border:0; border-block-end:2px solid transparent; margin-block-end:-1px; background:none;
-  color:var(--ep-muted); font:400 17px/1.2 var(--sf-serif); cursor:pointer; touch-action:manipulation;
-  transition:color 160ms ease-out,border-color 160ms ease-out;
+/* Onglets en pilule assortie à Roman | Manga | Webtoon, plus petite et au fond doux (revue du 18 déc., page 1, zone 3 : choix 1). */
+#bibliotheque-app #elp-add-book .sf-tabs {
+  display:flex; gap:2px; padding:3px; border:1px solid color-mix(in srgb,var(--ep-title) 22%,transparent); border-radius:999px;
 }
-#bibliotheque-app #elp-add-book .sf-tab[aria-pressed="true"] { color:var(--ep-title); border-block-end-color:var(--ep-accent); }
-#bibliotheque-app #elp-add-book .sf-tab:focus-visible { outline:2px solid var(--ep-accent); outline-offset:-2px; }
-#bibliotheque-app[data-format="tablet"] #elp-add-book .sf-tab { font-size:20px; min-block-size:50px; }
+#bibliotheque-app #elp-add-book .sf-tab {
+  min-block-size:36px; padding:5px 18px; border:0; border-radius:999px; background:none;
+  color:var(--ep-title); opacity:.72; font:400 16px/1.2 var(--sf-serif); cursor:pointer; touch-action:manipulation;
+  transition:background-color 160ms ease-out,opacity 160ms ease-out,box-shadow 160ms ease-out,transform 160ms cubic-bezier(.23,1,.32,1);
+}
+#bibliotheque-app #elp-add-book .sf-tab[aria-pressed="true"] {
+  opacity:1; background:var(--ep-pressed); box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--ep-accent) 45%,transparent);
+}
+#bibliotheque-app #elp-add-book .sf-tab:active { transform:scale(.97); }
+#bibliotheque-app #elp-add-book .sf-tab:focus-visible { outline:2px solid var(--ep-accent); outline-offset:2px; }
+#bibliotheque-app[data-format="tablet"] #elp-add-book .sf-tab { font-size:19px; min-block-size:42px; padding-inline:24px; }
 #bibliotheque-app #elp-add-book .sf-nav-back[hidden], #bibliotheque-app #elp-add-book [data-add-home][hidden] { display:none; }
 
 /* La recherche papier sert aux romans ; manga et webtoon ont leur bloc. Sous les onglets, leur trait suffit. */
@@ -72,48 +78,77 @@
 #bibliotheque-app[data-format="tablet"] #elp-add-book .ep-paper[data-sf-kind] .ep-search-field { min-block-size:56px; block-size:56px; padding-inline:20px 8px; }
 #bibliotheque-app[data-format="tablet"] #elp-add-book .ep-paper[data-sf-kind] .ep-search-input { font-size:17px; }
 #bibliotheque-app[data-format="tablet"] #elp-add-book .ep-paper[data-sf-kind] .ep-scan { inline-size:56px; block-size:56px; }
-#bibliotheque-app[data-format="tablet"] #elp-add-book .ep-paper[data-sf-kind] :is(.ep-paper-search,.sf-search-form,.ep-results,.sf-results,.ep-message,.sf-detail) {
-  inline-size:100%; max-inline-size:620px; margin-inline:auto;
-}
+/* Sur tablette, la barre, les résultats et la série prennent toute la largeur, comme le cadre du Drive (revue du 18 déc., page 2). */
+#bibliotheque-app[data-format="tablet"] #elp-add-book .ep-paper[data-sf-kind] :is(.ep-paper-search,.sf-search-form,.ep-results,.sf-results,.ep-message,.sf-detail) { inline-size:100%; }
 
-/* Résultats (B) : une ligne par résultat, petite couverture, titre, infos, étiquette à droite. */
-#bibliotheque-app #elp-add-book .ep-paper[data-sf-kind] .ep-results { display:block; margin:10px 0 0; padding:0; list-style:none; }
-#bibliotheque-app #elp-add-book .ep-paper[data-sf-kind] .ep-results > li { display:block; }
-#bibliotheque-app #elp-add-book .ep-paper[data-sf-kind] .ep-results > li + li { border-block-start:1px solid var(--ep-line); }
-#bibliotheque-app #elp-add-book .ep-paper[data-sf-kind] .ep-result {
-  display:grid; grid-template-columns:44px minmax(0,1fr) auto; align-items:center; justify-items:stretch; gap:12px;
-  inline-size:100%; padding:9px 4px; border:0; border-radius:12px; background:none; text-align:start; color:var(--ep-title);
+/* Résultats en grille de couvertures (revue du 18 déc., page 2, zone 2 : choix 3) :
+   3 par ligne sur téléphone ; sur tablette, autant que la largeur le permet. Un roman touché prend toute la ligne. */
+#bibliotheque-app #elp-add-book .ep-paper[data-sf-kind] .ep-results {
+  display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:18px 12px; margin:14px 0 0; padding:0; list-style:none;
 }
-#bibliotheque-app #elp-add-book .ep-paper[data-sf-kind] .ep-result[aria-expanded="true"] { background:var(--sf-chosen); }
+#bibliotheque-app #elp-add-book .ep-paper[data-sf-kind] .ep-results[hidden] { display:none; }
+#bibliotheque-app #elp-add-book .ep-paper[data-sf-kind] .ep-results > li { display:block; min-inline-size:0; }
+#bibliotheque-app #elp-add-book .ep-paper[data-sf-kind] .ep-results > li:has(> .ep-result[aria-expanded="true"]) { grid-column:1 / -1; }
+#bibliotheque-app #elp-add-book .ep-paper[data-sf-kind] .ep-result {
+  position:relative; display:grid; grid-template-columns:minmax(0,1fr); justify-items:center; align-items:start; gap:8px;
+  inline-size:100%; padding:4px; border:0; border-radius:12px; background:none; text-align:center; color:var(--ep-title);
+}
 #bibliotheque-app #elp-add-book .ep-paper[data-sf-kind] .ep-result:active { background:var(--sf-chosen); }
 #bibliotheque-app #elp-add-book .ep-paper[data-sf-kind] .ep-result .ep-book-snapshot { display:contents; }
+#bibliotheque-app #elp-add-book .sf-row-cover { display:grid; justify-items:center; inline-size:100%; }
 #bibliotheque-app #elp-add-book .ep-paper[data-sf-kind] .ep-result .ep-cover,
 #bibliotheque-app #elp-add-book .sf-row-cover .ep-cover {
-  inline-size:44px; width:44px; padding:4px 3px; gap:3px; font-size:6.5px; box-shadow:inset 2px 0 var(--ep-line),0 4px 10px -6px rgba(0,0,0,.55);
+  inline-size:100%; width:100%; padding:8px 6px; gap:5px; font-size:9px; box-shadow:inset 2px 0 var(--ep-line),0 8px 16px -10px rgba(0,0,0,.6);
 }
 #bibliotheque-app #elp-add-book .ep-paper[data-sf-kind] .ep-result .ep-cover::before,
-#bibliotheque-app #elp-add-book .sf-row-cover .ep-cover::before { inset:3px 3px 3px 4px; }
-#bibliotheque-app #elp-add-book :is(.ep-paper[data-sf-kind] .ep-result, .sf-row-cover) .ep-cover-mark { width:7px; height:7px; }
-#bibliotheque-app #elp-add-book .ep-paper[data-sf-kind] .ep-result .ep-book-copy { display:block; padding:0; min-inline-size:0; text-align:start; }
+#bibliotheque-app #elp-add-book .sf-row-cover .ep-cover::before { inset:4px 4px 4px 6px; }
+#bibliotheque-app #elp-add-book :is(.ep-paper[data-sf-kind] .ep-result, .sf-row-cover) .ep-cover-mark { width:9px; height:9px; }
+#bibliotheque-app #elp-add-book .ep-paper[data-sf-kind] .ep-result .ep-book-copy,
+#bibliotheque-app #elp-add-book .sf-row-copy { display:grid; justify-items:center; gap:1px; padding:0; min-inline-size:0; inline-size:100%; text-align:center; }
 #bibliotheque-app #elp-add-book .ep-paper[data-sf-kind] .ep-result .ep-book-name,
-#bibliotheque-app #elp-add-book .sf-row-title { display:block; font:500 17px/1.15 var(--sf-serif); color:var(--ep-title); overflow-wrap:anywhere; }
+#bibliotheque-app #elp-add-book .sf-row-title {
+  display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden;
+  font:500 15px/1.15 var(--sf-serif); color:var(--ep-title); overflow-wrap:anywhere;
+}
 #bibliotheque-app #elp-add-book .ep-paper[data-sf-kind] .ep-result :is(.ep-book-author,.ep-book-series):not([hidden]),
-#bibliotheque-app #elp-add-book .sf-row-sub { display:inline; margin:0; font:italic 400 14.5px/1.3 var(--sf-serif); color:var(--ep-muted); }
-#bibliotheque-app #elp-add-book .ep-paper[data-sf-kind] .ep-result .ep-book-series:not([hidden])::before { content:" · "; }
-#bibliotheque-app #elp-add-book .sf-row-copy { display:grid; gap:2px; min-inline-size:0; }
-#bibliotheque-app #elp-add-book .sf-row-sub { display:block; }
+#bibliotheque-app #elp-add-book .sf-row-sub { display:block; margin:0; font:italic 400 13px/1.25 var(--sf-serif); color:var(--ep-muted); }
 #bibliotheque-app #elp-add-book .ep-paper[data-sf-kind="roman"] .ep-result::after,
 #bibliotheque-app #elp-add-book .sf-tag {
-  justify-self:end; padding:4px 8px; border:1px solid var(--ep-line); border-radius:999px; white-space:nowrap;
-  font:12px/1 var(--sf-caps); letter-spacing:.08em; font-variant:small-caps; color:var(--ep-title);
+  position:absolute; inset-block-start:0; inset-inline-start:0; padding:3px 7px; border:1px solid var(--ep-line); border-radius:999px;
+  background:var(--ep-panel); white-space:nowrap; font:11px/1 var(--sf-caps); letter-spacing:.08em; font-variant:small-caps; color:var(--ep-title);
 }
 #bibliotheque-app #elp-add-book .ep-paper[data-sf-kind="roman"] .ep-result::after { content:"Roman"; }
 #bibliotheque-app #elp-add-book .sf-tag.is-manga { border-color:var(--sf-manga); }
 #bibliotheque-app #elp-add-book .sf-tag.is-webtoon { border-color:var(--sf-webtoon); }
-#bibliotheque-app[data-format="tablet"] #elp-add-book .ep-paper[data-sf-kind] .ep-result { grid-template-columns:54px minmax(0,1fr) auto; gap:16px; padding-block:11px; }
-#bibliotheque-app[data-format="tablet"] #elp-add-book :is(.ep-paper[data-sf-kind] .ep-result, .sf-row-cover) .ep-cover { inline-size:54px; width:54px; }
-#bibliotheque-app[data-format="tablet"] #elp-add-book :is(.ep-paper[data-sf-kind] .ep-result .ep-book-name, .sf-row-title) { font-size:20px; }
-#bibliotheque-app[data-format="tablet"] #elp-add-book :is(.ep-paper[data-sf-kind] .ep-result :is(.ep-book-author,.ep-book-series), .sf-row-sub) { font-size:16px; }
+/* Le roman touché, comme l'en-tête d'une série (revue du 19 déc., page 3, zone 2 : choix 1) :
+   couverture, titre en grand, auteur et tome dessous, sans fond ni étiquette ; « Où en es-tu ? » vient dessous. */
+#bibliotheque-app #elp-add-book .ep-paper[data-sf-kind] .ep-result[aria-expanded="true"] {
+  grid-template-columns:70px minmax(0,1fr); justify-items:stretch; align-items:center; gap:12px;
+  padding:0; margin-block:6px 4px; border-radius:0; text-align:start; background:none;
+}
+#bibliotheque-app #elp-add-book .ep-paper[data-sf-kind] .ep-result[aria-expanded="true"] .ep-cover { inline-size:70px; width:70px; padding:6px 5px; font-size:9px; }
+#bibliotheque-app #elp-add-book .ep-paper[data-sf-kind] .ep-result[aria-expanded="true"] .ep-book-copy { justify-items:start; text-align:start; }
+#bibliotheque-app #elp-add-book .ep-paper[data-sf-kind] .ep-result[aria-expanded="true"] .ep-book-name { display:block; -webkit-line-clamp:unset; font:500 21px/1.1 var(--sf-serif); }
+#bibliotheque-app #elp-add-book .ep-paper[data-sf-kind] .ep-result[aria-expanded="true"] :is(.ep-book-author,.ep-book-series):not([hidden]) { display:block; margin-block-start:2px; font-size:15px; }
+#bibliotheque-app #elp-add-book .ep-paper[data-sf-kind="roman"] .ep-result[aria-expanded="true"]::after { display:none; }
+#bibliotheque-app[data-format="tablet"] #elp-add-book .ep-paper[data-sf-kind] .ep-results { grid-template-columns:repeat(auto-fill,minmax(124px,1fr)); gap:22px 18px; }
+#bibliotheque-app[data-format="tablet"] #elp-add-book :is(.ep-paper[data-sf-kind] .ep-result .ep-book-name, .sf-row-title) { font-size:17px; }
+#bibliotheque-app[data-format="tablet"] #elp-add-book :is(.ep-paper[data-sf-kind] .ep-result :is(.ep-book-author,.ep-book-series), .sf-row-sub) { font-size:14px; }
+#bibliotheque-app[data-format="tablet"] #elp-add-book .sf-tag,
+#bibliotheque-app[data-format="tablet"] #elp-add-book .ep-paper[data-sf-kind="roman"] .ep-result::after { font-size:12px; padding:4px 8px; }
+/* Le roman touché sur tablette (revue du 19 déc., page 3 : « Grand en-tête ») : couverture à gauche, titre en grand à côté,
+   « Où en es-tu ? » dessous sur toute la largeur. */
+#bibliotheque-app[data-format="tablet"] #elp-add-book .ep-paper[data-sf-kind] .ep-result[aria-expanded="true"] { grid-template-columns:150px minmax(0,1fr); justify-items:stretch; align-items:center; gap:24px; margin-block:8px 6px; text-align:start; }
+#bibliotheque-app[data-format="tablet"] #elp-add-book .ep-paper[data-sf-kind] .ep-result[aria-expanded="true"] .ep-cover { inline-size:150px; width:150px; padding:10px 8px; font-size:12px; }
+#bibliotheque-app[data-format="tablet"] #elp-add-book .ep-paper[data-sf-kind] .ep-result[aria-expanded="true"] .ep-book-copy { justify-items:start; text-align:start; }
+#bibliotheque-app[data-format="tablet"] #elp-add-book .ep-paper[data-sf-kind] .ep-result[aria-expanded="true"] .ep-book-name { font-size:34px; }
+#bibliotheque-app[data-format="tablet"] #elp-add-book .ep-paper[data-sf-kind] .ep-result[aria-expanded="true"] :is(.ep-book-author,.ep-book-series):not([hidden]) { font-size:19px; }
+
+/* Page 3 (revue du 19 déc.) : pas de code-barres dans la recherche des romans. */
+#bibliotheque-app #elp-add-book .ep-paper[data-sf-kind] .ep-scan { display:none; }
+/* Un roman touché : les autres résultats se cachent ; la flèche du haut (ou le roman touché encore) ramène à la liste. */
+#bibliotheque-app #elp-add-book .ep-paper[data-sf-kind="roman"] .ep-results:has(.ep-result[aria-expanded="true"]) > li:not(:has(> .ep-result[aria-expanded="true"])),
+#bibliotheque-app #elp-add-book .ep-paper[data-sf-kind="roman"]:has(.ep-result[aria-expanded="true"]) :is([data-more-paper],[data-retry-paper]) { display:none; }
 
 /* La série ou le webtoon choisi : sous la barre, qui reste là. */
 #bibliotheque-app #elp-add-book .sf-detail { display:grid; gap:8px; margin-block-start:6px; }
@@ -136,6 +171,22 @@
 #bibliotheque-app #elp-add-book .sf-label {
   margin:14px 2px 2px; color:var(--ep-title); font:400 12.5px/1 var(--sf-caps); letter-spacing:.12em; font-variant:small-caps; text-transform:uppercase;
 }
+#bibliotheque-app #elp-add-book .sf-col { display:grid; gap:8px; min-inline-size:0; }
+/* Sur tablette, la série et le webtoon (revue du 19 déc., page 4 : « Choix côte à côte ») : un grand en-tête au centre,
+   puis les trois choix sur une ligne, les interrupteurs et les dates deux par deux, pour éviter le vide. */
+#bibliotheque-app[data-format="tablet"] #elp-add-book .sf-detail:has(> .sf-col) > .sf-head { grid-template-columns:150px auto; justify-content:center; align-items:center; gap:22px; margin-block:8px 6px; }
+#bibliotheque-app[data-format="tablet"] #elp-add-book .sf-detail:has(> .sf-col) > .sf-head .ep-cover { inline-size:150px; width:150px; padding:10px 8px; font-size:12px; }
+#bibliotheque-app[data-format="tablet"] #elp-add-book .sf-detail:has(> .sf-col) .sf-head-copy { justify-items:start; max-inline-size:440px; }
+#bibliotheque-app[data-format="tablet"] #elp-add-book .sf-detail:has(> .sf-col) .sf-name { font-size:34px; }
+#bibliotheque-app[data-format="tablet"] #elp-add-book .sf-detail:has(> .sf-col) .sf-sub { font-size:19px; }
+#bibliotheque-app[data-format="tablet"] #elp-add-book .sf-detail:has(> .sf-col) .sf-chip-info { padding:4px 12px; font-size:14px; }
+#bibliotheque-app[data-format="tablet"] #elp-add-book .sf-col { grid-template-columns:repeat(6,minmax(0,1fr)); grid-auto-flow:row dense; column-gap:12px; }
+#bibliotheque-app[data-format="tablet"] #elp-add-book .sf-col > * { grid-column:1 / -1; }
+#bibliotheque-app[data-format="tablet"] #elp-add-book .sf-col > .sf-radio { grid-column:span 2; flex-wrap:wrap; align-items:flex-start; align-content:flex-start; row-gap:8px; min-block-size:96px; padding:14px; }
+#bibliotheque-app[data-format="tablet"] #elp-add-book .sf-col > .sf-radio .sf-radio-copy { flex:1 1 0; }
+#bibliotheque-app[data-format="tablet"] #elp-add-book .sf-col > .sf-radio .sf-step { flex-basis:100%; margin-inline-start:30px; }
+#bibliotheque-app[data-format="tablet"] #elp-add-book .sf-col > .sf-check { grid-column:span 3; }
+#bibliotheque-app[data-format="tablet"] #elp-add-book .sf-col > .sf-date { grid-column:span 3; align-self:start; }
 #bibliotheque-app[data-format="tablet"] #elp-add-book .sf-head { grid-template-columns:90px minmax(0,1fr); gap:16px; }
 #bibliotheque-app[data-format="tablet"] #elp-add-book .sf-head .ep-cover { inline-size:90px; width:90px; }
 #bibliotheque-app[data-format="tablet"] #elp-add-book .sf-name { font-size:26px; }
@@ -166,9 +217,26 @@
 #bibliotheque-app #elp-add-book .sf-round::before { content:""; position:absolute; inset:-6px; }
 #bibliotheque-app #elp-add-book .sf-round:active:not(:disabled) { transform:scale(.92); }
 #bibliotheque-app #elp-add-book .sf-round:disabled { opacity:.35; cursor:default; }
-#bibliotheque-app #elp-add-book .sf-check { display:flex; align-items:center; gap:10px; min-block-size:40px; padding:0 4px; color:var(--ep-title); font:400 16px/1.25 var(--sf-serif); }
+/* Les coches en interrupteurs (revue du 19 déc., page 4, zone 4 : choix 2) : le texte à gauche, l'interrupteur à droite.
+   La vraie case reste là, invisible, sur l'interrupteur dessiné. */
+#bibliotheque-app #elp-add-book .sf-check {
+  position:relative; display:flex; align-items:center; gap:14px; min-block-size:54px; padding:6px 4px;
+  border-block-end:1px solid var(--ep-line); color:var(--ep-title); font:400 16px/1.25 var(--sf-serif); cursor:pointer;
+}
 #bibliotheque-app #elp-add-book .sf-check[hidden] { display:none; }
-#bibliotheque-app #elp-add-book .sf-check input { inline-size:20px; block-size:20px; flex:none; margin:0; accent-color:var(--ep-accent); }
+#bibliotheque-app #elp-add-book .sf-check-text { flex:1; min-inline-size:0; }
+#bibliotheque-app #elp-add-book .sf-check input { position:absolute; inset-block-start:50%; inset-inline-end:4px; inline-size:48px; block-size:28px; margin:-14px 0 0; opacity:0; cursor:pointer; }
+#bibliotheque-app #elp-add-book .sf-switch {
+  position:relative; flex:none; inline-size:48px; block-size:28px; border-radius:999px;
+  background:color-mix(in srgb,var(--ep-muted) 38%,transparent); transition:background-color 180ms ease-out; pointer-events:none;
+}
+#bibliotheque-app #elp-add-book .sf-switch::after {
+  content:""; position:absolute; inset-block-start:3px; inset-inline-start:3px; inline-size:22px; block-size:22px; border-radius:50%;
+  background:light-dark(#fff,#efe4ef); box-shadow:0 1px 3px rgba(0,0,0,.3); transition:transform 200ms cubic-bezier(.23,1,.32,1),background-color 180ms ease-out;
+}
+#bibliotheque-app #elp-add-book .sf-check input:checked + .sf-switch { background:var(--ep-accent); }
+#bibliotheque-app #elp-add-book .sf-check input:checked + .sf-switch::after { transform:translateX(20px); background:light-dark(#fff,#231c22); }
+#bibliotheque-app #elp-add-book .sf-check input:focus-visible + .sf-switch { outline:2px solid var(--ep-accent); outline-offset:2px; }
 #bibliotheque-app[data-format="tablet"] #elp-add-book .sf-radio-copy strong { font-size:19px; }
 #bibliotheque-app[data-format="tablet"] #elp-add-book .sf-radio-copy em { font-size:16px; }
 #bibliotheque-app[data-format="tablet"] #elp-add-book .sf-check { font-size:18px; }
@@ -219,8 +287,6 @@
 }
 #app-lecture #bibliotheque-app .sf-tome-status[aria-pressed="true"] { border-color:var(--accent); background:var(--accent); color:var(--card); }
 #app-lecture #bibliotheque-app .sf-tome-status:active { transform:scale(.97); }
-#app-lecture #bibliotheque-app .sf-picker .et-option[aria-current="true"] .et-option-name { color:var(--accent); font-weight:600; }
-#app-lecture #bibliotheque-app .sf-picker .sf-empty-choice .et-option-name { font-style:italic; color:var(--muted); }
 
 /* Dates (D3) : les pastilles, puis le jour, le mois et l'année, chacun à part. */
 #bibliotheque-app #elp-add-book .sf-date[hidden], #bibliotheque-app #elp-add-book .sf-where[hidden] { display:none; }
@@ -242,6 +308,18 @@
 #bibliotheque-app #elp-add-book .sf-box-name { font:11px/1 var(--sf-caps); letter-spacing:.1em; font-variant:small-caps; text-transform:uppercase; color:var(--ep-muted); }
 #bibliotheque-app #elp-add-book .sf-box-value { font:400 17px/1.1 var(--sf-serif); }
 #bibliotheque-app #elp-add-book .sf-box[data-empty] .sf-box-value { font-style:italic; color:var(--ep-muted); }
+/* Le menu déroulant des cases Jour, Mois, Année, comme les dates de lecture de l'app (revue du 19 déc., page 6, zone 4). */
+#bibliotheque-app #elp-add-book .sf-box-picker {
+  --ep-menu-surface:var(--ep-card); --ep-menu-line:var(--ep-line); --ep-menu-selected:var(--ep-pressed);
+  --ep-menu-text:var(--text,var(--ep-title)); --ep-menu-accent:var(--ep-accent);
+}
+#bibliotheque-app #elp-add-book .sf-box-picker .sf-box { position:relative; inline-size:100%; padding-inline-end:24px; }
+#bibliotheque-app #elp-add-book .sf-box-picker .sf-box[aria-expanded="true"] { border-color:var(--ep-menu-accent,var(--ep-accent)); }
+#bibliotheque-app #elp-add-book .sf-box-picker .sf-box .ep-picker-chevron { inset-inline-end:11px; }
+#bibliotheque-app #elp-add-book .sf-box-picker .sf-box[aria-expanded="true"] .ep-picker-chevron { transform:translateY(-35%) rotate(225deg); }
+#bibliotheque-app #elp-add-book .sf-box-picker .ep-picker-list { min-inline-size:max(100%,120px); }
+#bibliotheque-app #elp-add-book .sf-box-picker:last-child .ep-picker-list { inset-inline-start:auto; }
+#bibliotheque-app #elp-add-book .sf-box-picker .ep-picker-option:first-child { font-style:italic; }
 #bibliotheque-app[data-format="tablet"] #elp-add-book .sf-chip { min-block-size:40px; font-size:17px; padding-inline:16px; }
 #bibliotheque-app[data-format="tablet"] #elp-add-book .sf-box-value { font-size:19px; }
 
@@ -261,6 +339,16 @@
 #bibliotheque-app #elp-add-book .sf-save { display:grid; gap:8px; margin-block-start:14px; }
 #bibliotheque-app #elp-add-book .sf-summary { margin:0; text-align:center; color:var(--ep-muted); font:italic 400 15.5px/1.35 var(--sf-serif); }
 #bibliotheque-app #elp-add-book .sf-summary:empty, #bibliotheque-app #elp-add-book .sf-status:empty { display:none; }
+/* Carte récap de la série (revue du 19 déc., page 4, zone 6 : choix 2) : ce qui sera ajouté, ligne par ligne, et le bouton dedans. */
+#bibliotheque-app #elp-add-book .sf-save.sf-recap { gap:12px; padding:14px 16px 16px; border:1px solid var(--ep-line); border-radius:18px; background:var(--ep-card); }
+#bibliotheque-app #elp-add-book .sf-recap .sf-summary { display:grid; gap:6px; text-align:start; font-style:normal; color:var(--ep-title); }
+#bibliotheque-app #elp-add-book .sf-recap-title { margin-block-end:2px; color:var(--ep-title); font:400 12.5px/1 var(--sf-caps); letter-spacing:.12em; font-variant:small-caps; text-transform:uppercase; }
+#bibliotheque-app #elp-add-book .sf-recap-line { display:flex; align-items:center; gap:10px; color:var(--ep-title); font:400 17px/1.25 var(--sf-serif); }
+#bibliotheque-app #elp-add-book .sf-recap-line svg { inline-size:18px; block-size:18px; flex:none; color:var(--ep-accent); }
+#bibliotheque-app #elp-add-book .sf-recap-more { color:var(--ep-muted); font:italic 400 15px/1.3 var(--sf-serif); }
+#bibliotheque-app[data-format="tablet"] #elp-add-book .sf-recap-title { font-size:14px; }
+#bibliotheque-app[data-format="tablet"] #elp-add-book .sf-recap-line { font-size:19px; }
+#bibliotheque-app[data-format="tablet"] #elp-add-book .sf-recap-more { font-size:17px; }
 #bibliotheque-app #elp-add-book .sf-add {
   min-block-size:48px; padding:8px 18px; border:0; border-radius:999px; background:var(--ep-accent); color:light-dark(#fff,#211c20);
   font:500 17px/1.2 var(--sf-ui); letter-spacing:.02em; cursor:pointer; touch-action:manipulation;
@@ -270,7 +358,7 @@
 #bibliotheque-app #elp-add-book .sf-add:disabled { opacity:.45; cursor:default; }
 
 @media (prefers-reduced-motion: reduce) {
-  #bibliotheque-app #elp-add-book :is(.sf-tab,.sf-radio,.sf-tome .ep-cover,.sf-chip,.sf-status,.sf-round,.sf-add,.sf-box,.sf-clear) { transition:none; animation:none; }
+  #bibliotheque-app #elp-add-book :is(.sf-tab,.sf-radio,.sf-tome .ep-cover,.sf-chip,.sf-status,.sf-round,.sf-add,.sf-box,.sf-clear,.sf-switch,.sf-switch::after) { transition:none; animation:none; }
   #app-lecture #bibliotheque-app .sf-tome-status { transition:none; }
 }
 
