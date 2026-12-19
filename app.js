@@ -6777,7 +6777,52 @@ async function activateLibrary(root) {
     syncText.hidden = !syncText.hidden;
     if (!syncText.hidden) syncHide = setTimeout(() => { syncText.hidden = true; }, 3500);
   });
+  // Réparation du 19 décembre : quatre couvertures prises sur un autre tome à l'ajout (Valentina 3 et 4,
+  // The Sons of Death 3, Boruto 6). Seulement si la fiche porte encore la mauvaise image ; la bonne vient d'Apple Books.
+  const coverRepairs = [
+    {id: 'cover-import-e2321a38af1b830185156f62e2a2757703dd6b17348f3479e20f364b9ed7872e', wrong: 'cover-1d77cde6-6776-4691-8fa2-e6e9b42b0e31',
+      url: 'https://is1-ssl.mzstatic.com/image/thumb/Publication211/v4/a3/95/8d/a3958d2c-9272-565a-466c-4cc22a865a20/9791042900250-001-x.jpeg/1800x1800bb.jpg'},
+    {id: 'cover-import-c88c1fb860cdfad00e714424e0a6f3c76a692e04e10e821c1b32ab20008a644a', wrong: 'cover-f54fb973-1c54-477f-b69a-5543d3326252',
+      url: 'https://is1-ssl.mzstatic.com/image/thumb/Publication211/v4/e3/d2/e9/e3d2e93f-26cd-4cad-38b0-f55bf406e45a/9791042900243-001-x.jpeg/1800x1800bb.jpg'},
+    {id: 'cover-import-a1e27e3f4b4c8fa4499dd6440be52af5f1f2d67122158e1a0b29d5a68b216a78', wrong: 'cover-9bc8f184-617b-456f-997b-9e181260f952',
+      url: 'https://is1-ssl.mzstatic.com/image/thumb/Publication221/v4/98/88/7c/98887c8d-4348-27d5-8174-fed683ae474d/9782017269892-001-x.jpeg/1800x1800bb.jpg',
+      wrongIsbn: '9782017269878', isbn: '9782017269892'},
+    {id: 'cover-import-69d050dd998856a57c924d35340d15708dced470dcdfcfcc0562527f39883af7', wrong: 'cover-0123eeb7-f708-4f4e-adb5-fd085fdbe04c',
+      url: 'https://is1-ssl.mzstatic.com/image/thumb/Publication116/v4/13/54/21/13542123-71eb-574a-c736-ff79577bd0a2/9782505080510.jpg/1800x1800bb.jpg'},
+  ];
+  let coverRepair;
+  function repairCovers() {
+    if (coverRepair || compteLecture.deviceOnly || !navigator.onLine || !compteLecture.db?.functions) return;
+    coverRepair = (async () => {
+      let repaired = false;
+      for (const fix of coverRepairs) {
+        const book = books.find(item => item.id === fix.id);
+        const current = String(book?.coverKey ?? book?.coverPath ?? '');
+        if (!book || !current.endsWith('/' + fix.wrong)) continue;
+        try {
+          const {data, error, response} = await compteLecture.db.functions.invoke('catalogue', {body: {action: 'cover', params: {url: fix.url}}});
+          const type = response?.headers.get('X-Cover-Type') || '';
+          if (error || !(data instanceof Blob) || !/^image\/(?:jpeg|png|webp)$/.test(type) || data.size < 20000) continue;
+          const coverData = await new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(reader.result);
+            reader.onerror = () => reject(reader.error);
+            reader.readAsDataURL(new Blob([data], {type}));
+          });
+          const changes = {coverData};
+          if (fix.isbn && book.isbn === fix.wrongIsbn) changes.isbn = fix.isbn;
+          Object.assign(book, await storage.patchBook(book.id, changes));
+          repaired = true;
+        } catch { /* Nouvel essai à la prochaine ouverture de l'app. */ }
+      }
+      if (!repaired) return;
+      warmCoverThumbs();
+      if (other.hidden && !root.hasAttribute('data-book-open')) renderContent();
+    })();
+  }
+  setTimeout(repairCovers, 15000);
   storage.subscribe?.((state, library) => {
+    if (state === 'synced') setTimeout(repairCovers, 1500);
     if (state === 'arrangement-conflict') {
       announce('Un dossier ou un livre a changé sur un autre appareil. La bibliothèque a été actualisée.');
       return;

@@ -373,6 +373,10 @@ function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, e
   const separateSeriesTitle=meta.separateTitle;
   const selectedCovers=new WeakSet();
   const coverAreas=new WeakMap();
+  // Fichier avec sa propre couverture : ISBN lu dans le fichier (vide s'il n'en a pas),
+  // et images devinées par la veille sans preuve d'être la même édition.
+  const ownCovers=new WeakMap();
+  const guessedCovers=new WeakMap();
 
   function loadedCover(url, request, cors=false) {
     return new Promise(resolve=>{
@@ -392,8 +396,17 @@ function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, e
       img.src=url;
     });
   }
+  // La couverture du fichier n'est remplacée que par une image de la même édition (même ISBN que le fichier).
+  function trustedCovers(book,candidates) {
+    if (!ownCovers.has(book)) return candidates;
+    const own=ownCovers.get(book);
+    if (!own || isbn(book.isbn)!==own) return [];
+    const guessed=guessedCovers.get(book);
+    return guessed ? candidates.filter(url=>!guessed.has(url)) : candidates;
+  }
   async function improveCover(book,candidates,activeSignal=signal) {
     if (selectedCovers.has(book)) return;
+    candidates=trustedCovers(book,candidates);
     const urls=[...new Set([book.coverData,...candidates].map(meta.coverUrl).filter(Boolean))].slice(0,6);
     if (!urls.length) return;
     const request=AbortSignal.any([activeSignal,AbortSignal.timeout(6000)]);
@@ -1423,6 +1436,8 @@ function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, e
       const known=veille?.(book);
       if (known) {
         const changed=editedFields.get(book);
+        // Image de la veille : sûre seulement si son ISBN est celui que le livre avait déjà.
+        if (known.image && !(known.isbn && book.isbn && isbn(known.isbn)===isbn(book.isbn))) guessedCovers.set(book,new Set([known.image]));
         if (known.date && !changed?.has("publicationDate")) book.publicationDate=meta.refineDate(book.publicationDate,known.date);
         if (known.summary && !book.summary && !editedSummaries.has(book)) {book.summary=known.summary;book.summarySource=known.summarySource || "7switch";}
         if (known.isbn && !book.isbn && !changed?.has("isbn")) book.isbn=known.isbn;
@@ -1903,6 +1918,7 @@ function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, e
       }
       separateSeriesTitle(info);
       const imported=digitalDraft(info,file,fileName,format);
+      if (info.cover || illustrated) ownCovers.set(imported,isbn(info.isbn));
       digitalBook=imported;
       const initial={info,fileName,fields:{...imported}};
       if (info.analysisContext) ebookSamples.set(imported,info.analysisContext);

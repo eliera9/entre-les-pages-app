@@ -292,8 +292,10 @@ const bookDocument = (() => {
       split: Boolean(flags & 0x18), password, redirect, target};
   }
 
-  // first : on s'arrête à la première image (la couverture d'un tome, sans repérer tout le fichier).
+  // first : on s'arrête après les premières images (true : une seule ; un nombre : autant d'images),
+  // de quoi trouver la couverture d'un tome sans repérer tout le fichier.
   async function rarIndex(file, {onProgress, signal, first: firstImage = false} = {}) {
+    const limit = firstImage === true ? 1 : Math.max(0, Math.floor(Number(firstImage) || 0));
     const total = size(file);
     const head = await rarPeek(file, 0, Math.min(total, 64));
     const kind = RAR5.every((byte, i) => head[i] === byte) ? 5 : RAR4.every((byte, i) => head[i] === byte) ? 4 : 0;
@@ -334,7 +336,7 @@ const bookDocument = (() => {
           if (same) entries.push([block.name, same[1], same[2], block.size, same[4] || same[0]]);
           else if (!block.redirect) entries.push([block.name, at, block.headerLength + block.dataLength, block.size]);
           if (entries.length > 25000) throw Error('Trop de ressources dans ce livre.');
-          if (firstImage && !/ComicInfo\.xml$/i.test(block.name) && entries.length) break;
+          if (limit && entries.filter(([name]) => !/ComicInfo\.xml$/i.test(name)).length >= limit) break;
         }
       } else if (block.type === (kind === 4 ? 0x7b : 5)) break;
       at += block.headerLength + block.dataLength;

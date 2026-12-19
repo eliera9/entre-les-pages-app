@@ -232,13 +232,17 @@ const EbookReleases = (() => {
       const itemIsbn = BookMetadata.editionIsbn(item.isbn);
       const bookIsbn = BookMetadata.editionIsbn(book.isbn ?? book.editionIsbn);
       if (itemIsbn && itemIsbn === bookIsbn) return true;
+      // « Kings of sin - tome 03 » ou « The Royal Thorns T01 » : le numéro se lit aussi dans le titre.
+      const titleVolume = title => String(title || '').match(/\b(?:tome|t)\.?\s*(\d+(?:[.,]\d+)?)\b/i)?.[1];
+      const itemVolume = volumeOf(item.position ?? item.volume ?? titleVolume(item.title)), bookVolume = volumeOf(book.volume ?? book.tome ?? titleVolume(book.title));
+      // Deux tomes différents d'une même saga ne se confondent jamais (Valentina 2 n'est pas Valentina 3).
+      // Un fichier qui se contredit (tome 1 dans ses infos, « T3 » dans son titre) ne prend rien non plus.
+      const bookVolumes = [book.volume ?? book.tome, titleVolume(book.title)].map(volumeOf).filter(value => value != null);
+      if (itemVolume != null && bookVolumes.some(value => value !== itemVolume)) return false;
       if (releaseKey(item) === releaseKey(book)) return true;
       if (!sameWriter(item.author, book.author)) return false;
       const itemSaga = plainKey(item.saga || item.series), bookSaga = plainKey(book.saga || book.series);
       const sameSaga = Boolean(itemSaga && itemSaga === bookSaga);
-      // « Kings of sin - tome 03 » ou « The Royal Thorns T01 » : le numéro se lit aussi dans le titre.
-      const titleVolume = title => String(title || '').match(/\b(?:tome|t)\.?\s*(\d+(?:[.,]\d+)?)\b/i)?.[1];
-      const itemVolume = volumeOf(item.position ?? item.volume ?? titleVolume(item.title)), bookVolume = volumeOf(book.volume ?? book.tome ?? titleVolume(book.title));
       if (sameSaga && itemVolume != null && itemVolume === bookVolume) return true;
       const a = coreTitle(item.title, item.saga || book.saga), b = coreTitle(book.title, book.saga || item.saga);
       if (!a || !b) return false;

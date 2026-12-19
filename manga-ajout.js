@@ -295,7 +295,8 @@
       });
     }
 
-    // Couverture de chaque tome : sa première image (une ou deux petites lectures dans le Drive).
+    // Couverture de chaque tome : sa première page dans l'ordre de la liseuse (quelques petites lectures dans le Drive).
+    // CBR : les 8 premières images rangées dans le fichier, puis la première par son nom (l'ordre rangé peut différer).
     function coverOf(tome) {
       tome.coverReady ||= (async () => {
         const file = tome.file;
@@ -306,7 +307,7 @@
         const track = task => tasks.push(task);
         try {
           let canvas;
-          const pages = await bookDocument.imagePages(file, format, header, engine, track, format === 'CBR' ? {first: true} : {});
+          const pages = await bookDocument.imagePages(file, format, header, engine, track, format === 'CBR' ? {first: 8} : {});
           if (pages) {
             canvas = await pages.cover();
             if (format !== 'CBR') tome.pageCount = pages.count;
