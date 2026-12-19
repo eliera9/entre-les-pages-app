@@ -4688,6 +4688,18 @@ async function activateLibrary(root) {
       findTwin: existing ? null : findTwinBook,
       libraryBooks: () => books,
       saveTomes: existing ? null : saveAddedTomes,
+      // « Modifier ma fiche » d'une série de manga : les tomes changés un par un, puis retour à la fiche.
+      patchTomes: existing ? async (entries, isCurrent, onProgress) => {
+        for (const [index, {book, changes}] of entries.entries()) {
+          if (!isCurrent()) return false;
+          onProgress?.(index, entries.length);
+          const updated = await storage.patchBook(book.id, {...changes, updatedAt: Date.now()});
+          Object.assign(book, updated);
+        }
+        onProgress?.(entries.length, entries.length);
+        if (isCurrent()) returnToBook();
+        return true;
+      } : null,
       openTwin: existing ? null : book => openSecondary('book', book, undefined, {fromLibrary: true}),
       replaceTwinFile: existing ? null : async (book, file, format) => {
         await replaceTwinFile(book, file, format);

@@ -129,7 +129,8 @@
 #bibliotheque-app #elp-add-book[data-manga-form] .ep-edition-section,
 #bibliotheque-app #elp-add-book[data-manga-form] .ep-promesse,
 #bibliotheque-app #elp-add-book[data-manga-form] .mg-where[hidden],
-#bibliotheque-app #elp-add-book[data-manga-form] .mg-marks[hidden] { display:none !important; }
+#bibliotheque-app #elp-add-book[data-manga-form] .mg-marks[hidden],
+#bibliotheque-app #elp-add-book .mg-tomes[hidden] { display:none !important; }
 #bibliotheque-app #elp-add-book .mg-line {
   display:block; margin-top:4px; color:var(--ep-muted);
   font:400 clamp(17px,2.8vw,22px)/1.25 "Cormorant Garamond",Georgia,serif; font-variant-numeric:lining-nums; font-feature-settings:'lnum' 1;
@@ -304,10 +305,74 @@
 #bibliotheque-app[data-format="tablet"] #elp-add-book .mg-mark-phrase { font-size:18px; }
 #bibliotheque-app[data-format="tablet"] #elp-add-book .mg-mark strong { font-size:20px; }
 
+/* Modifier ma fiche : « Tome par tome », la mosaïque des tomes et le jour où chacun a été fini (choix d'Elisa, 19 déc.) */
+#bibliotheque-app #elp-add-book .mg-tomes { margin:26px 0 4px; text-align:start; }
+#bibliotheque-app #elp-add-book .mg-tile-grid { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:16px 12px; }
+#bibliotheque-app #elp-add-book .mg-tile {
+  display:grid; justify-items:center; align-content:start; gap:5px; min-inline-size:0; padding:0; border:0; background:none; color:inherit; text-align:center;
+  transition:transform 160ms cubic-bezier(.23,1,.32,1);
+}
+#bibliotheque-app #elp-add-book button.mg-tile { cursor:pointer; }
+#bibliotheque-app #elp-add-book button.mg-tile:active { transform:scale(.97); }
+#bibliotheque-app #elp-add-book button.mg-tile:focus-visible { outline:2px solid var(--ep-accent); outline-offset:3px; border-radius:4px; }
+#bibliotheque-app #elp-add-book .mg-tile-cov {
+  position:relative; display:block; inline-size:100%; aspect-ratio:2/3; overflow:hidden; border-radius:3px; background:var(--ep-card);
+  box-shadow:0 3px 8px rgb(40 22 32 / .2);
+}
+#bibliotheque-app #elp-add-book .mg-tile-cov img { display:block; inline-size:100%; block-size:100%; object-fit:cover; }
+#bibliotheque-app #elp-add-book .mg-tile-num { display:grid; place-items:center; block-size:100%; font:400 34px "Instrument Serif Formulaire",Georgia,serif; color:var(--ep-accent); }
+#bibliotheque-app #elp-add-book .mg-tile.is-later .mg-tile-cov { opacity:.4; }
+#bibliotheque-app #elp-add-book .mg-tile.is-now .mg-tile-cov { outline:2px solid var(--ep-accent); outline-offset:2px; }
+#bibliotheque-app #elp-add-book .mg-tile-ok {
+  position:absolute; inset:5px 5px auto auto; display:grid; place-items:center; inline-size:20px; block-size:20px; border-radius:50%;
+  background:var(--ep-accent); color:light-dark(#fff,#211c20); font:700 12px/1 "Source Sans 3 Formulaire",Arial,sans-serif;
+}
+#bibliotheque-app #elp-add-book .mg-tile-bar { position:absolute; inset:auto 0 0 0; block-size:4px; background:rgb(0 0 0 / .35); }
+#bibliotheque-app #elp-add-book .mg-tile-bar span { display:block; block-size:100%; background:var(--ep-accent); }
+#bibliotheque-app #elp-add-book .mg-tile b { font:500 16px/1 "Cormorant Garamond",Georgia,serif; color:var(--ep-title); font-variant-numeric:lining-nums; font-feature-settings:'lnum' 1; }
+#bibliotheque-app #elp-add-book .mg-tile small { font:400 13px/1.15 "Source Sans 3 Formulaire",Arial,sans-serif; color:var(--ep-muted); font-variant-numeric:lining-nums; }
+#bibliotheque-app #elp-add-book .mg-tile small.mg-tile-add {
+  padding:2px 8px; border:1px dashed color-mix(in srgb,var(--ep-accent) 70%,transparent); border-radius:999px; color:var(--ep-accent); font-weight:600;
+}
+#bibliotheque-app[data-format="tablet"] #elp-add-book .mg-tile-grid { grid-template-columns:repeat(8,minmax(0,1fr)); gap:18px 14px; }
+#bibliotheque-app[data-format="tablet"] #elp-add-book .mg-tomes { margin-top:34px; }
+#bibliotheque-app[data-format="tablet"] #elp-add-book .mg-tile b { font-size:18px; }
+#bibliotheque-app[data-format="tablet"] #elp-add-book .mg-tile small { font-size:14px; }
+
+/* La fenêtre « Fini le » */
+#bibliotheque-app #elp-add-book .mg-date-win {
+  inline-size:min(calc(100vw - 40px),380px); max-inline-size:none; padding:0; border:1px solid var(--ep-line); border-radius:16px;
+  background:var(--folder-panel,var(--ep-panel)); color:var(--ep-title); box-shadow:0 14px 40px rgb(0 0 0 / .35);
+}
+#bibliotheque-app #elp-add-book .mg-date-win::backdrop { background:#21192273; }
+#bibliotheque-app #elp-add-book .mg-date-win[open] { animation:mg-date-in 200ms cubic-bezier(.23,1,.32,1); }
+@keyframes mg-date-in { from { opacity:0; transform:translateY(6px) scale(.98); } }
+#bibliotheque-app #elp-add-book .mg-date-box { display:grid; gap:14px; padding:18px 18px 12px; }
+#bibliotheque-app #elp-add-book .mg-date-head { display:grid; grid-template-columns:48px minmax(0,1fr); gap:14px; align-items:center; }
+#bibliotheque-app #elp-add-book .mg-date-cov { display:block; inline-size:48px; aspect-ratio:2/3; overflow:hidden; border-radius:2px; background:var(--ep-card); box-shadow:0 2px 6px rgb(40 22 32 / .25); }
+#bibliotheque-app #elp-add-book .mg-date-cov img { display:block; inline-size:100%; block-size:100%; object-fit:cover; }
+#bibliotheque-app #elp-add-book .mg-date-head b { display:block; font:500 23px/1.1 "Cormorant Garamond",Georgia,serif; color:var(--ep-title); }
+#bibliotheque-app #elp-add-book .mg-date-head small { font:italic 400 17px "Cormorant Garamond",Georgia,serif; color:var(--ep-muted); }
+#bibliotheque-app #elp-add-book .mg-date-parts { display:grid; grid-template-columns:62px minmax(0,1fr) 80px; gap:6px; }
+#bibliotheque-app #elp-add-book .mg-date-pick { position:relative; display:block; min-inline-size:0; }
+#bibliotheque-app #elp-add-book .mg-date-pick::after {
+  content:""; position:absolute; inset-inline-end:8px; inset-block-start:50%; inline-size:6px; block-size:6px; pointer-events:none;
+  border:solid var(--ep-accent); border-width:0 1px 1px 0; transform:translateY(-65%) rotate(45deg);
+}
+#bibliotheque-app #elp-add-book .mg-date-pick select {
+  inline-size:100%; min-block-size:44px; padding:6px 20px 6px 8px; border:1px solid var(--ep-line); border-radius:8px; appearance:none; -webkit-appearance:none;
+  background:var(--ep-card); color:var(--ep-title); font:400 17px/1.2 "Source Sans 3 Formulaire",Arial,sans-serif; text-align:center; text-align-last:center;
+  font-variant-numeric:lining-nums; cursor:pointer;
+}
+#bibliotheque-app #elp-add-book .mg-date-pick select:focus-visible { outline:2px solid var(--ep-accent); outline-offset:1px; }
+#bibliotheque-app #elp-add-book .mg-date-note { margin:-6px 0 0; font:400 13px/1.3 "Source Sans 3 Formulaire",Arial,sans-serif; color:var(--ep-muted); }
+#bibliotheque-app[data-format="tablet"] #elp-add-book .mg-date-win { inline-size:420px; }
+
 @media (hover:hover) and (pointer:fine) {
   #bibliotheque-app #elp-add-book .mg-seg button:not([aria-pressed="true"]):hover { opacity:.9; }
   #bibliotheque-app #elp-add-book .mg-seal-item:not(.on):hover { opacity:.95; }
 }
 @media (prefers-reduced-motion:reduce) {
-  #bibliotheque-app #elp-add-book :is(.mg-seg button,.mg-seal,.mg-arc-row,.mg-go,.mg-arc-done,.mg-mark-cover,.mg-mark-empty) { transition:none; }
+  #bibliotheque-app #elp-add-book :is(.mg-seg button,.mg-seal,.mg-arc-row,.mg-go,.mg-arc-done,.mg-mark-cover,.mg-mark-empty,.mg-tile) { transition:none; }
+  #bibliotheque-app #elp-add-book .mg-date-win[open] { animation:none; }
 }

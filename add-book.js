@@ -1,4 +1,4 @@
-function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, engine, veille, folderOptions, initialFolder, saveBook, close, home, openSidebar, bookTagOptions, refreshIcons, findTwin=null, openTwin=null, replaceTwinFile=null, libraryBooks=null, saveTomes=null, linkFile=null, linkTo=null, linkStart=null}) {
+function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, engine, veille, folderOptions, initialFolder, saveBook, close, home, openSidebar, bookTagOptions, refreshIcons, findTwin=null, openTwin=null, replaceTwinFile=null, libraryBooks=null, saveTomes=null, linkFile=null, linkTo=null, linkStart=null, patchTomes=null}) {
   // linkTo : « Ajouter le fichier » depuis la fiche d'un livre sans fichier ; le fichier choisi est relié à cette fiche.
   if (linkTo) findTwin=()=>({book:linkTo,sameFile:false});
   const root=stage;
@@ -358,7 +358,13 @@ function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, e
       startDate.set(book.readingStart);
     }
 
-    return {clear,values,setFinishedDetails,setStart,refreshStart:()=>startDate.refresh()};
+    // Série de manga : la date de fin suit le dernier tome fini.
+    function setFinish(value) {
+      finishDate.set(value);
+      updateDuration();
+    }
+
+    return {clear,values,setFinishedDetails,setStart,setFinish,refreshStart:()=>startDate.refresh()};
   }
 
   // L'avis garde ses spoilers à la fin, après une ligne « ⚠️ Spoilers ».
@@ -2174,6 +2180,8 @@ function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, e
     push(progressStart,"progression");
     if (mangaUnits) push(mangaUnits.where,"progression");
     push(journalHost,"progression");
+    // Série de manga modifiée : « Tome par tome » sous la progression (série en cours) ; dans « Ma lecture » quand elle est lue.
+    if (mangaUnits?.tomes && selectedStatus==="reading") push(mangaUnits.tomes,"progression");
     // Livre lu : les dates, la note et le coup de cœur partagent un onglet, avant l'avis.
     const dates=stage.hasAttribute("data-finished") ? "lecture" : "dates";
     const status=get(".ep-status-section");
@@ -2429,7 +2437,10 @@ function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, e
       addButton.disabled=false;
     }
   }
-  if (!initialBook) manga=globalThis.ElpMangaAjout?.mount({
+  // « Modifier ma fiche » d'un tome de manga : le formulaire de la série, pré-rempli (choix d'Elisa, 19 déc.).
+  const mangaEdit=Boolean(initialBook && !finishing && patchTomes && globalThis.ElpMangaAjout &&
+    globalThis.ElpMangaSerie?.mangaContext?.(initialBook,libraryBooks?.() || [])?.numbered.length);
+  if (!initialBook || mangaEdit) manga=globalThis.ElpMangaAjout?.mount({
     stage,signal,engine,drawBook,drop,fileInput,fileChoice,fileLimit,digitalPreview,readingQuestion,startStatuses,startButtons,otherFile,pageQuestion,
     following,palHost,journal,journalHost,analysisIssue,completedMetadata,pendingMetadata,message,showDropError,libraryBooks,saveTomes,linkFile,
     hasBook:()=>Boolean(digitalBook),
@@ -2445,6 +2456,13 @@ function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, e
       openBook(book,"digital",trigger);
       following.querySelector('input[name="ep-statut-lecture"][value="'+status+'"]').click();
     },
+    prefill(book,status){
+      if (status==="finished") readingFields.setFinishedDetails(book);
+      else if (status==="reading") readingFields.setStart(book);
+    },
+    setFinish:value=>readingFields.setFinish(value),
+    folderChange:()=>folderPicker.changed() ? folderPicker.id() : undefined,
+    patchTomes,
   }) || null;
   // « Sans fichier » (choix d'Elisa, 18 déc.) : onglets sous Roman | Manga | Webtoon, recherche sans fichier.
   const noFile=!initialBook && manga ? globalThis.ElpSansFichier?.mount({
@@ -2483,7 +2501,10 @@ function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, e
     }
   }
   readingFields.clear();
-  if(initialBook){
+  if(mangaEdit && manga?.editSeries(initialBook)){
+    palTitle.textContent="Modifier ma fiche";
+    addButton.querySelector(".collection-submit").lastChild.textContent="Enregistrer les modifications";
+  }else if(initialBook){
     const draft=structuredClone(initialBook);
     draft.series=draft.saga ?? draft.series ?? "";
     draft.promesse ??= {};

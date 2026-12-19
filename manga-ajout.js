@@ -80,6 +80,10 @@
     let marks = [], marksTouched = false;
     let sealTouched = false;
     let notes = [];
+    // « Modifier ma fiche » d'une série déjà dans la bibliothèque (choix d'Elisa, 19 déc.) : les tomes sont ses livres,
+    // et chaque tome lu peut recevoir le jour où il a été fini (mosaïque « Tome par tome »).
+    let editing = null;
+    const dated = new Map();
 
     // Le choix Roman | Manga, en haut du cadre (version « Interrupteur »).
     const seg = make('div', 'mg-seg');
@@ -522,7 +526,10 @@
     arcsBox.setAttribute('aria-label', 'Les arcs de la série');
     const where = make('p', 'mg-where');
     const marksBox = make('div', 'mg-marks');
+    const tomesBox = make('section', 'mg-tomes');
+    tomesBox.setAttribute('aria-label', 'Le jour où tu as fini chaque tome');
     let drawnFor = null;
+    let tomesDrawn = '';
 
     function sync() {
       const mine = Boolean(draft) && ctx.currentBook() === draft;
@@ -530,7 +537,7 @@
       journal.chapter?.(!mine);
       if (summaryCopy) summaryCopy.placeholder = mine ? 'Écrire le résumé de la série…' : ask.placeholder;
       if (!mine) {
-        for (const node of [line, seals, arcsBox, where, marksBox]) node.remove();
+        for (const node of [line, seals, arcsBox, where, marksBox, tomesBox]) node.remove();
         return;
       }
       const status = ctx.status();
@@ -544,11 +551,18 @@
       drawSeals();
       if (summaryFrame && summaryFrame.nextElementSibling !== arcsBox) summaryFrame.after(arcsBox);
       if (drawnFor !== draft) { drawnFor = draft; openArc = -1; picking = -1; drawArcs(); drawMarks(); }
+      // La mosaïque dépend du statut (tome en cours) : redessinée quand il change.
+      if (editing && tomesDrawn !== status + ':' + readingIndex) { tomesDrawn = status + ':' + readingIndex; drawTomes(); }
       where.textContent = list[readingIndex]?.number > 0 ? `Où tu en es dans le tome ${list[readingIndex].number}` : 'Où tu en es dans le hors-série';
       where.hidden = status !== 'reading';
       if (journalHost.previousElementSibling !== where) journalHost.before(where);
       marksBox.hidden = status !== 'finished';
       if (finishedOpinion && finishedOpinion.nextElementSibling !== marksBox) finishedOpinion.after(marksBox);
+      // Tome par tome : sous la progression pour une série en cours, dans « Ma lecture » (avant l'avis) pour une série lue.
+      tomesBox.hidden = !editing || status === 'to-read';
+      if (!editing) tomesBox.remove();
+      else if (status === 'finished') { if (finishedOpinion && finishedOpinion.previousElementSibling !== tomesBox) finishedOpinion.before(tomesBox); }
+      else if (journalHost.nextElementSibling !== tomesBox) journalHost.after(tomesBox);
     }
 
     function drawSeals() {
@@ -763,9 +777,278 @@
       marksTouched = true;
     });
 
+    // ---------- Tome par tome : la mosaïque des tomes et le jour où chacun a été fini (version « Mosaïque ») ----------
+    const MONTHS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
+    const SHORT = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'];
+    // Une date de la fiche ({day, month, year}, texte ou nombres) ou un instant (finishedAt) → {day, month, year} en nombres.
+    function partsOf(value) {
+      if (typeof value === 'number' && value > 0) {
+        const date = new Date(value);
+        return {day: date.getDate(), month: date.getMonth() + 1, year: date.getFullYear()};
+      }
+      if (!value || typeof value !== 'object' || value.unknown) return null;
+      const day = Number(value.day) || 0, month = Number(value.month) || 0, year = Number(value.year) || 0;
+      return day || month || year ? {day, month, year} : null;
+    }
+    const sameParts = (a, b) => (a?.day || 0) === (b?.day || 0) && (a?.month || 0) === (b?.month || 0) && (a?.year || 0) === (b?.year || 0);
+    const stampOf = parts => new Date(parts.year || 1900, (parts.month || 1) - 1, parts.day || 1).getTime();
+    const isReadBook = book => book?.status === 'Terminé' || book?.status === 'Lu';
+    const savedDate = book => book.finishDateUnknown && !book.readingEnd ? null : partsOf(book.readingEnd) || partsOf(book.finishedAt);
+    const tomeDate = tome => dated.has(tome.book.id) ? dated.get(tome.book.id) : savedDate(tome.book);
+    const shortDate = parts => parts ? [parts.day || '', parts.month ? SHORT[parts.month - 1] : '', parts.year && parts.year !== new Date().getFullYear() ? parts.year : ''].filter(Boolean).join(' ') : '';
+    const longDate = parts => parts ? [parts.day === 1 ? '1er' : parts.day || '', parts.month ? MONTHS[parts.month - 1] : '', parts.year || ''].filter(Boolean).join(' ') : '';
+
+    function drawTomes(focusId) {
+      if (!editing) { tomesBox.replaceChildren(); return; }
+      const status = ctx.status();
+      const current = status === 'reading' ? readable()[readingIndex] : null;
+      tomesBox.innerHTML = `<p class="mg-marks-title">${STAR}<span>Tome par tome</span></p>
+        <p class="mg-marks-sub">Touche un tome lu pour choisir le jour où tu l’as fini.</p>
+        <div class="mg-tile-grid"></div>`;
+      const grid = tomesBox.querySelector('.mg-tile-grid');
+      for (const tome of tomes) {
+        const read = isReadBook(tome.book);
+        const now = tome === current;
+        const tile = make(read ? 'button' : 'div', 'mg-tile' + (read ? ' cursor-interaction' : now ? ' is-now' : ' is-later'));
+        const cover = make('span', 'mg-tile-cov');
+        if (tome.cover) { const image = make('img'); image.alt = ''; image.src = tome.cover; image.decoding = 'async'; cover.append(image); }
+        else cover.append(make('span', 'mg-tile-num', tome.number > 0 ? String(tome.number) : 'HS'));
+        const name = tome.number > 0 ? 'Tome ' + tome.number : 'Hors-série';
+        let foot;
+        if (read) {
+          const date = tomeDate(tome);
+          cover.append(make('span', 'mg-tile-ok', '✓'));
+          tile.type = 'button';
+          tile.dataset.tomeId = tome.book.id;
+          tile.setAttribute('aria-label', `${name}, ${date ? 'fini le ' + longDate(date) : 'sans date'}. Choisir la date`);
+          foot = date ? make('small', '', shortDate(date)) : make('small', 'mg-tile-add', '+ date');
+        } else if (now) {
+          const bar = make('span', 'mg-tile-bar');
+          bar.append(make('span'));
+          bar.firstChild.style.width = Math.max(0, Math.min(100, Number(tome.book.progress) || 0)) + '%';
+          cover.append(bar);
+          foot = make('small', '', 'en cours');
+        } else foot = make('small', '', 'à lire');
+        tile.append(cover, make('b', '', name), foot);
+        grid.append(tile);
+      }
+      if (focusId) grid.querySelector(`[data-tome-id="${CSS.escape(focusId)}"]`)?.focus({preventScroll: true});
+    }
+
+    // La petite fenêtre « Fini le » : jour, mois et année, puis OK.
+    const dateWin = document.createElement('dialog');
+    dateWin.className = 'mg-date-win';
+    dateWin.setAttribute('aria-labelledby', 'mg-date-win-title');
+    const yearNow = new Date().getFullYear();
+    dateWin.innerHTML = `<form method="dialog" class="mg-date-box">
+        <div class="mg-date-head"><span class="mg-date-cov"></span><div><b id="mg-date-win-title"></b><small>Fini le</small></div></div>
+        <div class="mg-date-parts">
+          <label class="mg-date-pick"><span class="sr-only">Jour</span><select data-part="day"><option value="">jour</option>${Array.from({length: 31}, (_, i) => `<option value="${i + 1}">${i + 1}</option>`).join('')}</select></label>
+          <label class="mg-date-pick"><span class="sr-only">Mois</span><select data-part="month"><option value="">mois</option>${MONTHS.map((name, i) => `<option value="${i + 1}">${name}</option>`).join('')}</select></label>
+          <label class="mg-date-pick"><span class="sr-only">Année</span><select data-part="year"><option value="">année</option>${Array.from({length: yearNow - 1949}, (_, i) => `<option value="${yearNow - i}">${yearNow - i}</option>`).join('')}</select></label>
+        </div>
+        <p class="mg-date-note" aria-live="polite" hidden></p>
+        <div class="mg-arc-ok"><button type="button" class="mg-arc-del cursor-interaction" data-date-clear>Retirer la date</button><button type="submit" class="mg-arc-done cursor-interaction" value="ok">OK</button></div>
+      </form>`;
+    let dateFor = null;
+    const pickOf = part => dateWin.querySelector(`[data-part="${part}"]`);
+    function fixDay() {
+      const month = Number(pickOf('month').value), year = Number(pickOf('year').value) || 2000;
+      const length = month ? new Date(year, month, 0).getDate() : 31;
+      const note = dateWin.querySelector('.mg-date-note');
+      const day = pickOf('day');
+      for (const option of day.options) if (option.value) option.disabled = Number(option.value) > length;
+      const cleared = Number(day.value) > length;
+      if (cleared) day.value = '';
+      note.textContent = cleared ? 'Le jour a été effacé : il n’existe pas pour ce mois.' : '';
+      note.hidden = !cleared;
+    }
+    dateWin.addEventListener('change', event => { if (event.target.matches('[data-part="month"], [data-part="year"]')) fixDay(); });
+    function openDate(tome) {
+      dateFor = tome;
+      const date = tomeDate(tome);
+      const name = tome.number > 0 ? 'Tome ' + tome.number : 'Hors-série';
+      dateWin.querySelector('#mg-date-win-title').textContent = name;
+      const cover = dateWin.querySelector('.mg-date-cov');
+      cover.replaceChildren();
+      if (tome.cover) { const image = make('img'); image.alt = ''; image.src = tome.cover; cover.append(image); }
+      for (const part of ['day', 'month', 'year']) pickOf(part).value = date?.[part] ? String(date[part]) : '';
+      // Une date à remplir : le mois et l'année du jour sont proposés, il reste le jour à choisir.
+      if (!date) { pickOf('month').value = String(new Date().getMonth() + 1); pickOf('year').value = String(yearNow); }
+      fixDay();
+      if (!stage.contains(dateWin)) stage.append(dateWin);
+      dateWin.showModal();
+      pickOf('day').focus();
+    }
+    function applyDate(parts) {
+      const tome = dateFor;
+      if (!tome) return;
+      dated.set(tome.book.id, parts);
+      ctx.touched();
+      // La fin de la série suit le dernier tome fini (choix d'Elisa : « Oui, toute seule »).
+      if (ctx.status() === 'finished') {
+        const ends = tomes.filter(item => isReadBook(item.book)).map(tomeDate).filter(date => date?.year && date.month);
+        const last = ends.sort((a, b) => stampOf(b) - stampOf(a))[0];
+        if (last) ctx.setFinish({day: last.day ? String(last.day) : '', month: String(last.month), year: String(last.year)});
+      }
+      drawTomes(tome.book.id);
+      tomesBox.dispatchEvent(new Event('change', {bubbles: true}));
+    }
+    dateWin.addEventListener('close', () => {
+      const tome = dateFor;
+      if (dateWin.returnValue === 'ok' && tome) {
+        const parts = {day: Number(pickOf('day').value) || 0, month: Number(pickOf('month').value) || 0, year: Number(pickOf('year').value) || 0};
+        applyDate(parts.day || parts.month || parts.year ? parts : null);
+      } else if (tome) tomesBox.querySelector(`[data-tome-id="${CSS.escape(tome.book.id)}"]`)?.focus({preventScroll: true});
+      dateWin.returnValue = '';
+      dateFor = null;
+    });
+    dateWin.querySelector('[data-date-clear]').addEventListener('click', () => {
+      applyDate(null);
+      dateFor = null;
+      dateWin.close();
+    });
+    // Toucher à côté de la fenêtre, ou Échap, la referme sans rien changer (Échap ne quitte pas le formulaire).
+    dateWin.addEventListener('click', event => { if (event.target === dateWin) dateWin.close(); });
+    dateWin.addEventListener('keydown', event => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopPropagation();
+      dateWin.close();
+    });
+    tomesBox.addEventListener('click', event => {
+      const tile = event.target.closest('[data-tome-id]');
+      const tome = tile && tomes.find(item => item.book.id === tile.dataset.tomeId);
+      if (tome) openDate(tome);
+    });
+
+    // Ouvre le formulaire de la série déjà rangée, pré-rempli. Faux si ce livre n'est pas le tome d'une série.
+    function editSeries(book) {
+      const module = globalThis.ElpMangaSerie;
+      const info = module?.mangaContext(book, ctx.libraryBooks?.() || []);
+      if (!info?.numbered.length) return false;
+      ++version;
+      const volume = item => Number(String(item.volume ?? '').replace(',', '.'));
+      editing = {info};
+      dated.clear();
+      tomes = [...info.numbered, ...info.extras].map(item => ({book: item, number: volume(item) > 0 ? volume(item) : 0, hs: !(volume(item) > 0),
+        label: item.title || '', format: item.format, cover: item.coverData || null, coverReady: Promise.resolve(item.coverData || null)}));
+      const facts = module.seriesFacts(info);
+      const data = info.data || {};
+      const first = info.numbered[0];
+      const statusOf = {'Terminé': 'finished', 'En cours': 'reading'}[info.status] || 'to-read';
+      readingIndex = statusOf === 'reading' ? Math.max(0, readable().findIndex(tome => tome.book === info.current)) : 0;
+      const current = statusOf === 'reading' ? readable()[readingIndex]?.book : null;
+      series = {name: info.name, key: sameName(info.name), author: facts.author || '', publisher: info.volumes.find(item => item.publisher)?.publisher || '',
+        summary: String(data.summary || first?.summary || '').trim(), summarySource: data.summary ? data.summarySource : first?.summarySource,
+        total: info.total, seal: sealOf(data.seal || info.seal?.[0])?.[0] || '', data, existing: info.volumes,
+        owned: new Set(info.numbered.map(volume)), looked: true};
+      arcs = (Array.isArray(data.arcs) ? data.arcs : []).filter(Boolean).map(arc => ({...arc}));
+      marks = (Array.isArray(data.marquants) ? data.marquants : []).filter(item => item && Number(item.tome) > 0).slice(0, 3).map(item => ({...item}));
+      arcsTouched = marksTouched = sealTouched = false;
+      const opinionText = String(data.review || '').trim();
+      const hiddenText = String(data.spoilers || '').trim();
+      draft = {title: series.name, author: series.author, series: series.name, saga: series.name,
+        volume: String((current ? volume(current) : volume(first)) || ''),
+        genres: first?.genres?.length ? [...first.genres] : ['Manga'], subgenres: [], tropes: [],
+        summary: series.summary, summarySource: series.summarySource, coverData: first?.coverData || book.coverData || null, format: first?.format,
+        readingStart: facts.readingStart || null, readingEnd: facts.readingEnd || null, rating: facts.rating, coupDeCoeur: facts.coupDeCoeur === true,
+        readingOpinion: (opinionText + (hiddenText ? '\n\n⚠️ Spoilers\n' + hiddenText : '')).trim(),
+        ...(current ? {readingPosition: current.readingPosition, readingJournal: current.readingJournal, progress: current.progress,
+          chapter: current.chapter, pageCount: current.pageCount} : {})};
+      webtoon = (first?.genres || []).some(genre => /webtoon/i.test(genre));
+      on = true;
+      seg.hidden = true;
+      applyMode();
+      ctx.completedMetadata.add(draft);
+      ctx.openSeries(draft, statusOf, null);
+      ctx.prefill(draft, statusOf);
+      return true;
+    }
+
+    // Enregistrer « Modifier ma fiche » : ce qui a changé pour la série, puis chaque tome touché.
+    async function saveEdit(report) {
+      const status = ctx.status();
+      const reading = ctx.values();
+      if (!reading) return false;
+      const journalValues = status === 'reading' ? ctx.journalValues() : {};
+      if (!journalValues) return false;
+      const name = String(draft.title || '').replace(/\s+/g, ' ').trim();
+      if (!name) { report?.('Renseigne le nom de la série avant d’enregistrer.'); return false; }
+      const book = draft;
+      const old = series.data || {};
+      const patch = {};
+      const author = String(book.author || '').trim();
+      const authorChanged = author !== series.author;
+      if (authorChanged) patch.author = author;
+      if (sealTouched) patch.seal = series.seal || '';
+      if (String(book.summary || '').trim() !== series.summary) { patch.summary = String(book.summary || '').trim(); patch.summarySource = book.summarySource || 'manual'; }
+      if (arcsTouched) patch.arcs = arcs.filter(arc => arc.name || arc.text).map(arc => ({...arc}));
+      // Une date qui n'a pas bougé n'est pas réécrite : la fiche continue de la calculer avec les tomes.
+      if (status !== 'to-read' && reading.readingStart !== book.readingStart) patch.startedAt = reading.readingStart || null;
+      if (status === 'finished') {
+        if (reading.readingEnd !== book.readingEnd) patch.finishedAt = reading.readingEnd || null;
+        const avis = opinion?.value.trim() || '';
+        const hidden = spoilers?.value.trim() || '';
+        if (avis !== String(old.review || '').trim()) patch.review = avis;
+        if (hidden !== String(old.spoilers || '').trim()) patch.spoilers = hidden;
+        if (marksTouched) patch.marquants = marks.filter(item => Number(item.tome) > 0).map(item => ({tome: Number(item.tome), phrase: item.phrase || ''}));
+        const rating = Number(reading.rating) > 0 ? Number(reading.rating) : null;
+        if (rating !== (Number(book.rating) > 0 ? Number(book.rating) : null)) patch.rating = rating;
+        if (Boolean(reading.coupDeCoeur) !== Boolean(book.coupDeCoeur)) patch.favorite = Boolean(reading.coupDeCoeur);
+      }
+      // Les tomes : leur date, la page du tome en cours, et ce qui vaut pour toute la série (nom, auteur, couverture, dossier).
+      const changes = new Map();
+      const change = (item, values) => changes.set(item, {...(changes.get(item) || {}), ...values});
+      for (const tome of tomes) {
+        if (!dated.has(tome.book.id) || !isReadBook(tome.book)) continue;
+        const parts = dated.get(tome.book.id);
+        if (sameParts(parts, savedDate(tome.book)) && Boolean(parts) === Boolean(savedDate(tome.book))) continue;
+        if (!parts) { change(tome.book, {readingEnd: null, finishedAt: null, finishDateUnknown: true}); continue; }
+        change(tome.book, {readingEnd: {day: parts.day ? String(parts.day) : '', month: parts.month ? String(parts.month) : '', year: parts.year ? String(parts.year) : ''},
+          finishedAt: parts.day && parts.month && parts.year ? new Date(parts.year, parts.month - 1, parts.day, 12).getTime() : null, finishDateUnknown: false});
+      }
+      const currentBook = status === 'reading' ? readable()[readingIndex]?.book : null;
+      if (currentBook) {
+        const before = currentBook.readingJournal || {};
+        const after = journalValues.readingJournal || {};
+        const moved = ['page', 'chapter', 'percent'].some(key => (after[key] ?? null) !== (before[key] ?? null)) || 'readingPosition' in journalValues;
+        if (moved) {
+          // Une page écrite pour un tome pas encore commencé : il passe en cours, comme dans la liseuse.
+          if (currentBook.status !== 'En cours' && typeof readingStatusChange === 'function') change(currentBook, readingStatusChange(currentBook, 'En cours'));
+          const values = {readingJournal: after};
+          for (const key of ['readingPosition', 'chapter', 'progress']) if (key in journalValues) values[key] = journalValues[key];
+          change(currentBook, values);
+        }
+      }
+      const renamed = name !== series.name;
+      for (const item of series.existing) {
+        if (renamed) change(item, {title: name, saga: name, series: name});
+        if (authorChanged) change(item, {author});
+      }
+      if (book.coverChosen && tomes[0]) change(tomes[0].book, {coverData: book.coverData});
+      const folderId = ctx.folderChange?.();
+      if (folderId !== undefined) for (const item of series.existing) change(item, {folderIds: [...new Set([folderId, ...(item.folderIds || []).slice(1)].filter(Boolean))]});
+      try {
+        report?.('Enregistrement de la série…');
+        const module = await seriesModule();
+        if (signal.aborted || ctx.currentBook() !== book) return false;
+        // Renommée : tout ce qui était rangé pour la série la suit sous son nouveau nom (l'ancien reste, rien n'est effacé).
+        if (renamed && module.seriesKey(name) !== module.seriesKey(series.name)) module.saveSeries(name, {...old, ...patch});
+        else if (renamed || Object.keys(patch).length) module.saveSeries(name, patch);
+        await ctx.patchTomes([...changes].map(([item, values]) => ({book: item, changes: values})), () => !signal.aborted && ctx.currentBook() === book,
+          (sent, total) => report?.(sent < total ? `Enregistrement des tomes · ${sent + 1} / ${total}` : 'Enregistrement de la série…'));
+        return true;
+      } catch {
+        if (!signal.aborted) report?.('Enregistrement impossible. Vérifie ta connexion, puis réessaie.');
+        return false;
+      }
+    }
+
     // ---------- Enregistrer : un livre par tome, puis ce qui concerne la série ----------
     const dateKey = parts => parts && (parts.month || parts.year) ? parts : null;
     async function save(tomeRecap, report) {
+      if (editing) return saveEdit(report);
       const status = ctx.status();
       const reading = ctx.values();
       if (!reading) return false;
@@ -881,9 +1164,11 @@
       },
       pickCover: () => coverInput.click(),
       // Morceaux des onglets : Arcs après le résumé, « Où tu en es » dans Progression, tomes marquants dans Avis.
-      units: () => draft && ctx.currentBook() === draft ? {arcs: arcsBox, where, marks: marksBox} : null,
+      units: () => draft && ctx.currentBook() === draft ? {arcs: arcsBox, where, marks: marksBox, tomes: editing ? tomesBox : null} : null,
       noteAfterTabs: () => Boolean(draft) && ctx.currentBook() === draft && ctx.status() === 'to-read',
       save,
+      editSeries,
+      editing: () => Boolean(editing),
     };
   }
 
