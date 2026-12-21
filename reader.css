@@ -1220,6 +1220,13 @@ html:has(#bibliotheque-app .reading-edp:not([hidden])) {scrollbar-gutter:auto; o
 #bibliotheque-app .reading-edp .livre .fin-du-livre .fin-lu b {position:absolute;right:-8px;bottom:-8px;display:grid;place-items:center;width:34px;height:34px;border-radius:50%;background:var(--title);color:var(--paper);font:600 18px/1 system-ui,sans-serif}
 #bibliotheque-app .reading-edp .livre .fin-du-livre .fin-fleche {color:var(--color-meta);font:400 30px/1 var(--serif)}
 #bibliotheque-app .reading-edp .livre .fin-du-livre .fin-suivant {height:min(clamp(186px,45vw,345px),40dvh)}
+/* Après le dernier chapitre en scan : une case vide « ＋ » à la place du tome suivant (choix d'Elisa, 20 déc.). */
+#bibliotheque-app .reading-edp .livre .fin-du-livre .fin-ajout {display:grid;place-items:center;height:min(clamp(186px,45vw,345px),40dvh);aspect-ratio:2/3;border:1.5px dashed var(--color-meta);border-radius:4px;color:var(--title);font:300 34px/1 system-ui,sans-serif}
+#bibliotheque-app .reading-edp .livre .fin-du-livre .fin-ajout[hidden],#bibliotheque-app .reading-edp .livre .fin-du-livre .fin-suivant[hidden] {display:none}
+/* Chapitre suivant ouvert à la suite : « Chapitre 90 » passe en haut une seconde, puis s'en va (choix 3b). */
+#bibliotheque-app .liseuse-chapitre {position:fixed;z-index:60;top:calc(env(safe-area-inset-top) + 70px);left:50%;margin:0;padding:8px 20px;border-radius:999px;background:var(--title);color:var(--paper);font:400 14px/1 Baskervville,Georgia,serif;letter-spacing:.12em;text-transform:uppercase;box-shadow:0 6px 18px #0004;pointer-events:none;opacity:0;transform:translate(-50%,-8px);transition:opacity 220ms ease-out,transform 280ms cubic-bezier(.23,1,.32,1)}
+#bibliotheque-app .liseuse-chapitre.is-on {opacity:1;transform:translate(-50%,0)}
+@media (prefers-reduced-motion:reduce){#bibliotheque-app .liseuse-chapitre{transition:opacity 200ms ease-out;transform:translate(-50%,0)}}
 #bibliotheque-app .reading-edp .livre .fin-du-livre .fin-remplir[hidden] {display:none}
 #bibliotheque-app .reading-edp .livre .fin-du-livre .fin-remplir.fin-contour {border:1.5px solid var(--title);background:transparent;color:var(--title)}
 

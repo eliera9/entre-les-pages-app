@@ -667,8 +667,8 @@ function createLibraryStorage(databaseName = 'app-lecture', sync = false) {
     documentStates() {
       return transaction(['books'], 'readonly', tx => {
         const books = tx.objectStore('books').getAll();
-        return () => books.result.map(({id, status, readingPriority, hasDocument, documentRevision, archive}) =>
-          ({id, status, readingPriority, hasDocument, documentRevision, archive}));
+        return () => books.result.map(({id, status, readingPriority, hasDocument, documentRevision, archive, saga, series, scanChapter}) =>
+          ({id, status, readingPriority, hasDocument, documentRevision, archive, saga, series, scanChapter}));
       });
     },
     cacheDocument(id, revision, file) {

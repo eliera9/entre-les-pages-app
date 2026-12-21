@@ -724,7 +724,7 @@
         };
         const entries = [...lu.map(n => make1(n, 'lu')), ...cours.map(n => make1(n, 'cours')), ...pile.map(n => make1(n, 'pile'))];
         // La série : seulement ce qui manquait encore (rien de ce qu'Elisa a déjà écrit n'est remplacé).
-        const module = globalThis.ElpMangaSerie || await import('./manga-serie.js?v=webtoon-1');
+        const module = globalThis.ElpMangaSerie || await import('./manga-serie.js?v=chapitres-1');
         const old = module.seriesData?.(name) || {};
         const patch = {};
         if (info.total && !(Number(old.tomes) >= info.total)) patch.tomes = info.total;

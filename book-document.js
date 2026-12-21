@@ -143,6 +143,16 @@ const bookDocument = (() => {
   function identify(name) {
     const stem = String(name || '').replace(/\.(?:pdf|epub|cbz|cbr)$/i,'').replace(/@\S+.*$/,'')
       .replace(/[_]+/g,' ').replace(/\s*\(\d+\)\s*$/,'').trim();
+    // Chapitre en scan (« L’Atelier des Sorciers Ch 89 », « … - Chapitre 95 », « … Chap.12 ») : la série et le numéro
+    // du chapitre, jamais un tome. Le mot doit être séparé du nom (« Punch 5 » reste le tome 5 de « Punch »).
+    if (!/\.epub$/i.test(String(name || ''))) {
+      // Un tome devant le chapitre (« Frieren T3 Ch 21 ») n'est lu qu'avec son mot : « Kaiju No 8 - Chap 101 » reste la série « Kaiju No 8 ».
+      const scan = /^(.*?\p{L}.*?)(?:[\s\-–—.:]+(?:t(?:ome)?|vol(?:ume)?)\.?\s*0*(\d{1,4}))?[\s\-–—.:]+(?:ch(?:ap(?:itre|ter)?)?|chapitre|chapter)\.?\s*0*(\d{1,4}(?:[.,]\d+)?)(?:\s*[-–—:]\s.*)?$/iu.exec(stem);
+      if (scan && scan[1].trim() && !/\b(?:hs|hors.s.rie|coffret|intégrale|omnibus)\b/i.test(stem)) {
+        const series = scan[1].replace(/-+/g,' ').replace(/[\s.:–—]+$/,'').trim();
+        return {title:series, series, volume:'', chapter:scan[3].replace(',','.'), ...(scan[2] ? {chapterTome:scan[2]} : {})};
+      }
+    }
     // CBZ et CBR : « Solo Leveling - 01 » ou « Solo Leveling 01 » donnent aussi la série et le tome.
     const comic = /\.cb[zr]$/i.test(String(name || '')) && /^(.*\p{L}.*?)\s*[-–—]?\s+0*(\d{1,4})$|^(.*\p{L}.*?)\s*[-–—]\s*0*(\d{1,4})$/u.exec(stem);
     const part = /^(.*?)\s*(?:[-–—]\s*)?(?:#|\b(?:t(?:ome)?|vol(?:ume)?)\.?)[ .-]*0*(\d{1,4}(?:[.,]\d+)?)\b(?:\s+[^#]*)?$/i.exec(stem) ||

@@ -1,4 +1,4 @@
-function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, engine, veille, folderOptions, initialFolder, saveBook, close, home, openSidebar, bookTagOptions, refreshIcons, findTwin=null, openTwin=null, replaceTwinFile=null, libraryBooks=null, saveTomes=null, linkFile=null, linkTo=null, linkStart=null, patchTomes=null}) {
+function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, engine, veille, folderOptions, initialFolder, saveBook, close, home, openSidebar, bookTagOptions, refreshIcons, findTwin=null, openTwin=null, replaceTwinFile=null, libraryBooks=null, saveTomes=null, replaceChapters=null, linkFile=null, linkTo=null, linkStart=null, patchTomes=null}) {
   // linkTo : « Ajouter le fichier » depuis la fiche d'un livre sans fichier ; le fichier choisi est relié à cette fiche.
   if (linkTo) findTwin=()=>({book:linkTo,sameFile:false});
   const root=stage;
@@ -7,6 +7,8 @@ function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, e
   let selectedStatus="to-read";
   // Mode Manga (manga-ajout.js), monté plus bas une fois le formulaire prêt.
   let manga=null;
+  // Un chapitre en scan passe par le mode Manga (plus bas, « manga » désigne aussi « ce livre est un manga »).
+  const chapterToManga=files=>{if (!manga?.asManga) return false;manga.asManga(files);return true;};
   // Série de manga ajoutée ici, ou tome de manga (fin de lecture) : pas de petit livre « Précédemment… ».
   const isMangaBook=book=>Boolean(book) && (Boolean(manga?.owns(book)) || Boolean(globalThis.ElpMangaSerie?.isManga(book)));
   function mountPickers(following,form) {
@@ -1901,6 +1903,8 @@ function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, e
       const header=await bookDocument.bounded(bookDocument.bytes(file,0,Math.min(file.size,1024)),10000);
       if (!current(version)) return;
       const format=engine.formatOf(header,file.name);
+      // Chapitre en scan (« L'Atelier des Sorciers Ch 99.cbz », choix d'Elisa du 20 déc.) : rangé par le mode Manga.
+      if (/^(CBZ|CBR|PDF)$/.test(format) && bookDocument.identify(file.name).chapter && chapterToManga([file])) return;
       const track=task=>{
         if (current(version) && !activeSignal.aborted) pdfTask=task;
         else task.destroy().catch(()=>{});
@@ -2447,7 +2451,7 @@ function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, e
     (initialBook.genres || []).some(genre=>/webtoon/i.test(genre)) && !String(initialBook.saga || initialBook.series || "").trim());
   if (!initialBook || mangaEdit || webtoonEdit) manga=globalThis.ElpMangaAjout?.mount({
     stage,signal,engine,drawBook,drop,fileInput,fileChoice,fileLimit,digitalPreview,readingQuestion,startStatuses,startButtons,otherFile,pageQuestion,
-    following,palHost,journal,journalHost,analysisIssue,completedMetadata,pendingMetadata,message,showDropError,libraryBooks,saveTomes,linkFile,
+    following,palHost,journal,journalHost,analysisIssue,completedMetadata,pendingMetadata,message,showDropError,libraryBooks,saveTomes,replaceChapters,linkFile,
     hasBook:()=>Boolean(digitalBook),
     currentBook:()=>currentBook,
     status:()=>selectedStatus,

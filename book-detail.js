@@ -15,9 +15,9 @@ let palDetailModule = null;
 const palDetailReady = import('./promesse-form.js?v=manga-1').then(module => (palDetailModule = module));
 // Fiche d'une série de manga (manga-serie.js) : tous les tomes sur une seule fiche.
 let mangaModule = null;
-const mangaReady = import('./manga-serie.js?v=webtoon-1').then(module => (globalThis.ElpMangaSerie = mangaModule = module)).catch(() => null);
+const mangaReady = import('./manga-serie.js?v=chapitres-1').then(module => (globalThis.ElpMangaSerie = mangaModule = module)).catch(() => null);
 
-function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folderChoices, root, host, book, storage, engine, setReaderTheme, bookTagOptions, refreshIcons, home, startInReader, returnToLibrary, openSidebar, onSave, onRemove, onError}) {
+function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folderChoices, root, host, book, storage, engine, setReaderTheme, bookTagOptions, refreshIcons, home, startInReader, returnToLibrary, openSidebar, onSave, onRemove, onError, chapterIntro = false}) {
   const readingPace = createReadingPace();
   // Images d'un webtoon déjà reçues (octets), pour ne pas les retélécharger : 64 Mo au plus.
   const webtoonBytes = (() => {
@@ -297,7 +297,7 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
     } else {
       const number = document.createElement('span');
       number.className = 'elp-tome-number';
-      number.textContent = String(book.volume || '');
+      number.textContent = String(book.volume || book.scanChapter || '');
       cover.append(number);
     }
     action.textContent = pill.action;
@@ -309,7 +309,7 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
       resumeCard.querySelector('.ep-resume-bar i').style.width = `${Math.max(percent, 1.5)}%`;
       resumeCard.setAttribute('aria-label', `${pill.action}, ${manga.name}, ${percent} %`);
       if (pill.nextNumber) {
-        nextTome.textContent = `Passer au tome ${pill.nextNumber} ›`;
+        nextTome.textContent = pill.nextLabel || `Passer au tome ${pill.nextNumber} ›`;
         nextTome.hidden = false;
       }
     } else if (finished) {
@@ -333,6 +333,18 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
       else relations.readSaved?.(tome);
     },
     addTome() { relations.addBook?.(); },
+    // « Tome 16 · sorti le 12 novembre » au-dessus de ses chapitres : la date vient de la veille des parutions.
+    tomeRelease(number) {
+      try {
+        const wanted = mangaModule.seriesKey(manga?.name);
+        const found = (relations.discover?.() || []).find(item => mangaModule.seriesKey(item.saga) === wanted && Number(item.volume) === number && item.publicationDate);
+        const parts = String(found?.publicationDate || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+        if (!parts) return '';
+        const date = new Date(Number(parts[1]), Number(parts[2]) - 1, Number(parts[3]));
+        const text = date.toLocaleDateString('fr-FR', {day: 'numeric', month: 'long', ...(date.getFullYear() !== new Date().getFullYear() ? {year: 'numeric'} : {})});
+        return (date <= new Date() ? 'sorti le ' : 'sortie le ') + text.replace(/^1 /, '1er ');
+      } catch { return ''; }
+    },
     async setSeriesStatus(value) {
       if (!manga) return;
       const now = new Date();
@@ -441,7 +453,7 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
   detailTabs.className = 'pal-detail-tabs';
   detailTabs.setAttribute('aria-label', 'Parties de la fiche');
   detailTabs.hidden = true;
-  const partNames = {resume: 'Résumé', bref: 'En bref', progression: 'Progression', tomes: 'Tomes', avis: 'Avis', promesse: 'Promesse', auteur: 'Du même auteur'};
+  const partNames = {resume: 'Résumé', bref: 'En bref', progression: 'Progression', tomes: 'Tomes', chapitres: 'Chapitres', avis: 'Avis', promesse: 'Promesse', auteur: 'Du même auteur'};
   let partKey = 'resume';
   let partKeys = [];
   function detailParts() {
@@ -1699,12 +1711,14 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
   });
   on(q('[data-reader-later]'), 'click', () => closeReader());
   // Le tome suivant s'ouvre dans la liseuse : le livre fini est lu, le suivant passe en cours (comme « Passer au tome »).
-  async function readNext(next) {
-    if (!await markFinished() || scope.signal.aborted) return;
+  async function readNext(next, options = {}) {
+    if (!await markFinished() || scope.signal.aborted) return false;
     try {
       if (next.status !== 'En cours' && relations.saveBook) await relations.saveBook(next, readingStatusChange(next,'En cours'));
-    } catch { onError(); return; }
-    if (!scope.signal.aborted) relations.readSaved?.(next);
+    } catch { onError(); return false; }
+    if (scope.signal.aborted) return false;
+    relations.readSaved?.(next, options);
+    return true;
   }
   const wholeVolume = value => {
     const number = Number(String(value ?? '').trim().replace(',', '.'));
@@ -1715,6 +1729,18 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
     if (!mangaModule?.isManga?.(book)) return null;
     const series = mangaModule.mangaContext(book, relations.books);
     if (!series) return null;
+    // Chapitre en scan (choix d'Elisa, 20 déc.) : le chapitre suivant s'ouvre tout de suite, sans écran de fin (3b) ;
+    // après le dernier chapitre qu'elle a, l'écran propose d'ajouter la suite (3d).
+    if (mangaModule.isScanChapter?.(book)) {
+      const n = mangaModule.chapterOf(book);
+      const heading = `Chapitre ${n} terminé`;
+      const next = series.chapters.find(other => other.id !== book.id && mangaModule.chapterOf(other) > n) || null;
+      if (next && canOpenBookReader(next)) return {heading, auto:true, action:() => readNext(next, {chapterIntro:true})};
+      if (next) return {heading, text:`Le chapitre ${mangaModule.chapterOf(next)} est dans ta bibliothèque, sans son fichier.`,
+        label:`Ajouter le fichier du chapitre ${mangaModule.chapterOf(next)}`, action:relations.addFile ? () => relations.addFile(next) : null};
+      return {heading, text:'C’est le dernier chapitre que tu as. Tu veux ajouter la suite ?', more:true,
+        label:'Ajouter des chapitres', action:relations.addBook ? () => relations.addBook() : null};
+    }
     const number = wholeVolume(book.volume);
     if (!number) return {heading:'Livre terminé', text:[book.title,book.author].filter(Boolean).join(' · ')};
     const heading = `Tome ${number} terminé`;
@@ -1747,24 +1773,34 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
     const label = sagaPlaceLabel(next);
     return (place === 'tome' || place === 'intermediaire') && label ? 'Lire le ' + label.charAt(0).toLowerCase() + label.slice(1) : 'Lire la suite';
   }
-  function finishBook() {
-    if (finished) return;
+  function finishBook(again = false) {
+    if (finished && !again) return;
     finished = true;
-    recordPosition(true);
+    if (!again) recordPosition(true);
     annotations.closeForReading();
     const ending = mangaEnding();
+    // Chapitre suivant : il s'ouvre à la place de l'écran de fin ; s'il ne peut pas s'ouvrir, l'écran de fin s'affiche.
+    if (ending?.auto && !again) {
+      void ending.action().then(opened => { if (!opened && !scope.signal.aborted && finished) finishBook(true); });
+      return;
+    }
     const cover = q('[data-reader-end-cover]');
     const pair = q('[data-reader-end-pair]');
     // Les deux couvertures : le tome lu, grisé et coché, puis le tome suivant en grand.
-    const paired = Boolean(ending?.next && book.coverData && ending.next.coverData);
+    const paired = Boolean(ending?.next && book.coverData && ending.next.coverData) || Boolean(ending?.more && book.coverData);
     pair.hidden = !paired;
+    const plus = q('[data-reader-end-more]');
+    if (plus) plus.hidden = !ending?.more;
     if (paired) {
       const done = q('[data-reader-end-done]');
       const following = q('[data-reader-end-next]');
       done.src = book.coverData;
-      done.alt = `Tome ${ending.number}, lu`;
-      following.src = ending.next.coverData;
-      following.alt = `Tome ${ending.number + 1}`;
+      done.alt = ending.more ? `Chapitre ${book.scanChapter}, lu` : `Tome ${ending.number}, lu`;
+      following.hidden = Boolean(ending.more);
+      if (!ending.more) {
+        following.src = ending.next.coverData;
+        following.alt = `Tome ${ending.number + 1}`;
+      }
     }
     cover.hidden = paired || !book.coverData;
     if (!cover.hidden) cover.src = book.coverData;
@@ -1908,7 +1944,7 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
       } else location = pages.chapterTitles[index] || 'Ouverture du livre';
     } else if (unit() === 'page') {
       const chapter = pages.outline?.find(item => index >= item.position);
-      chapterNumber = chapter?.number || null;
+      chapterNumber = chapter?.number || Number(book.scanChapter) || null;
     }
     const leaf = previewPages[currentPreview()];
     const numbered = pages.printedTotal && /^\d+$/.test(leaf?.number);
@@ -1937,7 +1973,7 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
       : unit() === 'page' ? [chapterNumber && 'Chapitre '+chapterNumber,'Page '+(index+1)+' sur '+pages.count].filter(Boolean).join(' · ') : location;
     const minutes = readingPace.remaining(paceKind, paceLeft);
     const ended = last || (paceKind === 'roman' && !(paceLeft > 0));
-    const duration = ended ? (paceKind === 'roman' ? 'Fin du livre' : 'Fin du tome') : minutes === null ? 'J’apprends ton rythme'
+    const duration = ended ? (paceKind === 'roman' ? 'Fin du livre' : Number(book.scanChapter) > 0 ? 'Fin du chapitre' : 'Fin du tome') : minutes === null ? 'J’apprends ton rythme'
       : 'Encore env. '+formatRemainingReadingTime(minutes);
     const label = [progressLocation, duration].filter(Boolean).join(' · ');
     const shownPercent = percent;
@@ -2490,12 +2526,27 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
       finally { opening = false; }
       if (current()) screen.open();
       if (forReading && current() && readyToRead) showPreviousTome();
+      if (chapterIntro && forReading && current() && Number(book.scanChapter) > 0) showChapterFlag();
     } catch (error) {
       if (!current()) return;
       if (error.name === 'TimeoutError') pdfTask?.destroy().catch(() => {});
       const locked = error.name === 'PasswordException';
       screen.fail(locked ? 'Ce PDF demande un mot de passe. Ouvre une copie déverrouillée pour le lire ici.' : error.message || 'Ce livre ne s’ouvre pas pour le moment.', !locked && !error.final);
     }
+  }
+  // « Chapitre 90 » passe en haut de la liseuse une seconde, quand le chapitre suivant vient de s'ouvrir (choix 3b).
+  function showChapterFlag() {
+    chapterIntro = false;
+    const flag = document.createElement('p');
+    flag.className = 'liseuse-chapitre';
+    flag.setAttribute('role', 'status');
+    flag.textContent = 'Chapitre ' + book.scanChapter;
+    reader.append(flag);
+    requestAnimationFrame(() => requestAnimationFrame(() => flag.classList.add('is-on')));
+    setTimeout(() => {
+      flag.classList.remove('is-on');
+      setTimeout(() => flag.remove(), 400);
+    }, 1600);
   }
   function showBookDetails() {
     openedDirectly = false;

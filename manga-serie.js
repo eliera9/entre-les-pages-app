@@ -46,6 +46,46 @@ const volumeOf = book => {
   return Number.isFinite(value) ? value : NaN;
 };
 const isRead = book => book?.status === 'Terminé' || book?.status === 'Lu';
+// Chapitre en scan (choix d'Elisa, 20 déc.) : un livre de la série, avec son numéro de chapitre et sans tome.
+// Il se lit comme un tome, mais ne compte jamais comme un tome (mosaïque, progression, Bilans).
+export const chapterOf = book => {
+  const value = Number(String(book?.scanChapter ?? '').replace(',', '.'));
+  return Number.isFinite(value) && value > 0 ? value : 0;
+};
+export const isScanChapter = book => chapterOf(book) > 0;
+// Le découpage de la série (quels chapitres dans quel tome), trouvé par la fonction « mangas » (action « decoupage »).
+export function chapterTome(data, n) {
+  const volumes = Array.isArray(data?.chapterTomes?.volumes) ? data.chapterTomes.volumes : [];
+  return volumes.find(item => Number(item.from) <= n && n <= Number(item.to))?.tome || 0;
+}
+
+// Le découpage, demandé à la fonction « mangas » (Wikipédia) et rangé avec la série ; redemandé au plus une fois par jour.
+const decoupages = new Map();
+export function refreshChapterTomes(name) {
+  const key = seriesKey(name);
+  const known = seriesData(name).chapterTomes || null;
+  if (!key || known && Date.now() - (Number(known.checkedAt) || 0) < 864e5) return Promise.resolve(known);
+  if (decoupages.has(key)) return decoupages.get(key);
+  const db = typeof compteLecture !== 'undefined' ? compteLecture.db : null;
+  if (!db || !navigator.onLine) return Promise.resolve(known);
+  const timeout = new Promise((_, fail) => setTimeout(() => fail(new Error('timeout')), 20000));
+  const job = Promise.race([db.functions.invoke('mangas', {body: {action: 'decoupage', params: {title: name}}}), timeout])
+    .then(({data, error}) => {
+      if (error || data?.failed) return known;
+      const volumes = (Array.isArray(data?.volumes) ? data.volumes : [])
+        .map(item => ({tome: Number(item.tome), from: Number(item.from), to: Number(item.to)}))
+        .filter(item => item.tome > 0 && item.from > 0 && item.to >= item.from);
+      const later = data?.later && Number(data.later.from) > 0 ? {from: Number(data.later.from), to: Number(data.later.to) || Number(data.later.from)} : null;
+      // Rien de trouvé : le découpage déjà connu reste ; la date évite de redemander avant demain.
+      const value = volumes.length ? {volumes, later, source: data.source || null, checkedAt: Date.now()} : {...(known || {volumes: []}), checkedAt: Date.now()};
+      saveSeries(seriesData(name).name || name, {chapterTomes: value});
+      return value;
+    })
+    .catch(() => known)
+    .finally(() => decoupages.delete(key));
+  decoupages.set(key, job);
+  return job;
+}
 
 function store() {
   const value = globalThis.ElpSharedPreferences?.get('mangaSeries');
@@ -71,29 +111,33 @@ export function mangaContext(book, books = []) {
   const key = seriesKey(name);
   const volumes = books.filter(other => other && seriesKey(seriesName(other)) === key);
   if (!volumes.some(other => other.id === book.id)) volumes.push(book);
-  const numbered = volumes.filter(other => Number.isInteger(volumeOf(other)) && volumeOf(other) > 0)
+  const chapters = volumes.filter(isScanChapter).sort((a, b) => chapterOf(a) - chapterOf(b));
+  const numbered = volumes.filter(other => !isScanChapter(other) && Number.isInteger(volumeOf(other)) && volumeOf(other) > 0)
     .sort((a, b) => volumeOf(a) - volumeOf(b));
-  const extras = volumes.filter(other => !numbered.includes(other));
+  const extras = volumes.filter(other => !numbered.includes(other) && !isScanChapter(other));
   const data = seriesData(name);
   const highest = numbered.length ? volumeOf(numbered.at(-1)) : 0;
-  const total = Math.max(Number(data.tomes) || 0, ...volumes.map(other => Number(other.seriesTotal) || 0), highest);
-  const reading = numbered.filter(other => other.status === 'En cours')
+  const total = Math.max(Number(data.tomes) || 0, ...volumes.filter(other => !isScanChapter(other)).map(other => Number(other.seriesTotal) || 0), highest);
+  const reading = [...numbered, ...chapters].filter(other => other.status === 'En cours')
     .sort((a, b) => (Number(b.lastReadingAt) || 0) - (Number(a.lastReadingAt) || 0))[0] || null;
   const read = numbered.filter(isRead);
   const allOwnedRead = numbered.length > 0 && read.length === numbered.length;
-  // Lue : tous les tomes de la série sont lus. Des tomes lus et d'autres pas encore : en cours.
-  const status = reading ? 'En cours' : allOwnedRead && numbered.length >= total ? 'Terminé' : read.length ? 'En cours' : 'À lire';
-  const nextUnread = numbered.find(other => !isRead(other)) || null;
+  const chaptersRead = chapters.filter(isRead);
+  // Lue : tous les tomes de la série sont lus (et ses chapitres en scan). Des tomes lus et d'autres pas encore : en cours.
+  const status = reading ? 'En cours' : allOwnedRead && numbered.length >= total && chaptersRead.length === chapters.length ? 'Terminé'
+    : read.length || chaptersRead.length ? 'En cours' : 'À lire';
+  const nextUnread = numbered.find(other => !isRead(other)) || chapters.find(other => !isRead(other)) || null;
   const current = status === 'En cours' ? reading || nextUnread || read.at(-1) || null : null;
   const representative = status === 'En cours' ? current : status === 'Terminé' ? numbered[0] : nextUnread || numbered[0] || book;
   const seal = sealOf(data.seal) || volumes.flatMap(other => [...(other.genres || []), ...(other.subgenres || [])]).map(sealOf).find(Boolean) || null;
-  return {name, key, volumes, numbered, extras, data, total, status, current, representative: representative || book, read, seal};
+  return {name, key, volumes, numbered, extras, chapters, data, total, status, current, representative: representative || book, read, seal};
 }
 
 // Le tome le plus adapté pour ouvrir la fiche d'une série depuis la bibliothèque.
-export function seriesEntry(volumes) {
+// all : toute la bibliothèque, pour compter aussi les chapitres en scan cachés de la liste (le chapitre en cours ouvre la fiche).
+export function seriesEntry(volumes, all = volumes) {
   const first = volumes.find(isManga);
-  return first ? mangaContext(first, volumes)?.representative || first : null;
+  return first ? mangaContext(first, all)?.representative || first : null;
 }
 
 function dateParts(value) {
@@ -147,6 +191,7 @@ export const finishedText = ctx => {
 
 // La pastille au-dessus des onglets, pour le tome ouvert : ce qui s'écrit dedans.
 export function pillText(ctx, book) {
+  if (isScanChapter(book)) return chapterPill(ctx, book);
   const n = volumeOf(book);
   const tome = Number.isInteger(n) && n > 0 ? 'Tome ' + n : String(book.volume || 'Hors-série');
   const next = Number.isInteger(n) ? ctx.numbered.find(other => volumeOf(other) === n + 1) || null : null;
@@ -160,6 +205,35 @@ export function pillText(ctx, book) {
   const unread = ctx.total ? ctx.total - ctx.read.length : 0;
   if (ctx.status === 'À lire') return {mode: 'pile', action: 'Commencer · ' + tome, left: unread > 1 ? unread + ' tomes à lire' : unread === 1 ? '1 tome à lire' : ''};
   return {mode: 'pile', action: 'Lire · ' + tome, left: ctx.total ? `Tome ${n} sur ${ctx.total}` : ''};
+}
+
+// Pastille d'un chapitre en scan : « Reprendre · Chapitre 90 », puis le chapitre suivant s'il est là.
+function chapterPill(ctx, book) {
+  const n = chapterOf(book);
+  const name = 'Chapitre ' + n;
+  const next = ctx.chapters.find(other => chapterOf(other) > n) || null;
+  const nextName = next ? 'chapitre ' + chapterOf(next) : '';
+  if (book.status === 'En cours') {
+    const percent = Math.max(0, Math.min(100, Math.round(Number(book.progress) || 0)));
+    return {mode: 'reading', action: 'Reprendre · ' + name, left: `Encore ${100 - percent} %` + (next ? ` · puis le ${nextName}` : ''),
+      next, nextNumber: next ? chapterOf(next) : null, nextLabel: next ? `Passer au ${nextName} ›` : ''};
+  }
+  if (isRead(book)) return {mode: 'finished-tome', action: 'Relire · ' + name, left: 'Chapitre lu'};
+  const unread = ctx.chapters.filter(other => !isRead(other)).length;
+  return {mode: 'pile', action: (ctx.status === 'À lire' ? 'Commencer · ' : 'Lire · ') + name,
+    left: unread > 1 ? unread + ' chapitres à lire' : unread === 1 ? '1 chapitre à lire' : ''};
+}
+// Le tome où l'on en est, pour les arcs : celui du tome en cours, ou du chapitre en cours (d'après le découpage),
+// sinon le tome qui suit le dernier tome lu.
+function reachedTome(ctx) {
+  if (ctx.status === 'Terminé') return Infinity;
+  if (ctx.status === 'À lire') return 0;
+  const current = ctx.current;
+  if (current && isScanChapter(current)) {
+    const highest = ctx.read.length ? Math.max(...ctx.read.map(volumeOf)) : 0;
+    return chapterTome(ctx.data, chapterOf(current)) || highest + 1;
+  }
+  return volumeOf(current) || 0;
 }
 
 function illustratedHeading(label, illustration) {
@@ -201,7 +275,7 @@ function coverNode(book, className) {
 function arcsBlock(ctx) {
   const arcs = (Array.isArray(ctx.data.arcs) ? ctx.data.arcs : []).filter(arc => arc && (arc.name || arc.text));
   if (!arcs.length) return null;
-  const reached = ctx.status === 'Terminé' ? Infinity : ctx.status === 'À lire' ? 0 : volumeOf(ctx.current) || 0;
+  const reached = reachedTome(ctx);
   const stateOf = arc => {
     const from = Number(arc.from) || 0, to = Number(arc.to) || from;
     if (to < reached) return 'read';
@@ -226,7 +300,7 @@ function arcsBlock(ctx) {
     card.dataset.state = state;
     card.toggleAttribute('data-veiled', veiled);
     const range = from && to && from !== to ? `Tomes ${from} à ${to}` : from ? `Tome ${from}` : '';
-    const where = state === 'current' && ctx.current ? ` · tu en es au tome ${volumeOf(ctx.current)}` : '';
+    const where = state === 'current' && ctx.current ? (isScanChapter(ctx.current) ? ` · tu en es au chapitre ${chapterOf(ctx.current)}` : ` · tu en es au tome ${volumeOf(ctx.current)}`) : '';
     card.replaceChildren(make('b', 'elp-arc-name', arc.name || `Arc ${index + 1}`), make('small', 'elp-arc-range', range + where),
       make('p', 'elp-arc-text', arc.text || ''));
     if (veiled) {
@@ -287,7 +361,8 @@ function progressPart(ctx) {
   const done = ctx.read.length;
   const current = ctx.current;
   const percent = current?.status === 'En cours' ? Math.max(0, Math.min(100, Math.round(Number(current.progress) || 0))) : 0;
-  const ratio = ctx.status === 'Terminé' ? 1 : Math.min(1, (done + percent / 100) / total);
+  // Un chapitre en cours ne fait pas avancer l'anneau des tomes.
+  const ratio = ctx.status === 'Terminé' ? 1 : Math.min(1, (done + (isScanChapter(current) ? 0 : percent / 100)) / total);
   const ring = make('div', 'elp-ring');
   const r = 42, length = 2 * Math.PI * r;
   ring.innerHTML = `<svg viewBox="0 0 100 100" aria-hidden="true"><circle class="elp-ring-track" cx="50" cy="50" r="${r}"/>`
@@ -304,7 +379,7 @@ function progressPart(ctx) {
     const span = spanText(start, end);
     if (span) lines.push(['Lue en', span]);
   } else {
-    lines.push(['En cours', current ? `Tome ${volumeOf(current)} · ${percent} %` : '?'], ['Commencée', dateText(start) || '?']);
+    lines.push(['En cours', current ? `${isScanChapter(current) ? 'Chapitre ' + chapterOf(current) : 'Tome ' + volumeOf(current)} · ${percent} %` : '?'], ['Commencée', dateText(start) || '?']);
     const left = total - done;
     lines.push(['Il reste', left > 1 ? left + ' tomes' : left === 1 ? '1 tome' : 'aucun tome']);
   }
@@ -364,6 +439,86 @@ function tomesPart(ctx, actions) {
   legend.append(mark, ' lu');
   if (missing) legend.append(make('span', 'elp-legend-missing'), ' pas dans ma bibliothèque');
   part.append(artHeading('Les tomes', '<path d="M5 7h5v19H5zM10 9h5v17h-5zM16.5 8.2l4.6-1.3 5 17.6-4.6 1.3z"/><path d="M5 11h5M10 13h5" opacity=".7"/>'), grid, legend);
+  return part;
+}
+
+// Onglet « Chapitres » (choix d'Elisa, 20 déc. : 2b « Mosaïque par tome ») : les chapitres en scan, rangés sous le tome
+// qui les contient quand l'app connaît le découpage (G1), sinon tous à la suite après le dernier tome (G2).
+function chapterGroups(ctx) {
+  const known = Array.isArray(ctx.data?.chapterTomes?.volumes) && ctx.data.chapterTomes.volumes.length > 0;
+  const highestOwned = ctx.numbered.length ? volumeOf(ctx.numbered.at(-1)) : 0;
+  if (!known) return [{tome: 0, title: highestOwned ? `Après le tome ${highestOwned}` : 'Les chapitres', list: ctx.chapters}];
+  const lastMapped = Math.max(...ctx.data.chapterTomes.volumes.map(item => Number(item.to) || 0));
+  const groups = new Map();
+  for (const chapter of ctx.chapters) {
+    const n = chapterOf(chapter);
+    const tome = chapterTome(ctx.data, n);
+    const key = tome ? 'tome:' + tome : n > lastMapped ? 'later' : 'other';
+    if (!groups.has(key)) groups.set(key, {tome, title: tome ? 'Tome ' + tome : n > lastMapped ? 'Pas encore en tome' : 'Autres chapitres', list: []});
+    groups.get(key).list.push(chapter);
+  }
+  const rank = group => group.tome || (group.title === 'Autres chapitres' ? 1e6 : 1e7);
+  return [...groups.values()].sort((a, b) => rank(a) - rank(b));
+}
+function chapterRange(list) {
+  const first = chapterOf(list[0]), last = chapterOf(list.at(-1));
+  return list.length === 1 ? `Chapitre ${first}` : `Chapitres ${first} à ${last}`;
+}
+function chaptersPart(ctx, actions) {
+  if (!ctx.chapters.length) return null;
+  const part = make('section', 'pal-detail-part elp-manga-tomes elp-manga-chapters');
+  part.dataset.detailPart = 'chapitres';
+  part.append(artHeading('Les chapitres', '<path d="M8 5h12l4 4v18H8z"/><path d="M20 5v4h4M12 14h8M12 18h8M12 22h5" opacity=".75"/>'));
+  const owned = new Set(ctx.numbered.map(volumeOf));
+  for (const group of chapterGroups(ctx)) {
+    const head = make('div', 'elp-chapter-group');
+    head.append(make('b', '', group.title));
+    let sub = chapterRange(group.list);
+    if (group.tome && group.tome <= ctx.total) {
+      const when = actions.tomeRelease?.(group.tome) || '';
+      sub += when ? ' · ' + when : owned.has(group.tome) ? ' · dans ta bibliothèque' : ' · paru en France';
+    }
+    head.append(make('i', '', sub));
+    if (group.tome && group.tome <= ctx.total && !owned.has(group.tome) && actions.addTome) {
+      const add = make('button', 'elp-chapter-add cursor-interaction', '＋ Ajouter le tome');
+      add.type = 'button';
+      add.setAttribute('aria-label', `Ajouter le tome ${group.tome}`);
+      add.addEventListener('click', () => actions.addTome(group.tome));
+      head.append(add);
+    }
+    const grid = make('div', 'elp-tome-grid');
+    for (const chapter of group.list) {
+      const n = chapterOf(chapter);
+      const button = make('button', 'elp-tome cursor-interaction');
+      button.type = 'button';
+      button.append(coverNode(chapter, 'elp-tome-cover'));
+      if (!chapter.coverData) button.querySelector('.elp-tome-number').textContent = String(n);
+      if (isRead(chapter)) {
+        const mark = make('span', 'elp-tome-check');
+        mark.innerHTML = CHECK;
+        button.append(mark);
+        button.dataset.state = 'read';
+      }
+      if (chapter.status === 'En cours') {
+        button.dataset.state = 'current';
+        const bar = make('span', 'elp-tome-bar');
+        const fill = make('i');
+        fill.style.width = Math.max(2, Math.min(100, Number(chapter.progress) || 0)) + '%';
+        bar.append(fill);
+        button.append(bar);
+      }
+      button.append(make('span', 'elp-tome-label', 'Ch. ' + n));
+      button.setAttribute('aria-label', `Chapitre ${n}, ${isRead(chapter) ? 'lu' : chapter.status === 'En cours' ? 'en cours' : 'à lire'} : ouvrir`);
+      button.addEventListener('click', () => actions.readTome?.(chapter));
+      grid.append(button);
+    }
+    part.append(head, grid);
+  }
+  const legend = make('p', 'elp-tome-legend');
+  const mark = make('span', 'elp-legend-check');
+  mark.innerHTML = CHECK;
+  legend.append(mark, ' lu');
+  part.append(legend);
   return part;
 }
 
@@ -487,6 +642,17 @@ export function renderMangaDetail(root, book, ctx, actions = {}) {
   root.replaceChildren(hero, summaryPart(ctx));
   if (ctx.status !== 'À lire') root.append(progressPart(ctx));
   root.append(tomesPart(ctx, actions));
+  const chapters = chaptersPart(ctx, actions);
+  if (chapters) {
+    root.append(chapters);
+    // Le découpage arrive (ou change) : l'onglet se redessine à sa place, sans toucher au reste de la fiche.
+    const before = JSON.stringify(ctx.data?.chapterTomes?.volumes || []);
+    refreshChapterTomes(ctx.name).then(found => {
+      if (!chapters.isConnected || JSON.stringify(found?.volumes || []) === before) return;
+      const fresh = chaptersPart({...ctx, data: seriesData(ctx.name)}, actions);
+      if (fresh) { fresh.hidden = chapters.hidden; chapters.replaceWith(fresh); }
+    });
+  }
   if (ctx.status === 'Terminé') {
     const review = reviewPart(ctx);
     if (review) root.append(review);

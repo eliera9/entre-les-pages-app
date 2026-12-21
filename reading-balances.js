@@ -72,7 +72,10 @@ function mountReadingBalances(host, {books, goal, saveGoal, onBook, onSaga, save
       return [entry];
     });
   }
-  const allBooks = books.flatMap(entries).sort((a, b) => b.end - a.end);
+  // Chapitres en scan (choix d'Elisa, 20 déc. : 4a) : jamais comptés comme des tomes ; dans Le fil, la ligne de leur série les cite.
+  const isChapter = book => Number(book?.scanChapter) > 0;
+  const allBooks = books.filter(book => !isChapter(book)).flatMap(entries).sort((a, b) => b.end - a.end);
+  const chapterEntries = books.filter(isChapter).flatMap(entries).sort((a, b) => b.end - a.end);
   const inMonth = (entry, m) => entry.precision !== 'year' && entry.end.getMonth() === m;
   // Vue Romans ou vue Mangas : chaque partie de la page ne compte que les livres de la vue choisie.
   const mangaView = () => kind() === 'mangas';
@@ -80,7 +83,7 @@ function mountReadingBalances(host, {books, goal, saveGoal, onBook, onSaga, save
   let all = [], years = [yearNow], pool = [];
   function useKind() {
     const mangas = mangaView();
-    pool = books.filter(book => mangaBook(book) === mangas);
+    pool = books.filter(book => !isChapter(book) && mangaBook(book) === mangas);
     const ids = new Set(pool.map(book => book.id));
     all = allBooks.filter(entry => ids.has(entry.book.id));
     years = [...new Set([yearNow, ...all.map(entry => entry.end.getFullYear())])].sort((a,b) => b-a);
@@ -124,20 +127,25 @@ function mountReadingBalances(host, {books, goal, saveGoal, onBook, onSaga, save
       tile.append(cover(book));
     }
   }
-  function chronology(parent, list, headings = true) {
-    if (!list.length) node(parent,'p','rb-empty','Aucun livre terminé pour cette période.');
+  // Chapitres en scan lus dans un mois de l'année affichée (vue Mangas seulement).
+  const chaptersIn = m => !mangaView() ? [] : chapterEntries.filter(entry => entry.end.getFullYear() === year &&
+    (m < 0 ? entry.precision === 'year' : inMonth(entry, m)));
+  function chronology(parent, list, headings = true, onlyMonth = null) {
+    const scans = m => onlyMonth === null || m === onlyMonth ? chaptersIn(m) : [];
+    if (!list.length && !monthNames.some((_, m) => scans(m).length)) node(parent,'p','rb-empty','Aucun livre terminé pour cette période.');
     for (let m=11; m>=-1; m--) {
       const group = m < 0 ? list.filter(entry => entry.precision === 'year') : list.filter(entry => inMonth(entry, m));
-      if (!group.length) continue;
+      const chapters = scans(m);
+      if (!group.length && !chapters.length) continue;
       const section = node(parent,'section','rb-month');
       // Vue Mois : le mois est déjà dans l'onglet et le menu, pas de titre en plus.
       if (headings) {
         const heading = node(section,'header','rb-month-heading');
         node(heading,'h3','',m < 0 ? 'Mois inconnu' : monthNames[m]);
-        node(heading,'span','',unit(group.length));
+        node(heading,'span','',[group.length ? unit(group.length) : '', chapters.length ? count(chapters.length, 'chapitre') : ''].filter(Boolean).join(' · '));
       }
       const timeline = node(section,'ul','rb-timeline');
-      if (mangaView()) { seriesRows(timeline, group); continue; }
+      if (mangaView()) { seriesRows(timeline, group, chapters); continue; }
       for (const item of group) {
         const {book,start,end,rating,favorite} = item;
         const li = node(timeline,'li');
@@ -190,14 +198,25 @@ function mountReadingBalances(host, {books, goal, saveGoal, onBook, onSaga, save
   const sealNorm = value => String(value || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[’']/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
   const localSeal = value => { const wanted = sealNorm(value); if (!wanted) return null; return SEALS.find(([name]) => sealNorm(name) === wanted) || (wanted === 'bl' || wanted === 'yaoi' ? SEALS[6] : null); };
   const seriesKey = book => String(book.saga || book.series || book.title || '').normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase('fr').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
-  function seriesRows(timeline, group) {
+  function seriesRows(timeline, group, chapters = []) {
     const bySeries = new Map();
     for (const item of group) {
       const key = seriesKey(item.book);
       if (!bySeries.has(key)) bySeries.set(key, []);
       bySeries.get(key).push(item);
     }
-    for (const items of bySeries.values()) {
+    const scansOf = new Map();
+    for (const item of chapters) {
+      const key = seriesKey(item.book);
+      if (!scansOf.has(key)) scansOf.set(key, []);
+      scansOf.get(key).push(item);
+      // Une série dont seuls des chapitres ont été lus ce mois-là a aussi sa ligne, à la date de son dernier chapitre.
+      if (!bySeries.has(key)) bySeries.set(key, []);
+    }
+    const ordered = [...bySeries.entries()].sort((a, b) => +((b[1][0] || scansOf.get(b[0])[0]).end) - +((a[1][0] || scansOf.get(a[0])[0]).end));
+    for (const [seriesId, tomesRead] of ordered) {
+      const scans = scansOf.get(seriesId) || [];
+      const items = tomesRead.length ? tomesRead : scans;
       const latest = items[0], first = items[items.length - 1];
       const name = latest.book.saga || latest.book.series || latest.book.title;
       const volumes = pool.filter(book => seriesKey(book) === seriesKey(latest.book));
@@ -217,12 +236,18 @@ function mountReadingBalances(host, {books, goal, saveGoal, onBook, onSaga, save
       const meta = node(row,'div','rb-meta');
       node(meta,'strong','',name);
       if (latest.book.author) node(meta,'span','',latest.book.author);
-      const numbers = [...new Set(items.map(item => Number(String(item.book.volume ?? '').replace(',', '.'))).filter(n => Number.isFinite(n) && n > 0))].sort((a, b) => a - b);
       const shown = n => String(n).replace('.', ',');
-      const run = numbers.length > 1 && numbers.every((n, i) => !i || n === numbers[i - 1] + 1);
-      const tomes = !numbers.length ? '' : numbers.length === 1 ? `Tome ${shown(numbers[0])}` : run ? `Tomes ${shown(numbers[0])} à ${shown(numbers[numbers.length - 1])}` : `Tomes ${numbers.map(shown).join(', ')}`;
-      node(meta,'span','rb-series',[tomes, count(items.length,'tome')].filter(Boolean).join(' · '));
-      row.setAttribute('aria-label',`${name}, ${[tomes, count(items.length,'tome lu','tomes lus')].filter(Boolean).join(', ')}`);
+      const runOf = (values, one, many) => {
+        const numbers = [...new Set(values)].filter(n => Number.isFinite(n) && n > 0).sort((a, b) => a - b);
+        const run = numbers.length > 1 && numbers.every((n, i) => !i || n === numbers[i - 1] + 1);
+        return !numbers.length ? '' : numbers.length === 1 ? `${one} ${shown(numbers[0])}` : run ? `${many} ${shown(numbers[0])} à ${shown(numbers[numbers.length - 1])}` : `${many} ${numbers.map(shown).join(', ')}`;
+      };
+      const tomes = runOf(tomesRead.map(item => Number(String(item.book.volume ?? '').replace(',', '.'))), 'Tome', 'Tomes');
+      if (tomesRead.length) node(meta,'span','rb-series',[tomes, count(tomesRead.length,'tome')].filter(Boolean).join(' · '));
+      const read = runOf(scans.map(item => Number(String(item.book.scanChapter).replace(',', '.'))), 'Chapitre', 'Chapitres');
+      if (scans.length) node(meta,'span','rb-series rb-chapters',`✦ ${[read, count(scans.length, 'chapitre en scan', 'chapitres en scan')].filter(Boolean).join(' · ')}`);
+      row.setAttribute('aria-label',`${name}, ${[tomesRead.length ? [tomes, count(tomesRead.length,'tome lu','tomes lus')].filter(Boolean).join(', ') : '',
+        scans.length ? [read, count(scans.length, 'chapitre en scan lu', 'chapitres en scan lus')].filter(Boolean).join(', ') : ''].filter(Boolean).join(', ')}`);
       const marks = node(row,'div','rb-marks');
       if (items.some(item => item.favorite)) {
         const heart = node(marks,'span','rb-heart rb-favorite','♥');
@@ -570,7 +595,7 @@ function mountReadingBalances(host, {books, goal, saveGoal, onBook, onSaga, save
         const figure = node(cell,'dd','',value);
         if (value.endsWith('★')) { figure.textContent = value.slice(0, -1); node(figure,'span','rb-summary-star','★'); }
       }
-      chronology(container,inThisMonth,false);
+      chronology(container,inThisMonth,false,month);
       return;
     }
     objectiveCard(total);

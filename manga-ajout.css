@@ -62,6 +62,20 @@
 #bibliotheque-app #elp-add-book .mg-legend i.on { background:var(--ep-accent); border-color:var(--ep-accent); }
 #bibliotheque-app #elp-add-book .mg-legend i.old { background:color-mix(in srgb,var(--ep-accent) 32%,transparent); border-color:transparent; }
 #bibliotheque-app #elp-add-book .mg-note { margin:10px 0 0; font:400 13px/1.35 "Source Sans 3 Formulaire",Arial,sans-serif; color:var(--ep-muted); }
+/* Chapitres en scan choisis (choix d'Elisa, 20 déc. : 1c) : pastilles rangées sous le tome qui les contient */
+#bibliotheque-app #elp-add-book .mg-frise .mg-chapters-title { margin-top:16px; }
+#bibliotheque-app #elp-add-book .mg-chips { display:grid; grid-template-columns:auto minmax(0,1fr); gap:8px 12px; align-items:center; margin-top:8px; }
+#bibliotheque-app #elp-add-book .mg-chips-label {
+  font:400 12.5px/1.2 "Source Sans 3 Formulaire",Arial,sans-serif; letter-spacing:.08em; text-transform:uppercase; color:var(--ep-title, var(--ep-ink));
+}
+#bibliotheque-app #elp-add-book .mg-chips-list { display:flex; flex-wrap:wrap; gap:5px; }
+#bibliotheque-app #elp-add-book .mg-chips-all { grid-column:1 / -1; }
+#bibliotheque-app #elp-add-book .mg-chips-list b {
+  min-inline-size:34px; block-size:28px; padding:0 8px; border-radius:999px; display:grid; place-items:center;
+  font:500 15px/1 "Baskervville",Georgia,serif; font-variant-numeric:lining-nums; background:var(--ep-accent); color:light-dark(#fff,#211c20);
+}
+#bibliotheque-app[data-format="tablet"] #elp-add-book .mg-chips-label { font-size:14px; }
+#bibliotheque-app[data-format="tablet"] #elp-add-book .mg-chips-list b { min-inline-size:40px; block-size:32px; font-size:17px; }
 #bibliotheque-app[data-format="tablet"] #elp-add-book .mg-frise { max-inline-size:600px; margin:30px auto 0; padding:18px 22px; }
 #bibliotheque-app[data-format="tablet"] #elp-add-book :is(.mg-ticks,.mg-hs) i { block-size:34px; }
 #bibliotheque-app[data-format="tablet"] #elp-add-book .mg-frise h4 { font-size:21px; }
@@ -382,3 +396,22 @@
   #bibliotheque-app #elp-add-book :is(.mg-seg button,.mg-seal,.mg-arc-row,.mg-go,.mg-arc-done,.mg-mark-cover,.mg-mark-empty,.mg-tile) { transition:none; }
   #bibliotheque-app #elp-add-book .mg-date-win[open] { animation:none; }
 }
+
+/* 5a : volet « Le tome 16 contient tes chapitres 89 à 94 » (le volet commun du bas, etiquettes.css) */
+#app-lecture #bibliotheque-app .et-sheet .mg-duo { display:flex; justify-content:center; align-items:end; gap:20px; margin:4px 0 18px; }
+#app-lecture #bibliotheque-app .et-sheet .mg-duo figure { margin:0; inline-size:96px; text-align:center; }
+#app-lecture #bibliotheque-app .et-sheet .mg-duo figcaption { margin-top:8px; white-space:nowrap; margin-inline:-20px; font:calc(var(--et-label) - 2px)/1.25 var(--et-title); color:var(--text, var(--muted)); }
+#app-lecture #bibliotheque-app .et-sheet .mg-duo-arrow { align-self:center; color:var(--muted); font-size:22px; }
+#app-lecture #bibliotheque-app .et-sheet .mg-duo-art { position:relative; display:block; isolation:isolate; }
+#app-lecture #bibliotheque-app .et-sheet .mg-duo-cover {
+  position:relative; z-index:2; display:block; aspect-ratio:2/3; border-radius:4px; overflow:hidden;
+  background:color-mix(in srgb,var(--muted) 18%,transparent); box-shadow:0 2px 6px rgb(20 10 16 / 22%);
+}
+#app-lecture #bibliotheque-app .et-sheet .mg-duo-cover img { display:block; inline-size:100%; block-size:100%; object-fit:cover; }
+#app-lecture #bibliotheque-app .et-sheet .mg-duo-pile .mg-duo-cover img { object-position:top; }
+#app-lecture #bibliotheque-app .et-sheet .mg-duo-pile .mg-duo-art::before,
+#app-lecture #bibliotheque-app .et-sheet .mg-duo-pile .mg-duo-art::after {
+  content:""; position:absolute; inset:0; border-radius:4px; background:color-mix(in srgb,var(--muted) 45%,var(--paper, #fff)); transform:translate(4px,-4px); z-index:1;
+}
+#app-lecture #bibliotheque-app .et-sheet .mg-duo-pile .mg-duo-art::after { background:color-mix(in srgb,var(--muted) 65%,var(--paper, #fff)); transform:translate(8px,-8px); z-index:0; }
+#app-lecture #bibliotheque-app[data-format="tablet"] .et-sheet .mg-duo figure { inline-size:130px; }

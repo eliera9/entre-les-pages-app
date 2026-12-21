@@ -456,6 +456,26 @@ function createReadingStorage(excludedBooks) {
   const finished = book => ['Terminé', 'Lu'].includes(book?.status);
   // Gardés à l'avance sur l'appareil : les livres en cours et ceux en tête de pile.
   const keptAhead = book => !finished(book) && (book?.status === 'En cours' || book?.readingPriority === 'En premier');
+  // Chapitres en scan (choix d'Elisa, 20 déc.) : le chapitre qui suit celui qu'elle lit est gardé aussi, pour s'ouvrir
+  // tout de suite à la fin du précédent.
+  function nextChapters(books) {
+    const key = book => String(book.saga || book.series || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
+      .replace(/[’']/g, '').replace(/[^a-z0-9]+/g, '');
+    const bySeries = new Map();
+    for (const book of books) {
+      if (!(Number(book.scanChapter) > 0)) continue;
+      if (!bySeries.has(key(book))) bySeries.set(key(book), []);
+      bySeries.get(key(book)).push(book);
+    }
+    const ids = new Set();
+    for (const list of bySeries.values()) {
+      list.sort((a, b) => Number(a.scanChapter) - Number(b.scanChapter));
+      const reached = Math.max(0, ...list.filter(book => finished(book) || book.status === 'En cours').map(book => Number(book.scanChapter)));
+      const next = reached && list.find(book => Number(book.scanChapter) > reached && !finished(book));
+      if (next) ids.add(next.id);
+    }
+    return ids;
+  }
 
   // onProgress(reçu, total) suit le téléchargement quand le fichier n'est pas encore sur l'appareil.
   async function getDocument(id, {onProgress} = {}) {
@@ -509,6 +529,8 @@ function createReadingStorage(excludedBooks) {
         tidyAgain = false;
         const books = await device.documentStates();
         const byId = new Map(books.map(book => [book.id, book]));
+        const following = nextChapters(books);
+        const ahead = book => keptAhead(book) || following.has(book.id);
         const kept = await device.keptDocuments();
         const lastOpened = Object.entries(kept).filter(([, entry]) => entry.openedAt)
           .sort((a, b) => b[1].openedAt - a[1].openedAt)[0]?.[0];
@@ -517,7 +539,7 @@ function createReadingStorage(excludedBooks) {
           if (!book || fileRevision(book) !== entry.revision) return true;
           // Passé en Lu depuis qu'il est sur l'appareil : sa copie est retirée (« Relire » la reprend).
           if (finished(book) && !entry.finished) return true;
-          return !keptAhead(book) && id !== lastOpened;
+          return !ahead(book) && id !== lastOpened;
         }).map(([id]) => id);
         // L'ancienne copie unique d'un livre lu part aussi.
         const old = await device.loadMetadata('library-sync-offline-document').catch(() => null);
@@ -527,7 +549,7 @@ function createReadingStorage(excludedBooks) {
         for (const book of books) {
           if (suspended || !navigator.onLine) break;
           const revision = fileRevision(book);
-          if (!keptAhead(book) || !revision || have[book.id]?.revision === revision) continue;
+          if (!ahead(book) || !revision || have[book.id]?.revision === revision) continue;
           try {
             const document = book.hasDocument ? await backend.documentFile(book.id) : await backend.driveFile(book.archive, {whole: true});
             if (document?.file instanceof Blob) await device.keepDocument(book.id, revision, document.file, {finished: false});

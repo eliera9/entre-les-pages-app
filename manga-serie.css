@@ -140,6 +140,22 @@
 #bibliotheque-app #elp-saved-book .elp-legend-check svg { inline-size: 10px; block-size: 10px; }
 #bibliotheque-app #elp-saved-book .elp-legend-missing { display: inline-block; inline-size: 12px; block-size: 16px; margin-inline-start: 10px; border: 1.2px dashed var(--manga-line); border-radius: 2px; }
 
+/* Chapitres en scan (choix d'Elisa, 20 déc. : 2b « Mosaïque par tome ») : un titre par tome, puis la mosaïque des premières pages. */
+#bibliotheque-app #elp-saved-book .elp-chapter-group { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; margin: 18px 2px 0; }
+#bibliotheque-app #elp-saved-book .elp-chapter-group:first-of-type { margin-block-start: 6px; }
+#bibliotheque-app #elp-saved-book .elp-chapter-group b { font: 500 21px/1.15 PalCormorant, Georgia, serif; color: var(--title, var(--text)); }
+#bibliotheque-app #elp-saved-book .elp-chapter-group i { flex: 1 1 160px; color: var(--muted); font: italic 16px/1.25 PalCormorant, Georgia, serif; }
+#bibliotheque-app #elp-saved-book .elp-chapter-add {
+  flex-basis: 100%; justify-self: start; inline-size: fit-content; min-block-size: 36px; padding: 0; border: 0; background: none;
+  color: var(--manga-accent); font: italic 17px PalCormorant, Georgia, serif; cursor: pointer; touch-action: manipulation;
+}
+#bibliotheque-app #elp-saved-book .elp-manga-chapters .elp-tome-cover img { object-position: top; }
+/* Les pages de scan sont souvent blanches : la coche « lu » garde un contour pour rester visible. */
+#bibliotheque-app #elp-saved-book .elp-manga-chapters .elp-tome-check { box-shadow: 0 0 0 1px rgb(30 15 25 / 28%), 0 1px 4px rgb(30 15 25 / 35%); }
+#bibliotheque-app[data-format="tablet"] #elp-saved-book .elp-chapter-group b { font-size: 25px; }
+#bibliotheque-app[data-format="tablet"] #elp-saved-book .elp-chapter-group i { font-size: 18px; }
+#bibliotheque-app[data-format="tablet"] #elp-saved-book .elp-chapter-add { font-size: 19px; flex-basis: auto; margin-inline-start: auto; }
+
 /* Avis : mes tomes marquants sous la carte. */
 #bibliotheque-app #elp-saved-book .elp-marked-title { margin-block-start: 22px; }
 #bibliotheque-app #elp-saved-book .elp-marked { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }

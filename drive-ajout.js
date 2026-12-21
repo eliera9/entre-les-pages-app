@@ -16,6 +16,14 @@
   const order = new Intl.Collator('fr', {numeric: true, sensitivity: 'base'});
   const decimal = new Intl.NumberFormat('fr-FR', {maximumFractionDigits: 1});
   const plural = (n, one, many) => `${n} ${n > 1 ? many : one}`;
+  // Les tomes d'abord (dans l'ordre), puis les chapitres en scan, puis le reste.
+  const placeOf = item => item.volume > 0 ? item.volume : item.chapter > 0 ? 1e6 + item.chapter : 1e9;
+  // « 15 tomes », « 10 chapitres », « 15 tomes et 10 chapitres ».
+  function countText(items, joiner = ' et ') {
+    const chapters = items.filter(item => item.chapter > 0 && !(item.volume > 0)).length;
+    const tomes = items.length - chapters;
+    return [tomes ? plural(tomes, 'tome', 'tomes') : '', chapters ? plural(chapters, 'chapitre', 'chapitres') : ''].filter(Boolean).join(joiner);
+  }
   function mo(bytes) {
     const value = bytes / MiB;
     if (value < 0.1) return '0,1 Mo';
@@ -99,8 +107,9 @@
       const item = {
         id: file.id, name: file.name, label: file.name.replace(BOOK, '').trim(), format, size: Number(file.size) || 0,
         created: Date.parse(file.createdTime) || 0, folder, path, book, sha: file.sha256Checksum || '', md5: file.md5Checksum || '',
-        where: path.at(-1)?.name || 'Mon Drive', series: hint.series && hint.volume ? hint.series : hs, volume: Number(hint.volume) || 0,
-        hs: Boolean(hs),
+        where: path.at(-1)?.name || 'Mon Drive', series: hint.series && (hint.volume || hint.chapter) ? hint.series : hs, volume: Number(hint.volume) || 0,
+        // Chapitre en scan (« … Ch 89 ») : rangé avec sa série, après ses tomes.
+        chapter: Number(hint.chapter) || 0, hs: Boolean(hs),
       };
       item.text = norm([item.label, ...path.map(part => part.name)].join(' '));
       items.push(item);
@@ -442,7 +451,7 @@
           const key = seriesKey(item);
           if (seen.has(key)) continue;
           seen.add(key);
-          result.push({key, item, tomes: list.filter(other => seriesKey(other) === key).sort((a, b) => (a.volume || 1e9) - (b.volume || 1e9) || order.compare(a.label, b.label))});
+          result.push({key, item, tomes: list.filter(other => seriesKey(other) === key).sort((a, b) => placeOf(a) - placeOf(b) || order.compare(a.label, b.label))});
         }
         return result;
       }
@@ -482,7 +491,7 @@
       const formats = [...new Set(unit.tomes.map(item => item.format))].join(' ');
       const row = `<button type="button" class="drv-row" data-series="${esc(unit.key)}" aria-expanded="${open}">
           <span class="drv-tile" aria-hidden="true">${formats}</span>
-          <span class="drv-text"><b>${esc(unit.item.series)}</b><i>${showWhere ? esc(unit.item.where) + ' · ' : ''}${plural(unit.tomes.length, 'tome', 'tomes')}</i></span>
+          <span class="drv-text"><b>${esc(unit.item.series)}</b><i>${showWhere ? esc(unit.item.where) + ' · ' : ''}${countText(unit.tomes, ' · ')}</i></span>
           <span class="drv-tag" aria-hidden="true">${open ? '⌃' : '⌄'}</span></button>`;
       // Mode Manga : « Tout choisir » à côté de la série (choix d'Elisa, coches).
       const all = unit.tomes.every(item => state.picked.has(item.id));
@@ -636,21 +645,24 @@
       const n = state.picked.size;
       resize(() => {
         bar.hidden = kind() !== 'manga' || (!n && !message);
-        bar.querySelector('[data-pick-count]').textContent = message || (n === 1 ? '1 tome choisi' : `${n} tomes choisis`);
+        const picked = [...state.picked.values()];
+        const what = countText(picked);
+        bar.querySelector('[data-pick-count]').textContent = message || (n ? what + (n > 1 ? ' choisis' : ' choisi') : '0 tome choisi');
         const add = bar.querySelector('[data-add-picked]');
         add.hidden = !n;
-        add.textContent = n === 1 ? 'Ajouter ce tome' : `Ajouter les ${n} tomes`;
+        const chapters = picked.every(item => item.chapter > 0 && !(item.volume > 0));
+        add.textContent = n === 1 ? (chapters ? 'Ajouter ce chapitre' : 'Ajouter ce tome') : chapters ? `Ajouter les ${n} chapitres` : what.includes(' et ') ? `Ajouter les ${n} fichiers` : `Ajouter les ${n} tomes`;
       });
     }
     // Les tomes choisis arrivent dans la page comme des fichiers glissés (« elp-tomes »), sans être téléchargés :
     // l'app ne lit que ce dont elle a besoin (la couverture, le début du fichier).
     async function addPicked() {
       const mine = session;
-      const items = [...state.picked.values()].sort((a, b) => (a.volume || 1e9) - (b.volume || 1e9) || order.compare(a.label, b.label));
+      const items = [...state.picked.values()].sort((a, b) => placeOf(a) - placeOf(b) || order.compare(a.label, b.label));
       if (!items.length) return;
       busy = true;
       layer.dataset.busy = '';
-      drawPickbar('Je prépare les tomes…');
+      drawPickbar(items.every(item => item.chapter > 0 && !(item.volume > 0)) ? 'Je prépare les chapitres…' : 'Je prépare les tomes…');
       try {
         const files = [];
         for (const item of items) {
