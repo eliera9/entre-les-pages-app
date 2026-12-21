@@ -228,23 +228,47 @@ const EbookReleases = (() => {
       const left = plainKey(a), right = plainKey(b);
       return Boolean(left && right) && (left === right || (' ' + left + ' ').includes(' ' + right + ' ') || (' ' + right + ' ').includes(' ' + left + ' '));
     };
-    const matches = (item, book) => {
-      const itemIsbn = BookMetadata.editionIsbn(item.isbn);
-      const bookIsbn = BookMetadata.editionIsbn(book.isbn ?? book.editionIsbn);
-      if (itemIsbn && itemIsbn === bookIsbn) return true;
-      // « Kings of sin - tome 03 » ou « The Royal Thorns T01 » : le numéro se lit aussi dans le titre.
-      const titleVolume = title => String(title || '').match(/\b(?:tome|t)\.?\s*(\d+(?:[.,]\d+)?)\b/i)?.[1];
-      const itemVolume = volumeOf(item.position ?? item.volume ?? titleVolume(item.title)), bookVolume = volumeOf(book.volume ?? book.tome ?? titleVolume(book.title));
+    // « Kings of sin - tome 03 » ou « The Royal Thorns T01 » : le numéro se lit aussi dans le titre.
+    const titleVolume = title => String(title || '').match(/\b(?:tome|t)\.?\s*(\d+(?:[.,]\d+)?)\b/i)?.[1];
+    // Ce qui sert à comparer une sortie et un livre, préparé une seule fois : chaque écran compare toute la bibliothèque
+    // à toutes les sorties (des centaines de milliers de fois), donc rien ne doit être recalculé à chaque comparaison.
+    // Une fiche déjà préparée est reprise tant que ses champs n'ont pas changé.
+    const prepared = new WeakMap();
+    // Deux noms d'auteurs ne sont comparés qu'une fois : chaque nom a son numéro, la réponse est gardée par paire.
+    const writerIds = new Map(), writerPairs = new Map();
+    const writerId = name => { const text = plainKey(name); let id = writerIds.get(text); if (id === undefined) writerIds.set(text, id = writerIds.size); return id; };
+    const writersMatch = (item, book) => {
+      const pair = item.writer * 1048576 + book.writer;
+      let answer = writerPairs.get(pair);
+      if (answer === undefined) writerPairs.set(pair, answer = sameWriter(item.author, book.author));
+      return answer;
+    };
+    function prepare(object, kind) {
+      const isbn = kind === 'item' ? object.isbn : object.isbn ?? object.editionIsbn;
+      const volume = kind === 'item' ? object.position ?? object.volume : object.volume ?? object.tome;
+      const {title, author} = object, saga = object.saga || object.series;
+      const known = prepared.get(object);
+      if (known && known.kind === kind && known.rawIsbn === isbn && known.rawVolume === volume && known.title === title
+        && known.author === author && known.rawSaga === saga && known.sagaOnly === object.saga) return known;
+      const inTitle = titleVolume(title);
+      const fresh = {
+        kind, rawIsbn: isbn, rawVolume: volume, title, author, rawSaga: saga, sagaOnly: object.saga,
+        isbn: BookMetadata.editionIsbn(isbn), volume: volumeOf(volume ?? inTitle),
+        // Un fichier qui se contredit (tome 1 dans ses infos, « T3 » dans son titre) ne prend rien non plus.
+        volumes: [volume, inTitle].map(volumeOf).filter(value => value != null),
+        key: releaseKey(object), saga: plainKey(saga), writer: writerId(author),
+      };
+      prepared.set(object, fresh);
+      return fresh;
+    }
+    const same = (item, book) => {
+      if (item.isbn && item.isbn === book.isbn) return true;
       // Deux tomes différents d'une même saga ne se confondent jamais (Valentina 2 n'est pas Valentina 3).
-      // Un fichier qui se contredit (tome 1 dans ses infos, « T3 » dans son titre) ne prend rien non plus.
-      const bookVolumes = [book.volume ?? book.tome, titleVolume(book.title)].map(volumeOf).filter(value => value != null);
-      if (itemVolume != null && bookVolumes.some(value => value !== itemVolume)) return false;
-      if (releaseKey(item) === releaseKey(book)) return true;
-      if (!sameWriter(item.author, book.author)) return false;
-      const itemSaga = plainKey(item.saga || item.series), bookSaga = plainKey(book.saga || book.series);
-      const sameSaga = Boolean(itemSaga && itemSaga === bookSaga);
-      if (sameSaga && itemVolume != null && itemVolume === bookVolume) return true;
-      const a = coreTitle(item.title, item.saga || book.saga), b = coreTitle(book.title, book.saga || item.saga);
+      if (item.volume != null) for (const value of book.volumes) if (value !== item.volume) return false;
+      if (item.key === book.key) return true;
+      if (!writersMatch(item, book)) return false;
+      if (item.saga && item.saga === book.saga && item.volume != null && item.volume === book.volume) return true;
+      const a = coreTitle(item.title, item.sagaOnly || book.sagaOnly), b = coreTitle(book.title, book.sagaOnly || item.sagaOnly);
       if (!a || !b) return false;
       if (a === b) return true;
       const [shorter, longer] = a.length <= b.length ? [a, b] : [b, a];
@@ -253,7 +277,8 @@ const EbookReleases = (() => {
     // Ajout d'un livre : ce que la veille sait déjà de lui (date, résumé, couverture, ISBN, saga), venu de 7switch ou d'Apple Books.
     function lookup(book){
       if(!book?.title)return null;
-      const found=items.find(item=>item.title&&item.author&&matches(item,{...book,saga:book.saga||book.series}));
+      const wanted=prepare({...book,saga:book.saga||book.series},'book');
+      const found=items.find(item=>item.title&&item.author&&same(prepare(item,'item'),wanted));
       if(!found)return null;
       return {date:found.date||'',summary:BookMetadata.editorialText(found.summary)||'',summarySource:found.summarySource||'',
         image:BookMetadata.coverUrl(found.image)||'',isbn:found.isbn||'',saga:found.saga||found.series||'',position:found.position??null};
@@ -272,6 +297,9 @@ const EbookReleases = (() => {
       const result = new Map();
       // Les chapitres en scan ne sont pas des tomes : la veille ne les voit pas.
       const library = books().filter(book => !(Number(book?.scanChapter) > 0));
+      const shelf = library.map(book => prepare(book, 'book'));
+      const owned = item => { const wanted = prepare(item, 'item'), at = shelf.findIndex(book => same(wanted, book)); return at < 0 ? undefined : library[at]; };
+      const sagasOwned = new Set(library.map(book => normalize(book.saga||book.series)));
       const finished = book => book.status === 'Terminé' || book.status === 'Lu';
       const hidden = new Map();
       function append(item, saved, categories, result) {
@@ -303,11 +331,11 @@ const EbookReleases = (() => {
         const item=sagaOf.has(releaseKey(raw))&&raw.interest!=='saga'?{...raw,saga:sagaOf.get(releaseKey(raw))}:raw;
         if (!item.title || !item.author || !/^\d{4}-\d{2}-\d{2}$/.test(item.date)) continue;
         const identity=releaseKey(item);
-        const saved=library.find(book=>matches(item,book));
+        const saved=owned(item);
         const hasDocument=Boolean(saved);
         const isUpcoming=soon(item.date,now);
         const saga=item.saga||'';
-        const readSaga=saga&&library.some(book=>normalize(book.saga||book.series)===normalize(saga));
+        const readSaga=saga&&sagasOwned.has(normalize(saga));
         const authorInterest=item.interest==='auteur'||(!item.interest&&names.some(name=>normalize(item.author)===normalize(name)));
         const categories=new Set();
         if (!hasDocument && isUpcoming) {
@@ -336,7 +364,7 @@ const EbookReleases = (() => {
       }
       for(const [identity,{item}] of archive){
         if(result.has(identity)||hidden.has(identity))continue;
-        const saved=library.find(book=>matches(item,book));
+        const saved=owned(item);
         if(saved)continue;
         append(item,saved,new Set(),removed(identity,item)?hidden:result);
       }
