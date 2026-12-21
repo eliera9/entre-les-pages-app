@@ -786,8 +786,8 @@ async function activateLibrary(root) {
   let folders = initial.folders ?? [];
   const books = initial.books.filter(book => !exampleBookIds.has(book.id));
   const releaseWatch=EbookReleases.mount({
-    // Les chapitres en scan ne sont pas des tomes : la veille ne les voit pas.
-    root, storage, books:()=>books.filter(book=>!(Number(book?.scanChapter)>0)), api:EbookReleases.accountApi(compteLecture),
+    // Toujours la même liste, jamais une copie : la veille reconnaît à elle son calcul déjà fait (elle écarte elle-même les chapitres en scan).
+    root, storage, books:()=>books, api:EbookReleases.accountApi(compteLecture),
     changed:()=>{
       // Les tomes en français et les sorties viennent de la veille : l'Accueil se redessine quand elle change.
       if(!accueil.hidden) renderAccueil(true);

@@ -270,7 +270,8 @@ const EbookReleases = (() => {
     function computeDiscoveries() {
       const now = today();
       const result = new Map();
-      const library = books();
+      // Les chapitres en scan ne sont pas des tomes : la veille ne les voit pas.
+      const library = books().filter(book => !(Number(book?.scanChapter) > 0));
       const finished = book => book.status === 'Terminé' || book.status === 'Lu';
       const hidden = new Map();
       function append(item, saved, categories, result) {
