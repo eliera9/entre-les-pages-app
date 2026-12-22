@@ -585,9 +585,9 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
   // Les autres livres de la saga, rangés dans le meilleur ordre de lecture (préquelles et nouvelles comprises).
   function sagaVolumes() {
     const {books, key} = relations;
-    const saga = key(sagaName(book));
+    const saga = key(sagaGroup(book));
     if (!saga) return {number: NaN, volumes: []};
-    const group = books.filter(other => other.id === book.id || key(sagaName(other)) === saga);
+    const group = books.filter(other => other.id === book.id || key(sagaGroup(other)) === saga);
     if (!group.some(other => other.id === book.id)) group.push(book);
     const order = sagaReadingOrder(group, releaseWatch?.lookup);
     const current = group.find(other => other.id === book.id);
@@ -610,7 +610,7 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
       const volume = adjacentVolumes[index];
       button.hidden = !volume;
       if (!volume) return;
-      const label = sagaPlaceLabel(volume.book) || 'Tome';
+      const label = isSagaOrigin(volume.book) ? 'Livre d’origine' : sagaPlaceLabel(volume.book) || 'Tome';
       button.querySelector('[data-saga-label]').textContent = label;
       button.setAttribute('aria-label', label + ' · ' + volume.book.title);
     });
@@ -631,10 +631,10 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
         !(isbn(other) && isbns.has(isbn(other)))).map(book => ({book, saved: false})),
     ];
     // Les tomes d'une même saga se rangent dans une bulle, comme dans la bibliothèque (à partir de 2 tomes).
-    const sagaName = other => String(other.saga || other.series || '').trim();
+    const groupName = other => sagaGroup(other);
     const groups = new Map();
     for (const entry of singles) {
-      const name = sagaName(entry.book);
+      const name = groupName(entry.book);
       if (!name) continue;
       const id = key(name);
       if (!groups.has(id)) groups.set(id, {saga: name, items: []});
@@ -643,7 +643,7 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
     const placed = new Set();
     const entries = [];
     for (const entry of singles) {
-      const name = sagaName(entry.book);
+      const name = groupName(entry.book);
       const group = name && groups.get(key(name));
       if (group && group.items.length > 1) {
         if (placed.has(group)) continue;
@@ -2363,13 +2363,13 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
       .filter(({recap}) => hasTomeRecap(recap));
     const place = sagaPlace(book);
     const finishedAt = other => Number(other.finishedAt) || 0;
-    const previous = place === 'tome' || place === 'intermediaire'
+    const previous = isSagaOrigin(book) || place === 'tome' || place === 'intermediaire'
       ? withRecap.filter(volume => volume.number < number).at(-1)
       : withRecap.sort((a, b) => finishedAt(b.book) - finishedAt(a.book) || b.number - a.number)[0];
     if (!previous) return null;
-    const label = sagaPlaceLabel(previous.book) || 'Tome';
+    const label = isSagaOrigin(previous.book) ? 'Livre d’origine' : sagaPlaceLabel(previous.book) || 'Tome';
     const sourcePlace = sagaPlace(previous.book);
-    const of = sourcePlace === 'prequelle' || sourcePlace === 'nouvelle' ? 'de la ' + label.toLowerCase() : 'du ' + label.toLowerCase();
+    const of = !isSagaOrigin(previous.book) && (sourcePlace === 'prequelle' || sourcePlace === 'nouvelle') ? 'de la ' + label.toLowerCase() : 'du ' + label.toLowerCase();
     return {...previous, label, of, current:beforeSagaPlace(book)};
   }
 

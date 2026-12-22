@@ -443,8 +443,10 @@ function mountPalIdentity(root, {tagOptions, change, coverOf, editCover, signal}
  }
  places.forEach(([cle,nom])=>{
   const option=bouton(nom,'option-place',()=>{
-   const avant=sagaPlace(book);
+   const avant=sagaPlace(book), nom=sagaName(book);
    change(book,'sagaRelation',cle);
+   // Le nom pouvait n'être noté que comme origine du spin-off : il reste quand la place change.
+   if(nom&&!sagaName({...book,sagaRelation:'tome'}))change(book,'series',nom);
    // Un spin-off garde le nom de sa saga d’origine ; les autres places l’effacent.
    change(book,'spinOffOf',cle==='spin'?sagaName({...book,sagaRelation:'tome'})||String(book.spinOffOf||''):'');
    if(['tome','intermediaire'].includes(avant)!==['tome','intermediaire'].includes(cle)&&!['tome','intermediaire'].includes(cle))change(book,'volume','');

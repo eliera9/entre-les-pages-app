@@ -829,6 +829,8 @@ async function activateLibrary(root) {
   // mais n'est jamais compté comme un livre ou un tome (bibliothèque, pile, Bilans, Succès, Mon année, Découverte).
   const isScanChapter = book => Number(book?.scanChapter) > 0;
   // Une série dont la bibliothèque n'a que des chapitres reste visible, avec ses chapitres.
+  // Les spin-off d'un livre unique se rangent avec lui (reading-status.js).
+  sagaLinks.use(() => books);
   let tomeSagasMemo = null;
   function tomeSagas() {
     const now = performance.now();
@@ -880,7 +882,7 @@ async function activateLibrary(root) {
       get empty() { return kindText('Aucun livre lu marqué comme coup de cœur.', 'Aucun roman lu marqué comme coup de cœur.', 'Aucun manga lu marqué comme coup de cœur.'); },
       includes: book => book.status === 'Terminé' && book.coupDeCoeur === true,
     },
-    sagas: {title:'Mes sagas', empty:'Aucune saga pour le moment.', includes:book => Boolean(book.saga?.trim())},
+    sagas: {title:'Mes sagas', empty:'Aucune saga pour le moment.', includes:book => Boolean(sagaGroup(book))},
     favorites: {title: 'Coups de cœur', includes: book => book.coupDeCoeur === true},
   };
   function isPriorityBook(book) {
@@ -1439,7 +1441,7 @@ async function activateLibrary(root) {
       priority: counted.filter(isPriorityBook).length,
       finished: counted.filter(libraryLists.finished.includes).length,
       favorites: counted.filter(libraryLists.favorites.includes).length,
-      sagas: new Set(counted.map(book => book.saga?.trim().toLocaleLowerCase('fr')).filter(Boolean)).size,
+      sagas: new Set(counted.map(book => key(sagaGroup(book))).filter(Boolean)).size,
     };
     // Découverte : seulement le nombre de nouveautés, dans une pastille.
     let fresh = {};
@@ -1909,7 +1911,7 @@ async function activateLibrary(root) {
       if (byKind && !inLibraryKind(book)) return false;
       if (hiddenChapter(book, sagas)) return false;
       const match = (kind, values) => !filters[kind]?.length || filters[kind].some(label => values.some(value => key(value) === key(label)));
-      const searchable = words.length ? plain([book.title, book.author, book.saga ?? ''].join(' ')) : '';
+      const searchable = words.length ? plain([book.title, book.author, book.saga ?? '', sagaGroup(book)].join(' ')) : '';
       return words.every(word => (starts.has(word) ? ' ' + searchable : searchable).includes(starts.has(word) ? ' ' + word : word)) &&
         match('genre', book.genres) && match('subgenre', book.subgenres) && match('trope', book.tropes) &&
         match('status', [book.status]) && match('author', [book.author]) && match('priority', [book.readingPriority ?? '']);
@@ -3221,8 +3223,10 @@ async function activateLibrary(root) {
     }
   }
 
+  // Un livre d'origine et ses spin-off se comptent en livres, pas en tomes.
+  const isTome = book => !isSagaOrigin(book) && ['tome','intermediaire'].includes(sagaPlace(book));
   function sagaKey(book) {
-    return `saga:${key(book.saga)}`;
+    return `saga:${key(sagaGroup(book))}`;
   }
 
   function volumeNumber(book) {
@@ -3231,13 +3235,13 @@ async function activateLibrary(root) {
   }
 
   function volumeLabel(book) {
-    return sagaPlaceLabel(book) || '';
+    return isSagaOrigin(book) ? '' : sagaPlaceLabel(book) || '';
   }
 
   function sagaGroups(matches) {
     const groups = new Map();
     for (const book of matches) {
-      const id = book.saga ? sagaKey(book) : `book:${book.id}`;
+      const id = sagaGroup(book) ? sagaKey(book) : `book:${book.id}`;
       if (!groups.has(id)) groups.set(id, []);
       groups.get(id).push(book);
     }
@@ -3539,7 +3543,7 @@ async function activateLibrary(root) {
       const cover = el('span', 'elp-cover elp-couv-maison');
       cover.setAttribute('aria-hidden', 'true');
       cover.append(el('span', 'elp-couv-etoile', '✦'), el('span', 'elp-couv-titre', book.title || ''));
-      const volume = book.saga ? volumeLabel(book) : '';
+      const volume = sagaName(book) ? volumeLabel(book) : '';
       if (volume) cover.append(el('span', 'elp-couv-tome', volume));
       if (book.author) cover.append(el('span', 'elp-couv-autrice', book.author));
       return cover;
@@ -3819,12 +3823,13 @@ async function activateLibrary(root) {
   function catalogueBookTile(book, {showSaga = true, showVolume = false, linkId, volumeOnly = false, action, movable = false} = {}) {
     const tile = el('li', 'elp-tile');
     tile.dataset.tileKey = `book:${book.id}`;
-    const sagaName = !volumeOnly && showSaga && book.saga ? book.saga : '';
-    const volume = volumeOnly || showVolume || sagaName ? volumeLabel(book) : '';
-    const saga = [sagaName, volume].filter(Boolean).join(' • ');
+    // Le livre d'origine d'un spin-off, montré seul, garde sa tuile de livre unique.
+    const ownSaga = !volumeOnly && showSaga && !isSagaOrigin(book) ? sagaGroup(book) : '';
+    const volume = volumeOnly || showVolume || ownSaga ? volumeLabel(book) : '';
+    const saga = [ownSaga, volume].filter(Boolean).join(' • ');
     // Quand le titre est le nom de la saga (« Starside »), le nom n'est pas écrit deux fois : « Tome 1 » suffit.
     const plain = value => key(String(value || '')).replace(/[^\p{L}\p{N}]/gu, '');
-    const shownSaga = sagaName && plain(sagaName) !== plain(book.title) ? sagaName : '';
+    const shownSaga = ownSaga && plain(ownSaga) !== plain(book.title) ? ownSaga : '';
     const copy = el('span', 'elp-book-copy');
     if (saga) {
       // Le nom de la saga sur une ligne, le tome dessous : « Tome » ne se sépare jamais de son numéro.
@@ -3935,8 +3940,8 @@ async function activateLibrary(root) {
     });
     toggle.dataset.sagaFolder = id;
     toggle.setAttribute('aria-label', expanded
-      ? `Fermer la saga ${first.saga}`
-      : `Déplier ${first.saga}, ${volumes.length} ${(volumes.every(book => ['tome','intermediaire'].includes(sagaPlace(book))) ? (volumes.length === 1 ? 'tome' : 'tomes') : (volumes.length === 1 ? 'livre' : 'livres'))}`);
+      ? `Fermer la saga ${sagaGroup(first)}`
+      : `Déplier ${sagaGroup(first)}, ${volumes.length} ${(volumes.every(isTome) ? (volumes.length === 1 ? 'tome' : 'tomes') : (volumes.length === 1 ? 'livre' : 'livres'))}`);
     toggle.setAttribute('aria-expanded', String(expanded));
     if (!expanded && globalThis.ElpMangaSerie?.seriesEntry(volumes, books)) {
       toggle.setAttribute('aria-label', `Ouvrir la série ${first.saga}, ${volumes.length} ${volumes.length === 1 ? 'tome' : 'tomes'}`);
@@ -3949,7 +3954,7 @@ async function activateLibrary(root) {
         return volume;
       });
       toggle.setAttribute('aria-controls', tiles.map(tile => tile.firstElementChild.id).join(' '));
-      const count = `${volumes.length} ${(volumes.every(book => ['tome','intermediaire'].includes(sagaPlace(book))) ? (volumes.length === 1 ? 'tome' : 'tomes') : (volumes.length === 1 ? 'livre' : 'livres'))}`;
+      const count = `${volumes.length} ${(volumes.every(isTome) ? (volumes.length === 1 ? 'tome' : 'tomes') : (volumes.length === 1 ? 'livre' : 'livres'))}`;
       toggle.append(el('span', '', count), icon('minus'));
       tiles[0].append(toggle);
       return tiles;
@@ -3964,7 +3969,7 @@ async function activateLibrary(root) {
     for (const book of volumes.slice(0, 6)) miniatures.append(catalogueCover(book));
     art.append(miniatures, el('span', 'elp-saga-total', String(volumes.length)));
     const copy = el('span', 'elp-book-copy');
-    copy.append(el('span', 'elp-title', first.saga));
+    copy.append(el('span', 'elp-title', sagaGroup(first)));
     if (first.author) copy.append(el('span', 'elp-book-author', first.author));
     // Progression de la saga : tomes lus sur tomes connus (dans la bibliothèque ou trouvés par la veille).
     const progress = sagaReadProgress(first);
@@ -3976,12 +3981,12 @@ async function activateLibrary(root) {
 
   function sagaReadProgress(first) {
     const id = sagaKey(first);
-    const owned = books.filter(book => book.saga && sagaKey(book) === id && !isScanChapter(book));
+    const owned = books.filter(book => sagaKey(book) === id && !isScanChapter(book));
     const read = owned.filter(book => book.status === 'Terminé').length;
     const numbers = new Set(owned.map(book => Number(String(book.volume ?? '').replace(',', '.'))).filter(n => Number.isFinite(n) && n >= 1));
     for (const found of releaseWatch.discoveries()) {
       const n = Number(String(found.volume ?? '').replace(',', '.'));
-      if (found.saga && key(found.saga) === key(first.saga) && Number.isFinite(n) && n >= 1 && Number.isInteger(n)) numbers.add(n);
+      if (found.saga && key(found.saga) === key(sagaGroup(first)) && Number.isFinite(n) && n >= 1 && Number.isInteger(n)) numbers.add(n);
     }
     // Série de manga ajoutée « Sans fichier » (choix T2, 18 déc.) : les tomes parus comptent, même ceux qu'elle n'a pas.
     const published = isMangaBook(first) ? Number(globalThis.ElpSharedPreferences?.get('mangaSeries')?.[mangaNorm(first.saga)]?.tomes) : 0;
@@ -3996,13 +4001,13 @@ async function activateLibrary(root) {
   }
 
   function sortedCatalogueEntries(matching, sortBy, groupSagas = true, catalogueBooks = books) {
-    const firstInSaga = groupSagas ? new Map(sagaGroups(catalogueBooks.filter(book => book.saga))
+    const firstInSaga = groupSagas ? new Map(sagaGroups(catalogueBooks.filter(book => sagaGroup(book)))
       .map(([first]) => [sagaKey(first), first])) : null;
     const groups = groupSagas ? sagaGroups(matching) : matching.map(book => [book]);
     const entries = groups.map(volumes => {
       const [book] = volumes;
-      const first = book.saga ? firstInSaga?.get(sagaKey(book)) ?? book : book;
-      return {first, volumes, title: groupSagas ? first.saga || first.title : book.title};
+      const first = sagaGroup(book) ? firstInSaga?.get(sagaKey(book)) ?? book : book;
+      return {first, volumes, title: groupSagas ? sagaGroup(first) || first.title : book.title};
     });
     const surname = author => {
       const name = (author ?? '').trim();
@@ -4121,7 +4126,7 @@ async function activateLibrary(root) {
         continue;
       }
       // Une saga dont un seul tome est là s'affiche comme un livre : un seul toucher pour l'ouvrir.
-      if (!first.saga || volumes.length === 1) {
+      if (!sagaGroup(first) || volumes.length === 1) {
         grid.append(catalogueBookTile(volumes[0]));
         continue;
       }
@@ -4966,9 +4971,9 @@ async function activateLibrary(root) {
   function accNextVolumes() {
     const groups = new Map();
     for (const book of books) {
-      const saga = (book.saga || '').trim();
+      const saga = sagaGroup(book);
       // Un chapitre en scan n'est pas un tome : il suit les tomes, plus bas.
-      if (!saga || isScanChapter(book) || (!Number.isFinite(accVolume(book)) && sagaPlace(book) === 'tome')) continue;
+      if (!saga || isScanChapter(book) || (!Number.isFinite(accVolume(book)) && sagaPlace(book) === 'tome' && !isSagaOrigin(book))) continue;
       // « Éphémère » et « Ephémère » sont la même saga.
       const id = key(saga);
       if (!groups.has(id)) groups.set(id, []);
@@ -5589,7 +5594,7 @@ async function activateLibrary(root) {
     const sagaCards = nextVolumes.map(({book, reading, readVolumes, total, chaptersLeft, readAt, preferred}) => ({
       readAt, preferred,
       card: accCard(book, {
-        homeCover:true, label:book.saga, volumeLabel:sagaPlaceLabel(book).replace(' ', ' '),
+        homeCover:true, label:sagaGroup(book), volumeLabel:sagaPlaceLabel(book).replace(' ', ' '),
         sub:reading ? 'En cours' : '', extra:chaptersLeft ? sagaProgress(new Set(), chaptersLeft, 'chapitre') : sagaProgress(readVolumes, total)
       })
     }));

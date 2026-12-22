@@ -41,6 +41,43 @@ function sagaPlace(book) {
 function sagaName(book) {
   return String(book?.saga || book?.series || (sagaPlace(book) === 'spin' ? book?.spinOffOf : '') || '').trim();
 }
+// Un spin-off (une préquelle, une nouvelle liée, un hors-série, un tome intermédiaire) peut venir d'un livre unique, qui n'a pas de saga :
+// les deux forment alors une saga au nom de ce livre. S'il porte le titre d'un tome, il rejoint la saga de ce tome.
+// Le lien se fait à l'affichage, avec le titre et l'auteur ; rien n'est écrit dans les fiches.
+const sagaLinks = (() => {
+  let library = () => [], links = null;
+  const plain = value => String(value || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
+    .replace(/œ/g, 'oe').replace(/æ/g, 'ae').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  const people = author => String(author || '').split(/\s*[,;&/]\s*|\s+(?:et|and)\s+/).map(plain).filter(Boolean);
+  const comic = book => /^cb[zr]$/i.test(String(book.format || '')) || (book.genres || []).some(genre => /manga|webtoon|manhwa|manhua/i.test(genre));
+  const beside = book => sagaPlace(book) !== 'tome';
+  function build() {
+    links = new Map();
+    // Refait à la prochaine lecture, une fois l'action en cours terminée.
+    queueMicrotask(() => { links = null; });
+    const books = library(), apart = books.filter(book => beside(book) && sagaName(book) && !comic(book));
+    if (!apart.length) return;
+    const tomes = new Set(books.filter(book => !beside(book) && sagaName(book)).map(book => plain(sagaName(book))));
+    const titles = new Map();
+    for (const book of books) if (!comic(book)) titles.set(plain(book.title), [...titles.get(plain(book.title)) || [], book]);
+    for (const book of apart) {
+      const name = plain(sagaName(book)), authors = people(book.author);
+      if (!name || tomes.has(name)) continue;
+      const origin = (titles.get(name) || []).find(other => other !== book && people(other.author).some(author => authors.includes(author)));
+      if (!origin) continue;
+      const saga = sagaName(origin);
+      if (!saga) links.set(origin.id, {name: origin.title, origin: true});
+      links.set(book.id, {name: saga || origin.title, origin: false});
+    }
+  }
+  return {
+    use(list) { library = list; links = null; },
+    of(book) { if (!links) build(); return links.get(book?.id); },
+  };
+})();
+// Nom de la saga sous lequel un livre est rangé, et « ce livre est-il à l'origine de sa saga ? ».
+const sagaGroup = book => sagaLinks.of(book)?.name || sagaName(book);
+const isSagaOrigin = book => Boolean(sagaLinks.of(book)?.origin);
 // Libellé court : « Tome 2 », « Tome 1,5 », « Préquelle », « Spin-off », « Nouvelle », « Hors-série ».
 function sagaPlaceLabel(book) {
   // Chapitre en scan (choix de la lectrice, 20 déc.) : « Chapitre 90 ».
@@ -85,10 +122,13 @@ function sagaReadingOrder(books, lookup) {
     const place = sagaPlace(book);
     let found = null;
     try { found = lookup?.(book) || null; } catch { found = null; }
-    const own = place === 'tome' || place === 'intermediaire' ? number(book.volume) : null;
-    const sourced = number(found?.position);
-    return {book, place, key: own ?? sourced, date: day(book.publicationDate || found?.date)};
+    // Le livre unique d'où viennent les autres passe en premier.
+    const own = isSagaOrigin(book) ? 1 : place === 'tome' || place === 'intermediaire' ? number(book.volume) : null;
+    return {book, place, key: own, sourced: number(found?.position), date: day(book.publicationDate || found?.date)};
   });
+  // Une source range parfois un spin-off comme le tome 1 de sa propre série : un numéro déjà pris ne compte pas.
+  const taken = new Set(entries.map(entry => entry.key).filter(key => key != null));
+  for (const entry of entries) if (entry.key == null && !taken.has(entry.sourced)) entry.key = entry.sourced;
   const numbered = entries.filter(entry => entry.key != null);
   const dated = numbered.filter(entry => entry.date != null).sort((a, b) => a.date - b.date);
   const first = numbered.length ? Math.min(...numbered.map(entry => entry.key)) : 1;
