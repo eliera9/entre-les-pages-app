@@ -1326,7 +1326,7 @@ function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, e
       if (editCoverCanvas) setCover(editCoverCanvas,true);
       else drawDigital();
     } else if (editCoverCanvas) {
-      currentBook.coverData=engine.trimCover(editCoverCanvas).toDataURL("image/png");
+      currentBook.coverData=coverImage(engine.trimCover(editCoverCanvas));
     }
     setEditing(false);
     renderBook(currentBook);
@@ -1767,8 +1767,20 @@ function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, e
     }
     drawTwin();
   }
+  // Une couverture gardée en PNG pèse 2 à 5 Mo ; la même en JPEG, dix fois moins, sans différence à l'écran.
+  function coverImage(source) {
+    const ratio=Math.min(1,1400/source.width), canvas=document.createElement("canvas");
+    canvas.width=Math.max(1,Math.round(source.width*ratio));
+    canvas.height=Math.max(1,Math.round(source.height*ratio));
+    const context=canvas.getContext("2d");
+    context.fillStyle="#fff";
+    context.fillRect(0,0,canvas.width,canvas.height);
+    context.imageSmoothingQuality="high";
+    context.drawImage(source,0,0,canvas.width,canvas.height);
+    return canvas.toDataURL("image/jpeg",.92);
+  }
   function showCover(canvas) {
-    digitalBook.coverData=mangaImports.has(digitalBook) ? canvas.toDataURL("image/jpeg",.9) : canvas.toDataURL("image/png");
+    digitalBook.coverData=mangaImports.has(digitalBook) ? canvas.toDataURL("image/jpeg",.9) : coverImage(canvas);
     const useTrimmed=canvas===trimmedCanvas;
     cropped.setAttribute("aria-pressed",String(useTrimmed));
     original.setAttribute("aria-pressed",String(!useTrimmed));
@@ -2100,7 +2112,7 @@ function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, e
     try {
       const canvas=await readCoverImage(file);
       if (signal.aborted || version!==editCoverVersion) return;
-      const coverData=engine.trimCover(canvas).toDataURL("image/png");
+      const coverData=coverImage(engine.trimCover(canvas));
       editCoverPreview.replaceChildren(drawBook({...currentBook,coverData}).querySelector(".ep-cover"));
       editCoverCanvas=canvas;
       editCoverStatus.hidden=true;

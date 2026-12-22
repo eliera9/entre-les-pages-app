@@ -631,7 +631,7 @@ function mountReadingBalances(host, {books, goal, saveGoal, onBook, onSaga, save
     const chart=node(container,'section','rb-chart');
     const chartHeader=node(chart,'header','rb-section-head');
     node(chartHeader,'h3','',mangaView() ? 'Tomes terminés par mois' : 'Livres terminés par mois');
-    if (peak) node(chartHeader,'span','rb-series',`Record · ${peaks.length > 2 ? count(peaks.length,'mois') : peaks.map(i=>monthNames[i]).join(' et ')} · ${peak}`);
+    if (peak) node(chartHeader,'span','rb-series',`Record · ${peaks.length > 2 ? count(peaks.length,'mois','mois') : peaks.map(i=>monthNames[i]).join(' et ')} · ${peak}`);
     const bars=node(chart,'div','rb-bars');
     const current = year === yearNow ? now.getMonth() : -1;
     monthNames.forEach((name,i) => {

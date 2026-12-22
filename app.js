@@ -3982,7 +3982,7 @@ async function activateLibrary(root) {
   function sagaReadProgress(first) {
     const id = sagaKey(first);
     const owned = books.filter(book => sagaKey(book) === id && !isScanChapter(book));
-    const read = owned.filter(book => book.status === 'Terminé').length;
+    const read = owned.filter(book => book.status === 'Terminé' || isReread(book)).length;
     const numbers = new Set(owned.map(book => Number(String(book.volume ?? '').replace(',', '.'))).filter(n => Number.isFinite(n) && n >= 1));
     for (const found of releaseWatch.discoveries()) {
       const n = Number(String(found.volume ?? '').replace(',', '.'));
@@ -4938,6 +4938,8 @@ async function activateLibrary(root) {
     return index < 0 ? 0 : -index;
   };
   function accFinishedAt(book) {
+    // Relecture en cours : la dernière fois qu'elle l'a fini.
+    if (isReread(book)) return Math.max(0, ...book.readingHistory.map(reading => reading ? accFinishedAt({readingEnd: reading.readingEnd, finishedAt: reading.finishedAt}) : 0));
     const end = book.readingEnd;
     if (end?.year) return new Date(Number(end.year), Number(end.month || 12) - 1, Number(end.day || 1)).getTime();
     return book.finishedAt || (!book.finishDateUnknown && book.status === 'Terminé' ? book.updatedAt || 0 : 0);
@@ -4997,18 +4999,19 @@ async function activateLibrary(root) {
       // Le livre suivant dans le meilleur ordre de lecture (préquelles, tomes intermédiaires et nouvelles compris).
       const order = sagaReadingOrder(group, releaseWatch.lookup);
       const sorted = order.sorted();
-      const read = sorted.filter(book => book.status === 'Terminé');
+      const read = sorted.filter(book => book.status === 'Terminé' || isReread(book));
       const decision=accSagaDecision(read);
       const chapters = scans.get(id) || [];
       const readChapters = chapters.filter(book => book.status === 'Terminé');
       if (!read.length && !readChapters.length || decision==='Non') continue;
       const lastRead = read.length ? Math.max(...read.map(order.key)) : Infinity;
       // Un tome commencé reste dans la rangée, marqué « En cours » ; sinon, le tome suivant.
-      const reading = sorted.find(book => book.status === 'En cours') || chapters.find(book => book.status === 'En cours');
+      // Un tome qu'elle relit n'en prend pas la place : la rangée propose toujours celui qu'elle n'a pas lu.
+      const reading = sorted.find(book => book.status === 'En cours' && !isReread(book)) || chapters.find(book => book.status === 'En cours');
       // Après les tomes : le chapitre qui suit le dernier lu, sinon le premier pas encore lu.
       const waiting = chapters.filter(book => book.status !== 'Terminé');
       const reached = Math.max(0, ...readChapters.map(book => Number(book.scanChapter)));
-      const candidate = reading || sorted.find(book => order.key(book) > lastRead && book.status !== 'Terminé')
+      const candidate = reading || sorted.find(book => order.key(book) > lastRead && book.status !== 'Terminé' && !isReread(book))
         || waiting.find(book => Number(book.scanChapter) > reached) || waiting[0];
       if (!candidate) continue;
       const tomes = group.map(accVolume).filter(Number.isFinite);
@@ -5451,9 +5454,9 @@ async function activateLibrary(root) {
     const today = EbookReleases.today();
     const out = [];
     for (const group of accSagaGroups()) {
-      const read = group.books.filter(book => book.status === 'Terminé');
+      const read = group.books.filter(book => book.status === 'Terminé' || isReread(book));
       const decision=accSagaDecision(read);
-      if (!read.length || decision==='Non' || group.books.some(book => book.status === 'En cours')) continue;
+      if (!read.length || decision==='Non' || group.books.some(book => book.status === 'En cours' && !isReread(book))) continue;
       const lastRead = Math.max(...read.map(accVolume).filter(Number.isFinite), 0);
       const owned = new Set(group.books.map(accVolume).filter(Number.isFinite));
       if ([...owned].some(volume => volume > lastRead)) continue; // le tome suivant est déjà chez elle
@@ -5605,7 +5608,7 @@ async function activateLibrary(root) {
     accFill('bientot', soonCards, soonCards.length, null, () => '');
     // Lus récemment : les 30 derniers jours, pour que la rangée ne se vide pas en début de mois.
     const since = Date.now() - 30 * 86400000;
-    const lus = books.filter(book => book.status === 'Terminé' && accFinishedAt(book) >= since)
+    const lus = books.filter(book => (book.status === 'Terminé' || isReread(book)) && accFinishedAt(book) >= since)
       .sort((a, b) => accFinishedAt(b) - accFinishedAt(a));
     // Les tomes d'une même série de manga se rangent sur une carte, à la date du dernier tome lu ; les romans restent un par un.
     const lusGroups = [], lusSeries = new Map();
@@ -5684,7 +5687,7 @@ async function activateLibrary(root) {
     // Les livres finis ce mois-ci (la pile a déjà son compte juste en dessous, dans « Ma pile à lire »).
     // Un chapitre en scan n'est pas un livre : il ne compte pas ici (choix de la lectrice, 20 déc.).
     const month = books.filter(book => {
-      if (book.status !== 'Terminé' || isScanChapter(book)) return false;
+      if (book.status !== 'Terminé' && !isReread(book) || isScanChapter(book)) return false;
       const end = new Date(accFinishedAt(book));
       return end.getFullYear() === now.getFullYear() && end.getMonth() === now.getMonth();
     }).length;

@@ -23,6 +23,8 @@ function readingStatusChange(book, status, now = new Date(), {keepReading = true
   }
   return changes;
 }
+// Relecture en cours : le livre a déjà été lu en entier, il compte toujours dans les tomes lus de sa saga.
+const isReread = book => book?.status === 'En cours' && Boolean(book.readingHistory?.length);
 function finishedInYear(book, year) {
   function matches(entry) {
     if (entry.readingEnd?.year) return Number(entry.readingEnd.year) === year;

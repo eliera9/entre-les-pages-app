@@ -1733,7 +1733,7 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
   });
   on(q('[data-reader-later]'), 'click', () => closeReader());
   // Le tome suivant s'ouvre dans la liseuse : le livre fini est lu, le suivant passe en cours (comme « Passer au tome »).
-  // S'il est déjà lu, il le reste (dates et note comprises) et s'ouvre à sa première page.
+  // S'il est déjà lu, il s'ouvre à sa première page ; un roman commence une relecture à la première page tournée, un manga reste « Lu ».
   async function readNext(next, options = {}) {
     if (!await markFinished() || scope.signal.aborted) return false;
     if (alreadyRead(next)) { relations.readSaved?.(next, {...options, fromStart:true}); return true; }
@@ -2023,8 +2023,9 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
     const completed = finished;
     const pending = (readerPositionSaves.get(book) || Promise.resolve()).then(async () => {
       const changes = {readingPosition, lastReadingAt:now.getTime()};
-      if (book.status !== 'Terminé') {
-        if (book.status !== 'En cours') Object.assign(changes,readingStatusChange(book,'En cours',now));
+      const before = rereading && book.status === 'Terminé' ? firstReading() : null;
+      if (book.status !== 'Terminé' || before) {
+        if (book.status !== 'En cours') Object.assign(changes,readingStatusChange(book,'En cours',now),{readingPosition});
         if (!book.readingStart && book.status !== 'En cours') {
           changes.readingStart = {day:String(now.getDate()),month:String(now.getMonth()+1),year:String(now.getFullYear())};
         }
@@ -2032,9 +2033,37 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
         if (chapterNumber !== null) changes.chapter = chapterNumber;
         if (completed) Object.assign(changes,readingStatusChange({...book,status:'En cours'},'Terminé',now));
       }
-      if (await save(changes) && mode === 'book') render();
+      if (!await save(changes)) return;
+      if (before) {rereading = false;finishSave = null;offerRereadUndo(before);}
+      if (mode === 'book') render();
     });
     readerPositionSaves.set(book,pending);
+  }
+  const firstReading = () => Object.fromEntries(['status','readingHistory','readingStart','readingEnd','finishedAt','finishDateUnknown',
+    'readingPosition','progress','chapter'].map(name => [name,structuredClone(book[name] ?? null)]));
+  // Ouvert juste pour retrouver un passage : « Annuler » rend le livre lu, comme avant.
+  function offerRereadUndo(before) {
+    if (mode !== 'reader') return;
+    q('.liseuse-reprise')?.remove();
+    const bar = document.createElement('div');
+    bar.className = 'liseuse-reprise';
+    bar.setAttribute('role','status');
+    const text = document.createElement('span');
+    text.textContent = 'Nouvelle lecture commencée';
+    const undo = document.createElement('button');
+    undo.type = 'button'; undo.textContent = 'Annuler';
+    const close = document.createElement('button');
+    close.type = 'button'; close.className = 'est-fermer'; close.setAttribute('aria-label','Fermer'); close.textContent = '×';
+    on(undo,'click',() => {
+      bar.remove();
+      readerPositionSaves.set(book,(readerPositionSaves.get(book) || Promise.resolve()).then(() => save({...before,updatedAt:Date.now()})));
+      focus(webtoon?.element || viewport);
+    });
+    on(close,'click',() => {bar.remove();focus(webtoon?.element || viewport);});
+    bar.append(text,undo,close);
+    reader.append(bar);
+    requestAnimationFrame(() => requestAnimationFrame(() => bar.classList.add('is-on')));
+    setTimeout(() => {bar.classList.remove('is-on');setTimeout(() => bar.remove(),400);},8000);
   }
   function slide(delta) {
     motion?.cancel();
@@ -2548,6 +2577,9 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
   // Où ouvrir le livre : la page gardée par la liseuse, sinon la progression qu'elle a notée elle-même
   // (page imprimée, chapitre ou pourcentage) avant d'avoir le fichier. Rien n'est enregistré tant qu'elle ne tourne pas de page.
   let startOver = fromStart;
+  // « Relire le livre » (choix de la lectrice, 22 déc.) : page 1, et la première page tournée commence une nouvelle lecture.
+  // La lecture d'avant garde ses dates et sa note (readingHistory). Pas pour les mangas : leurs tomes restent « Lu ».
+  let rereading = false;
   function openingPlace() {
     const saved = book.readingPosition || {}, journal = book.readingJournal || {};
     const tracked = Number.isFinite(saved.percent) || 'offset' in saved || 'leaf' in saved;
@@ -2579,6 +2611,7 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
 
   async function openReader(forReading = true) {
     setPopup(false); setDelete(false); stopReader();
+    if (!forReading) rereading = false;
     trackReading = forReading;
     moved = turnedHere = false;
     q('.liseuse-reprise')?.remove();
@@ -2654,6 +2687,8 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
         track.append(mark);
       }
       knownReading = Number(book.lastReadingAt) || 0;
+      // La relecture vient d'être commencée sur l'autre appareil : la liseuse va à sa page.
+      if (rereading && book.status !== 'Terminé') rereading = startOver = false;
       const place = startOver ? {index:0} : openingPlace();
       index = Math.max(0, Math.min(section.count - 1, Math.floor(place.index) || 0));
       await drawPage(forReading,place.at || {});
@@ -2797,7 +2832,16 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
       if (!read.closest('[hidden]')) focus(read);
     }
   }
-  on(read, 'click', () => openReader());
+  const canReread = () => book.status === 'Terminé' && !(Number(book.scanChapter) > 0) && !isMangaBook();
+  on(read, 'click', () => {
+    if (alreadyRead(book)) {
+      rereading = canReread();
+      // Un tome de manga reste « Lu » : s'il est en train d'être relu, il reprend où elle s'est arrêtée.
+      const stopped = Number(book.lastReadingAt) > (Number(book.finishedAt) || 0) && Number(book.readingPosition?.percent) < 100;
+      startOver = rereading || !stopped;
+    }
+    void openReader();
+  });
   on(carnet,'click',async () => {
     await openReader(false);
     if(mode==='reader' && readyToRead && !scope.signal.aborted) q('[data-fiche]').click();
@@ -2817,8 +2861,11 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
     if (!scope.signal.aborted && mode === 'book') renderRelatedBooks(true);
   });
   q('.ep-book-name').tabIndex = -1;
-  if (startInReader) void openReader();
-  else {
+  if (startInReader) {
+    // Le tome suivant est déjà lu : l'ouvrir à la page 1 et le lire, c'est le relire aussi.
+    if (fromStart) rereading = canReread();
+    void openReader();
+  } else {
     render();
     window.scrollTo({top:0, behavior:'instant'});
     focus(q('.ep-book-name'));
