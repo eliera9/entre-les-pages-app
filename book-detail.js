@@ -1295,6 +1295,8 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
   const viewport = q('[data-reader-viewport]');
   const surface = q('[data-page]');
   let readyToRead = false;
+  // Page qui n'a pas pu s'afficher (réseau coupé, image abîmée) : on peut la redemander, ou continuer sans elle.
+  let pageFailed = null;
   let motion;
   let readingFonts;
   let layoutFrame;
@@ -1525,7 +1527,7 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
   }
 
   function openExplorer(view,selected) {
-    if (!readyToRead || !previewPages.length) return;
+    if (!(readyToRead || pageFailed) || !previewPages.length) return;
     readingPace.pause();
     annotations.closeForReading();
     explorerMode = view;
@@ -2018,7 +2020,13 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
     motion.onfinish = () => annotations.resize();
   }
   function turn(delta) {
-    if (!pages || !readyToRead || explorerMode) return;
+    if (!pages || explorerMode) return;
+    if (pageFailed) {
+      const next = index + delta;
+      if (next >= 0 && next < pages.count) {trackReading = moved = turnedHere = true;index = next;void drawPage(true,{last:delta<0},delta);}
+      return;
+    }
+    if (!readyToRead) return;
     trackReading = moved = turnedHere = true;
     motion?.cancel();
     if (finished) {if (delta < 0) showLastLeaf();return;}
@@ -2033,7 +2041,7 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
       void drawPage(true,{last:delta<0},delta);
     } else if (delta>0) finishBook();
   }
-  const canTurn = () => !explorerMode && !tomeReminder?.open && readyToRead && annotations.allowTurn();
+  const canTurn = () => !explorerMode && !tomeReminder?.open && (readyToRead || pageFailed) && annotations.allowTurn();
   bindPageTurns(surface,scope.signal,canTurn,turn);
   on(reader,'keydown',event => {
     if (event.defaultPrevented || !canTurn() || event.target.closest('input,select,textarea,button,a,[contenteditable=true]') || window.getSelection()?.toString()) return;
@@ -2089,6 +2097,7 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
   async function drawPage(record=false,position={},direction=0) {
     const version = ++renderSequence;
     readyToRead = false;
+    pageFailed = null;
     motion?.cancel();
     const section = pages;
     const current = index;
@@ -2155,14 +2164,28 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
       readyToRead = true;
       recordPosition(record,false,direction === 1);
       slide(direction);
+      // Manga : la page d'après se prépare une fois celle-ci à l'écran.
+      if (section.prepare) setTimeout(() => {if (pages === section && index === current) section.prepare(current + (direction < 0 ? -1 : 1));},120);
     } catch (error) {
       if (renderSequence !== version) return;
       annotations.clearPage();
       delete content.dataset.flow;
       chrome.hidden = false;
-      content.textContent = error.message || 'Cette page est illisible.';
+      const away = !navigator.onLine || error instanceof TypeError || error?.name === 'TimeoutError' || error?.status >= 500 || error?.status === 0;
+      pageFailed = {away, retry:() => drawPage(record,position,direction)};
+      const box = document.createElement('div');
+      box.className = 'page-manquante';
+      const text = document.createElement('p');
+      text.setAttribute('role','status');
+      text.textContent = away ? 'La page n’est pas arrivée. Vérifie ta connexion.' : /[éèàùç ]/.test(error?.message || '') && error.message.endsWith('.') ? error.message : 'Cette page est illisible.';
+      const again = document.createElement('button');
+      again.type = 'button'; again.className = 'ouv-reessayer'; again.textContent = 'Réessayer';
+      again.addEventListener('click',() => void pageFailed?.retry());
+      box.append(text,again);
+      content.replaceChildren(box);
     }
   }
+  on(window,'online',() => {if (pageFailed?.away && !explorerMode) void pageFailed.retry();});
   // Webtoon : CBR ou CBZ dont les images sont de longues bandes (plus de 2,2 fois plus hautes que larges).
   // Le choix est gardé avec la fiche (webtoon: false, ou les proportions des images déjà vues).
   async function prepareWebtoon(section) {
@@ -2172,7 +2195,9 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
     if (!ratios) {
       const probe = [1,2,3].filter(n => n < section.count);
       const found = await Promise.all(probe.map(async n => {
-        const info = engine.imageSpec(await webtoonBytes.get(section, n));
+        // Les dimensions sont au début de l'image : la page entière n'est lue que si ce début ne suffit pas.
+        const head = await Promise.resolve(section.head?.(n)).catch(() => null);
+        const info = head && engine.imageSpec(head) || engine.imageSpec(await webtoonBytes.get(section, n));
         return info ? info.height / info.width : 0;
       }));
       if (found.filter(ratio => ratio >= 2.2).length < Math.min(2, probe.length)) {
@@ -2612,6 +2637,7 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
     readerExit.setAttribute('aria-label',openedDirectly ? 'Quitter la liseuse' : 'Revenir à la fiche du livre');
   }
   function closeReader() {
+    void Promise.resolve(readerPositionSaves.get(book)).then(() => storage.flushReading?.());
     if (openedDirectly) (returnToLibrary || home)();
     else {
       showBookDetails();

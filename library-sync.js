@@ -97,6 +97,7 @@ function createReadingStorage(excludedBooks) {
       revision: value.revision,
       books: [...kept, ...value.books],
       changed,
+      late: changed.size + removed.size,
       folders: value.folders ?? library.folders ?? [],
       preferences: value.preferences ?? null,
       hashes: {...hashes, ...value.hashes},
@@ -148,6 +149,20 @@ function createReadingStorage(excludedBooks) {
     return current === previous ? previous : null;
   }
 
+  // Avant le lot 2, les dessins des petits livres étaient rangés en texte dans les fiches de l'appareil (environ 36 Mo).
+  // Ces fiches sont redemandées une fois au serveur, qui garde les dessins à part ; la fiche n'en a plus que l'adresse.
+  async function dropInlineRecaps(target, library) {
+    const inline = recap => [recap?.illustrations?.left, recap?.illustrations?.right, recap?.moment?.art, recap?.quote?.art,
+      ...(Array.isArray(recap?.characters) ? recap.characters : [])].some(item => typeof item?.src === 'string' && item.src.startsWith('data:'));
+    const ids = library.books.filter(book => inline(book.tomeRecap)).map(book => book.id);
+    if (!ids.length) return false;
+    const saved = await target.loadMetadata(hashesKey).catch(() => null);
+    if (!saved?.books) return false;
+    for (const id of ids) delete saved.books[id];
+    await target.putMetadata(hashesKey, saved).catch(() => {});
+    return true;
+  }
+
   async function open() {
     const cachedAccount = await matchingDeviceAccount();
     if (cachedAccount) {
@@ -157,7 +172,8 @@ function createReadingStorage(excludedBooks) {
         if (Number.isSafeInteger(cachedLibrary.revision)) {
           account = cachedAccount;
           device = cachedDevice;
-          lastSnapshot = cachedLibrary.revision;
+          lastSnapshot = await dropInlineRecaps(cachedDevice, cachedLibrary) ? -1 : cachedLibrary.revision;
+          verifiedAt = await cachedDevice.loadMetadata('library-verified-at').catch(() => 0);
           if (navigator.onLine) schedule();
           setTimeout(healCovers, 1500);
           return cachedLibrary;
@@ -199,6 +215,26 @@ function createReadingStorage(excludedBooks) {
     timer = setTimeout(() => { void synchronize(); }, delay);
   }
 
+  // Une fois par jour, toute la bibliothèque est comparée à celle du serveur (empreintes seulement).
+  let verifiedAt = 0;
+  async function rememberVerified() {
+    verifiedAt = Date.now();
+    await device?.putMetadata('library-verified-at', verifiedAt).catch(() => {});
+  }
+  let readingTimer, readingSince = 0;
+  function scheduleReading() {
+    if (suspended) return;
+    readingSince ||= Date.now();
+    clearTimeout(readingTimer);
+    readingTimer = setTimeout(sendReading, Math.max(0, Math.min(4000, readingSince + 20000 - Date.now())));
+  }
+  function sendReading() {
+    clearTimeout(readingTimer);
+    readingTimer = undefined;
+    readingSince = 0;
+    void synchronize();
+  }
+
   async function submit(operation, file, onProgress) {
     return backend.submit(operation, file, onProgress);
   }
@@ -209,14 +245,48 @@ function createReadingStorage(excludedBooks) {
       if (!(await device.pending()).some(item => item.requestId === operation.requestId)) return;
       throw new Error('Un fichier à synchroniser est indisponible sur cet appareil.');
     }
-    const {readingBase, ...change} = await withCoverFile(operation);
+    const {readingBase, readingOwn, ...change} = await withCoverFile(operation);
     const saved = await submit(change, file);
-    await device.acknowledge(operation.requestId, saved.revision, file?.size > bookDocument.singleUploadBytes);
+    await acknowledged(operation, saved, file?.size > bookDocument.singleUploadBytes);
     return saved.outcome;
+  }
+
+  // Le numéro de version de l'appareil n'avance que s'il n'a rien manqué : sinon, app fermée avant la réception,
+  // il se croirait à jour sans les livres ajoutés ailleurs.
+  async function acknowledged(operation, answer, keepDocument = false) {
+    const next = answer.revision === lastSnapshot + 1;
+    if (next) lastSnapshot = answer.revision;
+    await device.acknowledge(operation.requestId, Math.max(0, Number(lastSnapshot) || 0), keepDocument);
+    return next;
+  }
+
+  // Changements simples (page lue, note, statut, réglage) alors que rien n'a bougé sur le serveur : ils partent seuls,
+  // sans relire ni réécrire toute la bibliothèque. Rend false s'il faut quand même une synchro complète.
+  const heavyFields = ['coverData', 'coverKey', 'coverPath', 'folderIds', 'tomeRecap'];
+  const simple = operation => operation.type === 'preferences' ||
+    (operation.type === 'patch' && !operation.hasFile && !heavyFields.some(name => Object.hasOwn(operation.value || {}, name)));
+  async function sendAlone(waiting) {
+    const saved = await device.loadMetadata(hashesKey).catch(() => null);
+    if (saved?.account !== account || !saved.books) return false;
+    // Ces fiches changent sur le serveur : elles seront redemandées à la prochaine synchro complète.
+    for (const operation of waiting) {
+      if (operation.type === 'patch') delete saved.books[operation.id];
+      else if (saved.parts) delete saved.parts.preferences;
+    }
+    await device.putMetadata(hashesKey, saved);
+    for (const operation of waiting) {
+      if (suspended) return true;
+      if (!(await device.pending()).some(item => item.requestId === operation.requestId)) continue;
+      const {readingBase, readingOwn, ...change} = operation;
+      const answer = await submit(change);
+      if (!await acknowledged(operation, answer)) return false;   // un autre appareil a écrit entre-temps
+    }
+    return true;
   }
 
   // Le même livre lu sur deux appareils depuis la dernière synchro : la lecture la plus récente gagne ; si cet appareil
   // était en retard quand elle a tourné la page, c'est la page la plus avancée. Le reste de la fiche part toujours.
+  const readingOnly = value => Object.keys(value || {}).every(name => ['readingPosition', 'lastReadingAt', 'progress', 'chapter', 'updatedAt'].includes(name));
   const readingFields = ['readingPosition', 'lastReadingAt', 'progress', 'chapter', 'status', 'readingStart', 'readingEnd', 'finishedAt',
     'finishDateUnknown', 'readingHistory', 'readingPriority'];
   const keptReadings = new Map();   // livre → lecture de l'autre appareil déjà gardée, jusqu'à ce que l'appareil la reçoive
@@ -228,7 +298,7 @@ function createReadingStorage(excludedBooks) {
       if (!mine.has(operation.id)) mine.set(operation.id, {base: Infinity, own: new Set(), operations: []});
       const reading = mine.get(operation.id);
       reading.base = Math.min(reading.base, operation.readingBase);
-      reading.own.add(Number(operation.value.lastReadingAt));
+      for (const at of [...(operation.readingOwn || []), operation.value.lastReadingAt]) reading.own.add(Number(at));
       reading.operations.push(operation);
     }
     if (!mine.size) return settled;
@@ -309,9 +379,12 @@ function createReadingStorage(excludedBooks) {
       // s'il a changé, seules les fiches modifiées sont téléchargées (synchro légère).
       // Une fois par ouverture, tant que les réglages n'ont jamais été partagés : la bibliothèque complète est relue.
       const shareCheck = !preferencesChecked && device && !(await device.loadMetadata('preferences-shared').catch(() => true));
-      if (device && account && !remoteOnly && !shareCheck && !(await device.pending()).length) {
+      const waiting = device && account && !remoteOnly && !shareCheck ? await device.pending() : null;
+      const verified = Date.now() - (Number(verifiedAt) || 0) < 864e5;
+      if (verified && waiting?.every(simple)) {
         const current = await backend.revision().catch(() => null);
-        if (Number.isSafeInteger(current) && current === lastSnapshot) {
+        if (Number.isSafeInteger(current) && current === lastSnapshot && (!waiting.length || await sendAlone(waiting))) {
+          if (waiting.length && (await device.pending()).length) schedule();
           restingUntil = 0;
           checkedAt = Date.now();
           notify('synced');
@@ -320,6 +393,7 @@ function createReadingStorage(excludedBooks) {
           return;
         }
       }
+      const before = lastSnapshot;
       let remote = await pull({withPreferences: shareCheck});
       await connect(remote);
       if (remoteOnly) {
@@ -341,8 +415,9 @@ function createReadingStorage(excludedBooks) {
       }
 
       const pending = await device.pending();
-      if (!pending.length && lastSnapshot === remote.revision) {
+      if (!pending.length && lastSnapshot === remote.revision && !remote.late) {
         checkedAt = Date.now();
+        await rememberVerified();
         notify('synced');
         healCovers();
         if (!documentsChecked) { documentsChecked = true; void tidyDocuments(); }
@@ -365,7 +440,8 @@ function createReadingStorage(excludedBooks) {
       restingUntil = 0;
       checkedAt = Date.now();
       keptReadings.clear();
-      const changed = lastSnapshot !== remote.revision;
+      await rememberVerified();
+      const changed = before !== remote.revision || Boolean(remote.late);
       lastSnapshot = remote.revision;
       notify('synced', changed ? await device.load() : undefined);
       if (arrangementConflict) notify('arrangement-conflict');
@@ -469,6 +545,8 @@ function createReadingStorage(excludedBooks) {
       const result = await device[method](...args);
       // Le fichier vient d'être lu : gardé tout de suite sur l'appareil s'il fait partie des livres gardés à l'avance.
       if (copy && keptAhead(args[0])) await device.keepDocument(args[0].id, fileRevision(args[0]), copy, {finished: false}).catch(() => {});
+      // Une page tournée est enregistrée tout de suite sur l'appareil ; elle part 4 secondes après la dernière (20 au plus).
+      if (method === 'patchBook' && readingOnly(args[1])) { scheduleReading(); return result; }
       schedule();
       if (method === 'patchBook' || method === 'putBook') void tidyDocuments();
       return result;
@@ -544,7 +622,7 @@ function createReadingStorage(excludedBooks) {
     try {
       const size = Number(book.archive?.taille) || 0;
       onProgress?.(0, size);
-      document = book.hasDocument ? await backend.documentFile(id, {onProgress, size}) : await backend.driveFile(book.archive, {onProgress});
+      document = book.hasDocument ? await backend.documentFile(id, {onProgress, size}) : await backend.driveFile(book.archive, {onProgress, lazy: /\.cb[zr]$/i.test(book.archive.nom || '')});
       if (!document) return undefined;
     } catch (error) {
       if (networkUnavailable(error)) throw new Error(navigator.onLine ? 'La connexion s’est coupée pendant le téléchargement.' : 'Ce livre doit être ouvert avec Internet avant de pouvoir être lu hors connexion.');
@@ -563,6 +641,18 @@ function createReadingStorage(excludedBooks) {
   // retire la copie d'un livre passé en Lu, puis télécharge à l'avance ce qui manque, un livre à la fois.
   let tidying;
   let tidyAgain = false;
+  // Après un échec, le livre attend avant d'être redemandé : 30 s, 1 min, 2 min… 30 min au plus (6 h si la place manque).
+  const resting = new Map();
+  let restTimer;
+  function rest(id, error) {
+    const full = error?.name === 'QuotaExceededError';
+    const times = (resting.get(id)?.times ?? 0) + 1;
+    const wait = full ? 6 * 3600e3 : Math.min(30 * 60e3, 30e3 * 2 ** (times - 1));
+    resting.set(id, {times, until: Date.now() + wait});
+    if (full) return;
+    clearTimeout(restTimer);
+    restTimer = setTimeout(() => { void tidyDocuments(); }, wait + 500);
+  }
   function tidyDocuments() {
     if (!device || remoteOnly || suspended) return Promise.resolve();
     if (tidying) { tidyAgain = true; return tidying; }
@@ -592,11 +682,15 @@ function createReadingStorage(excludedBooks) {
           if (suspended || !navigator.onLine) break;
           const revision = fileRevision(book);
           if (!ahead(book) || !revision || have[book.id]?.revision === revision) continue;
+          if (resting.get(book.id)?.until > Date.now()) continue;
           try {
             const document = book.hasDocument ? await backend.documentFile(book.id) : await backend.driveFile(book.archive, {whole: true});
             if (document?.file instanceof Blob) await device.keepDocument(book.id, revision, document.file, {finished: false});
+            resting.delete(book.id);
           } catch (error) {
-            if (error?.name === 'QuotaExceededError' || networkUnavailable(error)) break;
+            rest(book.id, error);
+            // Réseau coupé, place manquante ou Drive qui refuse : inutile d'essayer les livres suivants maintenant.
+            if (error?.name === 'QuotaExceededError' || networkUnavailable(error) || !book.hasDocument && error?.status !== 404) break;
           }
         }
       } while (tidyAgain && !suspended);
@@ -605,10 +699,11 @@ function createReadingStorage(excludedBooks) {
   }
 
   setInterval(() => { if (!document.hidden && navigator.onLine && !suspended) void synchronize(); }, 30000);
-  window.addEventListener('online', () => { void synchronize({force: true}); });
+  window.addEventListener('online', () => { for (const wait of resting.values()) if (wait.until < Date.now() + 3600e3) wait.until = 0; void synchronize({force: true}); void tidyDocuments(); });
   window.addEventListener('elp:session-renouvelee', () => { if (restingUntil) void synchronize({force: true}); });
   window.addEventListener('offline', () => notify('offline'));
   window.addEventListener('focus', () => { void synchronize(); });
+  window.addEventListener('pagehide', () => { if (readingTimer) sendReading(); });
   window.addEventListener('storage', event => {
     if (event.key !== accountKey || !account || event.newValue === account) return;
     suspended = true;
@@ -617,6 +712,7 @@ function createReadingStorage(excludedBooks) {
   });
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') void synchronize();
+    else if (readingTimer) sendReading();   // app mise en arrière-plan : la page part tout de suite
   });
 
   return {
@@ -641,6 +737,12 @@ function createReadingStorage(excludedBooks) {
       return preferences?.readerProfile ?? (device ? await device.loadMetadata('reader-profile') : null) ?? null;
     },
     putReaderProfile: value => putPreferences({readerProfile: value}),
+    // Liseuse refermée : la dernière page part tout de suite, pour l'autre appareil.
+    flushReading() { if (readingTimer) sendReading(); },
+    // L'accès au Drive est demandé d'avance (une seconde environ) : le livre n'a plus à l'attendre.
+    warmDrive() {
+      if (navigator.onLine && !suspended && account && !compteLecture.deviceOnly) void backend.driveReady?.().catch(() => {});
+    },
     // Avant d'ouvrir un livre : on attend la page lue sur l'autre appareil, 2,5 s au plus, et seulement
     // si la dernière vérification date d'il y a plus de 40 secondes (app qu'on vient de rouvrir).
     freshen(limit = 2500) {

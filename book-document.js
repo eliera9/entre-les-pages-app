@@ -116,6 +116,8 @@ const bookDocument = (() => {
         if (!Number.isSafeInteger(length) || length < 0 || length > limit || entry.compressedSize > limit + 64 * 1024) {
           throw Error('Cette ressource du livre est trop volumineuse pour la liseuse.');
         }
+        // Toute la page d'un coup : le lecteur ZIP la demanderait par petits bouts, l'un après l'autre.
+        await file.warm?.(entry.offset, entry.offset + 512 + 2 * entry.rawFilename.length + entry.compressedSize);
         const result = new Uint8Array(length);
         let offset = 0;
         const output = new WritableStream({
@@ -128,6 +130,33 @@ const bookDocument = (() => {
         await entry.getData(output, {checkSignature: true});
         if (offset !== length) throw Error('Une ressource du livre est incomplète.');
         return result;
+      },
+      // Le début d'une image (32 Ko, assez pour ses dimensions), sans télécharger la page entière.
+      async readHead(path) {
+        const entry = entries.get(path);
+        if (!entry || entry.encrypted || typeof file.peekBytes !== 'function') return null;
+        const data = await file.peekBytes(entry.offset, Math.min(size(file), entry.offset + 48 * 1024));
+        const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
+        if (data.length < 30 || view.getUint32(0, true) !== 0x04034b50) return null;
+        const start = 30 + view.getUint16(26, true) + view.getUint16(28, true);
+        const body = data.subarray(start, start + entry.compressedSize);
+        if (entry.compressionMethod === 0) return body;
+        if (entry.compressionMethod !== 8 || typeof DecompressionStream !== 'function') return null;
+        const reader = new Blob([body]).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader();
+        const parts = [];
+        let total = 0;
+        try {
+          while (total < 32 * 1024) {
+            const {done, value} = await reader.read();
+            if (done) break;
+            parts.push(value); total += value.length;
+          }
+          void reader.cancel().catch(() => {});
+        } catch { /* Début seulement : la suite manque, c'est normal. */ }
+        const head = new Uint8Array(total);
+        let at = 0;
+        for (const part of parts) { head.set(part, at); at += part.length; }
+        return head;
       },
     };
   }
@@ -470,7 +499,7 @@ const bookDocument = (() => {
         }
       } catch { /* La notice est facultative. */ }
     }
-    return {info, names, image:index=>zip.readEntry(names[index], 32 * MiB)};
+    return {info, names, image:index=>zip.readEntry(names[index], 32 * MiB), head:index=>zip.readHead?.(names[index]) ?? null};
   }
 
   // PDF constitués de planches JPEG pleine page (export SumatraPDF).
@@ -547,9 +576,21 @@ const bookDocument = (() => {
       result.append(canvas);
       return result;
     }
+    // La page suivante est préparée pendant qu'elle lit celle-ci : elle s'affiche dès qu'elle tourne.
+    let next = null;
     return {info:source.info, count:source.info.pageCount, label:'Page', outline:[], names:source.names,
-      image:n=>bounded(source.image(n), 60000),
-      cover:()=>bounded(page(0,900,false)), preview:n=>bounded(page(n,240,false)), read:n=>bounded(page(n,1800,true))};
+      image:n=>bounded(source.image(n), 60000), head:n=>bounded(Promise.resolve(source.head?.(n) ?? null), 20000),
+      cover:()=>bounded(page(0,900,false)), preview:n=>bounded(page(n,240,false)),
+      read(n) {
+        const ready = next?.n === n ? next.page : null;
+        next = null;
+        return ready ?? bounded(page(n,1800,true));
+      },
+      prepare(n) {
+        if (n < 0 || n >= source.info.pageCount || next?.n === n || format === 'PDF') return;
+        const job = next = {n, page:bounded(page(n,1800,true), 60000)};
+        job.page.catch(() => { if (next === job) next = null; });
+      }};
   }
 
   return {bounded, identify, imagePages, bytes, size, fingerprint, maxBytes, singleUploadBytes, partBytes, mimeTypes, openPdf, openZip};

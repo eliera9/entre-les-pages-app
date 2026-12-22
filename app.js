@@ -790,14 +790,24 @@ async function activateLibrary(root) {
     root, storage, books:()=>books, api:EbookReleases.accountApi(compteLecture),
     changed:()=>{
       // Les tomes en français et les sorties viennent de la veille : l'Accueil se redessine quand elle change.
-      if(!accueil.hidden) renderAccueil(true);
+      if(!accueil.hidden && scope === 'home' && other.hidden) renderAccueil(true);
       discoveryPage.render();
       if(!other.hidden && other.dataset.view === 'settings') settingsApi?.refresh();
       refreshNavNews();
     }
   });
   const collator = new Intl.Collator('fr', {sensitivity: 'base', numeric: true});
-  const key = value => value.normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase('fr').replaceAll('œ','oe').replace(/[’']/g, ' ').trim();
+  // Sans accents ni majuscules ; gardé en mémoire, car les mêmes noms reviennent des milliers de fois (filtres, tris).
+  const keys = new Map();
+  const key = value => {
+    let simple = keys.get(value);
+    if (simple === undefined) {
+      if (keys.size > 8000) keys.clear();
+      simple = value.normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase('fr').replaceAll('œ','oe').replace(/[’']/g, ' ').trim();
+      keys.set(value, simple);
+    }
+    return simple;
+  };
   const unique = values => [...new Map(values.map(value => [key(value), value])).values()];
   const genreByName = new Map(genres.map(genre => [genre.name, genre]));
   const subgenresOf = genre => unique([...genre.groups.flatMap(id => families[id]), ...genre.observed]);
@@ -1324,7 +1334,11 @@ async function activateLibrary(root) {
     return node;
   }
 
-  function refreshIcons() { window.lucide?.createIcons?.(); }
+  // Seulement là où une icône attend d'être dessinée (la bibliothèque d'icônes refaisait toutes celles de la page).
+  function refreshIcons() {
+    const places = new Set([...document.querySelectorAll('[data-lucide]:not(svg)')].map(node => node.parentElement).filter(Boolean));
+    for (const place of places) if (place.querySelector('[data-lucide]:not(svg)')) window.lucide?.createIcons?.({root: place});
+  }
   function announce(text) { find('[data-feedback]').textContent = text; }
   function countLabel(count) { return `${count} ${count === 1 ? 'livre' : 'livres'}`; }
 
@@ -2180,7 +2194,9 @@ async function activateLibrary(root) {
     const mode = libraryDisplayMode();
     const query = search.value;
     const favorite = favoritesOnly;
-    setScope(next);
+    // Un seul affichage : setScope dessinait déjà la page, avant que le tri et la recherche soient remis.
+    renderHeld = true;
+    try { setScope(next); } finally { renderHeld = false; }
     catalogueMode = mode;
     search.value = query;
     favoritesOnly = favorite;
@@ -2240,8 +2256,9 @@ async function activateLibrary(root) {
       // Genres et sous-genres : seulement ceux de ses livres, pour qu'aucun choix ne mène à une page vide.
       const field = {genre: 'genres', subgenre: 'subgenres'}[kind];
       const present = field ? books.flatMap(book => book[field] ?? []).filter(Boolean) : null;
+      const owned = new Set(present?.map(key));
       const offered = scope === 'decouverte' ? discoveryPage.filterOptions(kind)
-        : present ? sorted(unique([...options[kind].filter(value => present.some(item => key(item) === key(value))), ...present]))
+        : present ? sorted(unique([...options[kind].filter(value => owned.has(key(value))), ...present]))
         : options[kind];
       for (const value of unique([...offered, ...values])) {
         const row = el('label', 'library-facet-choice');
@@ -3241,12 +3258,18 @@ async function activateLibrary(root) {
     (async () => {
       try {
         state.cache = await caches.open('entre-les-pages-couvertures-v1');
-        const requests = await state.cache.keys();
-        await Promise.all(requests.map(async request => {
-          const key = new URL(request.url).pathname.split('/').pop();
-          const response = await state.cache.match(request);
-          if (response && !state.ready.has(key)) state.ready.set(key, URL.createObjectURL(await response.blob()));
-        }));
+        // D'abord les couvertures à l'écran, montrées dès qu'elles sont lues ; les autres ensuite, par petits groupes.
+        const take = async key => {
+          if (state.ready.has(key)) return;
+          const response = await state.cache.match(new URL(`couvertures-miniatures/${key}`, location.href));
+          if (!response || state.ready.has(key)) return;
+          state.ready.set(key, URL.createObjectURL(await response.blob()));
+          if (state.waiting.has(key)) showCover(key);
+        };
+        await new Promise(resolve => setTimeout(resolve, 0));
+        await Promise.all([...state.waiting.keys()].map(take));
+        const kept = (await state.cache.keys()).map(request => new URL(request.url).pathname.split('/').pop());
+        for (let at = 0; at < kept.length; at += 24) await Promise.all([...state.waiting.keys(), ...kept.slice(at, at + 24)].map(take));
       } catch {}
       state.cacheReady = true;
       for (const key of [...state.waiting.keys()]) if (state.ready.has(key)) showCover(key);
@@ -4374,7 +4397,9 @@ async function activateLibrary(root) {
       .sort((a, b) => ((b.lastReadingAt || 0) - (a.lastReadingAt || 0)) || ((b.updatedAt || 0) - (a.updatedAt || 0)));
   }
 
+  let renderHeld = false;
   function renderContent() {
+    if (renderHeld) return;
     if (root.dataset.sidebarOpen === 'true') renderSidebarCounts();
     updateLibraryOrganising();
     find('[data-search-caption]').hidden = true;
@@ -5037,7 +5062,9 @@ async function activateLibrary(root) {
     const stored = storage[method].bind(storage);
     storage[method] = async (...args) => {
       const result = await stored(...args);
-      setTimeout(succesChanged, 0);
+      // Une page tournée ne change aucun badge.
+      const pageOnly = method === 'patchBook' && Object.keys(args[1] || {}).every(name => ['readingPosition', 'lastReadingAt', 'progress', 'chapter'].includes(name));
+      if (!pageOnly) setTimeout(succesChanged, 0);
       return result;
     };
   }
@@ -6969,6 +6996,7 @@ async function activateLibrary(root) {
     })();
   }
   setTimeout(repairCovers, 15000);
+  setTimeout(() => storage.warmDrive?.(), 3000);
   // L'objectif de l'année en cours est rangé une fois, quand les réglages des autres appareils sont arrivés.
   setTimeout(() => { if (rememberYearGoals()) storage.putPreferences({yearGoals}).catch(() => {}); }, 20000);
   storage.subscribe?.((state, library) => {

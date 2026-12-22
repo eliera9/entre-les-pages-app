@@ -1,7 +1,6 @@
 function createSupabaseLibrary() {
   const {db, owner} = compteLecture;
   const bucket = db.storage.from('livres');
-  const covers = new Map();
   const documentManifest = 'Entre les pages: document découpé v1\n';
   async function rpc(name, args = {}) {
     const {data, error, status} = await db.rpc(name, args);
@@ -131,19 +130,9 @@ function createSupabaseLibrary() {
       },
     };
   }
-  async function cover(path) {
-    if (!covers.has(path)) {
-      covers.set(path, download(path).then(blob => new Promise((resolve,reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(reader.result);
-        reader.onerror = () => reject(reader.error);
-        reader.readAsDataURL(blob);
-      })).catch(error => { covers.delete(path); throw error; }));
-    }
-    return covers.get(path);
-  }
   // Images du petit livre (histoire du tome) : gardées en pleine qualité dans le stockage, pas dans la fiche.
-  // La fiche ne garde qu'une référence « elp-storage:chemin », remplacée par l'image au chargement.
+  // La fiche ne garde qu'une référence « elp-storage:chemin ». Le petit livre ne montre plus que le récit (8 décembre) :
+  // les images ne sont donc plus chargées ; elles restent dans le stockage, avec leur référence dans la fiche.
   const STORED = 'elp-storage:';
   function recapImages(recap) {
     if (!recap || typeof recap !== 'object') return [];
@@ -159,37 +148,16 @@ function createSupabaseLibrary() {
       const path = owner + '/recap-' + [...digest.slice(0, 16)].map(byte => byte.toString(16).padStart(2, '0')).join('');
       const bytes = Uint8Array.from(atob(encoded[2]), char => char.charCodeAt(0));
       await upload(path, new Blob([bytes], {type: encoded[1]}));
-      covers.set(path, Promise.resolve(item.src));
       item.src = STORED + path;
     }
     return copy;
   }
-  async function loadRecapImages(recap) {
-    await Promise.all(recapImages(recap).map(async item => {
-      if (!item.src.startsWith(STORED)) return;
-      // Image momentanément introuvable : la référence reste, pour ne jamais perdre l'image au prochain enregistrement.
-      try { item.src = await cover(item.src.slice(STORED.length)); } catch {}
-    }));
-  }
   // Les couvertures ne sont plus téléchargées à chaque synchronisation : seulement celles qui manquent
   // sur l'appareil, une seule fois (coverBlob), puis rangées comme fichiers (storage.js).
-  async function snapshot() {
-    const result = await rpc('elp_snapshot');
-    await Promise.all(result.books.map(async book => {
-      if (book.tomeRecap) await loadRecapImages(book.tomeRecap);
-    }));
-    return result;
-  }
+  const snapshot = () => rpc('elp_snapshot');
   // Synchro légère : l'appareil donne l'empreinte des fiches qu'il a déjà ; seules les fiches nouvelles
-  // ou modifiées reviennent (avec les images de leur petit livre), au lieu de toute la bibliothèque.
-  async function changes(known) {
-    const result = await rpc('elp_changes', {known});
-    if (!Array.isArray(result?.books)) return result;
-    await Promise.all(result.books.map(async book => {
-      if (book.tomeRecap) await loadRecapImages(book.tomeRecap);
-    }));
-    return result;
-  }
+  // ou modifiées reviennent, au lieu de toute la bibliothèque.
+  const changes = known => rpc('elp_changes', {known});
   const coverFiles = new Map();
   function coverBlob(path) {
     if (!coverFiles.has(path)) coverFiles.set(path, download(path).catch(error => { coverFiles.delete(path); throw error; }));
@@ -234,7 +202,6 @@ function createSupabaseLibrary() {
     if (paths.length) {
       const {error} = await bucket.remove(paths);
       if (error) throw error;
-      paths.forEach(path => covers.delete(path));
     }
   }
   // Lit une réponse en suivant les octets reçus, pour la barre de chargement de la liseuse.
@@ -291,12 +258,21 @@ function createSupabaseLibrary() {
     return driveAccess.token;
   }
   async function driveFetch(id, range) {
-    for (let attempt = 0; ; attempt++) {
-      const headers = {Authorization: 'Bearer ' + await driveToken(attempt > 0)};
-      if (range) headers.Range = range;
-      const response = await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(id)}?alt=media`, {headers, cache: 'no-store'});
-      if (response.status === 401 && attempt === 0) continue;
+    for (let attempt = 0, renew = false; ; attempt++) {
+      let response;
+      try {
+        const headers = {Authorization: 'Bearer ' + await driveToken(renew)};
+        if (range) headers.Range = range;
+        renew = false;
+        response = await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(id)}?alt=media`, {headers, cache: 'no-store'});
+      } catch (error) {
+        // Petite coupure : deux nouveaux essais, après une demi-seconde puis une seconde et demie.
+        if (attempt < 2 && navigator.onLine && !(error?.status >= 400)) { await new Promise(resolve => setTimeout(resolve, 500 + attempt * 1000)); continue; }
+        throw error;
+      }
+      if (response.status === 401 && attempt === 0) { renew = true; continue; }
       if (response.ok) return response;
+      if (attempt < 2 && (response.status === 429 || response.status >= 500)) { await new Promise(resolve => setTimeout(resolve, 500 + attempt * 1000)); continue; }
       throw Object.assign(new Error(response.status === 404 ? 'Ce fichier n\'est plus dans ton Google Drive.' : 'Ton Google Drive ne répond pas pour le moment.'), {status: response.status});
     }
   }
@@ -307,11 +283,12 @@ function createSupabaseLibrary() {
     if (/\.cbz$/i.test(name)) return bookDocument.mimeTypes.CBZ;
     return bookDocument.mimeTypes.EPUB;
   }
-  // Gros fichier (manga) : lu par morceaux à la demande, sans attendre le fichier entier.
+  // Manga : lu par morceaux à la demande, sans attendre le fichier entier. Des blocs de 256 Ko : la première page
+  // arrive sans charger ce qui l'entoure ; 48 Mo gardés en mémoire.
   function rangedFile(size, type, fetchRange) {
-    const block = 1024 * 1024;
+    const block = 256 * 1024;
     const blocks = new Map();
-    const limit = 48;
+    const limit = 192;
     function remember(index, promise) {
       blocks.delete(index);
       blocks.set(index, promise);
@@ -323,7 +300,7 @@ function createSupabaseLibrary() {
       // Les blocs qui manquent et se suivent partent dans une seule demande (8 Mo au plus).
       for (let k = 0; k < missing.length;) {
         let end = k;
-        while (end + 1 < missing.length && missing[end + 1] === missing[end] + 1 && end - k < 7) end++;
+        while (end + 1 < missing.length && missing[end + 1] === missing[end] + 1 && end - k < 31) end++;
         const from = missing[k], to = missing[end];
         const start = from * block, stop = Math.min(size, (to + 1) * block);
         const run = fetchRange(start, stop).then(blob => {
@@ -347,6 +324,10 @@ function createSupabaseLibrary() {
     }
     return {
       size, type,
+      // Charge d'avance, en une seule demande, tout ce qui va être lu.
+      warm(start, end) {
+        return load(Math.floor(start / block), Math.floor((Math.min(end, size) - 1) / block));
+      },
       // Petite lecture exacte (en-têtes d'un CBR) : sans charger le bloc d'1 Mo autour, sauf s'il est déjà là.
       async peekBytes(start, end) {
         const first = Math.floor(start / block), last = Math.floor(Math.max(start, end - 1) / block);
@@ -361,7 +342,7 @@ function createSupabaseLibrary() {
         const bytes = new Uint8Array(end - start);
         if (end === start) return bytes;
         const first = Math.floor(start / block), last = Math.floor((end - 1) / block);
-        if (last - first >= 32) {
+        if (last - first >= 128) {
           const blob = await fetchRange(start, end);
           if (blob.size !== end - start) throw Error('Une partie du fichier est incomplète.');
           return new Uint8Array(await blob.arrayBuffer());
@@ -382,12 +363,38 @@ function createSupabaseLibrary() {
     const type = driveType(archive);
     const version = 'drive:' + archive.id;
     // lazy : plusieurs tomes choisis d'un coup, lus par morceaux même petits (seulement ce dont l'app a besoin).
+    // Copie faite d'avance pendant qu'elle lit autre chose : par morceaux, et la liseuse passe devant.
+    if (whole && size > 0 && !onProgress) return {file: await aheadFile(archive.id, size, type), version};
     if (whole || !(size > bookDocument.singleUploadBytes) && !(lazy && size > 0)) {
       const blob = await readBody(await driveFetch(archive.id), size, onProgress, type);
       if (size > 0 && blob.size !== size) throw Error('Le fichier reçu de ton Google Drive est incomplet.');
       return {file: new Blob([blob], {type}), version};
     }
-    return {file: rangedFile(size, type, (start, end) => driveFetch(archive.id, `bytes=${start}-${end - 1}`).then(response => response.blob())), version};
+    const file = rangedFile(size, type, async (start, end) => {
+      reading++;
+      try { return await (await driveFetch(archive.id, `bytes=${start}-${end - 1}`)).blob(); }
+      finally { reading--; }
+    });
+    // Le début et la fin (la table des pages d'un CBZ) servent toujours : demandés ensemble, sans attendre.
+    void file.warm(0, 1024).catch(() => {});
+    void file.warm(Math.max(0, size - 64 * 1024), size).catch(() => {});
+    return {file, version};
+  }
+  // Un téléchargement d'avance qui coupe garde ce qu'il a déjà reçu : la suite reprend là où il s'est arrêté.
+  let reading = 0, ahead = null;
+  async function aheadFile(id, size, type) {
+    if (ahead?.id !== id || ahead.size !== size) ahead = {id, size, done: 0, parts: []};
+    const job = ahead, piece = 4 * 1024 * 1024;
+    while (job.done < size) {
+      while (reading > 0) await new Promise(resolve => setTimeout(resolve, 250));
+      const end = Math.min(size, job.done + piece);
+      const blob = await (await driveFetch(id, `bytes=${job.done}-${end - 1}`)).blob();
+      if (blob.size !== end - job.done) throw Error('Une partie du fichier est incomplète.');
+      job.parts.push(blob);
+      job.done = end;
+    }
+    if (ahead === job) ahead = null;
+    return new Blob(job.parts, {type});
   }
   // « Ajouter un livre » depuis le Drive : dossiers et fichiers de livres d'Elisa, hors corbeille.
   const driveApi = 'https://www.googleapis.com/drive/v3/files';
@@ -465,7 +472,7 @@ function createSupabaseLibrary() {
   async function revision() {
     return rpc('elp_revision');
   }
-  return {snapshot,changes,submit,documentFile,driveFile,driveList,driveUpload,tidy,coverBlob,revision};
+  return {snapshot,changes,submit,documentFile,driveReady:driveToken,driveFile,driveList,driveUpload,tidy,coverBlob,revision};
 }
 
 // Photo du profil (barre latérale) : rangée dans le stockage sous un nom tiré de l'image ;

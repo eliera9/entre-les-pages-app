@@ -61,7 +61,9 @@ const EbookReleases = (() => {
     let archiveRequest, archiveRevision=0;
     function cache(){
       try {
-        localStorage.setItem(api.key,JSON.stringify({names,items,archive:[...archive],dismissals:[...dismissals]}));
+        const text=JSON.stringify({names,items,archive:[...archive],dismissals:[...dismissals]});
+        if(text===cache.last)return;
+        localStorage.setItem(api.key,text);cache.last=text;
       }catch{}
     }
     try {
@@ -275,8 +277,19 @@ const EbookReleases = (() => {
       return shorter.length >= 8 && (' ' + longer + ' ').includes(' ' + shorter + ' ');
     };
     // Ajout d'un livre : ce que la veille sait déjà de lui (date, résumé, couverture, ISBN, saga), venu de 7switch ou d'Apple Books.
+    // La réponse est gardée tant que la fiche et la veille ne changent pas.
+    let answers=new WeakMap(), answered=null;
     function lookup(book){
       if(!book?.title)return null;
+      if(answered!==items){answered=items;answers=new WeakMap();}
+      const sign=[book.title,book.author,book.saga||book.series,book.saga,book.volume??book.tome,book.isbn??book.editionIsbn].join('\u0001');
+      const known=answers.get(book);
+      if(known?.sign===sign)return known.answer;
+      const answer=search(book);
+      answers.set(book,{sign,answer});
+      return answer;
+    }
+    function search(book){
       const wanted=prepare({...book,saga:book.saga||book.series},'book');
       const found=items.find(item=>item.title&&item.author&&same(prepare(item,'item'),wanted));
       if(!found)return null;
@@ -324,7 +337,7 @@ const EbookReleases = (() => {
         };
         result.set(identity, book);
       }
-      let revised=false;
+      let revised=false;const before=new Map(archive);
       // La saga trouvée par la recherche d'une saga de la bibliothèque prime sur le rangement fait pour un auteur suivi.
       const sagaOf=new Map(items.filter(item=>item.interest==='saga'&&item.saga).map(item=>[releaseKey(item),item.saga]));
       for (const raw of items) {
@@ -368,7 +381,9 @@ const EbookReleases = (() => {
         if(saved)continue;
         append(item,saved,new Set(),removed(identity,item)?hidden:result);
       }
-      if(revised)cache();
+      // Deux annonces d'un même livre se remplaçaient à chaque passage : on n'enregistre que si le résultat a vraiment changé.
+      if(revised&&(before.size!==archive.size||[...archive].some(([identity,entry])=>before.get(identity)!==entry&&
+        JSON.stringify(before.get(identity)?.item)!==JSON.stringify(entry.item))))cache();
       hiddenBooks=[...hidden.values()];
       return [...result.values()];
     }

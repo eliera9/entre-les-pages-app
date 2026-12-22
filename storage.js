@@ -194,6 +194,8 @@ function createLibraryStorage(databaseName = 'app-lecture', sync = false) {
     };
   }
 
+  const readingKeys = new Set(['readingPosition', 'lastReadingAt', 'progress', 'chapter', 'updatedAt']);
+  const onlyReading = value => Object.keys(value || {}).every(name => readingKeys.has(name));
   function record(tx, change, file) {
     const preferences = tx.objectStore('preferences');
     const lookup = preferences.get(preferencesKey);
@@ -204,6 +206,17 @@ function createLibraryStorage(databaseName = 'app-lecture', sync = false) {
         const earlier = pending.filter(op => op.type === 'preferences');
         pending = pending.filter(op => op.type !== 'preferences');
         change = {...change, value: Object.assign({}, ...earlier.map(op => op.value), change.value)};
+      }
+      // Pages tournées d'un même livre : un seul envoi en attente, avec la dernière (la première base et leurs dates restent connues).
+      if (change.type === 'patch' && change.readingBase !== undefined && onlyReading(change.value)) {
+        const others = pending.filter(op => op.id === change.id);
+        const earlier = others.slice(others.findLastIndex(op => !(op.type === 'patch' && op.readingBase !== undefined && onlyReading(op.value))) + 1);
+        if (earlier.length) {
+          pending = pending.filter(op => !earlier.includes(op));
+          change = {...change, value: Object.assign({}, ...earlier.map(op => op.value), change.value),
+            readingBase: Math.min(change.readingBase, ...earlier.map(op => op.readingBase)),
+            readingOwn: earlier.flatMap(op => [...(op.readingOwn || []), Number(op.value.lastReadingAt)]).slice(-40)};
+        }
       }
       if (change.type === 'delete' || change.type === 'remove-selection') {
         const removed = new Set(change.type === 'delete' ? [change.id] : change.value.books);
@@ -685,7 +698,8 @@ function createLibraryStorage(databaseName = 'app-lecture', sync = false) {
         };
       });
     },
-    applyRemote({books, folders, revision, preferences: remotePreferences}) {
+    // changed : les fiches vraiment reçues du serveur ; les autres sont déjà sur l'appareil et ne sont pas réécrites.
+    applyRemote({books, folders, revision, preferences: remotePreferences, changed = null}) {
       return transaction(['books', 'preferences', 'documents', 'covers'], 'readwrite', tx => {
         const preferences = tx.objectStore('preferences');
         const pending = preferences.get(preferencesKey);
@@ -695,9 +709,18 @@ function createLibraryStorage(databaseName = 'app-lecture', sync = false) {
         currentRevision.onsuccess = () => {
           if (pending.result?.length || (currentRevision.result ?? 0) > revision) return;
           const store = tx.objectStore('books');
-          store.clear();
+          if (changed) {
+            const wanted = new Set(books.map(book => book.id));
+            const present = store.getAllKeys();
+            present.onsuccess = () => { for (const id of present.result) if (!wanted.has(id)) store.delete(id); };
+          } else store.clear();
           const kept = new Set();
           for (const book of books) {
+            if (changed && !changed.has(book.id)) {
+              const key = book.coverPath || book.coverKey;
+              if (key) kept.add(key);
+              continue;
+            }
             const stored = {...book};
             delete stored.coverKey;
             if (stored.coverPath) {
