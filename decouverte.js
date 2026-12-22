@@ -464,7 +464,7 @@ const Decouverte = (() => {
       title.id = 'decouverte-retires-titre';
       const listing = el('ul', 'decouverte-tomes-liste');
       const empty = el('p', 'decouverte-retires-vide', 'Aucun livre retiré. Les livres que tu retires de Découverte arrivent ici.');
-      // Supprimer pour de bon (choix d'Elisa, 15 déc.) : la corbeille de la ligne ou la ligne glissée vers la gauche.
+      // Supprimer pour de bon (choix de la lectrice, 15 déc.) : la corbeille de la ligne ou la ligne glissée vers la gauche.
       // Le livre part tout de suite ; une bulle « Annuler » reste 5 secondes, puis le serveur le retient
       // (sorte « supprime ») : il ne revient plus jamais dans Découverte, sur aucun appareil.
       const leaving = new Set();

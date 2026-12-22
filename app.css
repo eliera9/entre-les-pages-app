@@ -1956,7 +1956,7 @@ body { margin: 0; }
 #app-lecture #bibliotheque-app[data-accueil-page]:not([data-book-open]) [data-library-content] > :is(.library-title, .title-decoration) {
   position: absolute; inline-size: 1px; block-size: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
 }
-#app-lecture #bibliotheque-app[data-accueil-page]:not([data-book-open]) .toolbar :is([data-create-folder], [data-window-choice="organiser"]) { display: none; }
+#app-lecture #bibliotheque-app:is([data-accueil-page], [data-bilans-page], [data-settings-page]):not([data-book-open]) .toolbar :is([data-create-folder], [data-window-choice="organiser"]) { display: none; }
 #app-lecture #bibliotheque-app[data-accueil-page]:not([data-book-open]) .toolbar {
   position: relative; inset-block-start: auto; z-index: 20;
   margin-inline: calc(-1 * var(--library-left, 16px)) calc(-1 * var(--library-right, 16px));
@@ -2284,7 +2284,7 @@ body { margin: 0; }
 #app-lecture #bibliotheque-app[data-book-open] .next-reading-card { display: none; }
 #app-lecture .next-reading-card:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 
-/* Accueil · « Mon année de lecture » : « le ruban » (choix d'Elisa le 19 décembre), du 1er décembre au 15 janvier.
+/* Accueil · « Mon année de lecture » : « le ruban » (choix de la lectrice le 19 décembre), du 1er décembre au 15 janvier.
    Une pastille comme « Quel sera mon prochain livre ? », aux couleurs de la 1re page de l'histoire (rose puis lilas). */
 @font-face { font-family: "Annee Instrument"; src: url("./fonts/instrument.woff2") format("woff2"); font-display: swap; }
 #app-lecture #bibliotheque-app .annee-banner {
@@ -2326,6 +2326,8 @@ body { margin: 0; }
 @media (prefers-reduced-motion: reduce) { #app-lecture #bibliotheque-app .annee-banner { transition: none; } #app-lecture #bibliotheque-app .annee-banner:active { transform: none; } }
 @media (prefers-reduced-motion: no-preference) {
   #app-lecture .next-reading-die { transform-origin: center; transform-box: fill-box; animation: next-reading-breathe 4.4s ease-in-out infinite; }
+  /* Hors de l'écran, le dé attend (app.js pose data-away). */
+  #app-lecture [data-acc-dice][data-away] .next-reading-die { animation-play-state: paused; }
   @keyframes next-reading-breathe { 0%, 100% { transform: scale(.94); } 50% { transform: scale(1.08); } }
 }
 #app-lecture :is(#acc-pile-title,#acc-sagas-title,#acc-bientot-title,#acc-lus-title) {display:flex;align-items:center;justify-content:center;gap:8px;flex:1;font:small-caps 24px/1.15 var(--heading);text-align:center}
@@ -2488,7 +2490,7 @@ body { margin: 0; }
 }
 #app-lecture #bibliotheque-app .library-scope-tabs svg { inline-size: 75%; block-size: auto; stroke-width: 1.2; }
 
-/* Romans | Mangas : les deux vues de Ma bibliothèque, sous les onglets (validé avec Elisa le 16 décembre). */
+/* Romans | Mangas : les deux vues de Ma bibliothèque, sous les onglets (validé avec la lectrice le 16 décembre). */
 #app-lecture #bibliotheque-app .library-kind {
   display: flex; inline-size: max-content; margin: 14px auto 0; padding: 4px; gap: 2px;
   border: 1px solid color-mix(in srgb, var(--title) 25%, transparent); border-radius: 999px;
@@ -2622,7 +2624,7 @@ body { margin: 0; }
   content: ''; inline-size: 11px; block-size: 6px; border: solid var(--accent); border-width: 0 0 2px 2px;
   transform: rotate(-45deg); margin-inline-start: auto;
 }
-/* 15 déc. (demande d'Elisa) : comme le volet du Drive, toute la largeur et une hauteur qui suit le contenu,
+/* 15 déc. (demande de la lectrice) : comme le volet du Drive, toute la largeur et une hauteur qui suit le contenu,
    entre un tiers et trois quarts de l'écran ; le pied reste en bas. */
 #app-lecture #bibliotheque-app .library-sheet {
   position: fixed; inset: auto 0 0; margin: 0; inline-size: 100%;
@@ -3087,7 +3089,7 @@ body { margin: 0; }
 @media (hover: hover) and (pointer: fine) {
   #app-lecture .library-sidebar .sb-page:not([aria-current]):hover {background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 10%, transparent), transparent 90%)}
 }
-/* Tablette (choix d'Elisa, 17 décembre : « 3 et 4 ») : les tailles du téléphone, des lettres moins espacées
+/* Tablette (choix de la lectrice, 17 décembre : « 3 et 4 ») : les tailles du téléphone, des lettres moins espacées
    et des lignes plus serrées, pour que toute la barre tienne sur l'écran. */
 #app-lecture .eli-bibliotheque[data-format="tablet"] .library-sidebar .sb-page {font-size: 17px; letter-spacing: .02em}
 #app-lecture .eli-bibliotheque[data-format="tablet"] .library-sidebar .sb-page.sb-sub {font-size: 15.5px}
@@ -3200,7 +3202,7 @@ body { margin: 0; }
   #app-lecture .eli-bibliotheque .library-sidebar .sb-page.sb-sub {min-block-size: 44px}
 }
 
-/* Ma photo : fenêtre de recadrage qui monte par le bas. 15 déc. (demande d'Elisa) : comme le volet du Drive,
+/* Ma photo : fenêtre de recadrage qui monte par le bas. 15 déc. (demande de la lectrice) : comme le volet du Drive,
    toute la largeur sur téléphone et sur tablette, hauteur selon le contenu entre un tiers et trois quarts
    de l'écran ; le recadrage reste en colonne de 380 px au milieu. */
 #app-lecture .photo-crop {

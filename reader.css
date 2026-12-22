@@ -1135,7 +1135,7 @@ html:has(#bibliotheque-app .reading-edp:not([hidden])) {scrollbar-gutter:auto; o
 #bibliotheque-app .reading-edp .livre .reading-column > .page[data-with-margin-reperes] {
   padding-inline-start:max(var(--lecture-laterale),var(--repere-margin-width));
 }
-/* 15 déc. (choix d'Elisa, « 1 · Bord à bord ») : un manga en pages (CBZ, CBR) n'a pas les marges du texte ;
+/* 15 déc. (choix de la lectrice, « 1 · Bord à bord ») : un manga en pages (CBZ, CBR) n'a pas les marges du texte ;
    la planche va de la barre du haut à celle du bas et touche les bords. Les blancs du scan sont gardés. */
 #bibliotheque-app .reading-edp .livre .reading-column > .page[data-page-kind=pdf][data-planche] {
   padding:calc(var(--haut) + 52px) 0 4px;
@@ -1220,7 +1220,7 @@ html:has(#bibliotheque-app .reading-edp:not([hidden])) {scrollbar-gutter:auto; o
 #bibliotheque-app .reading-edp .livre .fin-du-livre .fin-lu b {position:absolute;right:-8px;bottom:-8px;display:grid;place-items:center;width:34px;height:34px;border-radius:50%;background:var(--title);color:var(--paper);font:600 18px/1 system-ui,sans-serif}
 #bibliotheque-app .reading-edp .livre .fin-du-livre .fin-fleche {color:var(--color-meta);font:400 30px/1 var(--serif)}
 #bibliotheque-app .reading-edp .livre .fin-du-livre .fin-suivant {height:min(clamp(186px,45vw,345px),40dvh)}
-/* Après le dernier chapitre en scan : une case vide « ＋ » à la place du tome suivant (choix d'Elisa, 20 déc.). */
+/* Après le dernier chapitre en scan : une case vide « ＋ » à la place du tome suivant (choix de la lectrice, 20 déc.). */
 #bibliotheque-app .reading-edp .livre .fin-du-livre .fin-ajout {display:grid;place-items:center;height:min(clamp(186px,45vw,345px),40dvh);aspect-ratio:2/3;border:1.5px dashed var(--color-meta);border-radius:4px;color:var(--title);font:300 34px/1 system-ui,sans-serif}
 #bibliotheque-app .reading-edp .livre .fin-du-livre .fin-ajout[hidden],#bibliotheque-app .reading-edp .livre .fin-du-livre .fin-suivant[hidden] {display:none}
 /* Chapitre suivant ouvert à la suite : « Chapitre 90 » passe en haut une seconde, puis s'en va (choix 3b). */
@@ -1247,7 +1247,7 @@ html:has(#bibliotheque-app .reading-edp:not([hidden])) {scrollbar-gutter:auto; o
 #bibliotheque-app .reading-edp .livre .fin-du-livre .fin-remplir.fin-contour {border:1.5px solid var(--title);background:transparent;color:var(--title)}
 
 /* Page d'ouverture d'un livre (15 déc.) : couverture qui se remplit, phrase, barre ronde, chiffres, puis « Il s'ouvre ».
-   Taille « Très grande », centrée dans la page (choix d'Elisa). */
+   Taille « Très grande », centrée dans la page (choix de la lectrice). */
 #bibliotheque-app .reading-edp .ouverture {
   --ouv-cover:min(215px,55vw,calc((100svh - 330px) / 1.5)); --ouv-phrase:23px; --ouv-bar:min(260px,72vw); --ouv-bar-h:8px;
   --ouv-pct:15px; --ouv-infos:16px; --ouv-gap:20px;

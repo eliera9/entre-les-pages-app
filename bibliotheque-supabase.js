@@ -248,10 +248,23 @@ function createSupabaseLibrary() {
   // Fichiers rangés dans Google Drive : l'app les lit directement chez Google, avec un accès de courte durée
   // donné par la fonction drive-lecture (réservée au compte de la bibliothèque).
   let driveAccess;
+  const driveCut = 'Google a coupé l’accès à ton Drive. Relie-le pour rouvrir tes livres.';
+  // Ouvre la page de connexion de Google dans un nouvel onglet ; le lien ne sert qu'une fois.
+  async function driveRelink() {
+    const {data, error} = await db.functions.invoke('drive-lecture', {body: {action: 'relier'}});
+    if (error || !/^https:\/\/accounts\.google\.com\//.test(data?.url || '')) return false;
+    driveAccess = null;
+    const tab = window.open(data.url, '_blank');
+    if (tab) tab.opener = null; else window.location.assign(data.url);
+    return true;
+  }
   async function driveToken(renew = false) {
     if (!renew && driveAccess && driveAccess.until > Date.now()) return driveAccess.token;
     const {data, error} = await db.functions.invoke('drive-lecture', {body: {}});
     if (error || !data?.token) {
+      const said = await error?.context?.clone?.().json().catch(() => null);
+      // Google a retiré l'accès (mot de passe changé, accès supprimé…) : attendre n'y changera rien, il faut relier le Drive.
+      if (/invalid_grant|pas relié/.test(said?.error || '')) throw Object.assign(new Error(driveCut), {status: 502, relink: true});
       throw Object.assign(new Error('Ton Google Drive ne répond pas pour le moment.'), {status: error?.context?.status ?? 503});
     }
     driveAccess = {token: data.token, until: Date.now() + Math.max(60, Number(data.expiresIn) || 600) * 1000 - 60000};
@@ -396,7 +409,7 @@ function createSupabaseLibrary() {
     if (ahead === job) ahead = null;
     return new Blob(job.parts, {type});
   }
-  // « Ajouter un livre » depuis le Drive : dossiers et fichiers de livres d'Elisa, hors corbeille.
+  // « Ajouter un livre » depuis le Drive : dossiers et fichiers de livres de la lectrice, hors corbeille.
   const driveApi = 'https://www.googleapis.com/drive/v3/files';
   const driveDown = status => Object.assign(new Error('Ton Google Drive ne répond pas pour le moment.'), {status});
   async function driveJson(url, init = {}) {
@@ -404,7 +417,7 @@ function createSupabaseLibrary() {
       let response;
       try {
         response = await fetch(url, {...init, cache: 'no-store', headers: {...init.headers, Authorization: 'Bearer ' + await driveToken(attempt > 0)}});
-      } catch { throw driveDown(0); }
+      } catch (error) { throw error?.relink ? error : driveDown(0); }
       if (response.status === 401 && attempt === 0) continue;
       if (!response.ok) throw driveDown(response.status);
       return response.json();
@@ -493,7 +506,7 @@ function createSupabaseLibrary() {
   async function revision() {
     return rpc('elp_revision');
   }
-  return {snapshot,changes,submit,documentFile,driveReady:driveToken,driveFile,driveList,driveGone,driveUpload,driveCopies,driveSaveCopy,driveTrashCopy,tidy,coverBlob,revision};
+  return {snapshot,changes,submit,documentFile,driveReady:driveToken,driveRelink,driveFile,driveList,driveGone,driveUpload,driveCopies,driveSaveCopy,driveTrashCopy,tidy,coverBlob,revision};
 }
 
 // Photo du profil (barre latérale) : rangée dans le stockage sous un nom tiré de l'image ;

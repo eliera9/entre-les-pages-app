@@ -140,7 +140,7 @@
 #bibliotheque-app #elp-saved-book .elp-legend-check svg { inline-size: 10px; block-size: 10px; }
 #bibliotheque-app #elp-saved-book .elp-legend-missing { display: inline-block; inline-size: 12px; block-size: 16px; margin-inline-start: 10px; border: 1.2px dashed var(--manga-line); border-radius: 2px; }
 
-/* Chapitres en scan (choix d'Elisa, 20 déc. : 2b « Mosaïque par tome ») : un titre par tome, puis la mosaïque des premières pages. */
+/* Chapitres en scan (choix de la lectrice, 20 déc. : 2b « Mosaïque par tome ») : un titre par tome, puis la mosaïque des premières pages. */
 #bibliotheque-app #elp-saved-book .elp-chapter-group { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; margin: 18px 2px 0; }
 #bibliotheque-app #elp-saved-book .elp-chapter-group:first-of-type { margin-block-start: 6px; }
 #bibliotheque-app #elp-saved-book .elp-chapter-group b { font: 500 21px/1.15 PalCormorant, Georgia, serif; color: var(--title, var(--text)); }

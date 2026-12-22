@@ -1,4 +1,4 @@
-// Fiche d'une série de manga : tous les tomes sur une seule fiche (validée avec Elisa le 15 décembre).
+// Fiche d'une série de manga : tous les tomes sur une seule fiche (validée avec la lectrice le 15 décembre).
 // Les tomes restent des livres de la bibliothèque ; ce qui concerne toute la série (résumé, sceau, nombre de tomes,
 // arcs, avis, tomes marquants) est rangé dans les réglages partagés, sous « mangaSeries ».
 import {detailStatuses} from './promesse-form.js?v=manga-1';
@@ -33,7 +33,7 @@ export function sealOf(value) {
   if (!wanted) return null;
   return SEALS.find(([name]) => norm(name) === wanted) || (wanted === 'bl' || wanted === 'yaoi' ? SEALS[6] : null);
 }
-// Webtoon : rangé avec les mangas (choix d'Elisa, 18 déc.).
+// Webtoon : rangé avec les mangas (choix de la lectrice, 18 déc.).
 const MANGA_GENRES = new Set(['manga', ...SEALS.map(([name]) => norm(name)), 'bl', 'webtoon']);
 export function isManga(book) {
   if (/^(cbz|cbr)$/i.test(String(book?.format || ''))) return true;
@@ -46,7 +46,7 @@ const volumeOf = book => {
   return Number.isFinite(value) ? value : NaN;
 };
 const isRead = book => book?.status === 'Terminé' || book?.status === 'Lu';
-// Chapitre en scan (choix d'Elisa, 20 déc.) : un livre de la série, avec son numéro de chapitre et sans tome.
+// Chapitre en scan (choix de la lectrice, 20 déc.) : un livre de la série, avec son numéro de chapitre et sans tome.
 // Il se lit comme un tome, mais ne compte jamais comme un tome (mosaïque, progression, Bilans).
 export const chapterOf = book => {
   const value = Number(String(book?.scanChapter ?? '').replace(',', '.'));
@@ -462,7 +462,7 @@ function tomesPart(ctx, actions) {
   return part;
 }
 
-// Onglet « Chapitres » (choix d'Elisa, 20 déc. : 2b « Mosaïque par tome ») : les chapitres en scan, rangés sous le tome
+// Onglet « Chapitres » (choix de la lectrice, 20 déc. : 2b « Mosaïque par tome ») : les chapitres en scan, rangés sous le tome
 // qui les contient quand l'app connaît le découpage (G1), sinon tous à la suite après le dernier tome (G2).
 function chapterGroups(ctx) {
   const known = Array.isArray(ctx.data?.chapterTomes?.volumes) && ctx.data.chapterTomes.volumes.length > 0;
@@ -680,7 +680,7 @@ export function renderMangaDetail(root, book, ctx, actions = {}) {
   }
 }
 
-// ---------- Webtoon sans fichier : une seule fiche, comptée en chapitres (choix d'Elisa, 19 déc. : « Comme un manga ») ----------
+// ---------- Webtoon sans fichier : une seule fiche, comptée en chapitres (choix de la lectrice, 19 déc. : « Comme un manga ») ----------
 // Le sceau sous l'auteur, « Chapitres » sous le statut, l'anneau de progression en chapitres ; onglets Résumé, Progression, Avis.
 export const isSoloWebtoon = book => (Array.isArray(book?.genres) ? book.genres : []).some(genre => norm(genre) === 'webtoon') && !seriesName(book);
 export function webtoonChapter(book) {

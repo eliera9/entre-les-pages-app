@@ -553,7 +553,7 @@ function createReadingStorage(excludedBooks) {
         }
       }
       if (pending.length) { remote = await pull(); void backend.tidy().catch(() => {}); }
-      if (remote.account !== account) throw Object.assign(new Error('La session a changé.'), {status: 401});
+      if (remote.account !== account) throw Object.assign(new Error('La session a changé.'), {status: 401, otherAccount: true});
       await ensureCovers(device, remote);
       const applied = await device.applyRemote(remote);
       if (!applied) { schedule(); return; }
@@ -571,11 +571,12 @@ function createReadingStorage(excludedBooks) {
     })().catch(error => {
       if (error.stale) { schedule(60); return; }
       const down = serverDown(error);
-      if (error.status === 401) remember(null);
+      // Une session refusée une fois ne fait pas oublier la bibliothèque de l'appareil : seul un autre compte le fait.
+      if (error.status === 401 && error.otherAccount) remember(null);
       notify(networkUnavailable(error) ? 'offline' : down ? 'unavailable' : 'pending');
       // Serveur indisponible : nouvel essai dans une minute, pas toutes les 12 secondes.
       if (down) restingUntil = Date.now() + 60000;
-      if (navigator.onLine && error.status !== 401) schedule(down ? 60000 : 12000);
+      if (navigator.onLine && !error.otherAccount) schedule(down || error.status === 401 ? 60000 : 12000);
     }).finally(() => { syncing = undefined; });
     return syncing;
   }
@@ -689,7 +690,10 @@ function createReadingStorage(excludedBooks) {
       if (Object.keys(shared).length) await submit({type: 'preferences', id: 'preferences', value: shared, requestId: crypto.randomUUID(), hasFile: false});
       return;
     }
-    await device.putPreferences(patch, LOCAL_ONLY, seen);
+    // Appareil jamais synchronisé (bibliothèque effacée par le navigateur, ouverte sans serveur) : ses réglages de départ
+    // restent ici. La première synchro reprend ceux du compte, ou envoie ceux-ci si le compte n'en a aucun.
+    const fresh = !(await device.loadMetadata('preferences-shared').catch(() => true));
+    await device.putPreferences(patch, fresh ? Object.keys(patch) : LOCAL_ONLY, seen);
     schedule();
   }
 
@@ -699,7 +703,7 @@ function createReadingStorage(excludedBooks) {
   const finished = book => ['Terminé', 'Lu'].includes(book?.status);
   // Gardés à l'avance sur l'appareil : les livres en cours et ceux en tête de pile.
   const keptAhead = book => !finished(book) && (book?.status === 'En cours' || book?.readingPriority === 'En premier');
-  // Chapitres en scan (choix d'Elisa, 20 déc.) : le chapitre qui suit celui qu'elle lit est gardé aussi, pour s'ouvrir
+  // Chapitres en scan (choix de la lectrice, 20 déc.) : le chapitre qui suit celui qu'elle lit est gardé aussi, pour s'ouvrir
   // tout de suite à la fin du précédent.
   function nextChapters(books) {
     const key = book => String(book.saga || book.series || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
@@ -853,6 +857,7 @@ function createReadingStorage(excludedBooks) {
       get ready() { return Boolean(account) && !suspended; },
       list: () => backend.driveList(),
       gone: id => backend.driveGone(id),
+      relink: () => backend.driveRelink(),
       file: (archive, options) => backend.driveFile(archive, options),
     },
     // Outils de la liseuse (épinglés, dernières couleurs) : partagés comme les autres réglages.

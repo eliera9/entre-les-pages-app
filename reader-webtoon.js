@@ -1,4 +1,4 @@
-// Liseuse, mode webtoon (choix d'Elisa du 15 décembre, « 1 · Glisser, écran libre ») :
+// Liseuse, mode webtoon (choix de la lectrice du 15 décembre, « 1 · Glisser, écran libre ») :
 // les images d'un CBR ou d'un CBZ en longues bandes verticales se suivent sans coupure, sur toute la largeur.
 // On les fait défiler avec le doigt ; un toucher fait apparaître ou disparaître les barres de la liseuse.
 // Seules les images proches de l'écran sont gardées en mémoire, pour que les gros tomes restent fluides.

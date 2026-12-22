@@ -1,4 +1,4 @@
-// Genres, sous-genres et tropes (17 déc. 2026, choix d'Elisa) :
+// Genres, sous-genres et tropes (17 déc. 2026, choix de la lectrice) :
 // - « Supprimer des propositions » : l'étiquette n'est plus proposée quand elle remplit une fiche (suggestions, recherche,
 //   remplissage automatique) ; les fiches qui l'ont déjà la gardent. Liste partagée entre ses appareils (réglage hiddenTags).
 // - « Remplacer par… » : pour les doublons, les fiches de l'une passent sur l'autre. L'app propose d'abord la plus proche,

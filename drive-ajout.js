@@ -55,13 +55,13 @@
   }
 
   // Dossiers et livres du Drive, avec ceux déjà dans la bibliothèque.
-  // PDF : seulement ceux du dossier « Ma bibliothèque » (ses autres PDF sont des papiers).
+  // PDF : seulement ceux du dossier « Ma bibliothèque ».
   function horsSerie(name) {
     const stem = String(name || '').replace(BOOK, '').replace(/@\S+.*$/, '').replace(/_+/g, ' ');
     const match = /^(.*\p{L}.*?)[\s\-–—.]*\b(?:hs|hors[\s.-]?s[ée]rie)\b/iu.exec(stem);
     return match ? match[1].replace(/-+/g, ' ').trim() : '';
   }
-  // Mode Roman : EPUB et PDF ; mode Manga : CBZ, CBR et PDF (choix d'Elisa : la carte de chaque mode le dit).
+  // Mode Roman : EPUB et PDF ; mode Manga : CBZ, CBR et PDF (choix de la lectrice : la carte de chaque mode le dit).
   function build(data, books, kind = 'roman') {
     const root = data.root;
     const folders = new Map();
@@ -199,6 +199,9 @@
     let session = 0;
     let model = null;
     let failed = false;
+    // Google a retiré l'accès : on propose de relier le Drive (error.relink, bibliotheque-supabase.js).
+    let cut = false, linking = false;
+    const troubled = error => error?.relink ? 'Google a coupé l’accès à ton Drive.' : 'Ton Google Drive ne répond pas pour le moment.';
     let busy = false;
     let inerted = [];
 
@@ -247,9 +250,10 @@
         failed = false;
         showCount(model);
         if (!busy) render();
-      }).catch(() => {
+      }).catch(error => {
         if (session !== mine) return;
         failed = !model;
+        cut = Boolean(error?.relink); linking = false;
         if (!busy) render();
       });
     }
@@ -345,7 +349,7 @@
       }
       if (!model) {
         body.innerHTML = failed
-          ? '<div class="drv-empty"><p>Ton Google Drive ne répond pas pour le moment.</p><button type="button" class="drv-link cursor-interaction" data-reload>Réessayer</button></div>'
+          ? `<div class="drv-empty"><p>${linking ? 'Une fois ton Drive relié, reviens ici et touche Réessayer.' : troubled({relink: cut})}</p><button type="button" class="drv-link cursor-interaction" ${cut ? 'data-relink>Relier mon Drive' : 'data-reload>Réessayer'}</button></div>`
           : '<p class="drv-wait" role="status">Je regarde ton Drive…</p>';
         return;
       }
@@ -496,7 +500,7 @@
           <span class="drv-tile" aria-hidden="true">${formats}</span>
           <span class="drv-text"><b>${esc(unit.item.series)}</b><i>${showWhere ? esc(unit.item.where) + ' · ' : ''}${countText(unit.tomes, ' · ')}</i></span>
           <span class="drv-tag" aria-hidden="true">${open ? '⌃' : '⌄'}</span></button>`;
-      // Mode Manga : « Tout choisir » à côté de la série (choix d'Elisa, coches).
+      // Mode Manga : « Tout choisir » à côté de la série (choix de la lectrice, coches).
       const all = unit.tomes.every(item => state.picked.has(item.id));
       const head = kind() === 'manga'
         ? `<div class="drv-ser-head">${row}<button type="button" class="drv-all cursor-interaction" data-all="series:${esc(unit.key)}">${all ? 'Tout retirer' : 'Tout choisir'}</button></div>` : row;
@@ -535,6 +539,12 @@
         return;
       }
       if (target.matches('[data-tab]')) return setTab(Number(target.dataset.tab));
+      if (target.matches('[data-relink]')) {
+        // Une fois le Drive relié dans l'autre onglet, « Réessayer » recharge la liste.
+        void drive.relink?.().catch(() => false);
+        cut = false; linking = true; render();
+        return;
+      }
       if (target.matches('[data-reload]')) {
         failed = false;
         render();
@@ -544,7 +554,7 @@
           model = build(data, books(), kind());
           showCount(model);
           render();
-        }).catch(() => { if (session === mine) { failed = true; render(); } });
+        }).catch(error => { if (session === mine) { failed = true; cut = Boolean(error?.relink); linking = false; render(); } });
       }
       if (target.matches('[data-folder]')) {
         state.folder = target.dataset.folder;
@@ -680,11 +690,11 @@
         close({focus: false});
         fromDrive = true;
         frame.dispatchEvent(new CustomEvent('elp-tomes', {detail: {files}}));
-      } catch {
+      } catch (error) {
         if (session !== mine || !layer) return;
         busy = false;
         delete layer.dataset.busy;
-        drawPickbar('Ton Google Drive ne répond pas pour le moment.');
+        drawPickbar(troubled(error));
       }
     }
     function onInput(event) {
@@ -761,7 +771,7 @@
         delete row.dataset.active;
         row.dataset.failed = '';
         fill.style.transform = 'scaleX(0)';
-        sub.textContent = error?.status === 404 ? 'Ce fichier n’est plus dans ton Google Drive.' : 'Ton Google Drive ne répond pas pour le moment.';
+        sub.textContent = error?.status === 404 ? 'Ce fichier n’est plus dans ton Google Drive.' : troubled(error);
         tag.textContent = 'Réessayer';
         row.setAttribute('aria-label', `${item.label} : ${sub.textContent} Réessayer`);
         row.dataset.before = before;

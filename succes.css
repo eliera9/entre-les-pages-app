@@ -120,7 +120,7 @@
 /* La fiche qui monte du bas */
 #app-lecture .eli-bibliotheque .sx-over { position: fixed; inset: 0; z-index: 80; background: var(--sx-scrim); opacity: 0; transition: opacity 300ms ease; }
 #app-lecture .eli-bibliotheque .sx-over[data-open] { opacity: 1; }
-/* 15 déc. (demande d'Elisa) : comme le volet du Drive, toute la largeur, hauteur selon le contenu entre un tiers et trois quarts de l'écran. */
+/* 15 déc. (demande de la lectrice) : comme le volet du Drive, toute la largeur, hauteur selon le contenu entre un tiers et trois quarts de l'écran. */
 #app-lecture .eli-bibliotheque .sx-sheet { position: fixed; z-index: 81; inset-inline: 0; inset-block-end: 0; min-block-size: 32dvh; max-block-size: 75dvh; overflow-y: auto; overscroll-behavior: contain; background: var(--sx-surface); color: var(--sx-ink); border-radius: 22px 22px 0 0; padding: 10px 22px calc(28px + env(safe-area-inset-bottom)); text-align: center; font-family: var(--sx-serif); transform: translateY(100%); transition: transform 420ms var(--sx-ease-drawer); outline: none; }
 #app-lecture .eli-bibliotheque .sx-sheet[data-open] { transform: translateY(0); }
 #app-lecture .eli-bibliotheque .sx-grab { inline-size: 40px; block-size: 4px; border-radius: 4px; background: var(--sx-line); margin: 0 auto 16px; touch-action: none; cursor: grab; position: relative; }

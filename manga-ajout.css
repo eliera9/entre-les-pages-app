@@ -1,4 +1,4 @@
-/* « Ajouter un livre », mode Manga (manga-ajout.js). Maquettes validées par Elisa le 15 décembre :
+/* « Ajouter un livre », mode Manga (manga-ajout.js). Maquettes validées par la lectrice le 15 décembre :
    interrupteur Roman | Manga, frise « Tes tomes dans la série », liseuses + curseur, rangée de sceaux,
    arcs en liste (la ligne s'ouvre), « Où tu en es dans le tome », tomes marquants. */
 
@@ -62,7 +62,7 @@
 #bibliotheque-app #elp-add-book .mg-legend i.on { background:var(--ep-accent); border-color:var(--ep-accent); }
 #bibliotheque-app #elp-add-book .mg-legend i.old { background:color-mix(in srgb,var(--ep-accent) 32%,transparent); border-color:transparent; }
 #bibliotheque-app #elp-add-book .mg-note { margin:10px 0 0; font:400 13px/1.35 "Source Sans 3 Formulaire",Arial,sans-serif; color:var(--ep-muted); }
-/* Chapitres en scan choisis (choix d'Elisa, 20 déc. : 1c) : pastilles rangées sous le tome qui les contient */
+/* Chapitres en scan choisis (choix de la lectrice, 20 déc. : 1c) : pastilles rangées sous le tome qui les contient */
 #bibliotheque-app #elp-add-book .mg-frise .mg-chapters-title { margin-top:16px; }
 #bibliotheque-app #elp-add-book .mg-chips { display:grid; grid-template-columns:auto minmax(0,1fr); gap:8px 12px; align-items:center; margin-top:8px; }
 #bibliotheque-app #elp-add-book .mg-chips-label {
@@ -319,7 +319,7 @@
 #bibliotheque-app[data-format="tablet"] #elp-add-book .mg-mark-phrase { font-size:18px; }
 #bibliotheque-app[data-format="tablet"] #elp-add-book .mg-mark strong { font-size:20px; }
 
-/* Modifier ma fiche : « Tome par tome », la mosaïque des tomes et le jour où chacun a été fini (choix d'Elisa, 19 déc.) */
+/* Modifier ma fiche : « Tome par tome », la mosaïque des tomes et le jour où chacun a été fini (choix de la lectrice, 19 déc.) */
 #bibliotheque-app #elp-add-book .mg-tomes { margin:26px 0 4px; text-align:start; }
 #bibliotheque-app #elp-add-book .mg-tile-grid { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:16px 12px; }
 #bibliotheque-app #elp-add-book .mg-tile {

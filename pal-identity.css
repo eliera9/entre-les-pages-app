@@ -502,7 +502,7 @@
   --volet-trait: light-dark(#a87c8a, #9a81a5);
   --volet-marque: light-dark(#703f54, #e1c9ea);
   --volet-choisi: light-dark(#e4cad2, #564264);
-  /* 15 déc. (demande d'Elisa) : comme le volet du Drive, toute la largeur et une hauteur qui suit le contenu,
+  /* 15 déc. (demande de la lectrice) : comme le volet du Drive, toute la largeur et une hauteur qui suit le contenu,
      entre un tiers et trois quarts de l'écran (jamais plus que la place laissée par le clavier). */
   position: fixed;
   inset: auto 0 var(--volet-bas, 0px);

@@ -1,4 +1,4 @@
-/* Liseuse, mode webtoon (choix d'Elisa du 15 décembre, « 1 · Glisser, écran libre ») :
+/* Liseuse, mode webtoon (choix de la lectrice du 15 décembre, « 1 · Glisser, écran libre ») :
    la bande prend tout l'écran, sur toute la largeur (aussi sur tablette) ; un toucher montre les barres. */
 #bibliotheque-app .reading-edp .livre .webtoon {
   position:absolute; inset:0; z-index:1; overflow-x:hidden; overflow-y:auto; overscroll-behavior:contain;

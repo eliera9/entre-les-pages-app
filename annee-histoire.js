@@ -1,8 +1,8 @@
 // « Mon année de lecture » : ton année de lecture en histoire plein écran, façon Spotify Wrapped,
-// construite page par page avec Elisa (16-19 décembre 2026). Tout se calcule à partir de la bibliothèque,
+// construite page par page avec la lectrice (16-19 décembre 2026). Tout se calcule à partir de la bibliothèque,
 // chaque année, jusqu'au jour où on l'ouvre. Module chargé seulement quand on ouvre l'histoire.
 // Fait à partir de la maquette validée (tools/build-app.py) : la mise en page de chaque page en vient telle quelle.
-import * as CALC from './annee-lecture.js?v=annee-2';
+import * as CALC from './annee-lecture.js?v=lot-5';
 import ILLUS from './annee-dessins.js?v=annee-2';
 
 const BASE = new URL('.', import.meta.url);
@@ -78,7 +78,10 @@ export async function openYear(options) {
     openYear({...options, year: prev, page: 0, prefs: {}});
   }
   const COVER_OF = book => { try { const src = cover(book); return typeof src === 'string' && /^(blob:|data:image\/|https?:)/.test(src) ? src : null; } catch { return null; } };
-  api.story = run({R, BOOKS: books, YEAR: year, PREFS: prefs, CATALOGUE: catalogue, NAME: name, THEME_IN: theme === 'dark' ? 'dark' : 'light',
+  // Les titres, noms et genres s'écrivent dans la page : « < », « > » et « " » deviennent de simples signes, jamais du code.
+  const plain = value => typeof value === 'string' ? value.replace(/</g, '‹').replace(/>/g, '›').replace(/"/g, '”') : Array.isArray(value) ? value.map(plain) : value;
+  const safe = books.map(book => ({...book, ...Object.fromEntries(['title', 'author', 'saga', 'series', 'volume', 'publisher', 'genres', 'subgenres', 'tropes'].filter(name => book[name]).map(name => [name, plain(book[name])]))}));
+  api.story = run({R, BOOKS: safe, YEAR: year, PREFS: prefs, CATALOGUE: catalogue, NAME: name, THEME_IN: theme === 'dark' ? 'dark' : 'light',
     IS_MANGA: isManga, UPCOMING: upcoming, COMPLETED: completed, SEAL_OF: sealOf, TODAY: today, COVER_OF, START_PAGE: page,
     CLOSE, REVOIR, ON, ALIVE: () => alive});
   return api;
@@ -840,11 +843,11 @@ const P9PAGES = {
 // Page 9 · Ton autrice de l'année et tes sagas terminées (calcul automatique : RECAP.autrice et RECAP.sagas)
 const AU = RECAP.autrice, SG = RECAP.sagas, SGT = SG.reduce((n, x) => n + x.total, 0);
 const auLines = name => { const i = name.lastIndexOf(' '); return i > 0 ? [name.slice(0, i), name.slice(i + 1)] : [name]; };
-const auSpan = () => AU.firstDate && AU.lastDate ? `de ${AU.first.precision === 'day' ? 'mi-' : ''}${MOIS[AU.first.end.getMonth()]} à ${MOIS[AU.last.end.getMonth()]}` : '';
+const auSpan = () => AU.firstDate && AU.lastDate && AU.first.end.getMonth() === AU.last.end.getMonth() ? `en ${MOIS[AU.first.end.getMonth()]}` : AU.firstDate && AU.lastDate ? `de ${AU.first.precision === 'day' ? 'mi-' : ''}${MOIS[AU.first.end.getMonth()]} à ${MOIS[AU.last.end.getMonth()]}` : '';
 const P10CAP = () => `<p class="cap" ${e(0)}>Celle que tu as le plus lue</p>`;
 const P10LINE = d => `<p class="line" ${e(d)}>${cap1(enLettres(SGT))} tomes, ${enLettres(SG.length)} fins.<br><em>Aucun cliffhanger ne t'a échappé.</em></p>`;
 const sgPile = (x, d) => `<div class="sg-p" ${e(d, `--n:${x.volumes.length}`)}>${x.volumes.map((b, j) => czCover(b, `style="--j:${j}"`)).join('')}</div>`;
-const sgText = x => `<p class="sg-n">${x.name}</p><p class="sg-m">${x.total} tomes<br>fin le ${x.doneDate}</p>`;
+const sgText = x => `<p class="sg-n">${x.name}</p><p class="sg-m">${x.total} tomes${x.doneDate ? `<br>fin ${onDate(x.doneDate)}` : ''}</p>`;
 const P10PAGES = {
   // 1 · La page de titre : son nom en grand comme sur la page de titre d'un livre, ses romans en éventail ; dessous, tes sagas terminées en petites piles
   1: () => { const L = auLines(AU.name), fs = Math.min(17, 88 / (Math.max(...L.map(l => l.length)) * .46));
@@ -1018,21 +1021,22 @@ const srKey = s => String(s || '').normalize('NFD').replace(/\p{M}/gu, '').toLow
 const SRO = SRD.finished.filter(x => srKey(x.name) !== srKey(SR.name));
 const KAN = {kanji: '完'};
 // « du 12 au 13 décembre », « du 3 mai au 20 juin », « le 4 mars », « de mai à juin »
+const onDate = label => /^\d/.test(label) ? `le ${label}` : `en ${label}`; // « le 12 juin », ou « en juin » quand le jour n'est pas noté
 function srSpan(s) { const a = s.first, b = s.last; if (!a || a.precision === 'year') return '';
   if (a === b || (a.end.toDateString() === b.end.toDateString())) return a.precision === 'day' ? `le ${s.firstDate}` : `en ${s.firstDate}`;
   if (a.precision === 'day' && b.precision === 'day') return a.end.getMonth() === b.end.getMonth() ? `du ${a.end.getDate() === 1 ? '1er' : a.end.getDate()} au ${s.lastDate}` : `du ${s.firstDate} au ${s.lastDate}`;
-  return `de ${MOIS[a.end.getMonth()]} à ${MOIS[b.end.getMonth()]}`; }
+  return a.end.getMonth() === b.end.getMonth() ? `en ${MOIS[a.end.getMonth()]}` : `de ${MOIS[a.end.getMonth()]} à ${MOIS[b.end.getMonth()]}`; }
 const srVol = b => +String(b.volume || '').replace(',', '.') || 0;
 const SRCAP = () => `<p class="cap" ${e(0)}>Ta collection de l'année</p>`;
 const SRLINE = d => SR.finished ? `<p class="line" ${e(d)}>Du tome ${srVol(SR.volumes[0])} au tome ${srVol(SR.volumes[SR.volumes.length - 1])}.<br><em>Tu n'as rien lâché.</em></p>`
   : `<p class="line" ${e(d)}>${cap1(enLettres(SR.count))} tome${SR.count > 1 ? 's' : ''} cette année.<br><em>La suite t'attend.</em></p>`;
-const srStats = (cls = '') => `<p class="sr-st${cls}"><span><b>${SR.count}</b> ${tomesMot(SR.count)}${SR.total > SR.count ? ` sur ${SR.total}` : ''}</span><span><b>${fmt(SR.pages)}</b> pages</span>${srSpan(SR) ? `<span>${srSpan(SR)}</span>` : ''}</p>`;
+const srStats = (cls = '') => `<p class="sr-st${cls}"><span><b>${SR.count}</b> ${tomesMot(SR.count)}${SR.total > SR.count ? ` sur ${SR.total}` : ''}</span>${SR.pages ? `<span><b>${fmt(SR.pages)}</b> pages</span>` : ''}${srSpan(SR) ? `<span>${srSpan(SR)}</span>` : ''}</p>`;
 const srSeal = () => SR.seal ? `<span class="sr-sl">${hanko({kanji: SR.seal[2]}, '', ' xs')}${SR.seal[1]}</span>` : '';
-const srDone = d => SR.finished ? `<p class="sr-done" ${e(d)}>${hanko(KAN, '', ' xs')}Bouclée ${SR.lastDate ? `le ${SR.lastDate}` : 'cette année'}</p>` : '';
+const srDone = d => SR.finished ? `<p class="sr-done" ${e(d)}>${hanko(KAN, '', ' xs')}Bouclée ${SR.lastDate ? onDate(SR.lastDate) : 'cette année'}</p>` : '';
 // Les autres séries bouclées dans l'année (trois au plus)
 const srOthers = d => !SRO.length ? '' : `<div class="sr-o"><p class="sr-oh" ${e(d)}>${SR.finished ? 'Tes autres séries bouclées' : SRO.length > 1 ? 'Tes séries bouclées' : 'Ta série bouclée'}</p>
   ${SRO.slice(0, 3).map((x, i) => `<div class="sr-or" ${e(d + 120 + i * 120)}><div class="sr-oc" style="--n:${Math.min(3, x.volumes.length)}">${x.volumes.slice(-3).map((b, j) => `<img src="${cvSrc(b)}" alt="" style="--j:${j}">`).join('')}</div>
-    <div class="sr-ot"><p class="sr-on">${x.name}</p><p class="sr-om">${x.total} tomes · bouclée le ${x.doneDate}</p></div>${hanko(KAN, '', ' xs')}</div>`).join('')}</div>`;
+    <div class="sr-ot"><p class="sr-on">${x.name}</p><p class="sr-om">${x.total} tomes · bouclée ${x.doneDate ? onDate(x.doneDate) : 'cette année'}</p></div>${hanko(KAN, '', ' xs')}</div>`).join('')}</div>`;
 
 // Page 11, version 2 : trois grilles (GRV = 1 les cases, 2 l'album, 3 le rayon) et trois bas (BSV = 1 le compteur, 2 le ruban, 3 le sommaire)
 const SRGRID = {
@@ -1045,12 +1049,12 @@ const SRGRID = {
 };
 const SRBOT = {
   // 1 · Le compteur : « 31 / 31 » en grand, « la série entière », pages et dates, le tampon 完
-  1: () => `<div class="sr2-c" ${e(1250)}><p class="sr2-n"><b data-count="${SR.count}">${SR.count}</b>${SR.total ? `<span>/ ${SR.total}</span>` : ''}</p><p class="sr2-t">${SR.finished ? 'la série entière' : `${tomesMot(SR.count)} lus cette année`}<br><span>${fmt(SR.pages)} pages${srSpan(SR) ? ` · ${srSpan(SR)}` : ''}</span></p>${SR.finished ? hanko(KAN, e(1700), ' kan') : ''}</div>`,
+  1: () => `<div class="sr2-c" ${e(1250)}><p class="sr2-n"><b data-count="${SR.count}">${SR.count}</b>${SR.total ? `<span>/ ${SR.total}</span>` : ''}</p><p class="sr2-t">${SR.finished ? 'la série entière' : `${tomesMot(SR.count)} lus cette année`}<br><span>${[SR.pages ? `${fmt(SR.pages)} pages` : '', srSpan(SR)].filter(Boolean).join(' · ')}</span></p>${SR.finished ? hanko(KAN, e(1700), ' kan') : ''}</div>`,
   // 2 · Le ruban : un ruban d'un bord à l'autre, « Collection complète » et le tampon ; dessous, deux chiffres et les dates
   2: () => `<div class="rbx" ${e(1250)}><p class="rbx-t">${SR.finished ? 'Collection complète' : `${SR.count} ${tomesMot(SR.count)}${SR.total ? ` sur ${SR.total}` : ''} cette année`}</p>${SR.finished ? hanko(KAN, e(1650), ' kan inv') : ''}</div>
-    <div class="rbx-s" ${e(1500)}><p><b data-count="${SR.count}">${SR.count}</b>${SR.total ? `${tomesMot(SR.count)} sur ${SR.total}` : tomesMot(SR.count)}</p><p><b>${fmt(SR.pages)}</b>pages</p></div>${srSpan(SR) ? `<p class="rbx-d" ${e(1600)}>Lus ${srSpan(SR)}</p>` : ''}`,
+    <div class="rbx-s" ${e(1500)}><p><b data-count="${SR.count}">${SR.count}</b>${SR.total ? `${tomesMot(SR.count)} sur ${SR.total}` : tomesMot(SR.count)}</p>${SR.pages ? `<p><b>${fmt(SR.pages)}</b>pages</p>` : ''}</div>${srSpan(SR) ? `<p class="rbx-d" ${e(1600)}>Lus ${srSpan(SR)}</p>` : ''}`,
   // 3 · Le sommaire : une carte à double filet, les chiffres en lignes avec des points de conduite, comme une table des matières
-  3: () => { const rows = [['Tomes lus', `${SR.count}${SR.total ? ` / ${SR.total}` : ''}`], ['Pages', fmt(SR.pages)], srSpan(SR) ? ['Lus', srSpan(SR)] : null, SR.finished && SR.lastDate ? ['Bouclée', `le ${SR.lastDate}`] : null].filter(Boolean);
+  3: () => { const rows = [['Tomes lus', `${SR.count}${SR.total ? ` / ${SR.total}` : ''}`], SR.pages ? ['Pages', fmt(SR.pages)] : null, srSpan(SR) ? ['Lus', srSpan(SR)] : null, SR.finished && SR.lastDate ? ['Bouclée', onDate(SR.lastDate)] : null].filter(Boolean);
     return `<div class="smm" ${e(1250)}>${SR.finished ? hanko(KAN, e(1650), ' kan') : ''}<div class="smm-l">${rows.map(([k, v]) => `<p><span>${k}</span><i></i><b>${v}</b></p>`).join('')}</div></div>`; },
 };
 const SRPAGES = {
@@ -1106,7 +1110,7 @@ const PF_LINES = {insomniaque: `Tu éteins la lumière quand le livre est fini.<
   passionnee: `Quand une histoire te prend,<br><em>elle ne te lâche plus.</em>`, fidele: `Un peu chaque jour.<br><em>Ton marque-page ne prend jamais la poussière.</em>`,
   vagabonde: `Tu lis au gré des saisons.<br><em>Tes livres savent t'attendre.</em>`, epicurienne: `Tu prends ton temps.<br><em>Chaque page compte.</em>`,
   flaneuse: `Tu lis quand l'envie te prend.<br><em>Et elle revient toujours.</em>`, contemplative: `Peu de livres,<br><em>mais ils restent longtemps avec toi.</em>`};
-// Les dessins d'Elisa (illus/illus.js) ; l'icône Lucide reste en secours tant qu'un dessin manque
+// Les dessins de la lectrice (illus/illus.js) ; l'icône Lucide reste en secours tant qu'un dessin manque
 const illSvg = name => { const g = (ILLUS || {})[name]; return g ? `<svg class="ill" viewBox="0 0 1000 1000" fill="currentColor" aria-hidden="true">${g}</svg>` : ''; };
 const univArt = k => illSvg(k === 'ombre' ? 'univers-tenebres' : 'univers-' + k) || lucideSvg(UNIV_ICON[k]);
 const motifArt = p => illSvg('motif-' + p);
@@ -1515,9 +1519,9 @@ function prepTl6(page) {
   const VH = vp.clientHeight, W = inn.clientWidth, BEAD = Math.round(VH * .34);
   const blocks = [...inn.querySelectorAll('.mb6')], last = blocks[blocks.length - 1];
   const END = last.offsetTop + 4, H = inn.scrollHeight;
-  // vitesse calme et constante, quel que soit le nombre de romans : chaque livre reste quelques secondes à l'écran (Elisa : « plus long, qu'on voit bien les livres »)
+  // vitesse calme et constante, quel que soit le nombre de romans : chaque livre reste quelques secondes à l'écran (la lectrice : « plus long, qu'on voit bien les livres »)
   // (vitesse comptée pour la largeur d'un téléphone : sur tablette, où tout est plus grand, le fil dure le même temps)
-  // au plus 20 secondes (Elisa, 18 décembre : « réduis-le à 20 secondes ») ; une année plus courte garde la vitesse calme et dure moins
+  // au plus 20 secondes (la lectrice, 18 décembre : « réduis-le à 20 secondes ») ; une année plus courte garde la vitesse calme et dure moins
   const SPEED = .17 * W / 336, DUR = Math.max(3600, Math.min(20000, Math.round(END / SPEED))), START = 350;
   const x = Math.round(W * .075);
   svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.style.height = H + 'px';
@@ -1611,9 +1615,9 @@ R.querySelector('.top .close').addEventListener('click', () => CLOSE());
 // ─── Partage ─────────────────────────────────────────────────────────────────────────────────
 // sh = 1 « page par page » : un bouton sur chaque page ouvre le volet avec l'image de cette page.
 // sh = 2 « tout à la fin » : le bouton « Partager » sous la carte ouvre le volet avec toutes les pages, à choisir.
-// sh = 3 « les deux » (choix d'Elisa, 19 décembre) : le bouton sur chaque page, et le choix des pages sous la carte.
-//   Sur la carte, pas de bouton en haut : le « Partager » sous la carte suffit (choix B d'Elisa, 19 décembre) ; shc = 1 le garde.
-// xh = la ligne du haut de l'image : 1 comme l'histoire (barres), 2 la ligne (deux bouts), 3 au centre, 4 = 1 et 3 (choix d'Elisa).
+// sh = 3 « les deux » (choix de la lectrice, 19 décembre) : le bouton sur chaque page, et le choix des pages sous la carte.
+//   Sur la carte, pas de bouton en haut : le « Partager » sous la carte suffit (choix B de la lectrice, 19 décembre) ; shc = 1 le garde.
+// xh = la ligne du haut de l'image : 1 comme l'histoire (barres), 2 la ligne (deux bouts), 3 au centre, 4 = 1 et 3 (choix de la lectrice).
 // Chaque image : la page posée dans un cadre story (9:16) hors de l'écran, tout à sa place finale, en 1080 × 1920.
 const SHV = +(q.get('sh') ?? 0);
 const PAGE_NAME = {0: "L'ouverture", 7: 'Tes couvertures', 1: 'Ton fil de lecture', 6: "Ta fleur de l'année", 10: "D'un bout à l'autre", 11: 'Mois par mois', 13: 'Tes coups de cœur', 12: 'Tes genres en tête', 14: 'Celle que tu as le plus lue', 15: 'Ton année en mangas', 16: "Ta collection de l'année", 17: 'Ton profil de lectrice', 18: 'Ta carte de lectrice'};
@@ -1625,13 +1629,13 @@ function pageShot(i) {
   if (!shots.has(i)) { const job = shotQueue.then(() => renderShot(i)); shotQueue = job.catch(() => {}); shots.set(i, job); }
   return shots.get(i);
 }
-const XH_V = +(q.get('xh') ?? 4);  // 4 validé par Elisa le 19 décembre (« Je valide »)
+const XH_V = +(q.get('xh') ?? 4);  // 4 validé par la lectrice le 19 décembre (« Je valide »)
 // La ligne du haut de l'image, à la place des barres et de la croix de l'histoire
 function sigHTML(i) {
   if (XH_V === 1) return `<div class="xp-sig xh1"><div class="bars">${[...bars.children].map((_, k) => `<i style="--f:${k <= ORDER.indexOf(i) ? 1 : 0}"></i>`).join('')}</div>
     <div class="xp-row"><b>Mon année de lecture · ${RECAP.year}</b><span>${STAR}Entre les pages</span></div></div>`;
   if (XH_V === 3) return `<div class="xp-sig xh3"><i class="xp-fl"></i><b>${STAR}Entre les pages · ${RECAP.year}${STAR}</b><i class="xp-fl"></i></div>`;
-  // 4 = 1 et 3 (choix d'Elisa, 19 décembre) : les petites barres, puis la ligne centrée entre deux filets
+  // 4 = 1 et 3 (choix de la lectrice, 19 décembre) : les petites barres, puis la ligne centrée entre deux filets
   if (XH_V === 4) return `<div class="xp-sig xh4"><div class="bars">${[...bars.children].map((_, k) => `<i style="--f:${k <= ORDER.indexOf(i) ? 1 : 0}"></i>`).join('')}</div>
     <div class="xh3"><i class="xp-fl"></i><b>${STAR}Entre les pages · ${RECAP.year}${STAR}</b><i class="xp-fl"></i></div></div>`;
   return `<div class="xp-sig"><div class="xp-row"><b>Mon année de lecture · ${RECAP.year}</b><span>${STAR}Entre les pages</span></div></div>`;

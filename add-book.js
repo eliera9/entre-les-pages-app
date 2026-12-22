@@ -1160,7 +1160,7 @@ function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, e
     edition.sync();
     palTitle.textContent=editing?'Modifier ma fiche':inProgress?'Ma lecture en cours':finished?'Fin de lecture':'Ajouter dans ma PAL';
     const caption=addButton.querySelector('.collection-submit');
-    // Manga lu : pas de petit livre « Précédemment… » (choix d'Elisa, 15 déc.) : le bouton enregistre directement.
+    // Manga lu : pas de petit livre « Précédemment… » (choix de la lectrice, 15 déc.) : le bouton enregistre directement.
     const noRecap=finished && isMangaBook(currentBook);
     caption.lastChild.textContent=editing?'Enregistrer les modifications':inProgress?'Ajouter à mes lectures en cours':noRecap?'Ajouter à mes livres lus':finished?'Suivant':'Ajouter à ma PAL';
     caption.querySelector('img').hidden=finished && !editing && !noRecap;
@@ -1903,7 +1903,7 @@ function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, e
       const header=await bookDocument.bounded(bookDocument.bytes(file,0,Math.min(file.size,1024)),10000);
       if (!current(version)) return;
       const format=engine.formatOf(header,file.name);
-      // Chapitre en scan (« L'Atelier des Sorciers Ch 99.cbz », choix d'Elisa du 20 déc.) : rangé par le mode Manga.
+      // Chapitre en scan (« L'Atelier des Sorciers Ch 99.cbz », choix de la lectrice du 20 déc.) : rangé par le mode Manga.
       if (/^(CBZ|CBR|PDF)$/.test(format) && bookDocument.identify(file.name).chapter && chapterToManga([file])) return;
       const track=task=>{
         if (current(version) && !activeSignal.aborted) pdfTask=task;
@@ -2221,7 +2221,7 @@ function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, e
     if (pileCrayon() && reperes) {if (tabs.nextElementSibling!==reperes) reperes.before(tabs);}
     else if (tabs.previousElementSibling!==get(".ep-pal-identity")) get(".ep-pal-identity").after(tabs);
     // Avec des onglets, le message de recherche passe une seule fois au-dessus d'eux.
-    // Série de manga à lire : le message passe sous les onglets (validé avec Elisa).
+    // Série de manga à lire : le message passe sous les onglets (validé avec la lectrice).
     if (!tabs.hidden && manga?.noteAfterTabs()) {if (tabs.nextElementSibling!==analysisNote) tabs.after(analysisNote);}
     else if (!tabs.hidden) {if (tabs.previousElementSibling!==analysisNote) tabs.before(analysisNote);}
     else if (analysisHome.nextSibling!==analysisNote) analysisHome.after(analysisNote);
@@ -2467,11 +2467,11 @@ function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, e
       addButton.disabled=false;
     }
   }
-  // « Modifier ma fiche » d'un tome de manga : le formulaire de la série, pré-rempli (choix d'Elisa, 19 déc.).
+  // « Modifier ma fiche » d'un tome de manga : le formulaire de la série, pré-rempli (choix de la lectrice, 19 déc.).
   const mangaSeries=initialBook && !finishing && patchTomes && globalThis.ElpMangaAjout &&
     globalThis.ElpMangaSerie?.mangaContext?.(initialBook,libraryBooks?.() || []);
   const mangaEdit=Boolean(mangaSeries && (mangaSeries.numbered.length || mangaSeries.chapters.length));
-  // Webtoon sans fichier (une fiche comptée en chapitres) : le formulaire « Plus simple » (choix d'Elisa, 19 déc.).
+  // Webtoon sans fichier (une fiche comptée en chapitres) : le formulaire « Plus simple » (choix de la lectrice, 19 déc.).
   const webtoonEdit=Boolean(initialBook && !finishing && patchTomes && globalThis.ElpMangaAjout && !mangaEdit &&
     (initialBook.genres || []).some(genre=>/webtoon/i.test(genre)) && !String(initialBook.saga || initialBook.series || "").trim());
   if (!initialBook || mangaEdit || webtoonEdit) manga=globalThis.ElpMangaAjout?.mount({
@@ -2498,7 +2498,7 @@ function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, e
     folderChange:()=>folderPicker.changed() ? folderPicker.id() : undefined,
     patchTomes,
   }) || null;
-  // « Sans fichier » (choix d'Elisa, 18 déc.) : onglets sous Roman | Manga | Webtoon, recherche sans fichier.
+  // « Sans fichier » (choix de la lectrice, 18 déc.) : onglets sous Roman | Manga | Webtoon, recherche sans fichier.
   const noFile=!initialBook && manga ? globalThis.ElpSansFichier?.mount({
     stage,signal,manga,pageQuestion,digital,paper,fileChoice,showStep,saveTomes,libraryBooks,drawBook,
     folderId:()=>folderPicker.id(),

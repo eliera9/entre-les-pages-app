@@ -116,12 +116,25 @@ function cleanBook(book, index) {
   };
 }
 
-// Les lectures d'un côté de la bibliothèque : finies (avec leur date, de la plus ancienne à la plus récente), pile à lire.
+// Toutes les lectures finies d'un livre : celle de sa fiche, et celles d'avant une relecture (readingHistory).
+// Une même fin notée deux fois ne compte qu'une fois.
+function readingsOf(book, i) {
+  const past = (Array.isArray(book.readingHistory) ? book.readingHistory : []).filter(item => item && typeof item === 'object');
+  const seen = new Set();
+  return [...(book.status === 'Terminé' ? [book] : []), ...past].map(record => ({book, date: endOf(record), start: dateOf(record.readingStart), at: Number(record.finishedAt) || 0, i}))
+    .filter(item => item.date && !seen.has(keyOf(item.date)) && seen.add(keyOf(item.date)));
+}
+const hasRead = book => book.status === 'Terminé' || readingsOf(book, 0).length > 0;
+const byDate = (a, b) => keyOf(a.date) - keyOf(b.date) || a.at - b.at || a.i - b.i;
+
+// Les lectures d'un côté de la bibliothèque. F : chaque livre une fois, à sa première lecture (relire un livre ne retire donc aucun badge) ;
+// dated : toutes les lectures qui ont un mois, relectures comprises, pour ce qui se joue mois par mois.
 function scopeOf(list) {
-  const read = list.filter(book => book.status === 'Terminé');
-  const F = read.map((book, i) => ({book, date: endOf(book), start: dateOf(book.readingStart), i}))
-    .filter(item => item.date).sort((a, b) => keyOf(a.date) - keyOf(b.date) || (a.book.finishedAt || 0) - (b.book.finishedAt || 0) || a.i - b.i);
-  return {books: list, read, F, pile: list.filter(book => book.status === 'À lire'), dated: F.filter(item => item.date.m)};
+  const read = list.filter(hasRead);
+  const readings = read.flatMap(readingsOf).sort(byDate);
+  const first = new Set();
+  const F = readings.filter(item => !first.has(item.book) && first.add(item.book));
+  return {books: list, read, F, pile: list.filter(book => book.status === 'À lire'), dated: readings.filter(item => item.date.m)};
 }
 // « Le prochain » : le plus avancé, badge pas encore gagné ou étape suivante (secrets non trouvés exclus).
 export function nextOf(badges) {
@@ -136,6 +149,20 @@ export function computeSuccesses(allBooks = [], {now = new Date(), prefs = {}, i
   const mangaTest = book => { try { return Boolean(isManga(book)); } catch { return isMangaBook(book); } };
   // Trois côtés : les romans, les mangas, et tout ensemble pour les défis globaux.
   const ALL = scopeOf(cleaned), R = scopeOf(cleaned.filter(book => !mangaTest(book))), M = scopeOf(cleaned.filter(mangaTest));
+  // Grilles du bingo et défis du mois déjà tirés : gardés tels quels, un ajout de livres ne les change plus (déc. 2026).
+  const kept = objectOf(prefs.tirages) || {};
+  const keptGrids = objectOf(kept.bingo) || {}, keptMonths = objectOf(kept.mois) || {};
+  const draws = {bingo: {}, mois: {}};
+  const monthKey = (side, y, m) => `${side}-${y}-${String(m).padStart(2, '0')}`;
+  // Le modèle tiré pour ce mois s'il est gardé, sinon celui du calcul (gardé à son tour pour le mois en cours).
+  function monthDraw(side, y, m, templates, idOf, fresh) {
+    const key = monthKey(side, y, m);
+    const known = templates.find(t => idOf(t) === keptMonths[key]);
+    if (known) return known;
+    const drawn = fresh();
+    if (y === today.y && m === today.m) draws.mois[key] = idOf(drawn);
+    return drawn;
+  }
   const height = Number(prefs.height) > 100 && Number(prefs.height) < 230 ? Number(prefs.height) : 165;
   const badges = [], challenges = [];
   let scope = 'romans';
@@ -345,7 +372,13 @@ export function computeSuccesses(allBooks = [], {now = new Date(), prefs = {}, i
       const freq = new Map();
       for (const book of [...pile, ...read]) for (const trope of book.tropes || []) { const k = norm(trope); if (!k) continue; const e = freq.get(k) || {label: trope, n: 0}; e.n++; freq.set(k, e); }
       const pool = [...freq.entries()].filter(([, e]) => e.n >= 2).sort((a, b) => a[0].localeCompare(b[0]));
-      const gridFor = key => pick(pool, 9, 'bingo-' + key).map(([k, e]) => ({key: k, label: e.label}));
+      const gridFor = key => {
+        const known = textOf(keptGrids[key]).split('\n').filter(Boolean);
+        if (known.length === 9) return known.map(label => ({key: norm(label), label}));
+        const grid = pick(pool, 9, 'bingo-' + key).map(([k, e]) => ({key: k, label: e.label}));
+        if (grid.length === 9) draws.bingo[key] = grid.map(cell => cell.label).join('\n');
+        return grid;
+      };
       const LINES = [[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]];
       const bySeason = new Map();
       for (const item of dated) { const s = seasonOf(item.date); if (!bySeason.has(s.key)) bySeason.set(s.key, []); bySeason.get(s.key).push(item); }
@@ -404,7 +437,7 @@ export function computeSuccesses(allBooks = [], {now = new Date(), prefs = {}, i
         ['sortie', 'Une sortie de l’année', 'Finir un livre paru cette année', (book, y) => String(book.publicationDate || '').startsWith(String(y))],
         ['suite', 'La suite d’une saga', 'Finir le tome suivant d’une saga commencée', book => { const key = norm(book.saga); if (!key) return false; const v = num(book.volume); return read.some(other => norm(other.saga) === key && num(other.volume) === v - 1); }],
       ];
-      const monthTemplate = (y, m) => { const usable = TEMPLATES.filter(t => pile.some(book => t[3](book, y)) || y * 12 + m < monthIndex(today) + 1); const list = usable.length ? usable : TEMPLATES; return list[(y * 12 + m) % list.length]; };
+      const monthTemplate = (y, m) => { const usable = TEMPLATES.filter(t => pile.some(book => t[3](book, y)) || y * 12 + m < monthIndex(today) + 1); const list = usable.length ? usable : TEMPLATES; return monthDraw('romans', y, m, TEMPLATES, t => t[0], () => list[(y * 12 + m) % list.length]); };
       let won = null;
       for (const item of dated) { const t = monthTemplate(item.date.y, item.date.m); if (t[3](item.book, item.date.y)) { won = item; break; } }
       push(single({id: 'defi-du-mois', family: 'defis', name: 'Le défi du mois', glyph: 'calendar', rule: 'Chaque mois, un petit défi tiré de ta pile'}, won));
@@ -524,7 +557,7 @@ export function computeSuccesses(allBooks = [], {now = new Date(), prefs = {}, i
       s.total = Math.max(0, s.declared, ...owned, ...comingNumbers);
       // Une sortie annoncée (date à venir dans la veille des parutions) : la série n'est pas terminée.
       s.announced = coming.some(item => String(item.publicationDate || item.date || '') > todayIso);
-      s.readNumbers = new Set(s.volumes.filter(book => book.status === 'Terminé').map(volumeOf).filter(n => Number.isInteger(n) && n >= 1));
+      s.readNumbers = new Set(s.volumes.filter(hasRead).map(volumeOf).filter(n => Number.isInteger(n) && n >= 1));
       // Bouclée : le nombre de tomes est connu, rien n'est annoncé, et tous les tomes sont lus.
       s.finished = s.declared >= 2 && !s.announced && Array.from({length: s.total}, (_, i) => i + 1).every(n => s.readNumbers.has(n));
       s.first = s.items[0] || null;
@@ -698,7 +731,7 @@ export function computeSuccesses(allBooks = [], {now = new Date(), prefs = {}, i
         {id: 'cinq', name: 'Cinq tomes ce mois-ci', rule: 'Finir 5 tomes avant la fin du mois', need: 5, pile: () => true, done: () => true},
         {id: 'tete', name: 'En tête de ma pile', rule: 'Finir un tome mis En tête de ta pile', pile: book => book.readingPriority === 'En premier', done: item => item.book.readingPriority === 'En premier'},
       ];
-      const monthTemplate = (y, m) => { const usable = TEMPLATES.filter(t => pile.some(book => t.pile(book)) || y * 12 + m < monthIndex(today) + 1); const choices = usable.length ? usable : TEMPLATES; return choices[(y * 12 + m) % choices.length]; };
+      const monthTemplate = (y, m) => { const usable = TEMPLATES.filter(t => pile.some(book => t.pile(book)) || y * 12 + m < monthIndex(today) + 1); const choices = usable.length ? usable : TEMPLATES; return monthDraw('mangas', y, m, TEMPLATES, t => t.id, () => choices[(y * 12 + m) % choices.length]); };
       const byMonth = new Map();
       for (const item of dated) { const k = monthIndex(item.date); if (!byMonth.has(k)) byMonth.set(k, []); byMonth.get(k).push(item); }
       let won = null;
@@ -758,5 +791,5 @@ export function computeSuccesses(allBooks = [], {now = new Date(), prefs = {}, i
   // Chaque palier gagné, du plus ancien au plus récent : sert à la fête et à la carte de bienvenue.
   const events = badges.flatMap(b => b.tiers.map((tier, index) => ({badge: b.id, scope: b.scope, index, at: tier.at, book: tier.book, rare: tier.rare, key: `${b.id}:${index}`})).filter(e => e.at))
     .sort((a, b) => keyOf(a.at) - keyOf(b.at));
-  return {badges, challenges, won, total: badges.length, next: nextOf(badges), events, finished: {romans: R.read.length, mangas: M.read.length}, height};
+  return {badges, challenges, won, total: badges.length, next: nextOf(badges), events, finished: {romans: R.read.length, mangas: M.read.length}, height, draws};
 }

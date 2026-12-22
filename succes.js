@@ -1,7 +1,7 @@
 // Page Succès : badges, défis, fiches, petite fête et accès (déc. 2026).
-import {computeSuccesses, dateLabel, familyLabel, nextOf} from './succes-engine.js?v=lot-1';
+import {computeSuccesses, dateLabel, familyLabel, nextOf} from './succes-engine.js?v=lot-5';
 
-// Petits dessins au trait en attendant les dessins d'Elisa (viewBox 24).
+// Petits dessins au trait en attendant les dessins de la lectrice (viewBox 24).
 const G = {
   book: '<path d="M4 5.5C6.5 4.5 9.5 4.5 12 6c2.5-1.5 5.5-1.5 8-.5v13c-2.5-1-5.5-1-8 .5-2.5-1.5-5.5-1.5-8-.5z"/><path d="M12 6v13.5"/>',
   stack: '<rect x="5" y="15" width="14" height="4" rx="1"/><rect x="6" y="10.5" width="12" height="4" rx="1"/><rect x="7.5" y="6" width="9" height="4" rx="1"/>',
@@ -86,7 +86,7 @@ export function createSucces({root, books, cover, openBook, prefs, openPage, qui
     let found = [];
     try { found = discoveries() || []; } catch { found = []; }
     const watch = Array.isArray(found) ? found.map(item => [item?.saga || item?.series || '', item?.volume || '', item?.publicationDate || item?.date || '']) : [];
-    const key = list.length + ':' + list.reduce((s, b) => s + (Number(b.updatedAt) || 0), 0) + ':' + JSON.stringify(read().challenges || []) + ':' + (read().height || '') + ':' + (read().quizPicks || []).length + ':' + now().toDateString() + ':' + print(series) + ':' + print(watch);
+    const key = list.length + ':' + list.reduce((s, b) => s + (Number(b.updatedAt) || 0), 0) + ':' + JSON.stringify([read().challenges || [], read().tirages || {}]) + ':' + (read().height || '') + ':' + (read().quizPicks || []).length + ':' + now().toDateString() + ':' + print(series) + ':' + print(watch);
     if (!cache || key !== cacheKey) { cache = computeSuccesses(list, {now: now(), prefs: read(), mangaSeries: series, discoveries: found, ...(isManga ? {isManga} : {})}); cacheKey = key; }
     return cache;
   }
@@ -691,11 +691,18 @@ export function createSucces({root, books, cover, openBook, prefs, openPage, qui
       try { celebrateNew(); } catch {}
     }, 700);
   }
+  // La grille du bingo et le défi du mois tirés aujourd'hui sont gardés avec ses succès, partagés entre ses appareils.
+  function keepDraws({bingo = {}, mois = {}} = {}) {
+    if (!Object.keys(bingo).length && !Object.keys(mois).length) return;
+    const kept = read().tirages || {};
+    save({tirages: {bingo: {...bingo, ...(kept.bingo || {})}, mois: {...mois, ...(kept.mois || {})}}});
+  }
   function celebrateNew() {
     {
       const list = books();
       if (!list.some(b => b.status === 'Terminé')) return;
       const r = result();
+      keepDraws(r.draws);
       const state = read();
       const keys = r.events.map(e => e.key);
       if (!state.welcomed) {

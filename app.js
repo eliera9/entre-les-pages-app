@@ -816,7 +816,7 @@ async function activateLibrary(root) {
   const sorted = values => [...values].sort(collator.compare);
   const statuses = ['À lire', 'En cours', 'En pause', 'Terminé', 'Abandonné'];
   // Ma bibliothèque a deux vues, Romans et Mangas, choisies par l'interrupteur sous les onglets
-  // (validé avec Elisa le 16 décembre). La vue reste sur l'appareil ; l'Accueil et Découverte n'en dépendent pas.
+  // (validé avec la lectrice le 16 décembre). La vue reste sur l'appareil ; l'Accueil et Découverte n'en dépendent pas.
   const libraryKindStore = 'elp-bibliotheque-vue';
   let libraryKind = 'romans';
   try { if (localStorage.getItem(libraryKindStore) === 'mangas') libraryKind = 'mangas'; } catch {}
@@ -825,7 +825,7 @@ async function activateLibrary(root) {
   const mangaGenreNames = new Set(['manga', 'kodomo', 'shonen', 'shojo', 'seinen', 'josei', 'yuri', 'boys love', 'manhwa', 'manhua', 'bl', 'webtoon']);
   const mangaNorm = value => String(value || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
     .replace(/[’']/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
-  // Chapitre en scan (choix d'Elisa, 20 déc.) : il vit dans la fiche de sa série (onglet Chapitres) et se lit comme un tome,
+  // Chapitre en scan (choix de la lectrice, 20 déc.) : il vit dans la fiche de sa série (onglet Chapitres) et se lit comme un tome,
   // mais n'est jamais compté comme un livre ou un tome (bibliothèque, pile, Bilans, Succès, Mon année, Découverte).
   const isScanChapter = book => Number(book?.scanChapter) > 0;
   // Une série dont la bibliothèque n'a que des chapitres reste visible, avec ses chapitres.
@@ -1081,7 +1081,7 @@ async function activateLibrary(root) {
   const validReadingGoal = goal => Number.isSafeInteger(goal) && goal > 0;
   let annualReadingGoal = validReadingGoal(preferences.annualReadingGoal)
     ? preferences.annualReadingGoal : DEFAULT_ANNUAL_READING_GOAL;
-  // Objectif des mangas, en tomes (Bilans, 16 décembre) : pas de valeur au départ, c'est Elisa qui le fixe.
+  // Objectif des mangas, en tomes (Bilans, 16 décembre) : pas de valeur au départ, c'est la lectrice qui le fixe.
   let annualMangaGoal = validReadingGoal(preferences.annualMangaGoal) ? preferences.annualMangaGoal : 0;
   // L'objectif de chaque année reste gardé : « Ton année 2026 » est jugée sur celui de 2026, même s'il change en janvier (lot 1).
   let goalChosen = validReadingGoal(preferences.annualReadingGoal);
@@ -1432,13 +1432,14 @@ async function activateLibrary(root) {
   }
   // Les nombres suivent les changements de la bibliothèque, même barre ouverte.
   function renderSidebarCounts() {
+    const counted = withoutChapters(books);
     const counts = {
-      all: books.length,
-      pile: books.filter(libraryLists.pile.includes).length,
-      priority: books.filter(isPriorityBook).length,
-      finished: books.filter(libraryLists.finished.includes).length,
-      favorites: books.filter(libraryLists.favorites.includes).length,
-      sagas: new Set(books.map(book => book.saga?.trim().toLocaleLowerCase('fr')).filter(Boolean)).size,
+      all: counted.length,
+      pile: counted.filter(libraryLists.pile.includes).length,
+      priority: counted.filter(isPriorityBook).length,
+      finished: counted.filter(libraryLists.finished.includes).length,
+      favorites: counted.filter(libraryLists.favorites.includes).length,
+      sagas: new Set(counted.map(book => book.saga?.trim().toLocaleLowerCase('fr')).filter(Boolean)).size,
     };
     // Découverte : seulement le nombre de nouveautés, dans une pastille.
     let fresh = {};
@@ -1506,9 +1507,13 @@ async function activateLibrary(root) {
   }
 
   function renderRemovalItems() {
+    const shared = sameTitles(books);
     const entries = [
       ...folders.map(folder => ({kind: 'folder', id: folder.id, name: folderPath(folder), label: folder.name})),
-      ...books.map(book => ({kind: 'book', id: book.id, name: book.title, label: book.title, book})),
+      ...books.map(book => {
+        const label = [book.title, shared(book) && sagaPlaceLabel(book).replace(' ', '\u00a0')].filter(Boolean).join(' · ');
+        return {kind: 'book', id: book.id, name: label, label, book};
+      }),
     ];
     const keyFor = entry => `${entry.kind}:${entry.id}`;
     const available = new Map(entries.map(entry => [keyFor(entry), entry]));
@@ -1894,14 +1899,18 @@ async function activateLibrary(root) {
 
   function filterBooks(includeQuery, filters = applied, byKind = true) {
     const field = catalogues.has(scope) && !inLibraryCatalogue() ? catalogueSearch : search;
-    const words = includeQuery ? key(field.value).split(/\s+/).filter(Boolean) : [];
+    // Les initiales se cherchent avec ou sans points et espaces : « a.j. », « A. J. » ou « aj ».
+    const plain = text => key(text).replace(/(?<!\p{L})(\p{L})\.\s*/gu, '$1');
+    const words = includeQuery ? plain(field.value).split(/\s+/).filter(Boolean) : [];
+    // Écrites avec leurs points, elles commencent un nom : « a.j. » ne trouve pas « Majesty ».
+    const starts = new Set([...(includeQuery ? key(field.value) : '').matchAll(/(?<!\p{L})(?:\p{L}\.\s*){2,}/gu)].map(match => match[0].replace(/[.\s]/g, '')));
     const sagas = tomeSagas();
     return books.filter(book => {
       if (byKind && !inLibraryKind(book)) return false;
       if (hiddenChapter(book, sagas)) return false;
       const match = (kind, values) => !filters[kind]?.length || filters[kind].some(label => values.some(value => key(value) === key(label)));
-      const searchable = key([book.title, book.author, book.saga ?? ''].join(' '));
-      return words.every(word => searchable.includes(word)) &&
+      const searchable = words.length ? plain([book.title, book.author, book.saga ?? ''].join(' ')) : '';
+      return words.every(word => (starts.has(word) ? ' ' + searchable : searchable).includes(starts.has(word) ? ' ' + word : word)) &&
         match('genre', book.genres) && match('subgenre', book.subgenres) && match('trope', book.tropes) &&
         match('status', [book.status]) && match('author', [book.author]) && match('priority', [book.readingPriority ?? '']);
     });
@@ -3800,11 +3809,18 @@ async function activateLibrary(root) {
     return link;
   }
 
-  function catalogueBookTile(book, {showSaga = true, linkId, volumeOnly = false, action, movable = false} = {}) {
+  // Plusieurs tomes au même titre côte à côte (recherche, suppression) : leur numéro les distingue.
+  function sameTitles(list) {
+    const seen = new Map();
+    for (const book of list) seen.set(key(book.title || ''), (seen.get(key(book.title || '')) || 0) + 1);
+    return book => seen.get(key(book.title || '')) > 1;
+  }
+
+  function catalogueBookTile(book, {showSaga = true, showVolume = false, linkId, volumeOnly = false, action, movable = false} = {}) {
     const tile = el('li', 'elp-tile');
     tile.dataset.tileKey = `book:${book.id}`;
     const sagaName = !volumeOnly && showSaga && book.saga ? book.saga : '';
-    const volume = volumeOnly || sagaName ? volumeLabel(book) : '';
+    const volume = volumeOnly || showVolume || sagaName ? volumeLabel(book) : '';
     const saga = [sagaName, volume].filter(Boolean).join(' • ');
     // Quand le titre est le nom de la saga (« Starside »), le nom n'est pas écrit deux fois : « Tome 1 » suffit.
     const plain = value => key(String(value || '')).replace(/[^\p{L}\p{N}]/gu, '');
@@ -3818,7 +3834,7 @@ async function activateLibrary(root) {
       copy.append(meta);
     }
     if (action && book.readingOrderNote) copy.append(el('span', 'elp-book-meta', book.readingOrderNote));
-    // Webtoon (rangé avec les mangas, choix d'Elisa du 18 déc.) : son sceau et le chapitre où elle en est.
+    // Webtoon (rangé avec les mangas, choix de la lectrice du 18 déc.) : son sceau et le chapitre où elle en est.
     if ((book.genres || []).some(genre => key(genre) === 'webtoon')) {
       const chapter = Number(book.chapter) || 0, chapters = Number(book.chapters) || 0;
       const where = book.status === 'En cours' && chapter ? `ch. ${chapter}${chapters ? ' / ' + chapters : ''}` : chapters ? `${chapters} chapitres` : '';
@@ -3969,7 +3985,13 @@ async function activateLibrary(root) {
     }
     // Série de manga ajoutée « Sans fichier » (choix T2, 18 déc.) : les tomes parus comptent, même ceux qu'elle n'a pas.
     const published = isMangaBook(first) ? Number(globalThis.ElpSharedPreferences?.get('mangaSeries')?.[mangaNorm(first.saga)]?.tomes) : 0;
-    const total = Math.max(owned.length, numbers.size ? Math.max(...numbers) : 0, Number.isFinite(published) ? published : 0);
+    // Les tomes numérotés jusqu'au dernier connu, plus les tomes intermédiaires (tome 2,5, tome 0).
+    const whole = [...numbers].filter(Number.isInteger);
+    // Un livre sans aucun numéro prend d'abord la place d'un tome qui manque (le tome 1, quand seul le tome 2 est numéroté).
+    const placed = owned.map(book => Number(String(book.volume ?? '').replace(',', '.') || NaN));
+    const unnumbered = placed.filter(Number.isNaN).length;
+    const beside = placed.filter(n => !Number.isNaN(n) && !(Number.isInteger(n) && n >= 1)).length;
+    const total = Math.max(owned.length, Math.max(0, ...whole, whole.length + unnumbered, Number.isFinite(published) ? published : 0) + beside);
     return total > 1 ? `${read} / ${total} lus` : '';
   }
 
@@ -3990,7 +4012,9 @@ async function activateLibrary(root) {
       if (sortBy === 'added' || sortBy === 'release') {
         const date = book => sortBy === 'added' ? Number(book.addedAt ?? book.updatedAt ?? 0) :
           Date.parse(book.publicationDate || book.publishedDate || book.releaseDate || book.release_date || '') || 0;
-        const difference = date(b.first) - date(a.first);
+        // Une saga prend la date de son tome affiché le plus récent.
+        const latest = entry => Math.max(...entry.volumes.map(date));
+        const difference = latest(b) - latest(a);
         if (difference) return difference;
       }
       if (sortBy === 'read') {
@@ -4000,8 +4024,13 @@ async function activateLibrary(root) {
         if (difference) return difference;
       }
       if (sortBy === 'priority') {
+        // Une saga prend la priorité la plus forte de ses tomes pas encore lus.
         const rank = book => options.priority.indexOf(book.readingPriority);
-        const difference = rank(b.first) - rank(a.first);
+        const highest = ({volumes}) => {
+          const unread = volumes.filter(book => book.status !== 'Terminé');
+          return Math.max(...(unread.length ? unread : volumes).map(rank));
+        };
+        const difference = highest(b) - highest(a);
         if (difference) return difference;
       }
       if (sortBy === 'author') {
@@ -4016,9 +4045,12 @@ async function activateLibrary(root) {
   function renderSearchEmpty(panel, noMatch, searching, filtered) {
     panel.hidden = !noMatch;
     if (!noMatch) return;
+    // Le livre cherché est peut-être de l'autre côté de l'interrupteur Romans | Mangas.
+    const elsewhere = searching && libraryKindApplies() ? filterBooks(true, applied, false).length : 0;
     // Une phrase par ligne : le message ne se coupe pas au milieu d'une phrase.
     const lines = filtered
       ? [searching ? 'Essaie un autre titre ou modifie les filtres.' : 'Essaie de modifier les filtres.']
+      : elsewhere ? [`Rien côté ${libraryKind === 'mangas' ? 'Mangas' : 'Romans'}, mais ${elsewhere} côté ${libraryKind === 'mangas' ? 'Romans' : 'Mangas'}.`, `Touche «\u00a0${libraryKind === 'mangas' ? 'Romans' : 'Mangas'}\u00a0» juste au-dessus pour ${elsewhere > 1 ? 'les voir' : 'le voir'}.`]
       : ['Ce livre n’est pas encore dans ta bibliothèque.', 'Essaie un autre titre, une autrice ou une saga.'];
     find('p', panel).replaceChildren(...lines.flatMap((line, i) => i ? [document.createElement('br'), line] : [line]));
     find('[data-clear-catalogue-search], [data-clear-search]', panel).hidden = !searching;
@@ -4075,6 +4107,7 @@ async function activateLibrary(root) {
     }
     const entries = sortedCatalogueEntries(matching, catalogue.sort, !favorites);
     const grid = el('ul', 'elp-mosaic');
+    const shared = sameTitles(matching);
     for (const {first, volumes} of entries) {
       if (libraryOrganising && inLibraryCatalogue()) {
         const atPlacement = Boolean(currentFolder()) || libraryDisplayMode() === 'collections';
@@ -4084,7 +4117,7 @@ async function activateLibrary(root) {
         continue;
       }
       if (favorites || searching) {
-        grid.append(...volumes.map(book => catalogueBookTile(book, {showSaga: false})));
+        grid.append(...volumes.map(book => catalogueBookTile(book, {showSaga: false, showVolume: shared(book)})));
         continue;
       }
       // Une saga dont un seul tome est là s'affiche comme un livre : un seul toucher pour l'ouvrir.
@@ -4274,8 +4307,9 @@ async function activateLibrary(root) {
       else {
         const mosaic = el('ul', 'elp-mosaic');
         mosaic.setAttribute('aria-label', 'Livres trouvés');
+        const shared = sameTitles(ordered);
         mosaic.append(...ordered.map(book => catalogueBookTile(book, {
-          showSaga: false,
+          showSaga: false, showVolume: shared(book),
           linkId: `library-book-${book.id}`,
         })));
         [...mosaic.children].forEach((tile,i) => tile.style.setProperty('--arrival', Math.min(i,8)*170+'ms'));
@@ -4481,7 +4515,10 @@ async function activateLibrary(root) {
     if (showResults) renderResults(); else if (!accueilOn) renderGrid();
   }
 
+  // D'où elle vient quand elle ouvre « Mes sagas », « Coups de cœur »… : le bouton de retour y ramène.
+  let catalogueFrom = 'home';
   function setScope(view, value = null) {
+    if (catalogues.has(view) && scope !== view) catalogueFrom = inLibraryRoot() ? scope : catalogues.has(scope) ? catalogueFrom : 'home';
     if (libraryMove) cancelLibraryMove();
     libraryOrganising = false;
     closeFolderForm();
@@ -4693,7 +4730,7 @@ async function activateLibrary(root) {
     return true;
   }
 
-  // 5a (choix d'Elisa, 20 déc.) : le tome ajouté prend la place des chapitres en scan qu'il contient.
+  // 5a (choix de la lectrice, 20 déc.) : le tome ajouté prend la place des chapitres en scan qu'il contient.
   // Ce qu'elle a lu passe sur le tome s'il est « À lire », ou « En cours » sans page : lu si tous les chapitres du tome l'étaient,
   // sinon en cours, repris à peu près à la bonne page (les pages des chapitres d'avant, sans les pages du début du tome).
   // Rien n'est supprimé tant que le tome n'est pas dans la bibliothèque avec son fichier. Rend true si c'est fait.
@@ -4718,10 +4755,12 @@ async function activateLibrary(root) {
       } else {
         const total = Number(tome.pageCount) || 0;
         // Pages d'un chapitre : les siennes, sinon la moyenne des autres, sinon une part égale du tome.
-        const known = chapters.map(book => Number(book.pageCount) || 0).filter(Boolean);
+        // (CBR : son nombre d'images, connu par le repérage gardé avec sa fiche)
+        const pagesIn = book => Number(book?.pageCount) || (book?.rarIndex?.entries || []).filter(([name]) => /\.(?:jpe?g|png|webp|gif)$/i.test(name)).length;
+        const known = chapters.map(pagesIn).filter(Boolean);
         const usual = known.length ? known.reduce((sum, count) => sum + count, 0) / known.length : total / Math.max(1, resume.to - resume.from + 1);
         let before = 0;
-        for (let n = resume.from; n < resume.chapter; n++) before += Number(chapters.find(book => Number(book.scanChapter) === n)?.pageCount) || usual;
+        for (let n = resume.from; n < resume.chapter; n++) before += pagesIn(chapters.find(book => Number(book.scanChapter) === n)) || usual;
         const inChapter = resume.current ? Math.max(0, (Number(resume.current.readingPosition?.value) || 1) - 1) : 0;
         const page = Math.min(total || Infinity, Math.round(before) + inChapter + 1);
         const percent = total ? Math.min(99, Math.round(100 * (page - 1) / total)) : 0;
@@ -4746,7 +4785,7 @@ async function activateLibrary(root) {
     };
   }
 
-  // linkTo : « Ajouter le fichier » d'un livre ajouté sans fichier (choix d'Elisa, 18 déc.) : le fichier choisi se relie à sa fiche.
+  // linkTo : « Ajouter le fichier » d'un livre ajouté sans fichier (choix de la lectrice, 18 déc.) : le fichier choisi se relie à sa fiche.
   function showAddBook(existing, returnToBook, {finishing = false, slide = null, linkTo = null, linkStart = null} = {}) {
     const template = find('template[data-add-book-template]');
     addBookPage.append(template.content.cloneNode(true));
@@ -4935,7 +4974,7 @@ async function activateLibrary(root) {
       if (!groups.has(id)) groups.set(id, []);
       groups.get(id).push(book);
     }
-    // Chapitres en scan (choix d'Elisa, 20 déc.) : après les tomes, le chapitre en cours ou le prochain à lire.
+    // Chapitres en scan (choix de la lectrice, 20 déc.) : après les tomes, le chapitre en cours ou le prochain à lire.
     const scans = new Map();
     for (const book of books) {
       if (!isScanChapter(book) || !(book.saga || '').trim()) continue;
@@ -5019,7 +5058,7 @@ async function activateLibrary(root) {
     }
     return card;
   }
-  // Lus récemment : une seule carte par série de manga (choix d'Elisa, 17 déc.) : couverture du dernier tome lu,
+  // Lus récemment : une seule carte par série de manga (choix de la lectrice, 17 déc.) : couverture du dernier tome lu,
   // « T. 1 à 31 » sur le bandeau, « 31 tomes · il y a 4 jours » dessous ; elle ouvre la fiche de la série.
   function accSeriesCard({series, books: read}) {
     const volumeOf = book => Number(String(book.volume ?? '').replace(',', '.'));
@@ -5029,7 +5068,7 @@ async function activateLibrary(root) {
     const numbers = [...new Set(numbered.map(volumeOf))];
     const text = value => String(value).replace('.', ',');
     const following = numbers.length > 1 && numbers.every(Number.isInteger) && numbers.at(-1) - numbers[0] === numbers.length - 1;
-    // Chapitres en scan lus avec la série (choix d'Elisa, 20 déc.) : comptés à part, jamais comme des tomes.
+    // Chapitres en scan lus avec la série (choix de la lectrice, 20 déc.) : comptés à part, jamais comme des tomes.
     const scans = read.filter(isScanChapter).map(book => Number(book.scanChapter)).sort((a, b) => a - b);
     const band = !numbers.length ? (scans.length ? (scans.length > 1 ? `Ch. ${text(scans[0])} à ${text(scans.at(-1))}` : `Ch. ${text(scans[0])}`) : '')
       : numbers.length === 1 ? `T. ${text(numbers[0])}`
@@ -5094,7 +5133,7 @@ async function activateLibrary(root) {
       return result;
     };
   }
-  import('./succes.js?v=lot-1').then(module => {
+  import('./succes.js?v=lot-5').then(module => {
     succesApi = module.createSucces({
       root, books: () => withoutChapters(books), cover: catalogueCover, prefs: globalThis.ElpSharedPreferences,
       // Un livre ouvert depuis Mes succès revient à Mes succès, comme depuis les bilans.
@@ -5116,11 +5155,13 @@ async function activateLibrary(root) {
 
   // Le dé de la pile : ouvre le questionnaire « Ta prochaine lecture »
   const accDice = find('[data-acc-dice]');
+  // Le dé ne bouge que lorsqu'il est à l'écran.
+  if (accDice && globalThis.IntersectionObserver) new IntersectionObserver(([entry]) => accDice.toggleAttribute('data-away', !entry.isIntersecting)).observe(accDice);
   let questionnaire = null;
   accDice?.addEventListener('click', async () => {
     try {
       if (!questionnaire) {
-        const module = await import('./questionnaire.js?v=manga-1');
+        const module = await import('./questionnaire.js?v=lot-5');
         questionnaire = module.mountQuestionnaire({
           host: root,
           books: () => books,
@@ -5445,7 +5486,7 @@ async function activateLibrary(root) {
   // « Mon année de lecture » (16-19 décembre 2026) : une bannière en haut de l'Accueil, du 1er décembre au 15 janvier
   // (en janvier, c'est l'année d'avant), seulement s'il y a des livres lus cette année-là. Elle revient seule chaque année.
   // L'histoire, ses dessins et ses polices ne se chargent qu'en l'ouvrant.
-  const ANNEE_V = 'annee-2';
+  const ANNEE_V = 'lot-5';
   const anneeBanner = find('[data-annee-banner]');
   let anneeCalc = null, anneeLoading = null, anneeMemo = {key: '', recap: null}, anneeOpening = false, anneeAsked = false;
   const anneeYear = now => now.getMonth() === 11 ? now.getFullYear() : now.getMonth() === 0 && now.getDate() <= 15 ? now.getFullYear() - 1 : 0;
@@ -5471,7 +5512,7 @@ async function activateLibrary(root) {
     const recap = anneeRecap(year, now), total = recap?.mur?.total || 0;
     anneeBanner.hidden = !total;
     if (!total) return;
-    // « Le ruban » (choix d'Elisa le 19 décembre) : l'anneau avec la fin de l'année, puis « Ton année 2026 »
+    // « Le ruban » (choix de la lectrice le 19 décembre) : l'anneau avec la fin de l'année, puis « Ton année 2026 »
     const read = `${total}\u00a0livre${total > 1 ? 's' : ''} lu${total > 1 ? 's' : ''}`;
     find('[data-annee-ring]', anneeBanner).textContent = String(year).slice(-2);
     find('[data-annee-title]', anneeBanner).replaceChildren('Ton année ', el('span', 'annee-year', String(year)));
@@ -5636,7 +5677,7 @@ async function activateLibrary(root) {
     title.setAttribute('aria-label', `${word} ${PRENOM}`);
     const moment = evening ? 'Belle soirée de lecture' : hour < 12 ? 'Belle matinée de lecture' : 'Bel après-midi de lecture';
     // Les livres finis ce mois-ci (la pile a déjà son compte juste en dessous, dans « Ma pile à lire »).
-    // Un chapitre en scan n'est pas un livre : il ne compte pas ici (choix d'Elisa, 20 déc.).
+    // Un chapitre en scan n'est pas un livre : il ne compte pas ici (choix de la lectrice, 20 déc.).
     const month = books.filter(book => {
       if (book.status !== 'Terminé' || isScanChapter(book)) return false;
       const end = new Date(accFinishedAt(book));
@@ -5818,8 +5859,16 @@ async function activateLibrary(root) {
   });
 
   // Réglages : ce que la page montre et ce que ses boutons font (reglages.js dessine).
-  const APP_VERSION = '8 décembre 2026';
-  const APP_NEWS = [{date: '8 décembre 2026', items: [
+  // La date de la version est écrite dans la page au moment de publier (scripts/offline.mjs).
+  const APP_VERSION = document.querySelector('meta[name="elp-version"]')?.content || '';
+  const APP_NEWS = [{date: '22 décembre 2026', items: [
+    ['Bouton Retour', 'Sur Android, il ferme ce qui est ouvert puis revient d’un écran, au lieu de fermer l’app.'],
+    ['Lecture', 'Aller voir une annotation ne change plus ta page, et un livre s’ouvre à la progression que tu as notée.'],
+    ['Vitesse', 'Les pages se tournent plus vite, et tes mangas s’ouvrent sans attendre tout le fichier.'],
+    ['Tes appareils', 'Ce que tu écris sur ta tablette et ton téléphone s’additionne, et une copie de secours part chaque jour dans ton Drive.'],
+    ['Mangas', 'Tes chapitres en scan sont comptés à part, et un tome remis dans ton Drive retrouve sa fiche.'],
+    ['Succès', 'Relire un livre ne te fait plus perdre de badge, et la grille du Bingo reste la même toute la saison.'],
+  ]}, {date: '8 décembre 2026', items: [
     ['Réglages', 'Un sommaire en trois encadrés, le mode Nuit et ton objectif réglés sur leur ligne, une page pour tes auteurs suivis, tes filtres (à renommer ou supprimer) et ton compte.'],
     ['Tes appareils', 'Tes réglages sont maintenant les mêmes sur ton téléphone et ta tablette : Nuit, objectif, filtres, tris, outils de la liseuse, rythme de lecture et recherches récentes.'],
     ['Menu', 'Une petite bulle « À jour » à côté du point, le mot « Nuit » devant l’interrupteur, et le menu se ferme en le glissant vers la gauche.'],
@@ -5856,7 +5905,7 @@ async function activateLibrary(root) {
       let entry = byId.get(id);
       if (entry) entry.direct++;
       const seen = new Set();
-      while (entry && !seen.has(entry.id)) { seen.add(entry.id); entry.books.add(book.id); entry = entry.parent && byId.get(entry.parent); }
+      while (entry && !seen.has(entry.id)) { seen.add(entry.id); if (!isScanChapter(book)) entry.books.add(book.id); entry = entry.parent && byId.get(entry.parent); }
     }
     return [...byId.values()].map(({books: inside, ...entry}) => ({...entry, total: inside.size}));
   }
@@ -5905,7 +5954,7 @@ async function activateLibrary(root) {
     return folderWork;
   }
 
-  // Lectures en trop (choix d'Elisa, 17 déc.) : un livre lu qui repasse en pile à lire demande s'il avait vraiment été lu,
+  // Lectures en trop (choix de la lectrice, 17 déc.) : un livre lu qui repasse en pile à lire demande s'il avait vraiment été lu,
   // et un appui long sur un livre de Bilans propose « Ouvrir la fiche » ou « Retirer de mes bilans ».
   function readingDateText(parts, stamp, precision = parts?.year && !parts?.day ? 'month' : 'day') {
     let date = null;
@@ -6099,9 +6148,9 @@ async function activateLibrary(root) {
         since: accountInfo.since,
         photo: storedPhoto(PHOTO_KEY),
         counts: {
-          all: books.length,
-          finished: books.filter(libraryLists.finished.includes).length,
-          pile: books.filter(libraryLists.pile.includes).length,
+          all: withoutChapters(books).length,
+          finished: withoutChapters(books).filter(libraryLists.finished.includes).length,
+          pile: withoutChapters(books).filter(libraryLists.pile.includes).length,
         },
         version: APP_VERSION,
       }),
@@ -6243,7 +6292,7 @@ async function activateLibrary(root) {
             catalogueReturn = galleryReturn;
           },
           // Fiche d'une série de manga : toucher un tome l'ouvre dans la liseuse ; une case vide ouvre « Ajouter un livre ».
-          // Chapitre en scan suivant (choix d'Elisa, 20 déc.) : « Chapitre 90 » passe en haut de la liseuse.
+          // Chapitre en scan suivant (choix de la lectrice, 20 déc.) : « Chapitre 90 » passe en haut de la liseuse.
           // fromStart : déjà lu, il s'ouvre à sa première page.
           readSaved(nextBook, {chapterIntro: intro = false, fromStart = false} = {}) {
             const libraryReturn = libraryBookReturn;
@@ -6330,11 +6379,16 @@ async function activateLibrary(root) {
         saveSagaFinished: async (volumes, finished, total) => {
           const updates = volumes.map(book => {
             const updated = {...book, sagaFinished: finished};
-            if (finished && total) updated.seriesTotal = total; else delete updated.seriesTotal;
+            if (finished && total) updated.seriesTotal = total;
             return [book, updated];
           });
+          const before = volumes.map(book => [book, {sagaFinished: book.sagaFinished ?? null, seriesTotal: book.seriesTotal ?? null}]);
           for (const [, updated] of updates) await storage.putBook(updated);
-          for (const [book, updated] of updates) { if (!('seriesTotal' in updated)) delete book.seriesTotal; Object.assign(book, updated); }
+          for (const [book, updated] of updates) Object.assign(book, updated);
+          // Pour « Annuler » : chaque tome retrouve ce qu'il avait.
+          return async () => {
+            for (const [book, values] of before) { const restored = {...book, ...values}; await storage.putBook(restored); Object.assign(book, restored); }
+          };
         },
         sagaInfo: sagaChecks,
       });
@@ -6716,7 +6770,11 @@ async function activateLibrary(root) {
     const view = choice.dataset.viewChoice;
     if (choice.dataset.balancesView) balancesStart = choice.dataset.balancesView;
     if (view === 'reading') resumeCurrentBook(choice);
-    else if (catalogues.has(view)) openCatalogue(view);
+    else if (catalogues.has(view)) {
+      // Une page du menu montre tout ce que le menu annonce : un filtre laissé ailleurs ne la vide pas.
+      if (countFilters(applied)) applyFilters(emptyFilters());
+      openCatalogue(view);
+    }
     else if (view === 'decouverte' && choice.dataset.decouverteTab) {
       setScope(view);
       discoveryPage.setTab(choice.dataset.decouverteTab);
@@ -6805,6 +6863,7 @@ async function activateLibrary(root) {
       return;
     }
     const category = selectedGenre?.name;
+    if (!category && catalogueFrom !== 'home' && catalogueFrom !== scope) { openCatalogue(catalogueFrom); return; }
     setScope('home');
     if (category) window.scrollTo({top: categoryReturnTop, behavior: 'auto'});
     const card = category && all('[data-genre]', grid).find(item => item.dataset.genre === category);
@@ -6877,12 +6936,7 @@ async function activateLibrary(root) {
   exitDismiss.addEventListener('click', () => exitDialog.close());
   exitConfirm.addEventListener('click', async () => {
     storage.endSession?.();
-    if ('caches' in window) {
-      try {
-        const keys = await caches.keys();
-        await Promise.all(keys.filter(key => key.startsWith('entre-les-pages-shell-')).map(key => caches.delete(key)));
-      } catch { /* Sign-out still runs when the device cannot clear its offline cache. */ }
-    }
+    // La copie de l'app reste sur l'appareil (elle ne contient aucune donnée) : sans elle, l'app ne s'ouvre plus hors connexion.
     await compteLecture.logout();
   });
   function updateStoredLibrary(library) {
@@ -6948,94 +7002,10 @@ async function activateLibrary(root) {
     syncText.hidden = !syncText.hidden;
     if (!syncText.hidden) syncHide = setTimeout(() => { syncText.hidden = true; }, 3500);
   });
-  // Réparation du 19 décembre : quatre couvertures prises sur un autre tome à l'ajout (Valentina 3 et 4,
-  // The Sons of Death 3, Boruto 6). Seulement si la fiche porte encore la mauvaise image ; la bonne vient d'Apple Books.
-  const coverRepairs = [
-    {id: 'cover-import-e2321a38af1b830185156f62e2a2757703dd6b17348f3479e20f364b9ed7872e', wrong: 'cover-1d77cde6-6776-4691-8fa2-e6e9b42b0e31',
-      url: 'https://is1-ssl.mzstatic.com/image/thumb/Publication211/v4/a3/95/8d/a3958d2c-9272-565a-466c-4cc22a865a20/9791042900250-001-x.jpeg/1800x1800bb.jpg'},
-    {id: 'cover-import-c88c1fb860cdfad00e714424e0a6f3c76a692e04e10e821c1b32ab20008a644a', wrong: 'cover-f54fb973-1c54-477f-b69a-5543d3326252',
-      url: 'https://is1-ssl.mzstatic.com/image/thumb/Publication211/v4/e3/d2/e9/e3d2e93f-26cd-4cad-38b0-f55bf406e45a/9791042900243-001-x.jpeg/1800x1800bb.jpg'},
-    {id: 'cover-import-a1e27e3f4b4c8fa4499dd6440be52af5f1f2d67122158e1a0b29d5a68b216a78', wrong: 'cover-9bc8f184-617b-456f-997b-9e181260f952',
-      url: 'https://is1-ssl.mzstatic.com/image/thumb/Publication221/v4/98/88/7c/98887c8d-4348-27d5-8174-fed683ae474d/9782017269892-001-x.jpeg/1800x1800bb.jpg',
-      wrongIsbn: '9782017269878', isbn: '9782017269892'},
-    {id: 'cover-import-69d050dd998856a57c924d35340d15708dced470dcdfcfcc0562527f39883af7', wrong: 'cover-0123eeb7-f708-4f4e-adb5-fd085fdbe04c',
-      url: 'https://is1-ssl.mzstatic.com/image/thumb/Publication116/v4/13/54/21/13542123-71eb-574a-c736-ff79577bd0a2/9782505080510.jpg/1800x1800bb.jpg'},
-  ];
-  // Réparation du 19 décembre (soir) : le tome 15 de L'Atelier des Sorciers, ajouté sous « L Atelier Des Sorciers »
-  // (sans apostrophe), rejoint sa série. Seulement s'il porte encore ce nom ; l'auteur et le nombre de tomes ne sont
-  // remplis que s'ils manquent.
-  const seriesRepairs = [
-    {id: 'cover-import-ba09a02f269b44cf6e45d06c363103dd6d2ff71222f725967e0f72fc4e109403', wrong: 'L Atelier Des Sorciers',
-      name: "L'Atelier Des Sorciers", author: 'Kamome Shirahama', total: 16},
-  ];
-  // Reprise du 20 décembre : les chapitres 89 à 98 de L'Atelier des Sorciers, ajoutés en scan avant que l'app connaisse
-  // les chapitres, étaient rangés comme des tomes 89 à 98. Ils deviennent des chapitres ; leur lecture reste.
-  // Seulement si la fiche porte encore ce numéro de tome.
-  const chapterRepairs = [
-    [89, '9dd6eb2202cd101467f5230d9f5a06debdf47a4e1598204c2bdcd62a3907094d'], [90, '2e7986d492888cc40cc029a1e24170c74d32d068b9789254e74416742a7ae12e'],
-    [91, 'd9176bee932e1ee3c13316d8669e0f70085075501a4ffb92cec44f59f567dae9'], [92, '0fb2fd7b2a2ff4c2f0eb9984ccabd61360e177aee91aba23f30626b725add178'],
-    [93, 'b9d9f19aa7a0b717def677c33138cd492ed4fd786236a15a3c0e065dc603cf55'], [94, 'ac6268d21cbe5ffad32bc91c6382f928d6fca06a69b1a96bf8adae6127d6c9d5'],
-    [95, '65090c84ecc538cb88031fc315b2cccb53211975bf8bbf9447b271cda8bb80f5'], [96, 'bf8f48051fc9e68e7840a60efa967f6593f5b7216647bfefa81246b79b6cef46'],
-    [97, '3026c357939d576ce61531eff5683e0bd415cf7eaeadfeb21931aab45dba51b0'], [98, '397e9dd97107dd4b6bde355596017f493bcb85f37eae51ee36b6064872649e3c'],
-  ].map(([n, hash]) => ({id: 'cover-import-' + hash, n, name: "L'Atelier Des Sorciers", author: 'Kamome Shirahama'}));
-  let coverRepair;
-  function repairCovers() {
-    if (coverRepair || compteLecture.deviceOnly || !navigator.onLine || !compteLecture.db?.functions) return;
-    coverRepair = (async () => {
-      let repaired = false;
-      for (const fix of coverRepairs) {
-        const book = books.find(item => item.id === fix.id);
-        const current = String(book?.coverKey ?? book?.coverPath ?? '');
-        if (!book || !current.endsWith('/' + fix.wrong)) continue;
-        try {
-          const {data, error, response} = await compteLecture.db.functions.invoke('catalogue', {body: {action: 'cover', params: {url: fix.url}}});
-          const type = response?.headers.get('X-Cover-Type') || '';
-          if (error || !(data instanceof Blob) || !/^image\/(?:jpeg|png|webp)$/.test(type) || data.size < 20000) continue;
-          const coverData = await new Promise((resolve, reject) => {
-            const reader = new FileReader();
-            reader.onload = () => resolve(reader.result);
-            reader.onerror = () => reject(reader.error);
-            reader.readAsDataURL(new Blob([data], {type}));
-          });
-          const changes = {coverData};
-          if (fix.isbn && book.isbn === fix.wrongIsbn) changes.isbn = fix.isbn;
-          Object.assign(book, await storage.patchBook(book.id, changes));
-          repaired = true;
-        } catch { /* Nouvel essai à la prochaine ouverture de l'app. */ }
-      }
-      for (const fix of seriesRepairs) {
-        const book = books.find(item => item.id === fix.id);
-        if (!book || String(book.saga || '').trim() !== fix.wrong) continue;
-        const changes = {saga: fix.name, series: fix.name};
-        if (String(book.title || '').trim() === fix.wrong) changes.title = fix.name;
-        if (!String(book.author || '').trim()) changes.author = fix.author;
-        if (!(Number(book.seriesTotal) > 0)) changes.seriesTotal = fix.total;
-        try {
-          Object.assign(book, await storage.patchBook(book.id, changes));
-          repaired = true;
-        } catch { /* Nouvel essai à la prochaine ouverture de l'app. */ }
-      }
-      for (const fix of chapterRepairs) {
-        const book = books.find(item => item.id === fix.id);
-        if (!book || Number(book.scanChapter) > 0 || String(book.volume ?? '').trim() !== String(fix.n)) continue;
-        const changes = {scanChapter: fix.n, volume: '', saga: fix.name, series: fix.name, title: fix.name, seriesTotal: null};
-        if (!String(book.author || '').trim()) changes.author = fix.author;
-        try {
-          Object.assign(book, await storage.patchBook(book.id, changes));
-          repaired = true;
-        } catch { /* Nouvel essai à la prochaine ouverture de l'app. */ }
-      }
-      if (!repaired) return;
-      warmCoverThumbs();
-      if (other.hidden && !root.hasAttribute('data-book-open')) renderContent();
-    })();
-  }
-  setTimeout(repairCovers, 15000);
   setTimeout(() => storage.warmDrive?.(), 3000);
   // L'objectif de l'année en cours est rangé une fois, quand les réglages des autres appareils sont arrivés.
   setTimeout(() => { if (rememberYearGoals()) storage.putPreferences({yearGoals}).catch(() => {}); }, 20000);
   storage.subscribe?.((state, library) => {
-    if (state === 'synced') setTimeout(repairCovers, 1500);
     if (state === 'arrangement-conflict') {
       announce('Un dossier ou un livre a changé sur un autre appareil. La bibliothèque a été actualisée.');
       return;
@@ -7067,7 +7037,38 @@ async function activateLibrary(root) {
   if (typeof createReadingStorage === 'function' && 'serviceWorker' in navigator && navigator.onLine) {
     navigator.serviceWorker.register('./service-worker.js').catch(() => {});
   }
+  // App installée : demander à l'appareil de ne pas effacer la bibliothèque et les livres gardés quand la place manque.
+  if (matchMedia('(display-mode: standalone)').matches) void navigator.storage?.persist?.().catch(() => {});
+  // Bouton Retour d'Android (retour.js) : les boutons de retour de l'app, du dessus vers le dessous.
+  import('./retour.js?v=lot-5').then(({mountBack}) => {
+    const press = selector => shown => {
+      const button = [...document.querySelectorAll(selector)].find(shown);
+      button?.click();
+      return Boolean(button);
+    };
+    mountBack({
+      atHome: () => scope === 'home' && other.hidden && !root.hasAttribute('data-book-open') && !openWindow,
+      layers: '.sidebar-layer, .nav-choice, .search-bookmark, [role="dialog"][aria-modal="true"]',
+      steps: [
+        press('.elp-annee .close'),
+        press('[data-recap-back]'),
+        press('[data-reader-rail-toggle][aria-expanded="true"]'),
+        // Dans la liseuse, le bouton de sortie peut être caché avec les barres.
+        () => {
+          const exit = find('[data-reader-exit]');
+          if (!exit || exit.closest('[hidden]') || !exit.checkVisibility?.()) return false;
+          exit.click();
+          return true;
+        },
+        press('[data-add-paper-back]'), press('#elp-add-book .ep-close'),
+        press('[data-book-home]'), press('[data-library-gallery-back]'), press('[data-catalogue-back]'),
+        () => { setScope('home'); return true; },
+      ],
+    });
+  }).catch(() => {});
 }
+// Page rechargée : les entrées ajoutées pour le bouton Retour (retour.js) ne servent plus.
+if (history.state?.elp) history.go(-history.state.elp);
 compteLecture.start(() => activateLibrary(document.getElementById('bibliotheque-app')).catch(() => {
   document.querySelector('[data-storage-loading]').hidden = true;
   const notice = document.querySelector('[data-storage-alert]');

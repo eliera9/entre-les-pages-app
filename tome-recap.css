@@ -510,7 +510,7 @@
 #bibliotheque-app .pl-sheet-layer {position: absolute; inset: 0; z-index: 20}
 #bibliotheque-app .pl-veil {position: absolute; inset: 0; background: #211822; opacity: .26; animation: pl-veil-in 220ms ease both}
 #bibliotheque-app .pl-sheet {
-  /* 15 déc. (demande d'Elisa) : comme le volet du Drive, toute la largeur, hauteur selon le contenu. */
+  /* 15 déc. (demande de la lectrice) : comme le volet du Drive, toute la largeur, hauteur selon le contenu. */
   position: absolute;
   inset-inline: 0;
   bottom: 0;
@@ -601,7 +601,7 @@
   animation: pl-rise 420ms var(--pl-drawer) both;
   transition: transform 420ms var(--pl-drawer);
 }
-/* 15 déc. (choix d'Elisa, « A · Comme Mon Drive ») : dans la liseuse comme sur la fiche, le rappel prend
+/* 15 déc. (choix de la lectrice, « A · Comme Mon Drive ») : dans la liseuse comme sur la fiche, le rappel prend
    toute la largeur et presque toute la hauteur ; sur tablette, le texte reste en colonne de 600 px, centrée. */
 #bibliotheque-app .pl-reminder[open] {inline-size: 100%; block-size: 94dvh; border-inline: 0; border-radius: 22px 22px 0 0}
 @media (min-width: 600px) {
@@ -875,7 +875,7 @@
 #bibliotheque-app .pl-toc-layer {position: absolute; inset: 0; z-index: 20}
 #bibliotheque-app .pl-toc-veil {position: absolute; inset: 0; background: #211822; opacity: .26; animation: pl-veil-in 220ms ease both}
 #bibliotheque-app .pl-toc-sheet {
-  /* 15 déc. (demande d'Elisa) : comme le volet du Drive, toute la largeur et une hauteur qui suit le contenu,
+  /* 15 déc. (demande de la lectrice) : comme le volet du Drive, toute la largeur et une hauteur qui suit le contenu,
      entre un tiers et trois quarts de l'écran ; sur tablette, la liste reste en colonne de 600 px. */
   position: absolute;
   inset-inline: 0;

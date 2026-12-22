@@ -15,7 +15,7 @@ function mountReadingBalances(host, {books, goal, saveGoal, onBook, onSaga, save
   const tabsBar = document.createElement('nav');
   tabsBar.className = 'library-scope-tabs rb-scope-tabs';
   tabsBar.setAttribute('aria-label', 'Période du bilan');
-  // Romans | Mangas : le même interrupteur que Ma bibliothèque, sous les onglets (validé avec Elisa le 16 décembre).
+  // Romans | Mangas : le même interrupteur que Ma bibliothèque, sous les onglets (validé avec la lectrice le 16 décembre).
   const kindBar = document.createElement('div');
   kindBar.className = 'library-kind rb-kind';
   kindBar.setAttribute('role', 'group');
@@ -59,6 +59,8 @@ function mountReadingBalances(host, {books, goal, saveGoal, onBook, onSaga, save
       const index = record === book ? -1 : place - current.length;
       // Livre terminé sans aucune date : il compte dans l'année de sa fiche, mais dans aucun mois.
       const undated = record === book && !record.readingEnd?.year && !record.finishedAt;
+      // « Date de fin inconnue » : le livre est lu, mais il ne compte dans aucune année (comme l'Accueil et Mon année).
+      if (undated && book.finishDateUnknown) return [];
       const end = undated ? (book.updatedAt ? {value: new Date(new Date(Number(book.updatedAt)).getFullYear(), 11, 31), precision: 'year'} : null)
         : date(record.readingEnd, record.finishedAt);
       if (!end) return [];
@@ -72,7 +74,7 @@ function mountReadingBalances(host, {books, goal, saveGoal, onBook, onSaga, save
       return [entry];
     });
   }
-  // Chapitres en scan (choix d'Elisa, 20 déc. : 4a) : jamais comptés comme des tomes ; dans Le fil, la ligne de leur série les cite.
+  // Chapitres en scan (choix de la lectrice, 20 déc. : 4a) : jamais comptés comme des tomes ; dans Le fil, la ligne de leur série les cite.
   const isChapter = book => Number(book?.scanChapter) > 0;
   const allBooks = books.filter(book => !isChapter(book)).flatMap(entries).sort((a, b) => b.end - a.end);
   const chapterEntries = books.filter(isChapter).flatMap(entries).sort((a, b) => b.end - a.end);
@@ -152,7 +154,7 @@ function mountReadingBalances(host, {books, goal, saveGoal, onBook, onSaga, save
         // Toute la ligne ouvre le livre.
         const row = button(li,'',() => onBook?.(book, row),'rb-row');
         row.id = `rb-row-${book.id}-${+end}`;
-        // Appui long : « Ouvrir la fiche » ou « Retirer de mes bilans » (choix d'Elisa, 17 déc.).
+        // Appui long : « Ouvrir la fiche » ou « Retirer de mes bilans » (choix de la lectrice, 17 déc.).
         Object.assign(row.dataset, {bookId: book.id, records: item.records.join(','), end: String(+end), precision: item.precision});
         const endLabel = item.precision === 'day' ? formatDate.format(end) : item.precision === 'month' ? shortMonths[end.getMonth()] + '.' : '—';
         // Début en petit et pâle au-dessus, fin plus marquée avec le point de la frise.
@@ -188,7 +190,7 @@ function mountReadingBalances(host, {books, goal, saveGoal, onBook, onSaga, save
       }
     }
   }
-  // Vue Mangas : une ligne par série (validé avec Elisa le 16 décembre), avec les couvertures des tomes lus empilées,
+  // Vue Mangas : une ligne par série (validé avec la lectrice le 16 décembre), avec les couvertures des tomes lus empilées,
   // « Tomes 1 à 6 · 6 tomes », le ♥ si un tome est coup de cœur, et la date du dernier tome lu (la première au-dessus).
   // Les neuf sceaux, comme dans manga-serie.js (nom, kanji, à qui la série s'adresse).
   const SEALS = (() => { try { if (Array.isArray(globalThis.ElpMangaSerie?.SEALS)) return globalThis.ElpMangaSerie.SEALS; } catch {} return [
@@ -385,7 +387,7 @@ function mountReadingBalances(host, {books, goal, saveGoal, onBook, onSaga, save
     node(value, 'small', '', label);
     return box;
   }
-  // Un objectif pour chacun : les romans en livres, les mangas en tomes (choix d'Elisa le 16 décembre).
+  // Un objectif pour chacun : les romans en livres, les mangas en tomes (choix de la lectrice le 16 décembre).
   const goalFor = () => mangaView() ? Number(mangaGoal?.() || 0) : goalValue();
   const saveGoalFor = () => mangaView() ? saveMangaGoal : saveGoal;
   function objectiveCard(total) {
@@ -479,12 +481,35 @@ function mountReadingBalances(host, {books, goal, saveGoal, onBook, onSaga, save
     });
   }
   // Mois sans livre : une phrase et un lien vers le mois d'avant qui a des livres (sinon le suivant).
+  // Bulle « Annuler », comme dans Réglages : une case décochée par erreur se rattrape pendant quelques secondes.
+  function offerUndo(text, undo) {
+    const bubble = node(container, 'div', 'rg-undo');
+    bubble.setAttribute('role', 'status');
+    node(bubble, 'span', '', text);
+    const timer = setTimeout(() => bubble.remove(), 7000);
+    button(bubble, 'Annuler', async () => {
+      clearTimeout(timer);
+      bubble.remove();
+      try { await undo(); render(); } catch {}
+    }, 'rg-undo-button cursor-interaction');
+  }
   function emptyMonth(monthCounts) {
     const box = node(container,'div','rb-month-empty');
     node(box,'span','rb-month-empty-star','✦').setAttribute('aria-hidden','true');
     node(box,'p','',`${mangaView() ? 'Aucun tome terminé' : 'Aucun livre terminé'} en ${monthNames[month]}`);
     const before = monthCounts.slice(0, month).findLastIndex(n => n > 0);
     const after = monthCounts.findIndex((n, i) => i > month && n > 0);
+    // Rien plus tôt dans l'année (en janvier surtout) : le dernier mois lu des années d'avant.
+    const earlier = before < 0 && all.find(entry => entry.precision !== 'year' && entry.end.getFullYear() < year);
+    if (earlier) {
+      const [y, m] = [earlier.end.getFullYear(), earlier.end.getMonth()];
+      const books = uniqueBooks(all.filter(entry => entry.end.getFullYear() === y && inMonth(entry, m))).length;
+      button(box,`Voir ${monthNames[m]} ${y} · ${unit(books)}`,() => {
+        year = y; month = m; selectedGenre = null; render();
+        container.querySelector('[data-picker="Mois"]')?.focus({preventScroll: true});
+      },'rb-month-empty-link');
+      return;
+    }
     const target = before >= 0 ? before : after;
     if (target < 0) return;
     button(box,`Voir ${monthNames[target]} · ${unit(monthCounts[target])}`,() => {
@@ -673,7 +698,7 @@ function mountReadingBalances(host, {books, goal, saveGoal, onBook, onSaga, save
       const auto = (saga.declared > 0 && saga.declared === saga.total) || Boolean(info?.completed && info.count > 0 && info.count <= saga.total);
       saga.finished = saga.manual ?? auto;
     }
-    // Seulement les sagas vraiment terminées (demande d'Elisa le 16 décembre) : toute la série est parue et lue,
+    // Seulement les sagas vraiment terminées (demande de la lectrice le 16 décembre) : toute la série est parue et lue,
     // pas une saga « à jour » ni une saga avec une sortie annoncée. Sa case « terminée » garde le dernier mot.
     const finishedSagas = sagaList.filter(saga => saga.finished);
     if (favorites.length || finishedSagas.length) {
@@ -717,8 +742,9 @@ function mountReadingBalances(host, {books, goal, saveGoal, onBook, onSaga, save
             if (!saveSagaFinished || state.disabled) return;
             state.disabled=true;
             try {
-              await saveSagaFinished(saga.sagaBooks, !saga.finished, saga.total);
+              const undo=await saveSagaFinished(saga.sagaBooks, !saga.finished, saga.total);
               render();
+              if (saga.finished && undo) offerUndo(`«\u00a0${saga.name}\u00a0» n’est plus dans tes ${mangaView() ? 'séries terminées' : 'sagas terminées'}.`, undo);
               container.querySelector(`[data-saga-state="${CSS.escape(saga.name)}"]`)?.focus({preventScroll: true});
             } catch { state.disabled=false; }
           },'rb-saga-state');

@@ -43,7 +43,7 @@ function sagaName(book) {
 }
 // Libellé court : « Tome 2 », « Tome 1,5 », « Préquelle », « Spin-off », « Nouvelle », « Hors-série ».
 function sagaPlaceLabel(book) {
-  // Chapitre en scan (choix d'Elisa, 20 déc.) : « Chapitre 90 ».
+  // Chapitre en scan (choix de la lectrice, 20 déc.) : « Chapitre 90 ».
   if (Number(book?.scanChapter) > 0) return 'Chapitre ' + String(book.scanChapter).replace('.', ',');
   const place = sagaPlace(book);
   const volume = String(book?.volume ?? '').trim().replace('.', ',');

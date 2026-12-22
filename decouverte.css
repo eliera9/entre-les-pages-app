@@ -92,7 +92,7 @@
 #app-lecture #bibliotheque-app .decouverte-annuler button {
   color:var(--title);border:0;background:none;font:600 14px var(--body);padding:7px;cursor:pointer;
 }
-/* 15 déc. (choix d'Elisa) : les fenêtres de Découverte (fiche rapide, Livres retirés, Réglages) sont comme le volet
+/* 15 déc. (choix de la lectrice) : les fenêtres de Découverte (fiche rapide, Livres retirés, Réglages) sont comme le volet
    du Drive : elles montent du bas, toute la largeur, hauteur selon le contenu entre un tiers et trois quarts de
    l'écran ; sur tablette, le contenu reste en colonne de 600 px au milieu. */
 #app-lecture #bibliotheque-app .decouverte-fiche {
@@ -214,7 +214,7 @@
   background:none;color:var(--title);font:400 14px/1 var(--heading);cursor:pointer;
 }
 #app-lecture #bibliotheque-app .decouverte-remettre:focus-visible {outline:2px solid var(--accent);outline-offset:2px}
-/* Supprimer pour de bon un livre retiré (choix d'Elisa, 15 déc.) : corbeille dans la ligne, ou ligne glissée vers la
+/* Supprimer pour de bon un livre retiré (choix de la lectrice, 15 déc.) : corbeille dans la ligne, ou ligne glissée vers la
    gauche (comme une annotation), puis une bulle « Annuler » pendant 5 secondes. */
 #app-lecture #bibliotheque-app .decouverte-supprimer {
   position:relative;flex:none;display:grid;place-items:center;inline-size:36px;block-size:36px;padding:0;

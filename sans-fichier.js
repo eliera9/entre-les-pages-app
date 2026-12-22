@@ -1,10 +1,10 @@
-// « Ajouter un livre » sans fichier (choix d'Elisa, 18 décembre, doc projet claude/ajouter-lecture-sans-fichier.md) :
+// « Ajouter un livre » sans fichier (choix de la lectrice, 18 décembre, doc projet claude/ajouter-lecture-sans-fichier.md) :
 // onglets « Avec un fichier » / « Sans fichier » sous l'interrupteur Roman | Manga | Webtoon.
 // Roman : la recherche papier qui existait déjà (titre, auteur ou ISBN). Manga : une série cherchée dans Apple Books,
 // puis « Toute la série », « Jusqu'au tome… » (le tome suivant en cours, les autres dans la pile) ou « Choisir les tomes »
 // (couvertures ; un tome touché montre son résumé de l'éditeur dans le volet du bas). Webtoon : cherché sur MangaUpdates,
 // une seule fiche comptée en chapitres. Le fichier pourra être relié plus tard (« Ajouter le fichier » de la fiche).
-// Visuel revu avec Elisa le 18 déc. au soir (maquettes « page par page » et « la série en détail ») : barre comme la
+// Visuel revu avec la lectrice le 18 déc. au soir (maquettes « page par page » et « la série en détail ») : barre comme la
 // recherche de la bibliothèque, résultats en lignes, retour par la flèche du haut, dates au jour, au mois ou à l'année.
 (() => {
   const LOUPE = '<svg class="sf-loupe" aria-hidden="true" width="22" height="22" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="7"/><path d="m17.5 18.5 5 5"/><path d="M8.5 11.5a4 4 0 0 1 3-3"/><path d="M22 4.5l.8 1.6 1.6.8-1.6.8-.8 1.6-.8-1.6-1.6-.8 1.6-.8zM5 3.5l.5 1 1 .5-1 .5-.5 1-.5-1-1-.5 1-.5z"/></svg>';
@@ -468,7 +468,7 @@
       mangaMessage.textContent = found.length ? '' : 'Aucune série trouvée. Essaie le titre exact ou le nom de l’autrice, de l’auteur.';
       for (const group of found) {
         const first = Math.min(...group.tomes.keys());
-        const owned = library().filter(book => norm(seriesOf(book)) === group.key).length;
+        const owned = library().filter(book => norm(seriesOf(book)) === group.key && !(Number(book.scanChapter) > 0)).length;
         const sub = [group.author, plural(group.max, 'tome', 'tomes'), owned ? `déjà ${owned} chez toi` : ''].filter(Boolean).join(' · ');
         resultRow(mangaResults, {title: group.name, cover: group.tomes.get(first), sub, tag: 'Série', tagKind: 'manga',
           label: [group.name, group.author, plural(group.max, 'tome', 'tomes'), owned ? `déjà ${owned} dans ta bibliothèque` : ''].filter(Boolean).join(', ')}, () => openSeries(group));
@@ -479,12 +479,14 @@
     async function openSeries(group) {
       const detail = showDetail(mangaBlock);
       pageQuestion.textContent = 'Voici ta série';
-      const owned = library().filter(book => norm(seriesOf(book)) === group.key);
+      // Les chapitres en scan donnent le nom de la série, mais ne comptent pas comme des tomes.
+      const mine = library().filter(book => norm(seriesOf(book)) === group.key);
+      const owned = mine.filter(book => !(Number(book.scanChapter) > 0));
       const ownedBy = new Map(owned.map(book => [volumeOf(book), book]).filter(([n]) => n > 0));
       const ownedNumbers = new Set(ownedBy.keys());
-      const name = owned.map(seriesOf).find(Boolean) || group.name;
+      const name = mine.map(seriesOf).find(Boolean) || group.name;
       const first = Math.min(...group.tomes.keys());
-      const info = {name, author: group.author || owned.find(book => book.author)?.author || '', publisher: owned.find(book => book.publisher)?.publisher || '',
+      const info = {name, author: group.author || mine.find(book => book.author)?.author || '', publisher: owned.find(book => book.publisher)?.publisher || '',
         total: Math.max(group.max, ...owned.map(book => Number(book.seriesTotal) || 0), ...ownedNumbers), seal: '', summary: '', summarySource: null};
       const copy = detailHead(detail, {cover: group.tomes.get(first), title: name,
         lines: [info.author], chip: plural(info.total, 'tome paru', 'tomes parus')});
@@ -723,7 +725,7 @@
           return {data, reading: one, folderId: folderId()};
         };
         const entries = [...lu.map(n => make1(n, 'lu')), ...cours.map(n => make1(n, 'cours')), ...pile.map(n => make1(n, 'pile'))];
-        // La série : seulement ce qui manquait encore (rien de ce qu'Elisa a déjà écrit n'est remplacé).
+        // La série : seulement ce qui manquait encore (rien de ce que la lectrice a déjà écrit n'est remplacé).
         const module = globalThis.ElpMangaSerie || await import('./manga-serie.js?v=lot-4');
         const old = module.seriesData?.(name) || {};
         const patch = {};
@@ -863,7 +865,7 @@
         if (twin) return false;
         const chapter = Number(range.value);
         const data = {
-          // Les auteurs avec des virgules, le dernier après « et » (choix d'Elisa, 19 déc.) : « Redice, singNsong, UMI (II) et Sleepy-C ».
+          // Les auteurs avec des virgules, le dernier après « et » (choix de la lectrice, 19 déc.) : « Redice, singNsong, UMI (II) et Sleepy-C ».
           title: info.title, author: info.authors.length > 1 ? info.authors.slice(0, -1).join(', ') + ' et ' + info.authors.at(-1) : info.authors.join(''),
           series: '', volume: '', format: 'Papier',
           genres: ['Webtoon'], subgenres: info.type === 'Manhua' ? ['Manhua'] : info.type === 'Manhwa' ? ['Manhwa'] : [], tropes: [], summary: '',

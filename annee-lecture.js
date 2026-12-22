@@ -198,7 +198,14 @@ function readerProfile(entries, year, {isManga = isMangaBook, today = new Date()
 
 // ─── le récap ────────────────────────────────────────────────────────────────
 export function yearRecap(books = [], {year = new Date().getFullYear(), prefs = {}, name = '', isManga = isMangaBook, upcoming, completed, sealOf = sealFromGenres, today = new Date(), catalogue = null} = {}) {
-  const all = books.flatMap(readingsOf).filter(entry => entry.end.getFullYear() === year)
+  // Un livre relu la même année compte une fois, à sa première fin (même total que Bilans et l'Accueil).
+  const once = new Map();
+  for (const entry of books.flatMap(readingsOf)) {
+    if (entry.end.getFullYear() !== year) continue;
+    const kept = once.get(entry.book);
+    if (!kept || entry.end < kept.end) once.set(entry.book, entry);
+  }
+  const all = [...once.values()]
     .sort((a, b) => a.end - b.end || (Number(a.book.finishedAt) || 0) - (Number(b.book.finishedAt) || 0));
   const romans = all.filter(entry => !isManga(entry.book)), tomes = all.filter(entry => isManga(entry.book));
   const R = romans.length;

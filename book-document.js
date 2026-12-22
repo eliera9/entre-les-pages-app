@@ -348,6 +348,7 @@ const bookDocument = (() => {
 
   // first : on s'arrête après les premières images (true : une seule ; un nombre : autant d'images),
   // de quoi trouver la couverture d'un tome sans repérer tout le fichier.
+  const cutMark = '#incomplet';
   async function rarIndex(file, {onProgress, signal, first: firstImage = false} = {}) {
     const limit = firstImage === true ? 1 : Math.max(0, Math.floor(Number(firstImage) || 0));
     const total = size(file);
@@ -365,8 +366,8 @@ const bookDocument = (() => {
         block = rarBlock(kind, data);
       }
       if (block.partial || at + block.headerLength + block.dataLength > total) {
-        // Fin de fichier sans bloc de fin : on garde ce qui est entier.
-        if (entries.length) break;
+        // Fin de fichier sans bloc de fin : on garde ce qui est entier, avec une marque pour que la liseuse le dise.
+        if (entries.length) { if (!limit) entries.push([cutMark, at, 0, 0]); break; }
         throw Error(rarFailure.broken);
       }
       if (first) {

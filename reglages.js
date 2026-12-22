@@ -233,7 +233,7 @@ function mountSettings(host, o) {
     return row;
   }
 
-  // Genres et tropes (choix d'Elisa, 17 déc.) : Genres, Sous-genres, Tropes et Retirés ; sur chaque ligne ⇄ Remplacer par…
+  // Genres et tropes (choix de la lectrice, 17 déc.) : Genres, Sous-genres, Tropes et Retirés ; sur chaque ligne ⇄ Remplacer par…
   // et ✕ Supprimer des propositions (ses fiches gardent l'étiquette) ; dans Retirés, « Remettre ».
   const TAG_TABS = [['genres', 'Genres'], ['subgenres', 'Sous-genres'], ['tropes', 'Tropes'], ['off', 'Retirés']];
   const TAG_ONE = {genres: 'genre', subgenres: 'sous-genre', tropes: 'trope'};
@@ -330,7 +330,7 @@ function mountSettings(host, o) {
     fillTags();
   }
 
-  // Mes dossiers (choix d'Elisa, 17 déc.) : tout l'arbre, même les dossiers vides (en pâle), avec une croix par dossier.
+  // Mes dossiers (choix de la lectrice, 17 déc.) : tout l'arbre, même les dossiers vides (en pâle), avec une croix par dossier.
   // Un dossier qui contient des livres ou des sous-dossiers : elle choisit d'abord où les ranger. En haut, un bouton
   // pour supprimer d'un coup tous les dossiers vides (aucun livre dedans ni dans leurs sous-dossiers).
   const openFolders = new Set();

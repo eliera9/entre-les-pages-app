@@ -2,6 +2,7 @@
 // Tu dis ce dont tu as envie, l'app regarde le reste seule : la saison, ta pile, tes sagas, tes coups de cœur.
 import {findPromesse, makeReadingArt} from "./promesse-form.js?v=manga-1";
 import {ENVIES, enviesOf, saisonsOf} from "./promesse.js?v=envies-1";
+import {isMangaBook as isManga} from "./annee-lecture.js?v=lot-5";
 
 const ART = name => `./art/questionnaire/${name}.webp`;
 const DAY = 86400000;
@@ -77,6 +78,7 @@ export function mountQuestionnaire({host, books, cover, openBook, startBook, sav
   let trigger = null;
   let enrichment = null;
   let enrichDone = Promise.resolve();
+  const searched = new Set();
   let results = null;
   let tablet = false;
 
@@ -103,7 +105,8 @@ export function mountQuestionnaire({host, books, cover, openBook, startBook, sav
 
   function enrichPile() {
     if (enrichment) return enrichDone;
-    const missing = pile().filter(book => !book.promesse).slice(0, 40);
+    // Les mangas n'ont pas de « promesse » ; dix livres au plus par ouverture, et jamais deux fois le même.
+    const missing = pile().filter(book => !book.promesse && !isManga(book) && !searched.has(book.id)).slice(0, 10);
     if (!missing.length) return enrichDone;
     enrichment = new AbortController();
     const signal = enrichment.signal;
@@ -111,7 +114,12 @@ export function mountQuestionnaire({host, books, cover, openBook, startBook, sav
       for (const book of missing) {
         if (signal.aborted) return;
         const found = await findPromesse(book, signal).catch(() => null);
-        if (!found || signal.aborted) continue;
+        if (signal.aborted) return;
+        const answer = found?.sources?.serveur;
+        // Pas de réponse (réseau coupé, serveur en panne) : on s'arrête, rien n'est écrit dans les fiches.
+        if (!found || answer === "pas de réponse" || answer?.startsWith("erreur")) return;
+        searched.add(book.id);
+        if (answer === "rien trouvé") continue;
         try { await saveBook({...book, promesse: found.promesse}); } catch {}
       }
     })().finally(() => { enrichment = null; });

@@ -1,4 +1,4 @@
-// « Ajouter un livre », mode Manga (validé avec Elisa le 15 décembre, doc projet claude/fiche-manga.md) :
+// « Ajouter un livre », mode Manga (validé avec la lectrice le 15 décembre, doc projet claude/fiche-manga.md) :
 // plusieurs tomes d'une série choisis d'un coup, « Voici ta série » avec sa frise, le statut (curseur pour En cours),
 // puis le formulaire des romans adapté à la série (sceaux, Arcs, Progression, Ma lecture, Avis et tomes marquants).
 // Chaque tome reste un livre de la bibliothèque ; ce qui concerne toute la série va dans les réglages partagés
@@ -15,7 +15,7 @@
     ['Manhwa', '만화', 'la BD coréenne, souvent en webtoon'],
     ['Manhua', '漫画', 'la BD chinoise'],
   ];
-  // Icône provisoire du manga (des tomes et une bulle) : Elisa dessinera la sienne.
+  // Icône provisoire du manga (des tomes et une bulle) : la lectrice dessinera la sienne.
   const ICON = '<svg class="mg-ic" aria-hidden="true" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"><rect x="9" y="12" width="17" height="27" rx="1.5"/><rect class="mg-ic-paper" x="15" y="9" width="17" height="27" rx="1.5"/><path d="M19 15h9M19 18.5h6"/><path class="mg-ic-paper" d="M30 6.5c4.7 0 8.5 2.7 8.5 6s-3.8 6-8.5 6c-1 0-2-.1-2.8-.4L24 20l1-3.1c-1.4-1.1-2.3-2.6-2.3-4.4 0-3.3 3.8-6 7.3-6z"/><path d="M27.5 12.3h.01M30.5 12.3h.01M33.5 12.3h.01" stroke-width="2.2"/></svg>';
   const STAR = '<svg class="mg-star" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round" aria-hidden="true"><path d="m8 1 1.8 5.2L15 8l-5.2 1.8L8 15 6.2 9.8 1 8l5.2-1.8Z"/></svg>';
   const BOOK = /\.(cbz|cbr|pdf|epub)$/i;
@@ -82,7 +82,7 @@
     let marks = [], marksTouched = false;
     let sealTouched = false;
     let notes = [];
-    // « Modifier ma fiche » d'une série déjà dans la bibliothèque (choix d'Elisa, 19 déc.) : les tomes sont ses livres,
+    // « Modifier ma fiche » d'une série déjà dans la bibliothèque (choix de la lectrice, 19 déc.) : les tomes sont ses livres,
     // et chaque tome lu peut recevoir le jour où il a été fini (mosaïque « Tome par tome »).
     let editing = null;
     const dated = new Map();
@@ -94,7 +94,7 @@
     const seg = make('div', 'mg-seg');
     seg.setAttribute('role', 'group');
     seg.setAttribute('aria-label', 'Type de livre');
-    // Webtoon (choix d'Elisa, 18 déc.) : avec un fichier, il s'ajoute comme un manga ; sans fichier, sans-fichier.js le compte en chapitres.
+    // Webtoon (choix de la lectrice, 18 déc.) : avec un fichier, il s'ajoute comme un manga ; sans fichier, sans-fichier.js le compte en chapitres.
     seg.innerHTML = '<button type="button" class="cursor-interaction" data-kind="roman" aria-pressed="true">Roman</button>' +
       '<button type="button" class="cursor-interaction" data-kind="manga" aria-pressed="false">Manga</button>' +
       '<button type="button" class="cursor-interaction" data-kind="webtoon" aria-pressed="false">Webtoon</button>';
@@ -157,7 +157,7 @@
 
     // ---------- Les tomes choisis ----------
     const numbered = () => tomes.filter(tome => tome.number > 0);
-    // Chapitres en scan choisis (choix d'Elisa, 20 déc.) : lus après les tomes.
+    // Chapitres en scan choisis (choix de la lectrice, 20 déc.) : lus après les tomes.
     const scans = () => tomes.filter(tome => tome.chapter > 0).sort((a, b) => a.chapter - b.chapter);
     // Pour la lecture (curseur, tome en cours) : les tomes numérotés puis les chapitres, ou les hors-séries s'il n'y a qu'eux.
     const readable = () => numbered().length || scans().length ? [...numbered(), ...scans()] : tomes;
@@ -167,7 +167,7 @@
       const chapters = scans().length, others = tomes.length - chapters;
       return [others ? plural(others, 'tome', 'tomes') : '', chapters ? plural(chapters, 'chapitre', 'chapitres') : ''].filter(Boolean).join(' et ');
     }
-    // 5a (choix d'Elisa, 20 déc.) : un tome qui contient des chapitres déjà là ; « Remplacer mes chapitres » ou « Garder les deux ».
+    // 5a (choix de la lectrice, 20 déc.) : un tome qui contient des chapitres déjà là ; « Remplacer mes chapitres » ou « Garder les deux ».
     let replacing = new Map();   // numéro du tome → {ids des chapitres qu'il remplace, from, to : les chapitres qu'il contient}
 
     function reset() {
@@ -280,6 +280,8 @@
           return fail('Le fichier n’a pas pu être relié. Vérifie ta connexion, puis réessaie.');
         }
         const numbers = linked.map(item => item.tome.number).filter(n => n > 0).sort((a, b) => a - b);
+        const scanned = existing.filter(isScan);
+        if (numbers.length && scanned.length) void askLinked(nameOf(linked[0].book), linked.map(item => item.tome).filter(tome => tome.number > 0), scanned).catch(() => {});
         const chapters = linked.map(item => item.tome.chapter).filter(n => n > 0).sort((a, b) => a - b);
         if (!kept.length) {
           ctx.message(`${[rangeText(numbers), chapterRange(chapters)].filter(Boolean).join(' et ')} : ${linked.length > 1 ? 'fichiers reliés' : 'fichier relié'} à ${linked.length > 1 ? 'leurs fiches' : 'sa fiche'}. Tu peux ${linked.length > 1 ? 'les' : 'le'} lire dans l’app.`);
@@ -405,13 +407,15 @@
       });
     }
 
-    // 5a (choix d'Elisa, 20 déc.) : le tome choisi contient des chapitres en scan déjà dans la bibliothèque.
+    // 5a (choix de la lectrice, 20 déc.) : le tome choisi contient des chapitres en scan déjà dans la bibliothèque.
     // Un volet du bas demande « Remplacer mes chapitres » ou « Garder les deux », un tome à la fois.
     let asked = new Set();
     function askReplace() {
       const sheet = globalThis.ElpVolet;
       const volumes = Array.isArray(series?.chapterTomes?.volumes) ? series.chapterTomes.volumes : [];
       if (!sheet || !volumes.length || !draft) return;
+      // Une question à la fois : la suivante vient quand ce volet se ferme.
+      if (document.querySelector('.et-sheet[open]')) return;
       const chapterOf = book => Number(book?.scanChapter) || 0;
       for (const tome of numbered()) {
         if (asked.has(tome.number)) continue;
@@ -424,7 +428,24 @@
         return;
       }
     }
-    function openReplace(sheet, tome, inside, range) {
+    // Fichiers reliés à des tomes « Sans fichier » : même question, et le remplacement se fait tout de suite.
+    async function askLinked(name, tomes, chapters) {
+      const module = await seriesModule();
+      const found = await module?.refreshChapterTomes?.(name);
+      const volumes = Array.isArray(found?.volumes) ? found.volumes : [];
+      const waiting = tomes.flatMap(tome => {
+        const range = volumes.find(item => Number(item.tome) === tome.number);
+        const inside = range ? chapters.filter(book => Number(book.scanChapter) >= range.from && Number(book.scanChapter) <= range.to)
+          .sort((a, b) => Number(a.scanChapter) - Number(b.scanChapter)) : [];
+        return inside.length ? [{tome, inside, range}] : [];
+      });
+      const next = () => {
+        const item = waiting.shift();
+        if (item && globalThis.ElpVolet && !document.querySelector('.et-sheet[open]')) openReplace(globalThis.ElpVolet, item.tome, item.inside, item.range, {name, next});
+      };
+      next();
+    }
+    function openReplace(sheet, tome, inside, range, linked = null) {
       const numbers = inside.map(book => Number(book.scanChapter));
       const what = chapterRange(numbers).replace(/^C/, 'c');
       const resume = globalThis.ElpMangaSerie?.chapterResume(inside, range);
@@ -453,16 +474,27 @@
         const actions = sheet.el(body, 'div', 'et-actions');
         const toast = globalThis.ElpToast;
         sheet.press(actions, 'et-button et-main', 'Remplacer mes chapitres', () => {
+          if (linked) {
+            sheet.onClose(async () => {
+              const done = await ctx.replaceChapters?.(linked.name, tome.number, inside.map(book => book.id), {from: range.from, to: range.to}).catch(() => false);
+              toast?.(done ? `Le tome ${tome.number} a pris la place de tes ${what}.` : `Tes chapitres sont gardés : le tome ${tome.number} n’a pas pu les remplacer.`);
+              linked.next();
+            });
+            sheet.close();
+            return;
+          }
           if (draft === mine) replacing.set(tome.number, {ids: inside.map(book => book.id), from: range.from, to: range.to});
           sheet.onClose(() => { toast?.(`Le tome ${tome.number} prendra la place de tes ${what}.`); askReplace(); });
           sheet.close();
         }).dataset.etFocus = '';
         sheet.press(actions, 'et-button', 'Garder les deux', () => {
           replacing.delete(tome.number);
-          sheet.onClose(() => { toast?.(`Tu garderas le tome ${tome.number} et tes chapitres.`); askReplace(); });
+          sheet.onClose(() => { toast?.(`Tu garderas le tome ${tome.number} et tes chapitres.`); if (linked) linked.next(); else askReplace(); });
           sheet.close();
         });
       });
+      // Volet fermé sans répondre : rien n'est remplacé, et la question du tome suivant vient quand même.
+      sheet.onClose(() => { if (linked) linked.next(); else askReplace(); });
       // Les images du tome arrivent après coup : le volet les montre dès qu'elles sont là.
       if (!tome.cover) coverOf(tome).then(() => {
         const img = document.querySelector('.et-sheet[open] .mg-duo-tome .mg-duo-cover');
@@ -534,7 +566,7 @@
       if (mine !== version) return;
       if (!draft.coverData && first.cover) draft.coverData = first.cover;
       drawSerie();
-      // Les autres couvertures, deux à la fois, pendant qu'Elisa remplit la fiche.
+      // Les autres couvertures, deux à la fois, pendant que la lectrice remplit la fiche.
       const queue = tomes.filter(tome => tome !== first);
       await Promise.all([0, 1].map(async () => {
         while (queue.length && mine === version && !signal.aborted) await coverOf(queue.shift());
@@ -1122,7 +1154,7 @@
       if (!tome) return;
       dated.set(tome.book.id, parts);
       ctx.touched();
-      // La fin de la série suit le dernier tome fini (choix d'Elisa : « Oui, toute seule »).
+      // La fin de la série suit le dernier tome fini (choix de la lectrice : « Oui, toute seule »).
       if (ctx.status() === 'finished') {
         const ends = tomes.filter(item => isReadBook(item.book)).map(tomeDate).filter(date => date?.year && date.month);
         const last = ends.sort((a, b) => stampOf(b) - stampOf(a))[0];
@@ -1206,7 +1238,7 @@
       return true;
     }
 
-    // ---------- Webtoon sans fichier : « Modifier ma fiche » plus simple (choix d'Elisa, 19 déc.) ----------
+    // ---------- Webtoon sans fichier : « Modifier ma fiche » plus simple (choix de la lectrice, 19 déc.) ----------
     const isSolo = book => (book?.genres || []).some(genre => /webtoon/i.test(genre)) && !String(book?.saga || book?.series || '').trim();
     const chaptersOf = () => Number(solo?.chapters) || 0;
     function chapterOf(book) {
@@ -1452,7 +1484,7 @@
       const entries = tomes.map(tome => {
         const data = {
           title: name, author: book.author || '', series: name, volume: tome.number > 0 ? String(tome.number) : '',
-          // Chapitre en scan (choix d'Elisa, 20 déc.) : jamais compté comme un tome.
+          // Chapitre en scan (choix de la lectrice, 20 déc.) : jamais compté comme un tome.
           ...(tome.chapter > 0 ? {scanChapter: tome.chapter} : {}),
           format: tome.format, file: tome.file, genres: [webtoon ? 'Webtoon' : 'Manga'], subgenres: [], tropes: [], summary: '',
           coverData: tome === first && book.coverChosen && !(tome.chapter > 0) ? book.coverData : tome.cover || (tome === first && !(tome.chapter > 0) ? book.coverData : null) || undefined,
@@ -1481,7 +1513,7 @@
         }
         return {data, reading: one, folderId: ctx.folderId()};
       });
-      // La série : seulement ce qu'Elisa a écrit ici, ou ce qui manquait encore (rien de ce qu'elle a déjà mis n'est écrasé).
+      // La série : seulement ce que la lectrice a écrit ici, ou ce qui manquait encore (rien de ce qu'elle a déjà mis n'est écrasé).
       const old = series.data || {};
       const patch = {};
       if (book.author && !old.author) patch.author = book.author;

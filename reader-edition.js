@@ -307,7 +307,7 @@ function formatRemainingReadingTime(minutes) {
   return hours+' h'+(remainder?' '+String(remainder).padStart(2,'0')+' min':'');
 }
 
-// Rythme de lecture (choix d'Elisa, 16 décembre) : appris à part pour chaque façon de lire.
+// Rythme de lecture (choix de la lectrice, 16 décembre) : appris à part pour chaque façon de lire.
 // Romans : mots par minute. Mangas : secondes par page. Webtoons : secondes par longueur de bande,
 // comptée en largeurs d'image (hauteur ÷ largeur), pour ne pas dépendre de l'écran.
 // Chaque rythme garde les 60 dernières mesures ; le temps restant se calcule sur la moitié du milieu,

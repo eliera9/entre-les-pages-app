@@ -183,7 +183,7 @@
 #bibliotheque-app #elp-add-book .drv-search input::-webkit-search-cancel-button,
 #bibliotheque-app #elp-add-book .drv-search input::-webkit-search-decoration { -webkit-appearance:none; appearance:none; }
 
-/* Mode Manga : plusieurs tomes choisis avec des coches (choix d'Elisa : « Coches » et « Tout le dossier »). */
+/* Mode Manga : plusieurs tomes choisis avec des coches (choix de la lectrice : « Coches » et « Tout le dossier »). */
 #bibliotheque-app #elp-add-book .drv-pick {
   flex:none; display:grid; place-items:center; inline-size:24px; block-size:24px; margin-inline-end:2px; border-radius:50%;
   border:1.5px solid color-mix(in srgb,var(--ep-accent) 55%,transparent); color:transparent; font:600 13px/1 "Source Sans 3 Formulaire",Arial,sans-serif;

@@ -107,7 +107,7 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
     + '<span class="ep-resume-play" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13l10.5-6.5z"/></svg></span>';
   resumeCard.addEventListener('click', () => read.click());
   access.append(resumeCard);
-  // Livre ajouté « Sans fichier » (choix d'Elisa F1, 18 déc. ; carte C du 18 déc. au soir) : à la place de « Lire »,
+  // Livre ajouté « Sans fichier » (choix de la lectrice F1, 18 déc. ; carte C du 18 déc. au soir) : à la place de « Lire »,
   // la même carte que « Commencer ma lecture », qui ouvre le volet « Drive ou appareil ».
   const addFile = access.cloneNode(false);
   addFile.removeAttribute('data-reader-access');
@@ -874,7 +874,7 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
             if (mode === 'book' && statusTrigger) focus(statusTrigger);
           }
         };
-        // Webtoon sans fichier (choix d'Elisa, 19 déc.) : la fiche d'un manga, comptée en chapitres.
+        // Webtoon sans fichier (choix de la lectrice, 19 déc.) : la fiche d'un manga, comptée en chapitres.
         if (mangaModule?.isSoloWebtoon?.(book)) {
           mangaModule.renderWebtoonDetail(detail, book, {setStatus: value => palSave(askingStatusChange(book, value), {focusStatus: true})});
           detail.querySelector('.pal-detail-hero')?.after(access);
@@ -941,13 +941,13 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
     }
     if (moveFocus) focus(open ? q('[data-cancel]') : trash);
   }
-  // Un livre lu qui repasse en pile à lire : l'app demande s'il avait vraiment été lu (choix d'Elisa, 17 déc.).
+  // Un livre lu qui repasse en pile à lire : l'app demande s'il avait vraiment été lu (choix de la lectrice, 17 déc.).
   function askingStatusChange(target, status) {
     if (target.status !== 'Terminé' || status === 'Terminé' || status === 'En cours' || !relations.askFinishedReading) return readingStatusChange(target, status);
     return relations.askFinishedReading(target)
       .then(answer => answer ? readingStatusChange(target, status, new Date(), {keepReading: answer === 'keep'}) : null);
   }
-  // Webtoon sans fichier : le nombre de chapitres parus se met à jour tout seul (choix d'Elisa, 19 déc.),
+  // Webtoon sans fichier : le nombre de chapitres parus se met à jour tout seul (choix de la lectrice, 19 déc.),
   // au plus une fois par jour et par webtoon, d'après sa fiche MangaUpdates. Rien n'est écrit s'il n'a pas changé.
   let webtoonChecked = false;
   function refreshWebtoonChapters() {
@@ -1637,6 +1637,7 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
     rail.inert = !reader.hasAttribute('data-rail-open');
     galleryButton.setAttribute('aria-expanded','false');
     if (pages && readyToRead) recordPosition(false,true);
+    if (turnedInGallery) { turnedInGallery = false; resizePages(); }
   }
   function showProgressSlider() {
     slider.max = String(Math.max(0,previewPages.length-1));
@@ -1747,17 +1748,23 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
     const number = Number(String(value ?? '').trim().replace(',', '.'));
     return Number.isInteger(number) && number > 0 ? number : null;
   };
-  // Fin d'un tome de manga ou de webtoon (choix d'Elisa, 19 déc.) : la suite plutôt que la fin de lecture.
+  // Fin d'un tome de manga ou de webtoon (choix de la lectrice, 19 déc.) : la suite plutôt que la fin de lecture.
   function mangaEnding() {
     if (!mangaModule?.isManga?.(book)) return null;
     const series = mangaModule.mangaContext(book, relations.books);
     if (!series) return null;
-    // Chapitre en scan (choix d'Elisa, 20 déc.) : le chapitre suivant s'ouvre tout de suite, sans écran de fin (3b) ;
+    // Chapitre en scan (choix de la lectrice, 20 déc.) : le chapitre suivant s'ouvre tout de suite, sans écran de fin (3b) ;
     // après le dernier chapitre qu'elle a, l'écran propose d'ajouter la suite (3d).
     if (mangaModule.isScanChapter?.(book)) {
       const n = mangaModule.chapterOf(book);
       const heading = `Chapitre ${n} terminé`;
       const next = series.chapters.find(other => other.id !== book.id && mangaModule.chapterOf(other) > n) || null;
+      const following = next ? mangaModule.chapterOf(next) : 0;
+      // Un trou dans la série : l'écran de fin le dit, pour ne pas sauter un chapitre sans le savoir.
+      const from = Math.floor(n) + 1, to = Math.ceil(following) - 1;
+      if (next && canOpenBookReader(next) && to >= from) return {heading,
+        text:from === to ? `Il te manque le chapitre ${from}. Le suivant que tu as est le ${following}.` : `Il te manque les chapitres ${from} à ${to}. Le suivant que tu as est le ${following}.`,
+        label:`Lire le chapitre ${following} quand même`, action:() => readNext(next, {chapterIntro:true})};
       if (next && canOpenBookReader(next)) return {heading, auto:true, action:() => readNext(next, {chapterIntro:true})};
       if (next) return {heading, text:`Le chapitre ${mangaModule.chapterOf(next)} est dans ta bibliothèque, sans son fichier.`,
         label:`Ajouter le fichier du chapitre ${mangaModule.chapterOf(next)}`, action:relations.addFile ? () => relations.addFile(next) : null};
@@ -1971,7 +1978,7 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
     }
     const leaf = previewPages[currentPreview()];
     const numbered = pages.printedTotal && /^\d+$/.test(leaf?.number);
-    // Temps restant (choix d'Elisa, 16 décembre) : un rythme pour les romans (mots), un pour les mangas (pages)
+    // Temps restant (choix de la lectrice, 16 décembre) : un rythme pour les romans (mots), un pour les mangas (pages)
     // et un pour les webtoons (longueur de bande) ; pour un roman, il s'arrête à la fin de l'histoire.
     const paceKind = pages.webtoon ? 'webtoon' : unit() === 'page' && isMangaBook() ? 'manga' : 'roman';
     let paceAt, paceLeft;
@@ -2070,8 +2077,11 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
       turn(event.key === 'ArrowLeft' ? -1 : 1);
     }
   });
+  let turnedInGallery = false;
   function resizePages() {
     cancelAnimationFrame(layoutFrame);
+    // Écran tourné pendant que la galerie est ouverte : la page se remet en place à sa fermeture.
+    if (explorerMode) turnedInGallery = true;
     if (!readyToRead || finished || explorerMode) return;
     layoutFrame = requestAnimationFrame(() => {
       if (!readyToRead || finished || explorerMode) return;
@@ -2203,13 +2213,15 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
       annotations.clearPage();
       delete content.dataset.flow;
       chrome.hidden = false;
-      const away = !navigator.onLine || error instanceof TypeError || error?.name === 'TimeoutError' || error?.status >= 500 || error?.status === 0;
+      // Un texte chiffré (livre protégé) donne aussi une TypeError : ce n'est pas la connexion.
+      const garbled = /decode|decrypt|encrypt/i.test(error?.message || '');
+      const away = !garbled && (!navigator.onLine || error instanceof TypeError || error?.name === 'TimeoutError' || error?.status >= 500 || error?.status === 0);
       pageFailed = {away, retry:() => drawPage(record,position,direction)};
       const box = document.createElement('div');
       box.className = 'page-manquante';
       const text = document.createElement('p');
       text.setAttribute('role','status');
-      text.textContent = away ? 'La page n’est pas arrivée. Vérifie ta connexion.' : /[éèàùç ]/.test(error?.message || '') && error.message.endsWith('.') ? error.message : 'Cette page est illisible.';
+      text.textContent = away ? 'La page n’est pas arrivée. Vérifie ta connexion.'  : garbled ? unreadable : /[éèàùç ]/.test(error?.message || '') && error.message.endsWith('.') ? error.message : 'Cette page est illisible.';
       const again = document.createElement('button');
       again.type = 'button'; again.className = 'ouv-reessayer'; again.textContent = 'Réessayer';
       again.addEventListener('click',() => void pageFailed?.retry());
@@ -2343,7 +2355,7 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
   // pour une préquelle, un spin-off, une nouvelle ou un hors-série, le dernier lu de la saga d’origine.
   function previousRecap() {
     if (typeof window.readTomeRecap !== 'function') return null;
-    // Pas de rappel « Précédemment… » pour les mangas (choix d'Elisa, 15 déc.).
+    // Pas de rappel « Précédemment… » pour les mangas (choix de la lectrice, 15 déc.).
     if (mangaModule?.isManga(book)) return null;
     const {number, volumes} = sagaVolumes();
     const withRecap = volumes.filter(volume => volume.book.status === 'Terminé')
@@ -2383,10 +2395,20 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
     void save({tomeReminderSeen: true});
   }
 
-  // Page d'ouverture (choix d'Elisa, 15 déc.) : la couverture se colore du bas vers le haut pendant le
+  // Page d'ouverture (choix de la lectrice, 15 déc.) : la couverture se colore du bas vers le haut pendant le
   // téléchargement, une phrase, une barre ronde avec le pourcentage qui suit, la taille et le temps restant,
   // puis la couverture « s'ouvre » quand la première page est prête.
   let openingView = null;
+  // Les bibliothèques qui lisent les fichiers parlent anglais (« Corrupted zip… ») : une phrase claire à la place.
+  // Les messages de l'app sont en français et finissent par un point.
+  const unreadable = 'Ce fichier est abîmé ou protégé, il ne peut pas s’ouvrir ici. Essaie avec une autre copie du livre.';
+  function openingMessage(error) {
+    const message = String(error?.message || '');
+    if (/[éèêàùç’œ]|\b(?:le|la|les|un|une|ton|ce|cette|pas|dans)\b/i.test(message) && /[.!]$/.test(message)) return message;
+    if (!message || error?.name === 'TypeError' && /fetch|network/i.test(message)) return 'Ce livre ne s’ouvre pas pour le moment.';
+    return unreadable;
+  }
+  const relinkDrive = () => storage.drive?.relink?.() ?? Promise.resolve(false);
   function dropOpening() { openingView?.remove(); openingView = null; }
   function openingScreen(retry) {
     dropOpening();
@@ -2421,7 +2443,6 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
     infos.className = 'ouv-infos';
     const again = document.createElement('button');
     again.type = 'button'; again.className = 'ouv-reessayer'; again.textContent = 'Réessayer'; again.hidden = true;
-    again.addEventListener('click', retry);
     root.append(cover, phrase, bar, infos, again);
     surface.append(root);
     const pct = bar.querySelector('.ouv-pct'), fill = bar.querySelector('.ouv-plein'), track = bar.querySelector('.ouv-piste');
@@ -2476,12 +2497,25 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
         if (phase === 'load') { loaded = total; phase = 'prep'; say('Je prépare les pages…'); schedule(); }
         else phase = 'prep';
       },
-      fail(message, canRetry = true) {
+      // fix : l'action qui règle le problème (relier le Drive), avant de pouvoir réessayer.
+      fail(message, canRetry = true, fix = null) {
         if (done) return;
         clearTimeout(waiting);
         phase = 'error';
         say(message, false);
         again.hidden = !canRetry;
+        if (fix) {
+          again.textContent = 'Relier mon Drive';
+          again.onclick = async event => {
+            event.stopImmediatePropagation();
+            again.disabled = true;
+            const opened = await fix().catch(() => false);
+            again.disabled = false;
+            again.onclick = null; again.textContent = 'Réessayer';
+            again.addEventListener('click', retry);
+            say(opened ? 'Une fois ton Drive relié, reviens ici et touche Réessayer.' : 'Le lien n’a pas pu s’ouvrir. Réessaie dans un moment.', false);
+          };
+        } else again.addEventListener('click', retry);
         paint(); show();
       },
       open() {
@@ -2626,13 +2660,14 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
       if (current() && readyToRead) startOver = false;
       if (current()) screen.open();
       if (place.said && forReading && current() && readyToRead) showFlag(place.said);
+      if (forReading && current() && readyToRead && (rarOf(book)?.entries || []).at(-1)?.[0] === '#incomplet') showFlag('Il manque la fin de ce fichier', 4000);
       if (forReading && current() && readyToRead) showPreviousTome();
       if (chapterIntro && forReading && current() && Number(book.scanChapter) > 0) showChapterFlag();
     } catch (error) {
       if (!current()) return;
       if (error.name === 'TimeoutError') pdfTask?.destroy().catch(() => {});
       const locked = error.name === 'PasswordException';
-      screen.fail(locked ? 'Ce PDF demande un mot de passe. Ouvre une copie déverrouillée pour le lire ici.' : error.message || 'Ce livre ne s’ouvre pas pour le moment.', !locked && !error.final);
+      screen.fail(locked ? 'Ce PDF demande un mot de passe. Ouvre une copie déverrouillée pour le lire ici.' : openingMessage(error), !locked && !error.final, error.relink ? relinkDrive : null);
     }
   }
   // Aller voir une annotation, ou suivre une note du livre, ne change pas sa page (lot 4, 22 déc.) : rien n'est enregistré,
@@ -2648,7 +2683,7 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
     if (index === visit.index && pager.number === visit.leaf) { ({moved,turnedHere} = visit); endVisit(); return; }
     visit.behind = index < visit.index || index === visit.index && pager.number < visit.leaf;
     if (visit.bar) return;
-    // Un rond en bas à gauche, au-dessus de la barre (choix d'Elisa, 22 déc.) : la flèche et le pourcentage de sa page.
+    // Un rond en bas à gauche, au-dessus de la barre (choix de la lectrice, 22 déc.) : la flèche et le pourcentage de sa page.
     const bar = document.createElement('div');
     bar.className = 'liseuse-retour';
     bar.setAttribute('role','status');
@@ -2730,7 +2765,8 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
     chapterIntro = false;
     showFlag('Chapitre ' + book.scanChapter);
   }
-  function showFlag(label) {
+  const rarOf = item => item.format === 'CBR' ? item.rarIndex : null;
+  function showFlag(label, time = 1600) {
     const flag = document.createElement('p');
     flag.className = 'liseuse-chapitre';
     flag.setAttribute('role', 'status');
@@ -2740,7 +2776,7 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
     setTimeout(() => {
       flag.classList.remove('is-on');
       setTimeout(() => flag.remove(), 400);
-    }, 1600);
+    }, time);
   }
   function showBookDetails() {
     openedDirectly = false;
