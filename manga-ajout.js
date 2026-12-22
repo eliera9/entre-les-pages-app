@@ -33,7 +33,7 @@
   };
   const plural = (n, one, many) => `${n} ${n > 1 ? many : one}`;
   const isRead = book => book?.status === 'Terminé' || book?.status === 'Lu';
-  const seriesModule = () => globalThis.ElpMangaSerie ? Promise.resolve(globalThis.ElpMangaSerie) : import('./manga-serie.js?v=chapitres-1');
+  const seriesModule = () => globalThis.ElpMangaSerie ? Promise.resolve(globalThis.ElpMangaSerie) : import('./manga-serie.js?v=lot-1');
 
   // « Tokyo Revengers - Hors-série » : le nom de la série devant la marque du hors-série.
   function horsSerie(name) {
@@ -167,7 +167,7 @@
       return [others ? plural(others, 'tome', 'tomes') : '', chapters ? plural(chapters, 'chapitre', 'chapitres') : ''].filter(Boolean).join(' et ');
     }
     // 5a (choix d'Elisa, 20 déc.) : un tome qui contient des chapitres déjà là ; « Remplacer mes chapitres » ou « Garder les deux ».
-    let replacing = new Map();   // numéro du tome → chapitres de la bibliothèque qu'il remplace
+    let replacing = new Map();   // numéro du tome → {ids des chapitres qu'il remplace, from, to : les chapitres qu'il contient}
 
     function reset() {
       ++version;
@@ -326,18 +326,17 @@
           .sort((a, b) => chapterOf(a) - chapterOf(b)) : [];
         if (!inside.length) continue;
         asked.add(tome.number);
-        openReplace(sheet, tome, inside);
+        openReplace(sheet, tome, inside, range);
         return;
       }
     }
-    function openReplace(sheet, tome, inside) {
+    function openReplace(sheet, tome, inside, range) {
       const numbers = inside.map(book => Number(book.scanChapter));
       const what = chapterRange(numbers).replace(/^C/, 'c');
-      const reading = inside.find(book => book.status === 'En cours');
-      const read = inside.filter(book => book.status === 'Terminé' || book.status === 'Lu');
-      const said = reading ? `Ce que tu as lu passe sur le tome : tu le reprendras au chapitre ${reading.scanChapter}, là où tu en es.`
-        : read.length === inside.length ? 'Ce que tu as lu passe sur le tome : il comptera comme lu.'
-        : read.length ? `Ce que tu as lu passe sur le tome : tu le reprendras au chapitre ${numbers[read.length]}.`
+      const resume = globalThis.ElpMangaSerie?.chapterResume(inside, range);
+      const said = resume?.done ? 'Ce que tu as lu passe sur le tome : il comptera comme lu.'
+        : resume?.current ? `Ce que tu as lu passe sur le tome : tu le reprendras au chapitre ${resume.chapter}, là où tu en es.`
+        : resume ? `Ce que tu as lu passe sur le tome : tu le reprendras au chapitre ${resume.chapter}.`
         : `Le tome prend leur place dans ta bibliothèque ; les fichiers restent dans ton Drive.`;
       const mine = draft;
       sheet.open(body => {
@@ -360,7 +359,7 @@
         const actions = sheet.el(body, 'div', 'et-actions');
         const toast = globalThis.ElpToast;
         sheet.press(actions, 'et-button et-main', 'Remplacer mes chapitres', () => {
-          if (draft === mine) replacing.set(tome.number, inside.map(book => book.id));
+          if (draft === mine) replacing.set(tome.number, {ids: inside.map(book => book.id), from: range.from, to: range.to});
           sheet.onClose(() => { toast?.(`Le tome ${tome.number} prendra la place de tes ${what}.`); askReplace(); });
           sheet.close();
         }).dataset.etFocus = '';
@@ -1412,13 +1411,18 @@
         if (!isCurrent()) return false;
         module.saveSeries(name, patch);
         const what = tomes.every(item => item.chapter > 0) ? 'chapitres' : 'tomes';
-        await ctx.saveTomes(entries, isCurrent, (sent, total) => {
+        const saved = await ctx.saveTomes(entries, isCurrent, (sent, total) => {
           if (isCurrent()) report?.(sent < total ? `Enregistrement des ${what} · ${sent + 1} / ${total}` : 'Enregistrement de la série…');
         });
         // 5a : « Remplacer mes chapitres » → la lecture passe sur le tome, puis ces chapitres quittent la bibliothèque
-        // (leurs fichiers restent dans le Drive).
-        for (const [number, ids] of replacing) await ctx.replaceChapters?.(name, number, ids).catch(() => null);
-        return true;
+        // (leurs fichiers restent dans le Drive). Page quittée en route : seuls les tomes vraiment ajoutés remplacent leurs chapitres.
+        const kept = [];
+        for (const [number, {ids, from, to}] of replacing) {
+          if (!await ctx.replaceChapters?.(name, number, ids, {from, to}).catch(() => false)) kept.push(number);
+        }
+        if (kept.length) globalThis.ElpToast?.(kept.length > 1 ? 'Tes chapitres sont gardés : ces tomes n’ont pas pu les remplacer.'
+          : `Tes chapitres sont gardés : le tome ${kept[0]} n’a pas pu les remplacer.`);
+        return saved !== false;
       } catch {
         if (!signal.aborted) report?.('Enregistrement impossible. Vérifie ta connexion, puis réessaie.');
         return false;

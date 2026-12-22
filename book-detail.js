@@ -15,7 +15,7 @@ let palDetailModule = null;
 const palDetailReady = import('./promesse-form.js?v=manga-1').then(module => (palDetailModule = module));
 // Fiche d'une série de manga (manga-serie.js) : tous les tomes sur une seule fiche.
 let mangaModule = null;
-const mangaReady = import('./manga-serie.js?v=chapitres-1').then(module => (globalThis.ElpMangaSerie = mangaModule = module)).catch(() => null);
+const mangaReady = import('./manga-serie.js?v=lot-1').then(module => (globalThis.ElpMangaSerie = mangaModule = module)).catch(() => null);
 
 function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folderChoices, root, host, book, storage, engine, setReaderTheme, bookTagOptions, refreshIcons, home, startInReader, returnToLibrary, openSidebar, onSave, onRemove, onError, chapterIntro = false}) {
   const readingPace = createReadingPace();
@@ -1303,8 +1303,11 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
   let visibleChapters = [];
   let currentChapter;
   let trackReading = false;
-  // Ouvrir un livre ne le commence pas : il passe « En cours » seulement quand elle tourne une page.
-  let opening = false;
+  // Ouvrir un livre n'enregistre rien : ni « En cours », ni page. Seule une page tournée compte (moved).
+  let moved = false;
+  // Deux appareils (lot 1, 22 déc.) : la dernière lecture connue ici, celles faites ici, et la page à l'écran.
+  let knownReading = 0, turnedHere = false, shownPlace = null;
+  const ownReadings = new Set();
   const readCounts = new Map();
   const unit = () => pages.label === 'Page' ? 'page' : 'chapter';
   const annotations = mountReaderAnnotations({
@@ -1316,6 +1319,7 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
     },
     navigate:async (position,offset=0) => {
       if (!pages || position < 0 || position >= pages.count) return;
+      moved = turnedHere = true;
       if (position !== index) {
         index = position;
         await drawPage(true,{offset});
@@ -1668,6 +1672,7 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
     const entry = previewPages[Number(button.dataset.previewIndex)];
     if (!entry) return;
     closeExplorer();
+    moved = turnedHere = true;
     if (finished) showLastLeaf();
     if (index !== entry.position) {index = entry.position;await drawPage(false);}
     if (!readyToRead) return;
@@ -1714,7 +1719,7 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
   async function readNext(next, options = {}) {
     if (!await markFinished() || scope.signal.aborted) return false;
     try {
-      if (next.status !== 'En cours' && relations.saveBook) await relations.saveBook(next, readingStatusChange(next,'En cours'));
+      if (next.status !== 'En cours' && relations.saveBook) await relations.saveBook(next, {...readingStatusChange(next,'En cours'), lastReadingAt:Date.now()});
     } catch { onError(); return false; }
     if (scope.signal.aborted) return false;
     relations.readSaved?.(next, options);
@@ -1982,10 +1987,12 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
     setText('[data-reader-progress]',label);
     chrome.style.setProperty('--progress',shownPercent+'%');
     chrome.hidden = false;
-    if (!record || !trackReading) return;
-    if (opening && book.status !== 'En cours' && book.status !== 'Terminé') return;
+    shownPlace = {value:index+1, percent};
+    if (!record || !trackReading || !moved) return;
     const readingPosition = {unit:unit(),value:index+1,...latestAnchor,percent,page:numbered ? Number(leaf.number) : unit()==='page' ? index+1 : null,chapter:chapterNumber};
     const now = new Date();
+    knownReading = now.getTime();
+    ownReadings.add(knownReading);
     const completed = finished;
     const pending = (readerPositionSaves.get(book) || Promise.resolve()).then(async () => {
       const changes = {readingPosition, lastReadingAt:now.getTime()};
@@ -2012,7 +2019,7 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
   }
   function turn(delta) {
     if (!pages || !readyToRead || explorerMode) return;
-    trackReading = true;
+    trackReading = moved = turnedHere = true;
     motion?.cancel();
     if (finished) {if (delta < 0) showLastLeaf();return;}
     if (webtoon) {webtoon.screens(delta);return;}
@@ -2059,6 +2066,7 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
     event.preventDefault();
     const target = link.dataset.epubTarget;
     const section = Number(link.dataset.epubSection);
+    moved = turnedHere = true;
     if (section !== index) {index = section;await drawPage(true);}
     if (!readyToRead) return;
     const node = target && content.querySelector('[data-epub-id="'+CSS.escape(target)+'"]');
@@ -2217,7 +2225,7 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
       spec:bytes => engine.imageSpec(bytes),
       onMove:(n, part, user) => {
         if (pages !== section) return;
-        if (user) trackReading = true;
+        if (user) trackReading = moved = turnedHere = true;
         const changed = n !== index;
         index = n;
         if (changed) setText('[data-chapter-title]', labels[n]);
@@ -2449,6 +2457,8 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
   async function openReader(forReading = true) {
     setPopup(false); setDelete(false); stopReader();
     trackReading = forReading;
+    moved = turnedHere = false;
+    q('.liseuse-reprise')?.remove();
     const session = readerSession;
     const current = () => session === readerSession && !scope.signal.aborted;
     mode = 'reader'; render();
@@ -2469,7 +2479,8 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
       if (!canOpenBookReader(book)) throw Object.assign(Error('Ce livre papier n’a pas de fichier à ouvrir.'), {final:true});
       await Promise.all([initializingAnnotations,readerPositionSaves.get(book)]);
       if (!current()) return;
-      const file = await receiveFile(screen);
+      // La page lue sur l'autre appareil arrive pendant que le fichier s'ouvre (2,5 s au plus, seulement si besoin).
+      const [file] = await Promise.all([receiveFile(screen), forReading ? storage.freshen?.() : null]);
       if (!current()) return;
       if (!file) throw Error('Le fichier de ce livre est introuvable sur cet appareil.');
       screen.prepare();
@@ -2519,11 +2530,10 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
         track.append(mark);
       }
       const position = book.readingPosition;
+      knownReading = Number(book.lastReadingAt) || 0;
       const start = position && position.unit === (format === 'EPUB' ? 'chapter' : 'page') ? Number(position.value) - 1 : 0;
       index = Math.max(0, Math.min(section.count - 1, Math.floor(start) || 0));
-      opening = true;
-      try { await drawPage(forReading,position?.unit === unit() ? position : {}); }
-      finally { opening = false; }
+      await drawPage(forReading,position?.unit === unit() ? position : {});
       if (current()) screen.open();
       if (forReading && current() && readyToRead) showPreviousTome();
       if (chapterIntro && forReading && current() && Number(book.scanChapter) > 0) showChapterFlag();
@@ -2534,13 +2544,55 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
       screen.fail(locked ? 'Ce PDF demande un mot de passe. Ouvre une copie déverrouillée pour le lire ici.' : error.message || 'Ce livre ne s’ouvre pas pour le moment.', !locked && !error.final);
     }
   }
+  // Le même livre a été lu sur un autre appareil pendant que la liseuse était ouverte ici.
+  // Aucune page tournée ici depuis : la liseuse va à cette page. Sinon, elle demande.
+  function followOtherDevice() {
+    const at = Number(book.lastReadingAt) || 0, place = book.readingPosition;
+    if (mode !== 'reader' || !pages || !readyToRead || !trackReading || finished || at === knownReading || ownReadings.has(at)) return;
+    knownReading = at;
+    const value = Number(place?.value);
+    if (place?.unit !== unit() || !(value >= 1 && value <= pages.count)) return;
+    if (value === shownPlace?.value && Number(place.percent) === shownPlace.percent) return;
+    q('.liseuse-reprise')?.remove();
+    if (turnedHere || explorerMode || !annotations.allowTurn()) offerPlace(place);
+    else void goToPlace(place);
+  }
+  async function goToPlace(place) {
+    if (explorerMode) closeExplorer();
+    index = Number(place.value) - 1;
+    await drawPage(false,place);
+    if (readyToRead) showFlag('Ta page de l’autre appareil');
+  }
+  function offerPlace(place) {
+    const bar = document.createElement('div');
+    bar.className = 'liseuse-reprise';
+    bar.setAttribute('role', 'status');
+    const text = document.createElement('span');
+    text.textContent = 'Ton autre appareil est à ' + (Number(place.percent) || 0) + ' %';
+    const go = document.createElement('button');
+    go.type = 'button'; go.textContent = 'Y aller';
+    const stay = document.createElement('button');
+    stay.type = 'button'; stay.className = 'est-fermer'; stay.setAttribute('aria-label', 'Rester à cette page'); stay.textContent = '×';
+    // La page choisie devient sa page partout : elle est enregistrée comme une page tournée.
+    on(go,'click',async () => { bar.remove(); moved = turnedHere = true; if (explorerMode) closeExplorer(); index = Number(place.value) - 1; await drawPage(true,place); focus(viewport); });
+    on(stay,'click',() => { bar.remove(); moved = turnedHere = true; if (pages && readyToRead) recordPosition(true,true); focus(viewport); });
+    bar.append(text,go,stay);
+    reader.append(bar);
+    requestAnimationFrame(() => requestAnimationFrame(() => bar.classList.add('is-on')));
+  }
+  on(document,'elp:bibliotheque-a-jour',followOtherDevice);
+  on(document,'visibilitychange',() => { if (!document.hidden) turnedHere = false; });
+
   // « Chapitre 90 » passe en haut de la liseuse une seconde, quand le chapitre suivant vient de s'ouvrir (choix 3b).
   function showChapterFlag() {
     chapterIntro = false;
+    showFlag('Chapitre ' + book.scanChapter);
+  }
+  function showFlag(label) {
     const flag = document.createElement('p');
     flag.className = 'liseuse-chapitre';
     flag.setAttribute('role', 'status');
-    flag.textContent = 'Chapitre ' + book.scanChapter;
+    flag.textContent = label;
     reader.append(flag);
     requestAnimationFrame(() => requestAnimationFrame(() => flag.classList.add('is-on')));
     setTimeout(() => {

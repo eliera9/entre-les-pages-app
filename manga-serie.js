@@ -54,6 +54,21 @@ export const chapterOf = book => {
 };
 export const isScanChapter = book => chapterOf(book) > 0;
 // Le découpage de la série (quels chapitres dans quel tome), trouvé par la fonction « mangas » (action « decoupage »).
+// Un tome prend la place de ses chapitres en scan : où en est-elle dans ce tome (range = {from, to}) ?
+// {done:true} si elle a tout lu ; sinon {chapter, page de départ dans ce chapitre} ; null si elle n'a rien commencé.
+export function chapterResume(chapters, range) {
+  const done = book => book?.status === 'Terminé' || book?.status === 'Lu';
+  const list = [...chapters].sort((a, b) => chapterOf(a) - chapterOf(b));
+  if (!list.some(book => done(book) || book.status === 'En cours')) return null;
+  const from = Number(range?.from) || Math.ceil(chapterOf(list[0])), to = Number(range?.to) || Math.floor(chapterOf(list.at(-1)));
+  const current = list.filter(book => book.status === 'En cours').sort((a, b) => (Number(b.lastReadingAt) || 0) - (Number(a.lastReadingAt) || 0))[0];
+  const find = n => list.find(book => chapterOf(book) === n);
+  let chapter = current ? chapterOf(current) : 0;
+  // Un chapitre du tome qu'elle n'a pas (ou pas lu) : c'est là qu'elle reprend, le tome n'est pas « Lu ».
+  for (let n = from; !chapter && n <= to; n++) if (!done(find(n))) chapter = n;
+  if (!chapter) return {done: true};
+  return {done: false, chapter, from, to, current, before: list.filter(book => chapterOf(book) < chapter)};
+}
 export function chapterTome(data, n) {
   const volumes = Array.isArray(data?.chapterTomes?.volumes) ? data.chapterTomes.volumes : [];
   return volumes.find(item => Number(item.from) <= n && n <= Number(item.to))?.tome || 0;

@@ -893,6 +893,26 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,de
     const end = offsetFor(range.endContainer,range.endOffset);
     return start !== null && end !== null && end > start && quoteFor({start,end}).trim() ? {start,end} : null;
   }
+  // Le texte a bougé (autre édition du fichier) : le passage est retrouvé grâce aux mots gardés avec l'annotation.
+  function placeByQuote(items) {
+    const moved = items.filter(item => item.range && item.quote && quoteFor(item.range) !== item.quote);
+    if (!moved.length) return;
+    const source = sectionTexts.join(""), flat = [], at = [];
+    let space = true;
+    for (let index = 0; index < source.length; index++) {
+      const blank = /\s/.test(source[index]);
+      if (blank && space) continue;
+      flat.push(blank ? " " : source[index]); at.push(index); space = blank;
+    }
+    const text = flat.join("");
+    for (const item of moved) {
+      let best = -1;
+      for (let found = text.indexOf(item.quote); found >= 0; found = text.indexOf(item.quote,found + 1)) {
+        if (best < 0 || Math.abs(at[found] - item.range.start) < Math.abs(at[best] - item.range.start)) best = found;
+      }
+      if (best >= 0) item.range = {start:at[best],end:at[best + item.quote.length - 1] + 1};
+    }
+  }
   function quoteFor(range) {
     return sectionTexts.join("").slice(range.start,range.end).replace(/\s+/g," ").trim();
   }
@@ -2921,8 +2941,9 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,de
     ranked = [...pinnedIds,...startingOrder.filter(id => !pinnedIds.has(id))
       .sort((a,b) => (useCount.get(b) || 0) - (useCount.get(a) || 0))];
     arrangeRail(0);
+    // Fichier rangé dans le Drive : la fiche n'a plus de numéro de version, les annotations gardent celui d'avant (lot 1, 22 déc.).
     const entries = structuredClone(Object.entries(book.readerAnnotations || {})
-      .filter(([,entry]) => entry && typeof entry === "object" && entry.documentRevision === (book.documentRevision || "")));
+      .filter(([,entry]) => entry && typeof entry === "object" && (!book.documentRevision || entry.documentRevision === book.documentRevision)));
     recapMetadata = Object.fromEntries(entries.filter(([key]) => key.startsWith('recap:')));
     persisted = Object.fromEntries(entries.filter(([key]) => !key.startsWith('recap:')));
     for (const [key,entry] of Object.entries(persisted)) {
@@ -2980,6 +3001,7 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,de
     offsets = [0];
     for (const text of sectionTexts) offsets.push(offsets.at(-1)+text.length);
     current.selectable = Boolean(sectionTexts.join("").trim());
+    placeByQuote(state.annotations);
     for (const id of textTools.keys()) {
       const button = toolButtons.get(id);
       button.setAttribute("aria-disabled",String(!current.selectable));

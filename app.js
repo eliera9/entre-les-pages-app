@@ -1072,6 +1072,16 @@ async function activateLibrary(root) {
     ? preferences.annualReadingGoal : DEFAULT_ANNUAL_READING_GOAL;
   // Objectif des mangas, en tomes (Bilans, 16 décembre) : pas de valeur au départ, c'est Elisa qui le fixe.
   let annualMangaGoal = validReadingGoal(preferences.annualMangaGoal) ? preferences.annualMangaGoal : 0;
+  // L'objectif de chaque année reste gardé : « Ton année 2026 » est jugée sur celui de 2026, même s'il change en janvier (lot 1).
+  let goalChosen = validReadingGoal(preferences.annualReadingGoal);
+  let yearGoals = preferences.yearGoals && typeof preferences.yearGoals === 'object' ? {...preferences.yearGoals} : {};
+  function rememberYearGoals() {
+    const year = String(new Date().getFullYear()), saved = yearGoals[year];
+    if (!goalChosen || (saved?.annualReadingGoal === annualReadingGoal && (saved?.annualMangaGoal || 0) === annualMangaGoal)) return false;
+    yearGoals = {...yearGoals, [year]: {annualReadingGoal, ...(annualMangaGoal ? {annualMangaGoal} : {})}};
+    return true;
+  }
+  const goalsOf = year => year !== new Date().getFullYear() && yearGoals[year] || {annualReadingGoal, annualMangaGoal};
 
   let activeLibraryTab = tabs.some(tab => tab.dataset.libraryTab === preferences.activeLibraryTab)
     ? preferences.activeLibraryTab : 'all';
@@ -1083,6 +1093,7 @@ async function activateLibrary(root) {
     ownOrder.sort((a, b) => (positions.get(a.name) ?? Infinity) - (positions.get(b.name) ?? Infinity));
   }
   function savePreferences() {
+    rememberYearGoals();
     return storage.putPreferences({
       theme: root.dataset.theme,
       genreOrder: ownOrder.map(genre => genre.name),
@@ -1092,6 +1103,7 @@ async function activateLibrary(root) {
       bookSort,
       annualReadingGoal,
       ...(annualMangaGoal ? {annualMangaGoal} : {}),
+      ...(Object.keys(yearGoals).length ? {yearGoals} : {}),
       recentTags,
       filterNames,
     });
@@ -1119,6 +1131,8 @@ async function activateLibrary(root) {
     let changed = false;
     const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
     if ((next.theme === 'dark' || next.theme === 'light') && next.theme !== root.dataset.theme) { setTheme(next.theme); changed = true; }
+    if (next.yearGoals && typeof next.yearGoals === 'object') yearGoals = {...yearGoals, ...next.yearGoals};
+    if (validReadingGoal(next.annualReadingGoal)) goalChosen = true;
     if (validReadingGoal(next.annualReadingGoal) && next.annualReadingGoal !== annualReadingGoal) { annualReadingGoal = next.annualReadingGoal; changed = true; }
     if (validReadingGoal(next.annualMangaGoal) && next.annualMangaGoal !== annualMangaGoal) { annualMangaGoal = next.annualMangaGoal; changed = true; }
     if (Array.isArray(next.savedFilters) && !same(next.savedFilters, savedFilters)) { savedFilters.splice(0, savedFilters.length, ...next.savedFilters.map(copy)); changed = true; }
@@ -4629,6 +4643,7 @@ async function activateLibrary(root) {
     } else if (other.hidden) {
       renderContent();
     }
+    return book;
   }
 
   // Les tomes d'une série de manga ajoutés d'un coup (manga-ajout.js), un après l'autre.
@@ -4636,45 +4651,53 @@ async function activateLibrary(root) {
     for (const [index, {data, reading, folderId}] of entries.entries()) {
       if (!isCurrent()) return false;
       onProgress?.(index, entries.length);
-      await saveAddedBook(data, reading, folderId, isCurrent, undefined, {stay: index < entries.length - 1});
+      if (!await saveAddedBook(data, reading, folderId, isCurrent, undefined, {stay: index < entries.length - 1})) return false;
     }
     onProgress?.(entries.length, entries.length);
     return true;
   }
 
   // 5a (choix d'Elisa, 20 déc.) : le tome ajouté prend la place des chapitres en scan qu'il contient.
-  // Ce qu'elle a lu passe sur le tome s'il est encore « À lire » : lu si tous les chapitres l'étaient, sinon en cours,
-  // repris à peu près à la bonne page (les pages des chapitres d'avant, sans les pages du début du tome).
-  async function replaceChapters(seriesName, tomeNumber, ids) {
+  // Ce qu'elle a lu passe sur le tome s'il est « À lire », ou « En cours » sans page : lu si tous les chapitres du tome l'étaient,
+  // sinon en cours, repris à peu près à la bonne page (les pages des chapitres d'avant, sans les pages du début du tome).
+  // Rien n'est supprimé tant que le tome n'est pas dans la bibliothèque avec son fichier. Rend true si c'est fait.
+  async function replaceChapters(seriesName, tomeNumber, ids, range = null) {
     const key = value => String(value || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[’']/g, '').replace(/[^a-z0-9]+/g, '');
     const chapters = ids.map(id => books.find(book => book.id === id)).filter(book => Number(book?.scanChapter) > 0)
       .sort((a, b) => Number(a.scanChapter) - Number(b.scanChapter));
-    if (!chapters.length) return;
-    const tome = books.find(book => !(Number(book.scanChapter) > 0) && key(book.saga || book.series) === key(seriesName)
+    if (!chapters.length) return true;
+    const {chapterResume} = globalThis.ElpMangaSerie || await import('./manga-serie.js?v=lot-1');
+    const tome = books.find(book => !(Number(book.scanChapter) > 0) && canOpenBookReader(book) && key(book.saga || book.series) === key(seriesName)
       && Number(String(book.volume ?? '').replace(',', '.')) === Number(tomeNumber));
-    const done = book => book.status === 'Terminé' || book.status === 'Lu';
-    const started = chapters.filter(book => done(book) || book.status === 'En cours');
-    if (tome && tome.status === 'À lire' && started.length) {
-      const changes = {updatedAt: Date.now(), readingStart: started[0].readingStart || null, readingPriority: null};
-      if (chapters.every(done)) {
+    if (!tome) return false;
+    const resume = chapterResume(chapters, range);
+    const started = chapters.filter(book => book.status === 'Terminé' || book.status === 'Lu' || book.status === 'En cours');
+    const blank = !tome.readingPosition && !(Number(tome.progress) > 0);
+    if (resume && (tome.status === 'À lire' || tome.status === 'En cours' && blank)) {
+      const changes = {updatedAt: Date.now(), readingStart: tome.readingStart || started[0].readingStart || null, readingPriority: null};
+      if (resume.done) {
         const last = chapters.at(-1);
         Object.assign(changes, {status: 'Terminé', readingEnd: last.readingEnd || null, finishedAt: last.finishedAt || null,
           finishDateUnknown: !last.readingEnd && !last.finishedAt, progress: 100});
       } else {
-        const current = chapters.find(book => !done(book));
-        const before = chapters.slice(0, chapters.indexOf(current)).reduce((sum, book) => sum + (Number(book.pageCount) || 0), 0);
-        const inChapter = current.status === 'En cours' ? Math.max(0, (Number(current.readingPosition?.value) || 1) - 1) : 0;
-        const page = before + inChapter + 1;
         const total = Number(tome.pageCount) || 0;
+        // Pages d'un chapitre : les siennes, sinon la moyenne des autres, sinon une part égale du tome.
+        const known = chapters.map(book => Number(book.pageCount) || 0).filter(Boolean);
+        const usual = known.length ? known.reduce((sum, count) => sum + count, 0) / known.length : total / Math.max(1, resume.to - resume.from + 1);
+        let before = 0;
+        for (let n = resume.from; n < resume.chapter; n++) before += Number(chapters.find(book => Number(book.scanChapter) === n)?.pageCount) || usual;
+        const inChapter = resume.current ? Math.max(0, (Number(resume.current.readingPosition?.value) || 1) - 1) : 0;
+        const page = Math.min(total || Infinity, Math.round(before) + inChapter + 1);
         const percent = total ? Math.min(99, Math.round(100 * (page - 1) / total)) : 0;
-        Object.assign(changes, {status: 'En cours', progress: percent, chapter: Number(current.scanChapter),
-          readingPosition: {unit: 'page', value: page, page, percent, chapter: Number(current.scanChapter)},
+        Object.assign(changes, {status: 'En cours', progress: percent, chapter: resume.chapter,
+          readingPosition: {unit: 'page', value: page, page, percent, chapter: resume.chapter},
           lastReadingAt: Math.max(...started.map(book => Number(book.lastReadingAt) || 0)) || Date.now()});
       }
       Object.assign(tome, await storage.patchBook(tome.id, changes));
     }
     updateStoredLibrary(await storage.removeSelection({books: chapters.map(book => book.id), folders: []}));
     renderContent();
+    return true;
   }
 
   function bookFolderOptions() {
@@ -5018,7 +5041,7 @@ async function activateLibrary(root) {
       return result;
     };
   }
-  import('./succes.js?v=sans-fichier-1').then(module => {
+  import('./succes.js?v=lot-1').then(module => {
     succesApi = module.createSucces({
       root, books: () => withoutChapters(books), cover: catalogueCover, prefs: globalThis.ElpSharedPreferences,
       // Un livre ouvert depuis Mes succès revient à Mes succès, comme depuis les bilans.
@@ -5140,7 +5163,8 @@ async function activateLibrary(root) {
   const galleryBack = find('[data-library-gallery-back]');
   const carouselArt = all('[data-carousel-art]', carouselOpen);
   const libraryCarouselViews = {pile: 'priority', finished: 'read-favorites'};
-  let carouselReturn;
+  // Page ouverte par le menu, sans passer par le carrousel : le retour va à « Ma pile à lire ».
+  let carouselReturn = {tab: 'pile', mode: 'books', favorite: false, top: 0};
 
   function carouselBooks(view) {
     const rank = view === 'priority' ? accAddedRank : accFinishedAt;
@@ -5432,7 +5456,7 @@ async function activateLibrary(root) {
       })();
       const [story, manga] = await Promise.all([
         import(`./annee-histoire.js?v=${ANNEE_V}`),
-        import('./manga-serie.js?v=chapitres-1').catch(() => null),
+        import('./manga-serie.js?v=lot-1').catch(() => null),
         waitSagas,
       ]);
       // Le sceau d'une série de manga : celui de sa fiche manga d'abord, sinon ses genres
@@ -5444,7 +5468,7 @@ async function activateLibrary(root) {
       let catalogue = null;
       try { catalogue = JSON.parse(find('[data-catalogue]').textContent); } catch { catalogue = null; }
       await story.openYear({
-        books: withoutChapters(books), year, prefs: {annualReadingGoal, annualMangaGoal}, catalogue, name: PRENOM,
+        books: withoutChapters(books), year, prefs: goalsOf(year), catalogue, name: PRENOM,
         theme: root.dataset.theme === 'dark' ? 'dark' : 'light', isManga: isMangaBook, upcoming, completed, sealOf,
         cover: book => book.coverData || null, today: now,
         onClose: () => { if (!anneeBanner.hidden) anneeBanner.focus({preventScroll: true}); },
@@ -5967,7 +5991,7 @@ async function activateLibrary(root) {
       async setGoal(value) {
         if (!validReadingGoal(value)) return;
         const previous = annualReadingGoal;
-        annualReadingGoal = value;
+        annualReadingGoal = value; goalChosen = true;
         renderProfileYear();
         try { await savePreferences(); } catch (error) { annualReadingGoal = previous; renderProfileYear(); showStorageError(); throw error; }
       },
@@ -6226,7 +6250,7 @@ async function activateLibrary(root) {
         saveGoal: async value => {
           if (!validReadingGoal(value)) throw new Error('objectif invalide');
           const previous = annualReadingGoal;
-          annualReadingGoal = value;
+          annualReadingGoal = value; goalChosen = true;
           try { await savePreferences(); } catch (error) { annualReadingGoal = previous; throw error; }
         },
         state: balancesState,
@@ -6945,6 +6969,8 @@ async function activateLibrary(root) {
     })();
   }
   setTimeout(repairCovers, 15000);
+  // L'objectif de l'année en cours est rangé une fois, quand les réglages des autres appareils sont arrivés.
+  setTimeout(() => { if (rememberYearGoals()) storage.putPreferences({yearGoals}).catch(() => {}); }, 20000);
   storage.subscribe?.((state, library) => {
     if (state === 'synced') setTimeout(repairCovers, 1500);
     if (state === 'arrangement-conflict') {
@@ -6960,6 +6986,7 @@ async function activateLibrary(root) {
     settingsApi?.sync();
     if (!library) return;
     updateStoredLibrary(library);
+    document.dispatchEvent(new Event('elp:bibliotheque-a-jour'));
     const preferencesChanged = applySharedPreferences(library.preferences);
     if (preferencesChanged) renderProfileYear();
     refreshSuccesAccess();

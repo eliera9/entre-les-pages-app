@@ -1224,9 +1224,15 @@ html:has(#bibliotheque-app .reading-edp:not([hidden])) {scrollbar-gutter:auto; o
 #bibliotheque-app .reading-edp .livre .fin-du-livre .fin-ajout {display:grid;place-items:center;height:min(clamp(186px,45vw,345px),40dvh);aspect-ratio:2/3;border:1.5px dashed var(--color-meta);border-radius:4px;color:var(--title);font:300 34px/1 system-ui,sans-serif}
 #bibliotheque-app .reading-edp .livre .fin-du-livre .fin-ajout[hidden],#bibliotheque-app .reading-edp .livre .fin-du-livre .fin-suivant[hidden] {display:none}
 /* Chapitre suivant ouvert à la suite : « Chapitre 90 » passe en haut une seconde, puis s'en va (choix 3b). */
-#bibliotheque-app .liseuse-chapitre {position:fixed;z-index:60;top:calc(env(safe-area-inset-top) + 70px);left:50%;margin:0;padding:8px 20px;border-radius:999px;background:var(--title);color:var(--paper);font:400 14px/1 Baskervville,Georgia,serif;letter-spacing:.12em;text-transform:uppercase;box-shadow:0 6px 18px #0004;pointer-events:none;opacity:0;transform:translate(-50%,-8px);transition:opacity 220ms ease-out,transform 280ms cubic-bezier(.23,1,.32,1)}
+#bibliotheque-app .liseuse-chapitre {position:fixed;z-index:60;box-sizing:border-box;width:max-content;max-width:calc(100vw - 24px);text-align:center;top:calc(env(safe-area-inset-top) + 70px);left:50%;margin:0;padding:8px 20px;border-radius:999px;background:var(--title);color:var(--paper);font:400 14px/1 Baskervville,Georgia,serif;letter-spacing:.12em;text-transform:uppercase;box-shadow:0 6px 18px #0004;pointer-events:none;opacity:0;transform:translate(-50%,-8px);transition:opacity 220ms ease-out,transform 280ms cubic-bezier(.23,1,.32,1)}
 #bibliotheque-app .liseuse-chapitre.is-on {opacity:1;transform:translate(-50%,0)}
 @media (prefers-reduced-motion:reduce){#bibliotheque-app .liseuse-chapitre{transition:opacity 200ms ease-out;transform:translate(-50%,0)}}
+/* Lu plus loin sur l'autre appareil, alors qu'une page vient d'être tournée ici : « Ton autre appareil est à 71 % · Y aller ». */
+#bibliotheque-app .liseuse-reprise {position:fixed;z-index:60;box-sizing:border-box;width:max-content;top:calc(env(safe-area-inset-top) + 70px);left:50%;display:flex;align-items:center;gap:4px;max-width:calc(100vw - 24px);margin:0;padding:4px 4px 4px 18px;border-radius:999px;background:var(--title);color:var(--paper);font:400 14px/1.2 Baskervville,Georgia,serif;box-shadow:0 6px 18px #0004;opacity:0;transform:translate(-50%,-8px);transition:opacity 220ms ease-out,transform 280ms cubic-bezier(.23,1,.32,1)}
+#bibliotheque-app .liseuse-reprise.is-on {opacity:1;transform:translate(-50%,0)}
+#bibliotheque-app .liseuse-reprise button {min-width:44px;min-height:44px;margin:0;padding:0 12px;border:0;border-radius:999px;background:none;color:inherit;font:inherit;font-weight:600;text-decoration:underline;text-underline-offset:4px;white-space:nowrap;cursor:pointer}
+#bibliotheque-app .liseuse-reprise button.est-fermer {padding:0;font-size:22px;font-weight:400;text-decoration:none}
+@media (prefers-reduced-motion:reduce){#bibliotheque-app .liseuse-reprise{transition:opacity 200ms ease-out;transform:translate(-50%,0)}}
 #bibliotheque-app .reading-edp .livre .fin-du-livre .fin-remplir[hidden] {display:none}
 #bibliotheque-app .reading-edp .livre .fin-du-livre .fin-remplir.fin-contour {border:1.5px solid var(--title);background:transparent;color:var(--title)}
 

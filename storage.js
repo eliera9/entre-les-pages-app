@@ -412,7 +412,9 @@ function createLibraryStorage(databaseName = 'app-lecture', sync = false) {
           const cover = updated.coverData;
           updated = storeCover(updated, tx.objectStore('covers'), lookup.result);
           store.put(updated);
-          if (sync) record(tx, {requestId, type: 'patch', id, value: journalCover({...changes, updatedAt: updated.updatedAt}, updated, lookup.result, cover)});
+          // readingBase : la lecture que cet appareil connaissait avant celle-ci (library-sync.js, settleReadings).
+          if (sync) record(tx, {requestId, type: 'patch', id, value: journalCover({...changes, updatedAt: updated.updatedAt}, updated, lookup.result, cover),
+            ...(changes.readingPosition && changes.lastReadingAt ? {readingBase: Math.max(Number(lookup.result.lastReadingAt) || 0, Number(lookup.result.finishedAt) || 0)} : {})});
         };
         return () => withCover(updated);
       });

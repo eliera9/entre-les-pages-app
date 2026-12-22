@@ -435,7 +435,7 @@ export function computeSuccesses(allBooks = [], {now = new Date(), prefs = {}, i
     {
       const won = dated.filter(item => RENDEZ_VOUS[item.date.m]?.[2](item.book));
       push(single({id: 'rendez-vous', family: 'defis', name: 'Les rendez-vous de l’année', glyph: 'calendar', rule: 'Un rendez-vous par saison, à regagner chaque année'}, won[0], null, idsOf(won)));
-      const month = RENDEZ_VOUS[today.m] ? today.m : [12, 2, 7, 8, 9, 10].find(m => m > today.m) || 12;
+      const month = RENDEZ_VOUS[today.m] ? today.m : [2, 7, 8, 9, 10, 12].find(m => m > today.m) || 12;
       const [name, rule, test] = RENDEZ_VOUS[month];
       const done = dated.filter(item => item.date.y === today.y && item.date.m === month && test(item.book));
       const end = new Date(today.y, month, 0);

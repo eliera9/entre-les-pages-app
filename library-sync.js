@@ -7,6 +7,7 @@ function createReadingStorage(excludedBooks) {
   // Serveur injoignable ou qui refuse (forfait dépassé, panne, trop de demandes) : la synchro attend, sans rien oublier.
   const serverDown = error => Boolean(error?.unavailable) || [0, 402, 408, 425, 429].includes(error?.status) || error?.status >= 500;
   let restingUntil = 0;
+  let checkedAt = 0;   // dernière fois où cet appareil était à jour avec le serveur (voir freshen)
   let device;
   let account;
   let initial;
@@ -95,6 +96,7 @@ function createReadingStorage(excludedBooks) {
       account: value.account,
       revision: value.revision,
       books: [...kept, ...value.books],
+      changed,
       folders: value.folders ?? library.folders ?? [],
       preferences: value.preferences ?? null,
       hashes: {...hashes, ...value.hashes},
@@ -207,9 +209,44 @@ function createReadingStorage(excludedBooks) {
       if (!(await device.pending()).some(item => item.requestId === operation.requestId)) return;
       throw new Error('Un fichier à synchroniser est indisponible sur cet appareil.');
     }
-    const saved = await submit(await withCoverFile(operation), file);
+    const {readingBase, ...change} = await withCoverFile(operation);
+    const saved = await submit(change, file);
     await device.acknowledge(operation.requestId, saved.revision, file?.size > bookDocument.singleUploadBytes);
     return saved.outcome;
+  }
+
+  // Le même livre lu sur deux appareils depuis la dernière synchro : la lecture la plus récente gagne ; si cet appareil
+  // était en retard quand elle a tourné la page, c'est la page la plus avancée. Le reste de la fiche part toujours.
+  const readingFields = ['readingPosition', 'lastReadingAt', 'progress', 'chapter', 'status', 'readingStart', 'readingEnd', 'finishedAt',
+    'finishDateUnknown', 'readingHistory', 'readingPriority'];
+  const keptReadings = new Map();   // livre → lecture de l'autre appareil déjà gardée, jusqu'à ce que l'appareil la reçoive
+  const finishedReading = book => book?.status === 'Terminé' || book?.status === 'Lu';
+  function settleReadings(pending, remote) {
+    const settled = new Map(), mine = new Map();
+    for (const operation of pending) {
+      if (operation.type !== 'patch' || !operation.value?.readingPosition || !operation.value.lastReadingAt || !Number.isFinite(operation.readingBase)) continue;
+      if (!mine.has(operation.id)) mine.set(operation.id, {base: Infinity, own: new Set(), operations: []});
+      const reading = mine.get(operation.id);
+      reading.base = Math.min(reading.base, operation.readingBase);
+      reading.own.add(Number(operation.value.lastReadingAt));
+      reading.operations.push(operation);
+    }
+    if (!mine.size) return settled;
+    const theirs = new Map(remote.books.filter(book => mine.has(book.id) && (!remote.changed || remote.changed.has(book.id))).map(book => [book.id, book]));
+    for (const [id, {base, own, operations}] of mine) {
+      const book = theirs.get(id), at = Math.max(Number(book?.lastReadingAt) || 0, finishedReading(book) ? Number(book.finishedAt) || 0 : 0);
+      // Rien lu ailleurs depuis : la page de cet appareil part telle quelle.
+      if (!at || own.has(at) || (at <= base && keptReadings.get(id) !== at)) continue;
+      for (const operation of operations) {
+        const value = operation.value;
+        if (finishedReading(value) && !finishedReading(book)) continue;
+        const further = finishedReading(book) || (Number(book.readingPosition?.percent) || 0) > (Number(value.readingPosition.percent) || 0);
+        if (Number(value.lastReadingAt) > at && !further) continue;
+        settled.set(operation.requestId, {...operation, value: Object.fromEntries(Object.entries(value).filter(([field]) => !readingFields.includes(field)))});
+        keptReadings.set(id, at);
+      }
+    }
+    return settled;
   }
 
   // Une nouvelle couverture est rangée sur l'appareil sous une clé « local:… » : on retrouve l'image pour l'envoyer.
@@ -276,6 +313,7 @@ function createReadingStorage(excludedBooks) {
         const current = await backend.revision().catch(() => null);
         if (Number.isSafeInteger(current) && current === lastSnapshot) {
           restingUntil = 0;
+          checkedAt = Date.now();
           notify('synced');
           healCovers();
           if (!documentsChecked) { documentsChecked = true; void tidyDocuments(); }
@@ -304,15 +342,17 @@ function createReadingStorage(excludedBooks) {
 
       const pending = await device.pending();
       if (!pending.length && lastSnapshot === remote.revision) {
+        checkedAt = Date.now();
         notify('synced');
         healCovers();
         if (!documentsChecked) { documentsChecked = true; void tidyDocuments(); }
         return;
       }
       let arrangementConflict = false;
+      const settled = settleReadings(pending, remote);
       for (const operation of pending) {
         if (suspended) return;
-        if ((await device.pending()).some(item => item.requestId === operation.requestId) && await send(operation)) {
+        if ((await device.pending()).some(item => item.requestId === operation.requestId) && await send(settled.get(operation.requestId) ?? operation)) {
           arrangementConflict = true;
         }
       }
@@ -323,6 +363,8 @@ function createReadingStorage(excludedBooks) {
       if (!applied) { schedule(); return; }
       await rememberHashes(remote);
       restingUntil = 0;
+      checkedAt = Date.now();
+      keptReadings.clear();
       const changed = lastSnapshot !== remote.revision;
       lastSnapshot = remote.revision;
       notify('synced', changed ? await device.load() : undefined);
@@ -599,6 +641,12 @@ function createReadingStorage(excludedBooks) {
       return preferences?.readerProfile ?? (device ? await device.loadMetadata('reader-profile') : null) ?? null;
     },
     putReaderProfile: value => putPreferences({readerProfile: value}),
+    // Avant d'ouvrir un livre : on attend la page lue sur l'autre appareil, 2,5 s au plus, et seulement
+    // si la dernière vérification date d'il y a plus de 40 secondes (app qu'on vient de rouvrir).
+    freshen(limit = 2500) {
+      if (!navigator.onLine || suspended || !device || compteLecture.deviceOnly || Date.now() - checkedAt < 40000) return Promise.resolve();
+      return Promise.race([synchronize(), new Promise(resolve => setTimeout(resolve, limit))]);
+    },
     // Bouton ↻ du Compte : relance la synchronisation tout de suite.
     syncNow: () => synchronize({force: true}),
     // Livre gardé sur l'appareil pour la lecture hors connexion (le dernier ouvert).
