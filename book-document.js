@@ -170,13 +170,26 @@ const bookDocument = (() => {
   }
 
   function identify(name) {
+    const found = readName(name);
+    if (found.series || !/\.cb[zr]$/i.test(String(name || ''))) return found;
+    // CBZ et CBR pas reconnus : les mentions d'équipe, de langue ou d'édition sont mises de côté (« … Chapitre 212 VF »,
+    // « … v07 (2021) (Digital) », « [Team] … »), « v07 » vaut un tome, « c212 » et « scan 1090 » un chapitre.
+    const plain = String(name).replace(/\.cb[zr]$/i,'').replace(/@\S+.*$/,'').replace(/_+/g,' ')
+      .replace(/\[[^\]]*\]|\([^)]*\)/g,' ')
+      .replace(/(\d)\s*v\d$/i,'$1').replace(/(?:[\s.\-–—]+(?:v\.?o\.?s?t?(?:fr)?|v\.?f\.?|fr(?:ench|ançais)?|hd|hq|fin|end|digital|scans?|webrip|cb[zr]|notag))+\s*$/iu,'')
+      .replace(/([\s.\-–—])v(?:ol)?\.?\s*0*(\d{1,3})(?=\s*$|\s+[-–—])/iu,'$1T$2').replace(/([\s.\-–—])(?:c|scans?)\.?\s*0*(\d{1,4}(?:[.,]\d+)?)(?=\s*$|\s+[-–—])/iu,'$1Ch $2')
+      .replace(/((?:ch(?:ap(?:itre|ter)?)?)\.?\s*\d{1,4}(?:[.,]\d+)?)\s+\p{L}.*$/iu,'$1').replace(/^(.+\s[-–—]\s*\d{1,3})\s+[-–—]\s.+$/u,'$1').replace(/\s+/g,' ').trim();
+    const again = plain && readName((/\s/.test(plain) ? plain : plain.replace(/\.(?=\D|T\d)/g,' ')) + '.cbz');
+    return again?.series ? again : found;
+  }
+  function readName(name) {
     const stem = String(name || '').replace(/\.(?:pdf|epub|cbz|cbr)$/i,'').replace(/@\S+.*$/,'')
       .replace(/[_]+/g,' ').replace(/\s*\(\d+\)\s*$/,'').trim();
     // Chapitre en scan (« L’Atelier des Sorciers Ch 89 », « … - Chapitre 95 », « … Chap.12 ») : la série et le numéro
     // du chapitre, jamais un tome. Le mot doit être séparé du nom (« Punch 5 » reste le tome 5 de « Punch »).
     if (!/\.epub$/i.test(String(name || ''))) {
       // Un tome devant le chapitre (« Frieren T3 Ch 21 ») n'est lu qu'avec son mot : « Kaiju No 8 - Chap 101 » reste la série « Kaiju No 8 ».
-      const scan = /^(.*?\p{L}.*?)(?:[\s\-–—.:]+(?:t(?:ome)?|vol(?:ume)?)\.?\s*0*(\d{1,4}))?[\s\-–—.:]+(?:ch(?:ap(?:itre|ter)?)?|chapitre|chapter)\.?\s*0*(\d{1,4}(?:[.,]\d+)?)(?:\s*[-–—:]\s.*)?$/iu.exec(stem);
+      const scan = /^(.*?\p{L}.*?)(?:[\s\-–—.:]+(?:t(?:ome)?|vol(?:ume)?)\.?\s*0*(\d{1,4}))?[\s\-–—.:]+(?:ch(?:ap(?:itre|ter)?)?|chapitre|chapter|[ée]p(?:isode)?)\.?\s*0*(\d{1,4}(?:[.,]\d+)?)(?:\s*[-–—:]\s.*)?$/iu.exec(stem);
       if (scan && scan[1].trim() && !/\b(?:hs|hors.s.rie|coffret|intégrale|omnibus)\b/i.test(stem)) {
         const series = scan[1].replace(/-+/g,' ').replace(/[\s.:–—]+$/,'').trim();
         return {title:series, series, volume:'', chapter:scan[3].replace(',','.'), ...(scan[2] ? {chapterTome:scan[2]} : {})};
@@ -188,6 +201,8 @@ const bookDocument = (() => {
       (comic && [comic[0], comic[1] ?? comic[3], comic[2] ?? comic[4]]);
     if (!part || !part[1].trim() || /\b(?:hs|hors.s.rie|coffret|intégrale|omnibus|character book|side stories)\b/i.test(stem)) return {title:stem};
     const series=part[1].replace(/-+/g," ").trim();
+    // « Chapitre 5.cbz » : un numéro sans nom de série.
+    if (/^(?:chapitre|chapter|chap|ch|tome|vol|volume|scans?|[ée]pisode|ep)$/iu.test(series)) return {title:stem};
     return {title:series, series, volume:part[2].replace(',','.')};
   }
 

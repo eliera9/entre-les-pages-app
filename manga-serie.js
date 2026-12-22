@@ -139,11 +139,13 @@ export function mangaContext(book, books = []) {
   const allOwnedRead = numbered.length > 0 && read.length === numbered.length;
   const chaptersRead = chapters.filter(isRead);
   // Lue : tous les tomes de la série sont lus (et ses chapitres en scan). Des tomes lus et d'autres pas encore : en cours.
-  const status = reading ? 'En cours' : allOwnedRead && numbered.length >= total && chaptersRead.length === chapters.length ? 'Terminé'
+  // Une série faite seulement de chapitres est lue quand tous ceux qu'elle a le sont.
+  const onlyChapters = !numbered.length && chapters.length > 0;
+  const status = reading ? 'En cours' : (onlyChapters || allOwnedRead && numbered.length >= total) && chaptersRead.length === chapters.length ? 'Terminé'
     : read.length || chaptersRead.length ? 'En cours' : 'À lire';
   const nextUnread = numbered.find(other => !isRead(other)) || chapters.find(other => !isRead(other)) || null;
   const current = status === 'En cours' ? reading || nextUnread || read.at(-1) || null : null;
-  const representative = status === 'En cours' ? current : status === 'Terminé' ? numbered[0] : nextUnread || numbered[0] || book;
+  const representative = status === 'En cours' ? current : status === 'Terminé' ? numbered[0] || chapters[0] : nextUnread || numbered[0] || book;
   const seal = sealOf(data.seal) || volumes.flatMap(other => [...(other.genres || []), ...(other.subgenres || [])]).map(sealOf).find(Boolean) || null;
   return {name, key, volumes, numbered, extras, chapters, data, total, status, current, representative: representative || book, read, seal};
 }
@@ -372,12 +374,15 @@ function summaryPart(ctx) {
 function progressPart(ctx) {
   const part = make('section', 'pal-detail-part ongoing-progress elp-manga-progress');
   part.dataset.detailPart = 'progression';
-  const total = Math.max(ctx.total, ctx.numbered.length) || 1;
-  const done = ctx.read.length;
+  // Série faite seulement de chapitres en scan : tout se compte en chapitres.
+  const inChapters = !ctx.numbered.length && ctx.chapters.length > 0;
+  const one = inChapters ? 'chapitre' : 'tome';
+  const total = inChapters ? ctx.chapters.length : Math.max(ctx.total, ctx.numbered.length) || 1;
+  const done = inChapters ? ctx.chapters.filter(isRead).length : ctx.read.length;
   const current = ctx.current;
   const percent = current?.status === 'En cours' ? Math.max(0, Math.min(100, Math.round(Number(current.progress) || 0))) : 0;
   // Un chapitre en cours ne fait pas avancer l'anneau des tomes.
-  const ratio = ctx.status === 'Terminé' ? 1 : Math.min(1, (done + (isScanChapter(current) ? 0 : percent / 100)) / total);
+  const ratio = ctx.status === 'Terminé' ? 1 : Math.min(1, (done + (isScanChapter(current) && !inChapters ? 0 : percent / 100)) / total);
   const ring = make('div', 'elp-ring');
   const r = 42, length = 2 * Math.PI * r;
   ring.innerHTML = `<svg viewBox="0 0 100 100" aria-hidden="true"><circle class="elp-ring-track" cx="50" cy="50" r="${r}"/>`
@@ -386,7 +391,7 @@ function progressPart(ctx) {
   center.append(make('b', '', String(done)), make('small', '', 'sur ' + total));
   ring.append(center);
   ring.setAttribute('role', 'img');
-  ring.setAttribute('aria-label', `${done} tomes lus sur ${total}`);
+  ring.setAttribute('aria-label', `${done} ${one}s lus sur ${total}`);
   const {start, end} = seriesDates(ctx);
   const lines = [];
   if (ctx.status === 'Terminé') {
@@ -396,7 +401,7 @@ function progressPart(ctx) {
   } else {
     lines.push(['En cours', current ? `${isScanChapter(current) ? 'Chapitre ' + chapterOf(current) : 'Tome ' + volumeOf(current)} · ${percent} %` : '?'], ['Commencée', dateText(start) || '?']);
     const left = total - done;
-    lines.push(['Il reste', left > 1 ? left + ' tomes' : left === 1 ? '1 tome' : 'aucun tome']);
+    lines.push(['Il reste', left > 1 ? `${left} ${one}s` : left === 1 ? '1 ' + one : 'aucun ' + one]);
   }
   const facts = make('dl', 'elp-ring-facts');
   for (const [label, value] of lines) facts.append(make('dt', '', label), make('dd', '', value));
@@ -650,13 +655,14 @@ export function renderMangaDetail(root, book, ctx, actions = {}) {
   const tomesRow = make('div', 'pal-row elp-tomes-row');
   const extra = ctx.extras.length;
   const total = ctx.total || ctx.numbered.length;
-  tomesRow.append(make('span', 'pal-row-label', 'Tomes'),
-    make('span', 'pal-row-value', String(total) + (extra ? ` · ${extra} hors-série` : '')));
+  const inChapters = !total && ctx.chapters.length > 0;
+  tomesRow.append(make('span', 'pal-row-label', inChapters ? 'Chapitres' : 'Tomes'),
+    make('span', 'pal-row-value', String(inChapters ? ctx.chapters.length : total) + (extra ? ` · ${extra} hors-série` : '')));
   controls.append(statusRow, tomesRow);
   meta.append(controls);
   root.replaceChildren(hero, summaryPart(ctx));
   if (ctx.status !== 'À lire') root.append(progressPart(ctx));
-  root.append(tomesPart(ctx, actions));
+  if (!inChapters || extra) root.append(tomesPart(ctx, actions));
   const chapters = chaptersPart(ctx, actions);
   if (chapters) {
     root.append(chapters);

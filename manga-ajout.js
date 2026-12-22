@@ -33,7 +33,7 @@
   };
   const plural = (n, one, many) => `${n} ${n > 1 ? many : one}`;
   const isRead = book => book?.status === 'Terminé' || book?.status === 'Lu';
-  const seriesModule = () => globalThis.ElpMangaSerie ? Promise.resolve(globalThis.ElpMangaSerie) : import('./manga-serie.js?v=lot-1');
+  const seriesModule = () => globalThis.ElpMangaSerie ? Promise.resolve(globalThis.ElpMangaSerie) : import('./manga-serie.js?v=lot-4');
 
   // « Tokyo Revengers - Hors-série » : le nom de la série devant la marque du hors-série.
   function horsSerie(name) {
@@ -76,6 +76,7 @@
     let draft = null;        // le livre que le formulaire des romans affiche pour la série
     let version = 0;
     let lookup = null;
+    let saving = null;       // enregistrement en cours : {sent, total}, pour prévenir si elle quitte la page
     let readingIndex = 0;    // En cours : place du tome en cours parmi les tomes numérotés choisis
     let arcs = [], arcsTouched = false;
     let marks = [], marksTouched = false;
@@ -219,6 +220,14 @@
         const chapter = hint.series && hint.chapter ? Number(hint.chapter) : 0;
         found.push({file, format, name: named, chapter,
           number: hs || chapter ? 0 : hint.series ? Number(hint.volume) : files.length === 1 ? 1 : NaN, hs: Boolean(hs), label});
+        // Un fichier seul, sans numéro reconnu : un tome unique, sauf si son nom porte un chiffre ou une série déjà là.
+        // Dans ce cas l'app demande, au lieu d'en faire le « Tome 1 » d'une nouvelle série.
+        const guess = files.length === 1 && !hint.series && !hs && guessName(label, library);
+        if (guess) {
+          const told = await askNumber(label, guess);
+          if (mine !== version || !told) return;
+          Object.assign(found[0], told);
+        }
       }
       const unknown = found.find(tome => !tome.name || !(tome.number >= 0));
       if (unknown) return fail(`Je ne trouve pas le numéro du tome dans « ${unknown.label} ». Renomme le fichier avec son numéro, par exemple « Série - 01 ».`);
@@ -235,13 +244,22 @@
       notes = [];
       const kept = [];
       const seen = new Set();
-      // Un tome ajouté sans fichier (« Sans fichier ») reçoit le fichier choisi : sa fiche, ses dates et sa note restent.
+      // Un tome ajouté sans fichier (« Sans fichier »), ou dont le fichier a été supprimé du Drive, reçoit le fichier choisi :
+      // sa fiche, ses dates et sa note restent.
       const linked = [];
+      const ownerOf = tome => existing.find(book => tome.chapter > 0 ? Number(book.scanChapter) === tome.chapter
+        : tome.number > 0 && !isScan(book) && Number(String(book.volume ?? '').replace(',', '.')) === tome.number);
+      const lost = new Set();
+      const owners = ctx.fileGone ? found.map(tome => [ownerOf(tome), tome]).filter(([book, tome]) => book?.archive?.id && book.archive.id !== tome.file.driveArchive?.id) : [];
+      for (let i = 0; i < owners.length; i += 6) {
+        await Promise.all(owners.slice(i, i + 6).map(async ([book, tome]) => { if (await ctx.fileGone(book, tome.file).catch(() => false)) lost.add(book); }));
+        if (mine !== version) return;
+      }
       for (const tome of found.sort((a, b) => (a.number || 1e9) - (b.number || 1e9) || a.label.localeCompare(b.label, 'fr', {numeric: true}))) {
         const id = tome.file.driveArchive?.id || tome.file.knownFingerprint;
-        const bare = tome.number > 0 && ctx.linkFile && existing.find(book => !isScan(book) && Number(String(book.volume ?? '').replace(',', '.')) === tome.number
-          && !book.fileFingerprint && !book.archive?.id && !book.hasDocument);
-        if (bare && !(id && ownedFiles.has(id))) { linked.push({book: bare, tome}); continue; }
+        const owner = ctx.linkFile && ownerOf(tome);
+        const bare = owner && (lost.has(owner) || tome.number > 0 && !owner.fileFingerprint && !owner.archive?.id && !owner.hasDocument);
+        if (bare && !(id && ownedFiles.has(id)) && !linked.some(item => item.book === owner)) { linked.push({book: owner, tome}); continue; }
         if (tome.chapter > 0 && ownedChapters.has(tome.chapter)) { notes.push({chapter: tome.chapter}); continue; }
         if (tome.number > 0 && owned.has(tome.number) || id && ownedFiles.has(id)) { notes.push(tome.chapter > 0 ? {chapter: tome.chapter} : tome.number > 0 ? tome.number : tome.label); continue; }
         const twice = tome.chapter > 0 ? 'c' + tome.chapter : tome.number > 0 ? 'n' + tome.number : 'f' + tome.label;
@@ -250,7 +268,9 @@
         kept.push(tome);
       }
       if (linked.length) {
-        ctx.message(linked.length > 1 ? `Je relie les fichiers à tes ${linked.length} tomes…` : 'Je relie le fichier à ton tome…');
+        const onlyChapters = linked.every(item => item.tome.chapter > 0);
+        const one = onlyChapters ? 'chapitre' : 'tome';
+        ctx.message(linked.length > 1 ? `Je relie les fichiers à tes ${linked.length} ${one}s…` : `Je relie le fichier à ton ${one}…`);
         try {
           for (const {book, tome} of linked) {
             await ctx.linkFile(book, tome.file, tome.format);
@@ -259,13 +279,14 @@
         } catch {
           return fail('Le fichier n’a pas pu être relié. Vérifie ta connexion, puis réessaie.');
         }
-        const numbers = linked.map(item => item.tome.number).sort((a, b) => a - b);
+        const numbers = linked.map(item => item.tome.number).filter(n => n > 0).sort((a, b) => a - b);
+        const chapters = linked.map(item => item.tome.chapter).filter(n => n > 0).sort((a, b) => a - b);
         if (!kept.length) {
-          ctx.message(`${rangeText(numbers)} : ${linked.length > 1 ? 'fichiers reliés' : 'fichier relié'} à ${linked.length > 1 ? 'leurs fiches' : 'sa fiche'}. Tu peux ${linked.length > 1 ? 'les' : 'le'} lire dans l’app.`);
+          ctx.message(`${[rangeText(numbers), chapterRange(chapters)].filter(Boolean).join(' et ')} : ${linked.length > 1 ? 'fichiers reliés' : 'fichier relié'} à ${linked.length > 1 ? 'leurs fiches' : 'sa fiche'}. Tu peux ${linked.length > 1 ? 'les' : 'le'} lire dans l’app.`);
           ctx.linked?.(linked[0].book);
           return;
         }
-        notes.push(...numbers);
+        notes.push(...numbers, ...chapters.map(chapter => ({chapter})));
       }
       if (!kept.length) return fail(found.every(tome => tome.chapter > 0) ? (found.length > 1 ? 'Ces chapitres sont déjà dans ta bibliothèque.' : 'Ce chapitre est déjà dans ta bibliothèque.')
         : found.length > 1 ? 'Ces tomes sont déjà dans ta bibliothèque.' : 'Ce tome est déjà dans ta bibliothèque.');
@@ -309,6 +330,79 @@
           askReplace();
         });
       }
+    }
+
+    // Ce que le nom du fichier laisse deviner : la série (celle de la bibliothèque si elle y est) et un nombre. Null : rien à demander.
+    function guessName(label, library) {
+      const names = [...new Set(library.map(book => String(book?.saga || book?.series || '').trim()).filter(Boolean))];
+      const flat = sameName(label);
+      const known = names.filter(name => sameName(name).length > 2 && flat.startsWith(sameName(name))).sort((a, b) => b.length - a.length)[0];
+      const rest = known ? flat.slice(sameName(known).length) : label;
+      if (!known && !/\d/.test(label)) return null;
+      // « 01 - Berserk » ; sinon le premier nombre après le nom de la série, ou le dernier du nom.
+      const ahead = !known && /^\s*(?:t(?:ome)?\s*)?0*(\d{1,4})\s*[-–—._]\s*(\D.*)$/iu.exec(label);
+      if (ahead) return {series: ahead[2].trim(), number: ahead[1]};
+      const numbers = [...rest.matchAll(/\d{1,4}(?:[.,]\d+)?/g)].filter(match => known || match.index > 0);
+      const number = (known ? numbers[0] : numbers.at(-1))?.[0];
+      const series = known || label.replace(/[[(][^\])]*[\])]/g, ' ')
+        .replace(/\b(?:t(?:ome)?|vol(?:ume)?|v|ch(?:ap(?:itre|ter)?)?|c|scans?|n[°ºo])?[\s.]*\d+(?:[.,]\d+)?.*$/iu, '').replace(/[\s.\-–—:]+$/, '').trim() || label;
+      return {series, number: number ? String(Number(number.replace(',', '.'))) : ''};
+    }
+    // Rend {name, number, chapter}, ou null si elle ferme le volet.
+    function askNumber(label, guess) {
+      const sheet = globalThis.ElpVolet;
+      if (!sheet) return Promise.resolve({});
+      return new Promise(resolve => {
+        let answer = null;
+        sheet.open(body => {
+          sheet.title(body, 'Quel numéro porte ce fichier ?');
+          sheet.el(body, 'p', 'et-text', `Je ne le trouve pas dans «\u00a0${label}\u00a0».`);
+          const form = sheet.el(body, 'form', 'mg-ask');
+          const field = (text, type) => {
+            const row = sheet.el(form, 'label', 'mg-ask-field');
+            sheet.el(row, 'span', '', text);
+            const input = sheet.el(row, 'input');
+            Object.assign(input, {type, autocomplete: 'off', enterKeyHint: 'done'});
+            return input;
+          };
+          const name = field('Série', 'text');
+          name.value = guess.series;
+          name.maxLength = 160;
+          const kinds = sheet.el(form, 'div', 'mg-ask-kinds');
+          kinds.setAttribute('role', 'group');
+          kinds.setAttribute('aria-label', 'Tome ou chapitre');
+          let kind = '';
+          const buttons = [['tome', 'Tome'], ['chapter', 'Chapitre']].map(([value, text]) => {
+            const button = sheet.press(kinds, 'et-button', text, () => { kind = value; sync(); });
+            button.setAttribute('aria-pressed', 'false');
+            button.dataset.kind = value;
+            return button;
+          });
+          const number = field('Numéro', 'number');
+          Object.assign(number, {inputMode: 'decimal', min: '0', max: '9999', step: 'any', value: guess.number});
+          const actions = sheet.el(form, 'div', 'et-actions');
+          const go = sheet.press(actions, 'et-button et-main', 'Continuer', () => {});
+          go.type = 'submit';
+          sheet.press(actions, 'et-button', 'C’est un tome unique', () => {
+            answer = {name: name.value.trim() && name.value !== guess.series ? name.value.trim() : label, number: 1, chapter: 0};
+            sheet.close();
+          });
+          const sync = () => {
+            for (const button of buttons) button.setAttribute('aria-pressed', String(button.dataset.kind === kind));
+            go.disabled = !kind || !name.value.trim() || number.value === '' || !(Number(number.value) >= 0) || kind === 'chapter' && !(Number(number.value) > 0);
+          };
+          form.addEventListener('input', sync);
+          form.addEventListener('submit', event => {
+            event.preventDefault();
+            if (go.disabled) return;
+            const value = Number(number.value);
+            answer = {name: name.value.replace(/\s+/g, ' ').trim(), number: kind === 'tome' ? value : 0, chapter: kind === 'chapter' ? value : 0};
+            sheet.close();
+          });
+          sync();
+        });
+        sheet.onClose(() => resolve(answer));
+      });
     }
 
     // 5a (choix d'Elisa, 20 déc.) : le tome choisi contient des chapitres en scan déjà dans la bibliothèque.
@@ -1069,7 +1163,7 @@
     function editSeries(book) {
       const module = globalThis.ElpMangaSerie;
       const info = module?.mangaContext(book, ctx.libraryBooks?.() || []);
-      if (!info?.numbered.length) return false;
+      if (!info?.numbered.length && !info?.chapters.length) return false;
       ++version;
       const volume = item => Number(String(item.volume ?? '').replace(',', '.'));
       editing = {info};
@@ -1081,7 +1175,7 @@
         label: item.title || '', format: item.format, cover: item.coverData || null, coverReady: Promise.resolve(item.coverData || null)}));
       const facts = module.seriesFacts(info);
       const data = info.data || {};
-      const first = info.numbered[0];
+      const first = info.numbered[0] || info.chapters[0];
       const statusOf = {'Terminé': 'finished', 'En cours': 'reading'}[info.status] || 'to-read';
       readingIndex = statusOf === 'reading' ? Math.max(0, readable().findIndex(tome => tome.book === info.current)) : 0;
       const current = statusOf === 'reading' ? readable()[readingIndex]?.book : null;
@@ -1327,6 +1421,10 @@
     // ---------- Enregistrer : un livre par tome, puis ce qui concerne la série ----------
     const dateKey = parts => parts && (parts.month || parts.year) ? parts : null;
     async function save(tomeRecap, report) {
+      saving = {sent: 0, total: editing ? 0 : tomes.length, chapters: tomes.length > 0 && tomes.every(tome => tome.chapter > 0)};
+      try { return await saveAll(tomeRecap, report); } finally { saving = null; }
+    }
+    async function saveAll(tomeRecap, report) {
       if (solo) return saveSolo(report);
       if (editing) return saveEdit(report);
       const status = ctx.status();
@@ -1412,6 +1510,7 @@
         module.saveSeries(name, patch);
         const what = tomes.every(item => item.chapter > 0) ? 'chapitres' : 'tomes';
         const saved = await ctx.saveTomes(entries, isCurrent, (sent, total) => {
+          if (saving) saving.sent = sent;
           if (isCurrent()) report?.(sent < total ? `Enregistrement des ${what} · ${sent + 1} / ${total}` : 'Enregistrement de la série…');
         });
         // 5a : « Remplacer mes chapitres » → la lecture passe sur le tome, puis ces chapitres quittent la bibliothèque
@@ -1461,6 +1560,7 @@
         chapters: solo ? chapterBox : null} : null,
       noteAfterTabs: () => Boolean(draft) && ctx.currentBook() === draft && ctx.status() === 'to-read',
       save,
+      saving: () => saving,
       editSeries,
       editWebtoon,
       isSolo,

@@ -410,6 +410,11 @@ function createSupabaseLibrary() {
       return response.json();
     }
   }
+  // Ce fichier a-t-il quitté le Drive (supprimé, ou à la corbeille) ? Dans le doute, non.
+  async function driveGone(id) {
+    try { return (await driveJson(`${driveApi}/${encodeURIComponent(id)}?fields=trashed`)).trashed === true; }
+    catch (error) { return error.status === 404; }
+  }
   async function driveList() {
     const kinds = ['application/vnd.google-apps.folder', 'application/epub+zip', 'application/pdf', 'application/zip', 'application/x-cbz',
       'application/vnd.comicbook+zip', 'application/x-zip-compressed', 'application/octet-stream',
@@ -488,7 +493,7 @@ function createSupabaseLibrary() {
   async function revision() {
     return rpc('elp_revision');
   }
-  return {snapshot,changes,submit,documentFile,driveReady:driveToken,driveFile,driveList,driveUpload,driveCopies,driveSaveCopy,driveTrashCopy,tidy,coverBlob,revision};
+  return {snapshot,changes,submit,documentFile,driveReady:driveToken,driveFile,driveList,driveGone,driveUpload,driveCopies,driveSaveCopy,driveTrashCopy,tidy,coverBlob,revision};
 }
 
 // Photo du profil (barre latérale) : rangée dans le stockage sous un nom tiré de l'image ;

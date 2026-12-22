@@ -86,8 +86,11 @@
     }
     const byDrive = new Map();
     const byPrint = new Map();
+    const present = new Set(files.map(file => file.id));
     for (const book of books || []) {
       if (book?.archive?.id) byDrive.set(book.archive.id, book);
+      // Son fichier a été supprimé du Drive : le même, remis dans le Drive, peut être choisi pour cette fiche (M5).
+      if (book?.archive?.id && !present.has(book.archive.id) && !book.hasDocument) continue;
       if (book?.fileFingerprint) byPrint.set(book.fileFingerprint, book);
       if (String(book?.id || '').startsWith('cover-import-')) byPrint.set(book.id.slice(13), book);
     }

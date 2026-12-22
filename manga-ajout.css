@@ -415,3 +415,14 @@
 }
 #app-lecture #bibliotheque-app .et-sheet .mg-duo-pile .mg-duo-art::after { background:color-mix(in srgb,var(--muted) 65%,var(--paper, #fff)); transform:translate(8px,-8px); z-index:0; }
 #app-lecture #bibliotheque-app[data-format="tablet"] .et-sheet .mg-duo figure { inline-size:130px; }
+
+/* Fichier seul au numéro introuvable (lot 4, 22 déc. 2026) : le volet du bas demande la série, tome ou chapitre, et le numéro. */
+#app-lecture #bibliotheque-app .mg-ask {display:flex;flex-direction:column;gap:14px;margin:0}
+#app-lecture #bibliotheque-app .mg-ask-field {display:flex;align-items:center;gap:12px;min-block-size:50px;padding:0 18px;border:1px solid var(--quiet-line);border-radius:999px;color:var(--muted)}
+#app-lecture #bibliotheque-app .mg-ask-field:focus-within {border-color:var(--accent)}
+#app-lecture #bibliotheque-app .mg-ask-field span {flex:none;font:var(--et-hint)/1.2 var(--et-serif)}
+#app-lecture #bibliotheque-app .mg-ask-field input {flex:1;min-inline-size:0;margin:0;padding:10px 0;border:0;background:none;color:var(--title);font:max(16px,var(--et-label)) var(--et-title);text-align:end;outline:none;box-shadow:none;-webkit-appearance:none;appearance:textfield}
+#app-lecture #bibliotheque-app .mg-ask-field input::-webkit-inner-spin-button {display:none}
+#app-lecture #bibliotheque-app .mg-ask-kinds {display:grid;grid-template-columns:1fr 1fr;gap:10px}
+#app-lecture #bibliotheque-app .mg-ask-kinds .et-button[aria-pressed="true"] {border-color:var(--accent);background:color-mix(in srgb,var(--accent) 16%,transparent);box-shadow:inset 0 0 0 1px var(--accent)}
+#app-lecture #bibliotheque-app .mg-ask .et-button:disabled {opacity:.45;cursor:default}

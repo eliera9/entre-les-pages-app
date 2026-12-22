@@ -1232,6 +1232,16 @@ html:has(#bibliotheque-app .reading-edp:not([hidden])) {scrollbar-gutter:auto; o
 #bibliotheque-app .liseuse-reprise.is-on {opacity:1;transform:translate(-50%,0)}
 #bibliotheque-app .liseuse-reprise button {min-width:44px;min-height:44px;margin:0;padding:0 12px;border:0;border-radius:999px;background:none;color:inherit;font:inherit;font-weight:600;text-decoration:underline;text-underline-offset:4px;white-space:nowrap;cursor:pointer}
 #bibliotheque-app .liseuse-reprise button.est-fermer {padding:0;font-size:22px;font-weight:400;text-decoration:none}
+/* « Revenir à ma page » : un rond en bas à gauche, au-dessus de la barre de lecture ; la croix reste ici. */
+#bibliotheque-app .reading-edp .livre .liseuse-retour {position:absolute;left:0;bottom:calc(100% + 8px);opacity:0;transition:opacity 220ms ease-out}
+#bibliotheque-app .reading-edp .livre .liseuse-retour.is-on {opacity:1}
+#bibliotheque-app .reading-edp .livre[data-explore] .liseuse-retour,#bibliotheque-app .reading-edp[data-finished] .livre .liseuse-retour {display:none}
+#bibliotheque-app .reading-edp .livre .liseuse-retour button {display:grid;place-content:center;justify-items:center;margin:0;padding:0;border:0;color:var(--accent);cursor:pointer}
+#bibliotheque-app .reading-edp .livre .liseuse-retour button:first-child {gap:1px;width:56px;height:56px;border-radius:50%;background:var(--tint);font:400 13px/1.1 "Alegreya Lecture",Georgia,serif;font-variant-numeric:lining-nums tabular-nums;box-shadow:0 3px 10px #0003}
+#bibliotheque-app .reading-edp .livre .liseuse-retour svg {width:18px;height:18px;stroke-width:1.8}
+#bibliotheque-app .reading-edp .livre .liseuse-retour .est-fermer {position:absolute;top:-10px;right:-14px;width:24px;height:24px;min-height:0;border-radius:50%;background:var(--papier);font:400 18px/1 "Alegreya Lecture",Georgia,serif}
+#bibliotheque-app .reading-edp .livre .liseuse-retour .est-fermer::before {content:"";position:absolute;inset:-14px -18px 0 -2px}
+#bibliotheque-app .reading-edp .livre .liseuse-retour button:focus-visible {outline:2px solid var(--accent);outline-offset:2px}
 @media (prefers-reduced-motion:reduce){#bibliotheque-app .liseuse-reprise{transition:opacity 200ms ease-out;transform:translate(-50%,0)}}
 #bibliotheque-app .reading-edp .livre .fin-du-livre .fin-remplir[hidden] {display:none}
 #bibliotheque-app .reading-edp .livre .fin-du-livre .fin-remplir.fin-contour {border:1.5px solid var(--title);background:transparent;color:var(--title)}

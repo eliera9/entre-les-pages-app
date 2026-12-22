@@ -318,7 +318,8 @@ function createCoverReader({zip, getPdfEngine, createCanvas, parseXml, decodeIma
           const dest = ref && archivePath(paths[index],ref);
           const next = allowed.has(tag) || (dest && paths.includes(dest)) ? document.createElement(tag) :
             child.getAttribute('id') || child.getAttribute('name') ? document.createElement('span') : target;
-          if (tag === 'a' && next !== target) {
+          // Un repère posé sur un titre, ou un lien vers une page absente du livre, reste du texte : le toucher ne fait rien.
+          if (next.localName === 'a' && next !== target) {
             next.href = '#';
             next.dataset.epubSection = String(paths.indexOf(dest));
             try { next.dataset.epubTarget = decodeURIComponent(ref.split('#')[1] || ''); } catch { next.dataset.epubTarget = ''; }
@@ -4584,7 +4585,7 @@ async function activateLibrary(root) {
   async function findTwinBook(candidate) {
     const fingerprint = candidate.file ? await fileDigest(candidate.file) : '';
     const sameFile = fingerprint && books.find(book => book.fileFingerprint === fingerprint || book.id === 'cover-import-' + fingerprint);
-    if (sameFile) return {book: sameFile, sameFile: true};
+    if (sameFile) return {book: sameFile, sameFile: !await fileGone(sameFile, candidate.file)};
     const words = value => key(String(value || '')).replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
     const names = value => words(value).split(' ').filter(Boolean).sort().join(' ');
     const title = words(candidate.title);
@@ -4599,10 +4600,19 @@ async function activateLibrary(root) {
     return twin ? {book: twin, sameFile: false} : null;
   }
 
+  // Le fichier de cette fiche n'est plus dans le Drive (supprimé, ou à la corbeille), alors qu'elle en choisit un autre.
+  async function fileGone(book, file) {
+    const id = book?.archive?.id;
+    if (!id || book.hasDocument || id === file?.driveArchive?.id || !navigator.onLine || !storage.drive?.ready) return false;
+    return Boolean(await storage.drive.gone?.(id));
+  }
+
   // « Remplacer le fichier » : la fiche reste telle quelle, seul le fichier du livre change.
   async function replaceTwinFile(existing, file, format) {
     const fingerprint = await fileDigest(file);
-    const saved = await storage.putBook({...existing, fileFingerprint: fingerprint, format: format || existing.format, updatedAt: Date.now()}, file);
+    const saved = await storage.putBook({...existing, fileFingerprint: fingerprint, format: format || existing.format, updatedAt: Date.now(),
+      // Un autre fichier : ce que l'app savait des images de l'ancien ne vaut plus.
+      ...(existing.webtoon != null && fingerprint !== existing.fileFingerprint ? {webtoon: null} : {})}, file);
     Object.assign(existing, saved);
   }
 
@@ -4692,7 +4702,7 @@ async function activateLibrary(root) {
     const chapters = ids.map(id => books.find(book => book.id === id)).filter(book => Number(book?.scanChapter) > 0)
       .sort((a, b) => Number(a.scanChapter) - Number(b.scanChapter));
     if (!chapters.length) return true;
-    const {chapterResume} = globalThis.ElpMangaSerie || await import('./manga-serie.js?v=lot-1');
+    const {chapterResume} = globalThis.ElpMangaSerie || await import('./manga-serie.js?v=lot-4');
     const tome = books.find(book => !(Number(book.scanChapter) > 0) && canOpenBookReader(book) && key(book.saga || book.series) === key(seriesName)
       && Number(String(book.volume ?? '').replace(',', '.')) === Number(tomeNumber));
     if (!tome) return false;
@@ -4783,6 +4793,7 @@ async function activateLibrary(root) {
       close: existing ? returnToBook : linkTo ? () => openSecondary('book', linkTo, undefined, {fromLibrary: true}) : returnFromSecondary,
       linkTo, linkStart,
       linkFile: existing ? null : (book, file, format) => replaceTwinFile(book, file, format),
+      fileGone: existing ? null : fileGone,
       home() {
         setScope('home');
         window.scrollTo({top: 0, behavior: 'instant'});
@@ -4917,7 +4928,8 @@ async function activateLibrary(root) {
     const groups = new Map();
     for (const book of books) {
       const saga = (book.saga || '').trim();
-      if (!saga || (!Number.isFinite(accVolume(book)) && sagaPlace(book) === 'tome')) continue;
+      // Un chapitre en scan n'est pas un tome : il suit les tomes, plus bas.
+      if (!saga || isScanChapter(book) || (!Number.isFinite(accVolume(book)) && sagaPlace(book) === 'tome')) continue;
       // « Éphémère » et « Ephémère » sont la même saga.
       const id = key(saga);
       if (!groups.has(id)) groups.set(id, []);
@@ -4931,7 +4943,11 @@ async function activateLibrary(root) {
       if (!scans.has(id)) scans.set(id, []);
       scans.get(id).push(book);
     }
-    for (const list of scans.values()) list.sort((a, b) => Number(a.scanChapter) - Number(b.scanChapter));
+    for (const [id, list] of scans) {
+      list.sort((a, b) => Number(a.scanChapter) - Number(b.scanChapter));
+      // Une série faite seulement de chapitres a aussi sa suite.
+      if (!groups.has(id)) groups.set(id, []);
+    }
     const next = [];
     for (const [id, group] of groups) {
       // Le livre suivant dans le meilleur ordre de lecture (préquelles, tomes intermédiaires et nouvelles compris).
@@ -4939,17 +4955,22 @@ async function activateLibrary(root) {
       const sorted = order.sorted();
       const read = sorted.filter(book => book.status === 'Terminé');
       const decision=accSagaDecision(read);
-      if (!read.length || decision==='Non') continue;
-      const lastRead = Math.max(...read.map(order.key));
-      // Un tome commencé reste dans la rangée, marqué « En cours » ; sinon, le tome suivant.
       const chapters = scans.get(id) || [];
+      const readChapters = chapters.filter(book => book.status === 'Terminé');
+      if (!read.length && !readChapters.length || decision==='Non') continue;
+      const lastRead = read.length ? Math.max(...read.map(order.key)) : Infinity;
+      // Un tome commencé reste dans la rangée, marqué « En cours » ; sinon, le tome suivant.
       const reading = sorted.find(book => book.status === 'En cours') || chapters.find(book => book.status === 'En cours');
+      // Après les tomes : le chapitre qui suit le dernier lu, sinon le premier pas encore lu.
+      const waiting = chapters.filter(book => book.status !== 'Terminé');
+      const reached = Math.max(0, ...readChapters.map(book => Number(book.scanChapter)));
       const candidate = reading || sorted.find(book => order.key(book) > lastRead && book.status !== 'Terminé')
-        || chapters.find(book => book.status !== 'Terminé');
+        || waiting.find(book => Number(book.scanChapter) > reached) || waiting[0];
       if (!candidate) continue;
       const tomes = group.map(accVolume).filter(Number.isFinite);
       const total = Math.ceil(Math.max(0, ...tomes, ...group.map(book => Number(book.seriesTotal) || 0), ...sagaFound(candidate.saga).map(accVolume).filter(Number.isFinite)));
-      next.push({book: candidate, reading: Boolean(reading), preferred: decision==='Oui', readVolumes:new Set(read.map(accVolume).filter(Number.isFinite)), total, readAt: Math.max(...read.map(accFinishedAt))});
+      next.push({book: candidate, reading: Boolean(reading), preferred: decision==='Oui', readVolumes:new Set(read.map(accVolume).filter(Number.isFinite)), total,
+        chaptersLeft: isScanChapter(candidate) ? waiting.length : 0, readAt: Math.max(...[...read, ...readChapters].map(accFinishedAt))});
     }
     return next.sort((a, b) => b.readAt - a.readAt);
   }
@@ -5295,7 +5316,7 @@ async function activateLibrary(root) {
   }
   window.addEventListener('resize', () => { if (!accueil.hidden) accDotsFit(); });
   const accOpenList = view => () => openCatalogue(view);
-  function sagaProgress(readVolumes, total) {
+  function sagaProgress(readVolumes, total, what = 'tome') {
     const status = el('span', 'acc-status');
     const ticks = el('span', 'acc-ticks');
     ticks.setAttribute('aria-hidden', 'true');
@@ -5303,7 +5324,7 @@ async function activateLibrary(root) {
     ticks.classList.toggle('many-unread', remaining > 4);
     for (let i = 0; i < Math.min(remaining, 4); i++) ticks.append(el('i'));
     status.setAttribute('role', 'img');
-    status.setAttribute('aria-label', remaining === 1 ? '1 tome restant' : remaining + ' tomes restants');
+    status.setAttribute('aria-label', remaining === 1 ? `1 ${what} restant` : `${remaining} ${what}s restants`);
     status.append(ticks);
     return status;
   }
@@ -5488,7 +5509,7 @@ async function activateLibrary(root) {
       })();
       const [story, manga] = await Promise.all([
         import(`./annee-histoire.js?v=${ANNEE_V}`),
-        import('./manga-serie.js?v=lot-1').catch(() => null),
+        import('./manga-serie.js?v=lot-4').catch(() => null),
         waitSagas,
       ]);
       // Le sceau d'une série de manga : celui de sa fiche manga d'abord, sinon ses genres
@@ -5524,11 +5545,11 @@ async function activateLibrary(root) {
     const pile = books.filter(book => book.status === 'À lire' && !isScanChapter(book)).sort((a,b) =>
       priority(a) - priority(b) || publicationRank(b) - publicationRank(a) || accAddedRank(b) - accAddedRank(a));
     accFill('pile', pile.slice(0,10).map(book => accCard(book, {homeCover:true, priority: book.readingPriority === 'En premier'})), pile.length);
-    const sagaCards = nextVolumes.map(({book, reading, readVolumes, total, readAt, preferred}) => ({
+    const sagaCards = nextVolumes.map(({book, reading, readVolumes, total, chaptersLeft, readAt, preferred}) => ({
       readAt, preferred,
       card: accCard(book, {
         homeCover:true, label:book.saga, volumeLabel:sagaPlaceLabel(book).replace(' ', ' '),
-        sub:reading ? 'En cours' : '', extra:sagaProgress(readVolumes, total)
+        sub:reading ? 'En cours' : '', extra:chaptersLeft ? sagaProgress(new Set(), chaptersLeft, 'chapitre') : sagaProgress(readVolumes, total)
       })
     }));
     for (const item of accToBuy()) sagaCards.push(item);
@@ -6172,7 +6193,7 @@ async function activateLibrary(root) {
     settings: {title: 'Réglages'},
   };
 
-  function openSecondary(view, book = null, source = document.activeElement, {read = false, fromLibrary = false, finishing = false, slide = null, linkTo = null, linkStart = null, chapterIntro = false} = {}) {
+  function openSecondary(view, book = null, source = document.activeElement, {read = false, fromLibrary = false, finishing = false, slide = null, linkTo = null, linkStart = null, chapterIntro = false, fromStart = false} = {}) {
     if (libraryMove) cancelLibraryMove();
     libraryOrganising = false;
     root.removeAttribute('data-library-organising');
@@ -6223,10 +6244,11 @@ async function activateLibrary(root) {
           },
           // Fiche d'une série de manga : toucher un tome l'ouvre dans la liseuse ; une case vide ouvre « Ajouter un livre ».
           // Chapitre en scan suivant (choix d'Elisa, 20 déc.) : « Chapitre 90 » passe en haut de la liseuse.
-          readSaved(nextBook, {chapterIntro: intro = false} = {}) {
+          // fromStart : déjà lu, il s'ouvre à sa première page.
+          readSaved(nextBook, {chapterIntro: intro = false, fromStart = false} = {}) {
             const libraryReturn = libraryBookReturn;
             const galleryReturn = catalogueReturn;
-            openSecondary('book', nextBook, source, {fromLibrary, read: true, chapterIntro: intro});
+            openSecondary('book', nextBook, source, {fromLibrary, read: true, chapterIntro: intro, fromStart});
             libraryBookReturn = libraryReturn;
             catalogueReturn = galleryReturn;
           },
@@ -6241,7 +6263,7 @@ async function activateLibrary(root) {
         folderOptions: bookFolderOptions(),
         releaseWatch, folderChoices: () => folders.map(folder => ({id:folder.id,name:folderPath(folder)})),
         root, host: bookHost, book, storage, engine: coverReader, bookTagOptions, refreshIcons, home: fromLibrary ? returnFromSecondary : home,
-        startInReader: (read || view === 'reading') && canOpenBookReader(book), chapterIntro,
+        startInReader: (read || view === 'reading') && canOpenBookReader(book), chapterIntro, fromStart,
         returnToLibrary: fromLibrary ? returnFromSecondary : null,
         openSidebar: opener => setSidebarOpen(true, opener),
         setReaderTheme(theme) {setTheme(theme);savePreferences().catch(showStorageError);},

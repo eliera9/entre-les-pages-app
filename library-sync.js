@@ -852,6 +852,7 @@ function createReadingStorage(excludedBooks) {
     drive: {
       get ready() { return Boolean(account) && !suspended; },
       list: () => backend.driveList(),
+      gone: id => backend.driveGone(id),
       file: (archive, options) => backend.driveFile(archive, options),
     },
     // Outils de la liseuse (épinglés, dernières couleurs) : partagés comme les autres réglages.

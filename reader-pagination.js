@@ -62,6 +62,8 @@ function createReaderPagination(viewport, content, annotations) {
     let target = 0;
     if (position.last) target = count-1;
     else if (Number.isFinite(position.offset)) target = columnAt(position.offset);
+    // Une part du chapitre (progression notée à la main) : la feuille qui y arrive.
+    else if (Number.isFinite(position.part)) target = Math.ceil(position.part * count) - 1;
     if (position.leaf && (!textLength || (position.leaf < count && boundary(position.leaf) === position.offset))) target = position.leaf;
     // Returning to the exact layout restores its original leaf even at a line-break boundary.
     if (originalLayout?.width === width && originalLayout.height === viewport.clientHeight && originalLayout.count === count) {

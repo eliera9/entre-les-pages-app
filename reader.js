@@ -1774,10 +1774,14 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,de
   function renderText() {
     ensureAnnotationIds(state);
     const marks = state.annotations.filter(item => item.range);
-    sections.forEach(({slot},index) => {
+    sections.forEach((section,index) => {
+      const {slot} = section;
       const offset = offsets[index];
       const end = offsets[index + 1];
       const overlapping = marks.filter(item => item.range.start < end && item.range.end > offset);
+      // A paragraph without marks, before and now, keeps its text: a very long chapter stays quick.
+      if (section.plain && !overlapping.length) return;
+      section.plain = !overlapping.length;
       const cuts = new Set([offset,end]);
       for (const {range} of overlapping) {
         cuts.add(Math.max(offset,range.start));
@@ -2602,7 +2606,7 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,de
   }
 
   async function jumpFromRecap(row) {
-    await navigate(row.position,row.offset);
+    await navigate(row.position,row.offset,{look:true});
     if (signal.aborted || row.position !== current?.position) return;
     const item = row.item;
     const id = item.highlightId || item.id;

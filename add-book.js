@@ -1,4 +1,4 @@
-function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, engine, veille, folderOptions, initialFolder, saveBook, close, home, openSidebar, bookTagOptions, refreshIcons, findTwin=null, openTwin=null, replaceTwinFile=null, libraryBooks=null, saveTomes=null, replaceChapters=null, linkFile=null, linkTo=null, linkStart=null, patchTomes=null}) {
+function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, engine, veille, folderOptions, initialFolder, saveBook, close, home, openSidebar, bookTagOptions, refreshIcons, findTwin=null, openTwin=null, replaceTwinFile=null, libraryBooks=null, saveTomes=null, replaceChapters=null, linkFile=null, fileGone=null, linkTo=null, linkStart=null, patchTomes=null}) {
   // linkTo : « Ajouter le fichier » depuis la fiche d'un livre sans fichier ; le fichier choisi est relié à cette fiche.
   if (linkTo) findTwin=()=>({book:linkTo,sameFile:false});
   const root=stage;
@@ -2295,6 +2295,28 @@ function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, e
     '<button type="button" data-leave="stay" class="ep-quitter-rester">Continuer</button>';
   stage.append(leaveDialog);
   let leaveThen=null;
+  // Quitter pendant l'ajout de plusieurs tomes arrête la suite : elle est prévenue, et choisit (M6).
+  const stopDialog=document.createElement("dialog");
+  stopDialog.className="finished-choice ep-quitter";
+  stopDialog.setAttribute("aria-labelledby","ep-arreter-titre");
+  stopDialog.innerHTML='<h2 id="ep-arreter-titre">L’ajout n’est pas fini</h2><p></p>'+
+    '<button type="button" data-stop="stay">Laisser finir</button><button type="button" data-stop="quit" class="ep-quitter-perdre">Arrêter et quitter</button>';
+  stage.append(stopDialog);
+  function askStop(state,then) {
+    const many=state.total>1, noun=state.chapters ? "chapitre" : "tome";
+    stopDialog.querySelector("h2").textContent=state.total ? "L’ajout n’est pas fini" : "L’enregistrement n’est pas fini";
+    stopDialog.querySelector("p").textContent=!state.total ? "Si tu quittes maintenant, une partie de tes changements ne sera pas enregistrée."
+      : many ? (state.sent ? `${state.sent} ${noun}${state.sent>1 ? "s" : ""} sur ${state.total} ${state.sent>1 ? "sont ajoutés" : "est ajouté"}. ` : `Tes ${state.total} ${noun}s ne sont pas encore ajoutés. `)+"Si tu quittes maintenant, les suivants ne le seront pas."
+      : `Ton ${noun} n’est pas encore ajouté. Si tu quittes maintenant, il ne le sera pas.`;
+    stopDialog.onclick=event=>{
+      const choice=event.target.closest("[data-stop]")?.dataset.stop;
+      if (!choice) return;
+      stopDialog.close();
+      if (choice==="quit") {unsaved=false;stage.removeAttribute("data-touched");then();}
+    };
+    if (!stopDialog.open) stopDialog.showModal();
+  }
+  stopDialog.addEventListener("keydown",event=>{if(event.key==="Escape")event.stopPropagation()});
   leaveDialog.addEventListener("click",event=>{
     const choice=event.target.closest("[data-leave]")?.dataset.leave;
     if (!choice) return;
@@ -2305,6 +2327,8 @@ function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, e
   });
   leaveDialog.addEventListener("keydown",event=>{if(event.key==="Escape")event.stopPropagation()});
   function guardLeave(then) {
+    const running=manga?.saving?.();
+    if (running) {askStop(running,then);return;}
     const touched=unsaved || tomeEditor?.dirty() || promesseForm?.isTouched?.();
     if (!touched || stage.dataset.step!=="next" || addButton.disabled) {then();return;}
     leaveThen=then;
@@ -2322,7 +2346,7 @@ function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, e
   exit.addEventListener("click",()=>guardLeave(close));
   get("[data-add-home]").addEventListener("click",()=>guardLeave(home));
   const menu=get("[data-add-menu]");
-  menu.addEventListener("click",()=>openSidebar(menu));
+  menu.addEventListener("click",()=>manga?.saving?.() ? guardLeave(close) : openSidebar(menu));
   stage.addEventListener("keydown",event=>{
     if (event.defaultPrevented || event.key!=="Escape" || scanner.active()) return;
     if (pickers.closeMenu(true)) event.preventDefault();
@@ -2444,14 +2468,15 @@ function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, e
     }
   }
   // « Modifier ma fiche » d'un tome de manga : le formulaire de la série, pré-rempli (choix d'Elisa, 19 déc.).
-  const mangaEdit=Boolean(initialBook && !finishing && patchTomes && globalThis.ElpMangaAjout &&
-    globalThis.ElpMangaSerie?.mangaContext?.(initialBook,libraryBooks?.() || [])?.numbered.length);
+  const mangaSeries=initialBook && !finishing && patchTomes && globalThis.ElpMangaAjout &&
+    globalThis.ElpMangaSerie?.mangaContext?.(initialBook,libraryBooks?.() || []);
+  const mangaEdit=Boolean(mangaSeries && (mangaSeries.numbered.length || mangaSeries.chapters.length));
   // Webtoon sans fichier (une fiche comptée en chapitres) : le formulaire « Plus simple » (choix d'Elisa, 19 déc.).
   const webtoonEdit=Boolean(initialBook && !finishing && patchTomes && globalThis.ElpMangaAjout && !mangaEdit &&
     (initialBook.genres || []).some(genre=>/webtoon/i.test(genre)) && !String(initialBook.saga || initialBook.series || "").trim());
   if (!initialBook || mangaEdit || webtoonEdit) manga=globalThis.ElpMangaAjout?.mount({
     stage,signal,engine,drawBook,drop,fileInput,fileChoice,fileLimit,digitalPreview,readingQuestion,startStatuses,startButtons,otherFile,pageQuestion,
-    following,palHost,journal,journalHost,analysisIssue,completedMetadata,pendingMetadata,message,showDropError,libraryBooks,saveTomes,replaceChapters,linkFile,
+    following,palHost,journal,journalHost,analysisIssue,completedMetadata,pendingMetadata,message,showDropError,libraryBooks,saveTomes,replaceChapters,linkFile,fileGone,
     hasBook:()=>Boolean(digitalBook),
     currentBook:()=>currentBook,
     status:()=>selectedStatus,
