@@ -3337,7 +3337,7 @@ body { margin: 0; }
   -webkit-tap-highlight-color: transparent;
 }
 #app-lecture .library-sidebar .sb-sync-dot {inline-size: 8px; block-size: 8px; border-radius: 50%; background: light-dark(#5E8C64, #8FBF94); transition: background-color 200ms ease}
-#app-lecture .library-sidebar .sb-sync[data-state="pending"] .sb-sync-dot {background: var(--accent)}
+#app-lecture .library-sidebar .sb-sync:is([data-state="pending"], [data-state="aside"]) .sb-sync-dot {background: var(--accent)}
 #app-lecture .library-sidebar .sb-sync:is([data-state="offline"], [data-state="online-only"], [data-state="unavailable"]) .sb-sync-dot {background: light-dark(#A8445F, #E3A2B2)}
 #app-lecture .library-sidebar .sb-sync[data-state="pending"] .sb-sync-dot {animation: sb-sync-pulse 1.4s ease-in-out infinite}
 @keyframes sb-sync-pulse {50% {opacity: .35}}

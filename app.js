@@ -1126,11 +1126,12 @@ async function activateLibrary(root) {
   globalThis.ElpSharedPreferences = {
     get: name => sharedPreferences[name],
     put(name, value) {
+      const seen = {[name]: sharedPreferences[name]};
       sharedPreferences[name] = value;
       const send = () => { clearTimeout(paceTimer); paceTimer = 0; storage.putPreferences({readingPace: sharedPreferences.readingPace}).catch(() => {}); };
       // Le rythme change à chaque page : envoyé au plus une fois toutes les 20 secondes.
       if (name === 'readingPace') { if (!paceTimer) paceTimer = setTimeout(send, 20000); return; }
-      storage.putPreferences({[name]: value}).catch(() => {});
+      storage.putPreferences({[name]: value}, seen).catch(() => {});
     },
     flush() { if (paceTimer) { clearTimeout(paceTimer); paceTimer = 0; storage.putPreferences({readingPace: sharedPreferences.readingPace}).catch(() => {}); } },
   };
@@ -4741,6 +4742,8 @@ async function activateLibrary(root) {
     addBookPage.append(template.content.cloneNode(true));
     addBookPage.hidden = false;
     const stage = find('#elp-add-book', addBookPage);
+    // La fiche telle qu'elle est à l'ouverture du formulaire : à l'enregistrement, seul ce qu'elle a changé part (lot 3).
+    const opened = existing && structuredClone(existing);
     stage.dataset.theme = root.dataset.theme;
     root.setAttribute('data-adding-book', '');
     window.scrollTo({top: 0, behavior: 'auto'});
@@ -4755,7 +4758,7 @@ async function activateLibrary(root) {
           if (field in draft) changes[field] = draft[field];
         }
         // La couverture n’est renvoyée que si elle a changé : sinon chaque modification en déposait une copie de plus.
-        if (changes.coverData === existing.coverData) delete changes.coverData;
+        if (changes.coverData === opened.coverData) delete changes.coverData;
         if(reading.readingJournal){for(const key of ["readingJournal","readingPosition","chapter","progress"])if(key in reading)changes[key]=reading[key]}
         if (existing.status === 'Terminé' && reading.status === 'Terminé') {
           for (const field of ['readingStart','readingEnd','rating','coupDeCoeur','readingOpinion']) changes[field]=reading[field];
@@ -4770,7 +4773,9 @@ async function activateLibrary(root) {
         if (folderId !== undefined) {
           changes.folderIds = [...new Set([folderId,...(existing.folderIds || []).slice(1)].filter(Boolean))];
         }
-        const updated = await storage.patchBook(existing.id,changes);
+        for (const field of Object.keys(changes)) if (changes[field] === undefined || ElpFusion.same(changes[field], opened[field])) delete changes[field];
+        const seen = Object.fromEntries(Object.keys(changes).filter(field => field !== 'coverData').map(field => [field, opened[field]]));
+        const updated = await storage.patchBook(existing.id,changes,seen);
         rememberBookTags(updated, existing);
         Object.assign(existing,updated);
         if (current()) returnToBook();
@@ -6083,6 +6088,9 @@ async function activateLibrary(root) {
       changePhoto: () => find('[data-profile-photo]', sidebar).click(),
       syncState: () => ({state: syncState, text: syncShort()}),
       syncNow: () => storage.syncNow?.() ?? Promise.resolve(),
+      backupState: () => storage.backupState?.() ?? Promise.resolve(null),
+      aside: () => storage.aside?.() ?? Promise.resolve([]),
+      clearAside: retry => storage.clearAside(retry).then(countAside),
       async deviceSpace() {
         const estimate = await navigator.storage?.estimate?.().catch(() => null);
         const offline = await storage.offlineBook?.().catch(() => null);
@@ -6886,6 +6894,10 @@ async function activateLibrary(root) {
   const syncDot = find('[data-sync-dot]', sidebar);
   const syncText = find('[data-sync-text]', sidebar);
   let syncState = 'synced', lastSync = Date.now(), syncHide = 0;
+  // Changements refusés par le serveur et gardés sur cet appareil : le point du menu et Réglages › Compte le disent.
+  let asideCount = 0;
+  async function countAside() { asideCount = (await storage.aside?.().catch(() => []) ?? []).length; showSync(); }
+  void countAside();
   const since = () => {
     const minutes = Math.round((Date.now() - lastSync) / 60000);
     return minutes < 1 ? 'à l’instant' : minutes < 60 ? `il y a ${minutes} min` : `il y a ${Math.round(minutes / 60)} h`;
@@ -6894,16 +6906,17 @@ async function activateLibrary(root) {
     : syncState === 'unavailable' ? (compteLecture.deviceOnly ? 'Lecture sans connexion · connecte-toi dans Réglages › Compte pour tout synchroniser'
       : 'Serveur indisponible · tes changements seront envoyés à son retour')
     : syncState === 'pending' ? 'Synchronisation en attente…'
-    : syncState === 'online-only' ? 'Stockage de cet appareil indisponible' : `Tout est à jour · ${since()}`;
+    : syncState === 'online-only' ? 'Stockage de cet appareil indisponible'
+    : asideCount ? `${asideCount > 1 ? `${asideCount} changements refusés` : 'Un changement refusé'} par le serveur · Réglages › Compte` : `Tout est à jour · ${since()}`;
   // Bulle à côté du point, sur la ligne du prénom : quelques mots seulement.
   const syncShort = () => syncState === 'offline' ? 'Hors connexion'
     : syncState === 'unavailable' ? (compteLecture.deviceOnly ? 'Sans connexion' : 'Serveur indisponible')
     : syncState === 'pending' ? 'En attente…'
-    : syncState === 'online-only' ? 'Stockage indisponible' : `À jour · ${since()}`;
+    : syncState === 'online-only' ? 'Stockage indisponible' : asideCount ? `${asideCount} en attente` : `À jour · ${since()}`;
   function showSync(state) {
     if (state) syncState = state;
     if (syncState === 'synced' && state) lastSync = Date.now();
-    syncDot.dataset.state = syncState;
+    syncDot.dataset.state = syncState === 'synced' && asideCount ? 'aside' : syncState;
     syncDot.setAttribute('aria-label', syncLabel());
     if (!syncText.hidden) syncText.textContent = syncShort();
   }
@@ -7003,6 +7016,11 @@ async function activateLibrary(root) {
     if (state === 'synced') setTimeout(repairCovers, 1500);
     if (state === 'arrangement-conflict') {
       announce('Un dossier ou un livre a changé sur un autre appareil. La bibliothèque a été actualisée.');
+      return;
+    }
+    if (state === 'aside') {
+      announce('Un changement a été refusé par le serveur. Il est gardé dans Réglages, Compte.');
+      void countAside();
       return;
     }
     showSync(state);

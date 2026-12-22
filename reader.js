@@ -34,6 +34,8 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,de
   let recapMetadata = {};
   let persisted = {};
   let writeQueue = readerAnnotationWriteQueues.get(book.id)?.promise || Promise.resolve();
+  // Ce que la liseuse a déjà vu de chaque chapitre : le reste, ajouté sur l'autre appareil, n'est jamais pris pour une suppression.
+  const seenEntries = new Map();
   const toolLabels = new Map(config.tools);
   toolLabels.set("crochet-en-marge","Crochet");
   toolLabels.set("repere-tampon","Repère");
@@ -2876,7 +2878,8 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,de
       const before = Object.fromEntries(maps.map(name => [name,Object.fromEntries(Object.keys(payload[name])
         .map(key => [key,JSON.stringify(book[name]?.[key])]))]));
       let saved = false;
-      try { saved = Boolean(await saveBook(payload)); }
+      const seen = payload.readerAnnotations && {readerAnnotations:Object.fromEntries(Object.keys(payload.readerAnnotations).map(key => [key,seenEntries.get(key)]))};
+      try { saved = Boolean(await saveBook(payload,seen)); }
       catch { saved = false; }
       // onSave updates this book even when disposal makes saveBook return false.
       // Retain confirmed values for a reader mounted with a separate book object.
@@ -2888,6 +2891,7 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,de
         }
       }
       if (signal.aborted) return null;
+      if (saved) for (const [key,entry] of Object.entries(payload.readerAnnotations || {})) adoptEntry(key,entry);
       if (!saved && !quiet) announce("L’enregistrement n’a pas abouti. Vérifie la connexion et réessaie.");
       else if (saved && payload.bookmarkMap) onBookmark();
       return saved;
@@ -2901,6 +2905,37 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,de
     });
     return operation;
   }
+
+  // Annotations arrivées de l'autre appareil pendant que le livre est ouvert : ajoutées à celles d'ici. La page affichée
+  // attend si elle est en train d'annoter ou d'effacer ; rien n'est perdu entre-temps (seenEntries n'avance pas).
+  function adoptEntry(key,base) {
+    const {same,merge,annotations} = ElpFusion;
+    const received = annotations(key,book.readerAnnotations?.[key]);
+    if (!received || same(received,base)) { if (base) seenEntries.set(key,structuredClone(base)); return; }
+    if (key.startsWith('recap:')) { recapMetadata[key] = received; seenEntries.set(key,structuredClone(received)); return; }
+    const shown = current?.key === key;
+    if (shown && (deletionBusy || eraseMode || pending || selectedRange || !sheet.hidden || !options.hidden || !ribbonPanel.hidden)) {
+      if (base) seenEntries.set(key,structuredClone(base));
+      return;
+    }
+    if (shown) snapshotPage();
+    persisted[key] = structuredClone(merge(base,persisted[key],received));
+    seenEntries.set(key,structuredClone(received));
+    if (!shown) return;
+    state.annotations = structuredClone(persisted[key].annotations || []);
+    state.placement = structuredClone(persisted[key].placement || []);
+    closeLinkMenu();
+    refreshAfterDeletion();
+  }
+  document.addEventListener('elp:bibliotheque-a-jour',() => {
+    writeQueue.then(() => {
+      if (signal.aborted) return;
+      for (const [key,entry] of Object.entries(book.readerAnnotations || {})) {
+        if (!entry || typeof entry !== 'object' || book.documentRevision && entry.documentRevision !== book.documentRevision) continue;
+        if (!ElpFusion.same(ElpFusion.annotations(key,entry),seenEntries.get(key))) adoptEntry(key,seenEntries.get(key));
+      }
+    });
+  },{signal});
 
   function persistPage(extra = {}) {
     if (!current) return Promise.resolve(false);
@@ -2950,6 +2985,7 @@ function mountReaderAnnotations({root,app,book,storage,save:saveBook,navigate,de
       const items = [...(entry.annotations || []),...(entry.placement || []),...(entry.note ? [entry.note] : [])];
       items.forEach((item,index) => {item.id ??= 'legacy-' + key + '-' + index;});
     }
+    for (const [key,entry] of [...Object.entries(persisted),...Object.entries(recapMetadata)]) seenEntries.set(key,structuredClone(entry));
     repereCatalog = Object.values(book.readerReperes || {}).filter(Boolean);
   }
 

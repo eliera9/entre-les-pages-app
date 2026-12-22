@@ -20,6 +20,8 @@ function createReadingStorage(excludedBooks) {
   const LOCAL_ONLY = ['activeLibraryTab'];
   let preferencesChecked = false;
   let documentsChecked = false;
+  const backup = typeof createLibraryBackup === 'function' ? createLibraryBackup({backend, getDevice: () => remoteOnly ? null : device,
+    allowed: () => navigator.onLine && !suspended && !compteLecture.deviceOnly && !document.hidden}) : null;
 
   function remember(value) {
     try {
@@ -235,26 +237,132 @@ function createReadingStorage(excludedBooks) {
     void synchronize();
   }
 
-  async function submit(operation, file, onProgress) {
-    return backend.submit(operation, file, onProgress);
+  // known : la version du serveur sur laquelle ce changement s'appuie. Si l'autre appareil a écrit entre-temps, le serveur
+  // ne prend rien (supabase/deux-appareils.sql) : on relit, on repose le changement, on renvoie.
+  async function submit(operation, file, onProgress, known) {
+    const guarded = Number.isSafeInteger(known) && !file && (operation.type === 'patch' || operation.type === 'preferences');
+    const saved = await backend.submit(guarded ? {...operation, known} : operation, file, onProgress);
+    if (saved?.stale) throw staleError();
+    return saved;
+  }
+  const staleError = () => Object.assign(new Error('La bibliothèque a changé sur un autre appareil.'), {stale: true});
+
+  // Avant d'envoyer, ce qu'elle a changé est reposé sur ce que le serveur a maintenant (lot 3) : un avis, une série ou une
+  // annotation écrits sur l'autre appareil restent. « server » garde l'état du serveur au fil des envois (rien = inchangé).
+  const mergedPreferences = ['mangaSeries', 'succes', 'hiddenTags', 'yearGoals', 'filterNames'];
+  const readingFields = ['readingPosition', 'lastReadingAt', 'progress', 'chapter', 'status', 'readingStart', 'readingEnd', 'finishedAt',
+    'finishDateUnknown', 'readingHistory', 'readingPriority'];
+  function rebase(operation, server) {
+    const base = operation.base ?? (operation.type === 'preferences' ? {} : null);   // réglages en attente d'avant le lot 3
+    if (!base) return operation;
+    const {merge, mergeField, same, difference, annotations} = ElpFusion;
+    const value = {...operation.value};
+    if (operation.type === 'preferences') {
+      const theirs = server?.preferences;
+      for (const key of Object.keys(value)) {
+        if (!theirs || !(key in theirs)) continue;
+        if (mergedPreferences.includes(key)) value[key] = merge(base[key], value[key], theirs[key]);
+        // L'appareil n'avait pas encore ce réglage (données effacées par le navigateur) : celui du serveur reste.
+        else if (key in base && base[key] === undefined) delete value[key];
+      }
+      return {...operation, value};
+    }
+    if (operation.type !== 'patch') return operation;
+    const theirs = server?.books.get(operation.id);
+    const latest = !(Number(theirs?.updatedAt) > Number(value.updatedAt));
+    if (!latest) delete value.updatedAt;
+    // Le statut, les dates et la page vont ensemble : si l'autre appareil a changé le statut après elle, le sien reste entier.
+    const page = Number.isFinite(operation.readingBase);   // page tournée : déjà réglée par settleReadings
+    if (theirs && !latest && !page && 'status' in base && !same(theirs.status, base.status)) for (const key of readingFields) delete value[key];
+    for (const key of Object.keys(base)) {
+      if (!(key in value) || page && readingFields.includes(key) || key === 'readerReperes' || key === 'bookmarkMap') continue;
+      if (key === 'readerAnnotations') {
+        const chapters = Object.entries(value[key] || {}).map(([chapter, entry]) => {
+          const before = annotations(chapter, base[key]?.[chapter]), now = theirs ? annotations(chapter, theirs[key]?.[chapter]) : before;
+          return [chapter, difference(now, merge(before, annotations(chapter, entry), now, latest))];
+        }).filter(([, entry]) => entry === null || Object.keys(entry).length);
+        if (chapters.length) value[key] = Object.fromEntries(chapters);
+        else delete value[key];
+        continue;
+      }
+      const now = theirs ? theirs[key] : base[key], next = mergeField(key, base[key], value[key], now, latest);
+      if (same(next, now)) delete value[key];
+      else value[key] = key === 'readingPosition' ? next : difference(now, next);
+    }
+    return {...operation, value};
+  }
+  // Envoi accepté : l'état connu du serveur avance, pour le changement suivant de la même file.
+  function advance(server, {type, id, value}, revision) {
+    if (server) server.revision = revision;
+    if (type === 'preferences' && server?.preferences) server.preferences = {...server.preferences, ...value};
+    if (type === 'patch' && server?.books.has(id)) server.books.set(id, applied(server.books.get(id), value));
+  }
+  // Même règle que le serveur (elp.merge_patch) : champ par champ, null retire, la position est remplacée d'un bloc.
+  function applied(target, patch) {
+    if (!patch || typeof patch !== 'object' || Array.isArray(patch)) return patch;
+    const result = target && typeof target === 'object' && !Array.isArray(target) ? {...target} : {};
+    for (const [key, value] of Object.entries(patch)) {
+      if (value === null) delete result[key];
+      else if (value !== undefined) result[key] = key === 'readingPosition' ? value : applied(result[key], value);
+    }
+    return result;
   }
 
-  async function send(operation) {
+  // Refus définitif : le serveur a compris la demande et n'en veut pas (donnée invalide, trop grosse). Une panne, une
+  // coupure ou une session expirée n'en sont pas : là, on attend et on réessaie comme avant.
+  const refused = error => !serverDown(error) && (error?.status === 413 || ['413', '415'].includes(String(error?.statusCode)) ||
+    error?.status >= 400 && error.status < 500 && /^2[23]/.test(String(error.code || '')));
+  const refusals = new Map();
+  // Un envoi refusé deux fois de suite est mis de côté, avec ceux qui en dépendent ; la suite de la file part.
+  async function deliver(operation, attempt) {
+    try {
+      const result = await attempt(operation);
+      refusals.delete(operation.requestId);
+      return result;
+    } catch (error) {
+      if (!refused(error)) throw error;
+      if (/^Couverture indisponible/.test(error.message) && operation.value && !operation.value.coverBlob) {
+        // Couverture disparue du serveur : l'image gardée sur l'appareil est renvoyée ; sans elle, la fiche part quand même.
+        const {coverKey, coverPath, ...value} = operation.value;
+        const blob = await device.getCover(coverKey || coverPath).catch(() => null);
+        if (blob) value.coverBlob = blob;
+        return deliver({...operation, value}, attempt);
+      }
+      const times = (refusals.get(operation.requestId) || 0) + 1;
+      refusals.set(operation.requestId, times);
+      if (times < 2) throw error;
+      const created = operation.type === 'book' || operation.type === 'migration' || operation.type === 'folder';
+      const ids = (await device.pending()).filter(item => item.requestId === operation.requestId || created && item.id === operation.id).map(item => item.requestId);
+      const title = operation.value?.title || operation.value?.name || (await device.getBook(operation.id).catch(() => null))?.title || '';
+      await device.setAside(ids, error.message, title);
+      await forgetHashes([operation]);   // la fiche de l'appareil redevient celle du serveur ; le changement refusé est à part
+      notify('aside');
+      return undefined;
+    }
+  }
+
+  async function send(waiting, server) {
+    let operation = rebase(waiting, server);
     const file = operation.hasFile ? await device.pendingFile(operation.requestId) : undefined;
     if (operation.hasFile && !file) {
       if (!(await device.pending()).some(item => item.requestId === operation.requestId)) return;
-      throw new Error('Un fichier à synchroniser est indisponible sur cet appareil.');
+      // Le fichier n'est plus sur l'appareil : la fiche part sans lui, au lieu de tout bloquer.
+      operation = {...operation, hasFile: false};
     }
-    const {readingBase, readingOwn, ...change} = await withCoverFile(operation);
-    const saved = await submit(change, file);
+    const {readingBase, readingOwn, base, ...change} = await withCoverFile(operation);
+    const saved = await submit(change, file, undefined, server?.revision);
+    const upToDate = !server || !saved.again && saved.revision === server.revision + 1;
+    advance(server, operation, saved.revision);
     await acknowledged(operation, saved, file?.size > bookDocument.singleUploadBytes);
+    // Envoi enregistré, mais l'autre appareil a écrit avant (ou une réponse s'était perdue) : on relit avant d'envoyer la suite.
+    if (!upToDate) throw staleError();
     return saved.outcome;
   }
 
   // Le numéro de version de l'appareil n'avance que s'il n'a rien manqué : sinon, app fermée avant la réception,
   // il se croirait à jour sans les livres ajoutés ailleurs.
   async function acknowledged(operation, answer, keepDocument = false) {
-    const next = answer.revision === lastSnapshot + 1;
+    const next = !answer.again && answer.revision === lastSnapshot + 1;
     if (next) lastSnapshot = answer.revision;
     await device.acknowledge(operation.requestId, Math.max(0, Number(lastSnapshot) || 0), keepDocument);
     return next;
@@ -265,21 +373,27 @@ function createReadingStorage(excludedBooks) {
   const heavyFields = ['coverData', 'coverKey', 'coverPath', 'folderIds', 'tomeRecap'];
   const simple = operation => operation.type === 'preferences' ||
     (operation.type === 'patch' && !operation.hasFile && !heavyFields.some(name => Object.hasOwn(operation.value || {}, name)));
-  async function sendAlone(waiting) {
+  // Ces fiches changent sur le serveur : elles seront redemandées à la prochaine synchro complète.
+  async function forgetHashes(operations) {
     const saved = await device.loadMetadata(hashesKey).catch(() => null);
     if (saved?.account !== account || !saved.books) return false;
-    // Ces fiches changent sur le serveur : elles seront redemandées à la prochaine synchro complète.
-    for (const operation of waiting) {
-      if (operation.type === 'patch') delete saved.books[operation.id];
+    for (const {type, id} of operations) {
+      if (type !== 'preferences') delete saved.books[id];
       else if (saved.parts) delete saved.parts.preferences;
     }
     await device.putMetadata(hashesKey, saved);
+    return true;
+  }
+  async function sendAlone(waiting) {
+    if (!await forgetHashes(waiting)) return false;
     for (const operation of waiting) {
       if (suspended) return true;
       if (!(await device.pending()).some(item => item.requestId === operation.requestId)) continue;
-      const {readingBase, readingOwn, ...change} = operation;
-      const answer = await submit(change);
-      if (!await acknowledged(operation, answer)) return false;   // un autre appareil a écrit entre-temps
+      const contiguous = await deliver(operation, async item => {
+        const {readingBase, readingOwn, base, ...change} = rebase(item);
+        return acknowledged(item, await submit(change, undefined, undefined, lastSnapshot));
+      }).catch(error => { if (error.stale) return false; throw error; });
+      if (!contiguous) return false;   // un autre appareil a écrit entre-temps, ou ce changement a été mis de côté
     }
     return true;
   }
@@ -287,8 +401,6 @@ function createReadingStorage(excludedBooks) {
   // Le même livre lu sur deux appareils depuis la dernière synchro : la lecture la plus récente gagne ; si cet appareil
   // était en retard quand elle a tourné la page, c'est la page la plus avancée. Le reste de la fiche part toujours.
   const readingOnly = value => Object.keys(value || {}).every(name => ['readingPosition', 'lastReadingAt', 'progress', 'chapter', 'updatedAt'].includes(name));
-  const readingFields = ['readingPosition', 'lastReadingAt', 'progress', 'chapter', 'status', 'readingStart', 'readingEnd', 'finishedAt',
-    'finishDateUnknown', 'readingHistory', 'readingPriority'];
   const keptReadings = new Map();   // livre → lecture de l'autre appareil déjà gardée, jusqu'à ce que l'appareil la reçoive
   const finishedReading = book => book?.status === 'Terminé' || book?.status === 'Lu';
   function settleReadings(pending, remote) {
@@ -331,11 +443,16 @@ function createReadingStorage(excludedBooks) {
   }
 
   // Couvertures des livres du serveur qui manquent sur l'appareil : téléchargées une seule fois, puis rangées.
+  // Une couverture absente du serveur est laissée de côté : elle ne doit pas empêcher la bibliothèque d'arriver.
   async function ensureCovers(target, remote) {
+    const gone = error => error?.status === 404 || String(error?.statusCode) === '404';
     const paths = [...new Set(remote.books.map(book => book.coverPath).filter(Boolean))];
     const missing = await target.missingCovers(paths);
     for (let index = 0; index < missing.length; index += 4) {
-      await Promise.all(missing.slice(index, index + 4).map(async path => target.putCover(path, await backend.coverBlob(path))));
+      await Promise.all(missing.slice(index, index + 4).map(async path => {
+        const blob = await backend.coverBlob(path).catch(error => { if (gone(error)) return null; throw error; });
+        if (blob) await target.putCover(path, blob);
+      }));
     }
   }
 
@@ -388,6 +505,7 @@ function createReadingStorage(excludedBooks) {
           restingUntil = 0;
           checkedAt = Date.now();
           notify('synced');
+          backup?.soon();
           healCovers();
           if (!documentsChecked) { documentsChecked = true; void tidyDocuments(); }
           return;
@@ -419,15 +537,18 @@ function createReadingStorage(excludedBooks) {
         checkedAt = Date.now();
         await rememberVerified();
         notify('synced');
+        backup?.soon();
         healCovers();
         if (!documentsChecked) { documentsChecked = true; void tidyDocuments(); }
         return;
       }
       let arrangementConflict = false;
       const settled = settleReadings(pending, remote);
+      const server = {revision: remote.revision, preferences: remote.preferences || null,
+        books: new Map(remote.books.filter(book => !remote.changed || remote.changed.has(book.id)).map(book => [book.id, book]))};
       for (const operation of pending) {
         if (suspended) return;
-        if ((await device.pending()).some(item => item.requestId === operation.requestId) && await send(settled.get(operation.requestId) ?? operation)) {
+        if ((await device.pending()).some(item => item.requestId === operation.requestId) && await deliver(settled.get(operation.requestId) ?? operation, item => send(item, server))) {
           arrangementConflict = true;
         }
       }
@@ -444,9 +565,11 @@ function createReadingStorage(excludedBooks) {
       const changed = before !== remote.revision || Boolean(remote.late);
       lastSnapshot = remote.revision;
       notify('synced', changed ? await device.load() : undefined);
+      backup?.soon();
       if (arrangementConflict) notify('arrangement-conflict');
       if (changed || !documentsChecked) { documentsChecked = true; void tidyDocuments(); }
     })().catch(error => {
+      if (error.stale) { schedule(60); return; }
       const down = serverDown(error);
       if (error.status === 401) remember(null);
       notify(networkUnavailable(error) ? 'offline' : down ? 'unavailable' : 'pending');
@@ -559,14 +682,14 @@ function createReadingStorage(excludedBooks) {
     }
   }
 
-  async function putPreferences(patch) {
+  async function putPreferences(patch, seen) {
     if (remoteOnly) {
       const shared = Object.fromEntries(Object.entries(patch).filter(([key]) => !LOCAL_ONLY.includes(key)));
       remoteOnly.preferences = {...remoteOnly.preferences, ...shared};
       if (Object.keys(shared).length) await submit({type: 'preferences', id: 'preferences', value: shared, requestId: crypto.randomUUID(), hasFile: false});
       return;
     }
-    await device.putPreferences(patch, LOCAL_ONLY);
+    await device.putPreferences(patch, LOCAL_ONLY, seen);
     schedule();
   }
 
@@ -749,6 +872,15 @@ function createReadingStorage(excludedBooks) {
       if (!navigator.onLine || suspended || !device || compteLecture.deviceOnly || Date.now() - checkedAt < 40000) return Promise.resolve();
       return Promise.race([synchronize(), new Promise(resolve => setTimeout(resolve, limit))]);
     },
+    // Changements refusés par le serveur, gardés sur cet appareil (Réglages › Compte).
+    aside: () => device?.aside().catch(() => []) ?? Promise.resolve([]),
+    async clearAside(retry) {
+      await device?.clearAside(retry);
+      refusals.clear();
+      if (retry) await synchronize({force: true});
+    },
+    // Dernière copie de secours dans le Drive : {at, books}, ou rien.
+    backupState: () => backup?.state() ?? Promise.resolve(null),
     // Bouton ↻ du Compte : relance la synchronisation tout de suite.
     syncNow: () => synchronize({force: true}),
     // Livre gardé sur l'appareil pour la lecture hors connexion (le dernier ouvert).

@@ -4,7 +4,7 @@ function createSupabaseLibrary() {
   const documentManifest = 'Entre les pages: document découpé v1\n';
   async function rpc(name, args = {}) {
     const {data, error, status} = await db.rpc(name, args);
-    if (error) throw Object.assign(new Error(error.message), {status});
+    if (error) throw Object.assign(new Error(error.message), {status, code: error.code});
     return data;
   }
   async function upload(path, blob) {
@@ -432,24 +432,41 @@ function createSupabaseLibrary() {
   }
   // Fichier pris sur l'appareil : rangé dans le dossier « Entre les pages » de son Drive, que l'app a créé
   // (l'app ne peut écrire que dans ses propres dossiers).
-  let driveFolder;
-  async function driveAppFolder() {
-    if (driveFolder) return driveFolder;
-    const q = "trashed=false and mimeType='application/vnd.google-apps.folder' and appProperties has { key='entreLesPages' and value='dossier' }";
+  const driveFolders = {};
+  async function ownFolder(mark, name, parent) {
+    if (driveFolders[mark]) return driveFolders[mark];
+    const q = `trashed=false and mimeType='application/vnd.google-apps.folder' and appProperties has { key='entreLesPages' and value='${mark}' }`;
     const found = await driveJson(`${driveApi}?${new URLSearchParams({q, fields: 'files(id)', pageSize: '1'})}`);
-    driveFolder = found.files?.[0]?.id || (await driveJson(`${driveApi}?fields=id`, {method: 'POST', headers: {'Content-Type': 'application/json; charset=UTF-8'},
-      body: JSON.stringify({name: 'Entre les pages', mimeType: 'application/vnd.google-apps.folder', appProperties: {entreLesPages: 'dossier'}})})).id;
-    return driveFolder;
+    driveFolders[mark] = found.files?.[0]?.id || (await driveJson(`${driveApi}?fields=id`, {method: 'POST', headers: {'Content-Type': 'application/json; charset=UTF-8'},
+      body: JSON.stringify({name, mimeType: 'application/vnd.google-apps.folder', appProperties: {entreLesPages: mark}, ...(parent ? {parents: [parent]} : {})})})).id;
+    return driveFolders[mark];
   }
+  const driveAppFolder = () => ownFolder('dossier', 'Entre les pages');
   async function driveUpload(file, {onProgress} = {}) {
-    const parent = await driveAppFolder();
+    const saved = await driveSend(file, {parents: [await driveAppFolder()]}, onProgress);
+    return {lieu: 'google-drive', id: saved.id, nom: saved.name || String(file.name || 'Livre').slice(0, 250), taille: Number(saved.size) || file.size, le: Date.now()};
+  }
+  // Copies de secours (copie-secours.js) : leur propre dossier, reconnues par une marque ; l'app ne touche qu'aux siennes.
+  async function driveCopies() {
+    const q = "trashed=false and appProperties has { key='entreLesPages' and value='copie' }";
+    const params = new URLSearchParams({q, fields: 'files(id,name,size,createdTime,appProperties)', orderBy: 'createdTime desc', pageSize: '100'});
+    return (await driveJson(`${driveApi}?${params}`)).files || [];
+  }
+  async function driveSaveCopy(blob, name, details) {
+    const parent = await ownFolder('copies', 'Copies de secours', await driveAppFolder());
+    return driveSend(new File([blob], name, {type: blob.type}), {parents: [parent], appProperties: {...details, entreLesPages: 'copie'}});
+  }
+  // Mise à la corbeille du Drive, vidée par Google après 30 jours.
+  const driveTrashCopy = id => driveJson(`${driveApi}/${encodeURIComponent(id)}?fields=id`, {method: 'PATCH',
+    headers: {'Content-Type': 'application/json; charset=UTF-8'}, body: JSON.stringify({trashed: true})});
+  async function driveSend(file, details, onProgress) {
     const name = String(file.name || 'Livre').slice(0, 250);
     const type = file.type || driveType({nom: name});
     const boundary = 'entre-les-pages-' + crypto.randomUUID();
     const body = new Blob([
-      `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify({name, parents: [parent]})}\r\n`,
+      `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify({name, ...details})}\r\n`,
       `--${boundary}\r\nContent-Type: ${type}\r\n\r\n`, file, `\r\n--${boundary}--`]);
-    const url = 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,size,sha256Checksum';
+    const url = 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,size,createdTime,sha256Checksum';
     for (let attempt = 0; ; attempt++) {
       const token = await driveToken(attempt > 0);
       const result = await new Promise((resolve, reject) => {
@@ -464,15 +481,14 @@ function createSupabaseLibrary() {
       });
       if (result.status === 401 && attempt === 0) continue;
       if (result.status < 200 || result.status >= 300) throw driveDown(result.status);
-      const saved = JSON.parse(result.responseText);
-      return {lieu: 'google-drive', id: saved.id, nom: saved.name || name, taille: Number(saved.size) || file.size, le: Date.now()};
+      return JSON.parse(result.responseText);
     }
   }
   // Numéro de version de la bibliothèque : quelques octets, pour éviter de tout retélécharger.
   async function revision() {
     return rpc('elp_revision');
   }
-  return {snapshot,changes,submit,documentFile,driveReady:driveToken,driveFile,driveList,driveUpload,tidy,coverBlob,revision};
+  return {snapshot,changes,submit,documentFile,driveReady:driveToken,driveFile,driveList,driveUpload,driveCopies,driveSaveCopy,driveTrashCopy,tidy,coverBlob,revision};
 }
 
 // Photo du profil (barre latérale) : rangée dans le stockage sous un nom tiré de l'image ;

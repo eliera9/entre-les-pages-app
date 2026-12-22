@@ -965,8 +965,8 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
       if (await save(changes)) render();
     }).catch(() => {});
   }
-  async function save(changes) {
-    try { onSave(await storage.patchBook(book.id, changes)); return !scope.signal.aborted; }
+  async function save(changes, seen) {
+    try { onSave(await storage.patchBook(book.id, changes, seen)); return !scope.signal.aborted; }
     catch { onError(); return false; }
   }
   on(favorite, 'click', async () => {

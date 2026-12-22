@@ -11,6 +11,7 @@ function mountSettings(host, o) {
     filter: stroke('<path d="M4 6h16M7 12h10M10 18h4"/>'),
     user: stroke('<circle cx="12" cy="8" r="3.5"/><path d="M5 20c1.2-3.6 3.8-5.4 7-5.4s5.8 1.8 7 5.4"/>'),
     sync: stroke('<path d="M20 12a8 8 0 0 1-14 5.3M4 12a8 8 0 0 1 14-5.3"/><path d="M18 3v4h-4M6 21v-4h4"/>'),
+    cloud: stroke('<path d="M7.2 18h9.9a4 4 0 0 0 .5-7.97A6 6 0 0 0 6.2 9.7 4.2 4.2 0 0 0 7.2 18z"/>'),
     device: stroke('<rect x="6" y="3" width="12" height="18" rx="2.5"/><path d="M10.5 18h3"/>'),
     star: stroke('<path d="M12 3.5 13.6 10l6.4 2-6.4 2L12 20.5 10.4 14 4 12l6.4-2Z"/>'),
     out: stroke('<path d="m16 17 5-5-5-5M21 12H9M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>'),
@@ -556,6 +557,27 @@ function mountSettings(host, o) {
     again.setAttribute('aria-busy', 'false');
     again.innerHTML = ICON.sync;
 
+    // Changements refusés par le serveur (lot 3) : gardés sur cet appareil, visibles seulement s'il y en a.
+    const refused = pressable(device, 'rg-row rg-link', '', () => asidePage());
+    refused.hidden = true;
+    medal(refused, 'sync');
+    const refusedText = node(refused, 'span', 'rg-text rg-grow');
+    const refusedLabel = node(refusedText, 'span', 'rg-label');
+    node(refusedText, 'span', 'rg-hint', 'Touche pour voir et réessayer');
+    chevron(refused);
+    o.aside().then(list => {
+      refusedLabel.textContent = list.length > 1 ? `${list.length} changements en attente` : '1 changement en attente';
+      refused.hidden = !list.length;
+    });
+
+    const copy = node(device, 'div', 'rg-row');
+    medal(copy, 'cloud');
+    const copyText = node(copy, 'span', 'rg-text rg-grow');
+    node(copyText, 'span', 'rg-label', 'Copie de secours');
+    node(copyText, 'span', 'rg-hint', 'Une fois par jour, dans ton Drive');
+    const copyValue = node(copy, 'span', 'rg-value', '');
+    o.backupState().then(last => { copyValue.textContent = dayLabel(last?.at); });
+
     const space = node(device, 'div', 'rg-row');
     medal(space, 'device');
     const spaceText = node(space, 'span', 'rg-text rg-grow');
@@ -586,6 +608,39 @@ function mountSettings(host, o) {
     accountSync = showSync;
   }
   let accountSync = null;
+  const dayLabel = at => {
+    if (!at) return 'Pas encore';
+    const date = new Date(at), days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(at).setHours(0, 0, 0, 0)) / 864e5);
+    return days <= 0 ? 'Aujourd’hui' : days === 1 ? 'Hier' : 'Le ' + date.toLocaleDateString('fr-FR', {day: 'numeric', month: 'long'}).replace(/^1 /, '1er ');
+  };
+  // Ce que contient un changement mis de côté, en mots : « avis, note ».
+  const FIELDS = {title: 'titre', author: 'auteur', summary: 'résumé', readingOpinion: 'avis', readingSheet: 'avis', rating: 'note', coupDeCoeur: 'coup de cœur', status: 'statut',
+    readingPosition: 'page', progress: 'page', readingEnd: 'date de fin', readingStart: 'date de début', readerAnnotations: 'annotations', readerReperes: 'repères', bookmarkMap: 'marque-pages',
+    genres: 'genres', subgenres: 'sous-genres', tropes: 'tropes', promesse: 'promesse', mangaSeries: 'fiche de série', succes: 'succès', folderIds: 'dossiers', coverKey: 'couverture'};
+  const asideWhat = ({operation}) => ({book: 'nouveau livre', migration: 'nouveau livre', folder: 'nouveau dossier', 'folder-rename': 'nom du dossier', 'book-move': 'rangement', delete: 'suppression',
+    'remove-selection': 'suppression'})[operation.type] || [...new Set(Object.keys(operation.value || {}).map(key => FIELDS[key]).filter(Boolean))].slice(0, 4).join(', ') || 'réglages';
+  async function asidePage() {
+    const list = await o.aside(), sheet = o.folders.sheet;
+    if (!list.length) { render(); return; }
+    sheet.open(body => {
+      sheet.title(body, list.length > 1 ? `${list.length} changements en attente` : '1 changement en attente');
+      sheet.el(body, 'p', 'et-text', list.length > 1 ? 'Le serveur les a refusés. Ils sont gardés sur cet appareil et ne bloquent pas le reste.'
+        : 'Le serveur l’a refusé. Il est gardé sur cet appareil et ne bloque pas le reste.');
+      for (const item of list.slice(0, 6)) sheet.el(body, 'p', 'et-text', `${item.title ? `«\u00a0${item.title}\u00a0» · ` : ''}${asideWhat(item)}`);
+      if (list.length > 6) sheet.el(body, 'p', 'et-text', `et ${list.length - 6} de plus`);
+      const close = async retry => {
+        sheet.close();
+        await o.clearAside(retry).catch(() => {});
+        render();
+        const left = retry ? (await o.aside()).length : 0;
+        offerUndo(!retry ? list.length > 1 ? 'Changements oubliés.' : 'Changement oublié.' : left ? 'Toujours refusé. Rien n’est perdu, c’est gardé ici.' : 'C’est enregistré.', null);
+      };
+      sheetActions(sheet, body, [
+        ['Réessayer', () => close(true), true],
+        [list.length > 1 ? 'Oublier ces changements' : 'Oublier ce changement', () => close(false)],
+      ]);
+    });
+  }
 
   function newsPage() {
     for (const release of o.news()) {

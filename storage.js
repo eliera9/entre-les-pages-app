@@ -37,6 +37,74 @@ function coverFromStore(value) {
   return null;
 }
 
+// Deux appareils qui changent la même fiche (lot 3, 22 déc.) : on compare ce que l'appareil connaissait avant (base),
+// ce qu'elle vient de changer (mine) et ce qui est rangé maintenant (theirs). Seul ce qu'elle a changé est remplacé.
+const ElpFusion = globalThis.ElpFusion ||= (() => {
+  const plain = value => Boolean(value) && typeof value === 'object' && !Array.isArray(value) && !(value instanceof Blob);
+  // Comparaison sans tenir compte de l'ordre des champs (le serveur les range autrement) ; un champ vide = pas de champ.
+  function print(value) {
+    if (Array.isArray(value)) return '[' + value.map(print).join(',') + ']';
+    if (!plain(value)) return JSON.stringify(value ?? null);
+    return '{' + Object.keys(value).filter(key => value[key] !== undefined && value[key] !== null).sort()
+      .map(key => JSON.stringify(key) + ':' + print(value[key])).join(',') + '}';
+  }
+  const same = (a, b) => a === b || print(a) === print(b);
+  const simple = list => list.every(item => item === null || typeof item !== 'object');
+  const named = list => list.every(item => plain(item) && typeof item.id === 'string') && new Set(list.map(item => item.id)).size === list.length;
+  // Listes : on garde ce qu'elle a mis, on ajoute ce qui est arrivé d'ailleurs, on retire ce qui a été retiré ailleurs.
+  function lists(base, mine, theirs, mineWins, key) {
+    const before = new Map(base.map(item => [key(item), item])), now = new Map(theirs.map(item => [key(item), item]));
+    const own = new Set(mine.map(key)), result = [];
+    for (const item of mine) {
+      const id = key(item), known = before.has(id);
+      if (known && !now.has(id) && same(item, before.get(id))) continue;
+      result.push(now.has(id) ? merge(before.get(id), item, now.get(id), mineWins) : item);
+    }
+    for (const item of theirs) if (!own.has(key(item)) && !before.has(key(item))) result.push(item);
+    return result;
+  }
+  // Ces champs se lisent d'un bloc : une date ou une page ne se compose pas d'un jour d'ici et d'un mois de là-bas.
+  const whole = new Set(['readingPosition', 'readingStart', 'readingEnd', 'readingHistory', 'readingJournal', 'range']);
+  function mergeField(name, base, mine, theirs, mineWins = true) {
+    if (!whole.has(name)) return merge(base, mine, theirs, mineWins);
+    return same(theirs, base) ? mine : same(mine, base) ? theirs : mineWins ? mine : theirs;
+  }
+  function merge(base, mine, theirs, mineWins = true) {
+    if (same(mine, theirs) || same(theirs, base)) return mine;
+    if (same(mine, base)) return theirs;
+    if (plain(mine) && plain(theirs)) {
+      const before = plain(base) ? base : {}, result = {};
+      for (const key of new Set([...Object.keys(mine), ...Object.keys(theirs)])) {
+        const value = mergeField(key, before[key], mine[key], theirs[key], mineWins);
+        if (value !== undefined) result[key] = value;
+      }
+      return result;
+    }
+    if (Array.isArray(mine) && Array.isArray(theirs)) {
+      const before = Array.isArray(base) ? base : [];
+      if ([before, mine, theirs].every(simple)) return lists(before, mine, theirs, mineWins, item => JSON.stringify(item));
+      if ([before, mine, theirs].every(named)) return lists(before, mine, theirs, mineWins, item => item.id);
+    }
+    return mineWins ? mine : theirs;
+  }
+  // Ce qu'il faut envoyer pour passer de « from » à « to » : le serveur fusionne champ par champ, null retire un champ.
+  function difference(from, to) {
+    if (!plain(from) || !plain(to)) return to ?? null;
+    const patch = {};
+    for (const key of new Set([...Object.keys(from), ...Object.keys(to)])) if (!same(from[key], to[key])) patch[key] = difference(from[key], to[key]);
+    return patch;
+  }
+  // Annotations d'un chapitre : celles d'avant qui n'ont pas d'identifiant en reçoivent un, le même partout (reader.js).
+  function annotations(key, entry) {
+    if (!plain(entry)) return entry;
+    const copy = structuredClone(entry);
+    [...(copy.annotations || []), ...(copy.placement || []), ...(copy.note ? [copy.note] : [])]
+      .forEach((item, index) => { if (item && typeof item === 'object') item.id ??= 'legacy-' + key + '-' + index; });
+    return copy;
+  }
+  return {same, merge, mergeField, difference, annotations};
+})();
+
 function createLibraryStorage(databaseName = 'app-lecture', sync = false) {
   const retryDelays = [120, 360];
   const transientErrors = new Set(['AbortError', 'InvalidStateError', 'UnknownError']);
@@ -166,6 +234,7 @@ function createLibraryStorage(databaseName = 'app-lecture', sync = false) {
   const preferencesKey = 'library-sync-outbox';
   const offlineKey = 'library-sync-offline-document';
   const revisionKey = 'library-sync-revision';
+  const asideKey = 'library-sync-aside';
   const pendingFileKey = id => `library-sync-file:${id}`;
   const cachedFileKey = entry => entry.key ?? entry.id;
   // Fichiers gardés sur l'appareil, un par livre : livres en cours, en tête de pile, et le dernier ouvert.
@@ -205,7 +274,8 @@ function createLibraryStorage(databaseName = 'app-lecture', sync = false) {
       if (change.type === 'preferences') {
         const earlier = pending.filter(op => op.type === 'preferences');
         pending = pending.filter(op => op.type !== 'preferences');
-        change = {...change, value: Object.assign({}, ...earlier.map(op => op.value), change.value)};
+        change = {...change, value: Object.assign({}, ...earlier.map(op => op.value), change.value),
+          base: Object.assign({}, change.base, ...earlier.slice().reverse().map(op => Object.fromEntries(Object.keys(op.value).map(key => [key, op.base ? op.base[key] : null]))))};
       }
       // Pages tournées d'un même livre : un seul envoi en attente, avec la dernière (la première base et leurs dates restent connues).
       if (change.type === 'patch' && change.readingBase !== undefined && onlyReading(change.value)) {
@@ -324,6 +394,10 @@ function createLibraryStorage(databaseName = 'app-lecture', sync = false) {
     setTimeout(step, 1200);
   }
 
+  // Ce que l'appareil avait avant, pour les champs envoyés (library-sync.js, rebase). Les couvertures ont leur propre chemin.
+  const baseOf = (value, previous) => Object.fromEntries(Object.keys(value).filter(key => key !== 'updatedAt' && !key.startsWith('cover'))
+    .map(key => [key, previous?.[key]]));
+
   function changedBookFields(previous, updated) {
     return Object.fromEntries(Object.entries(updated).filter(([key, value]) => key !== 'id' &&
       JSON.stringify(value) !== JSON.stringify(previous[key])));
@@ -362,7 +436,8 @@ function createLibraryStorage(databaseName = 'app-lecture', sync = false) {
             const type = migrating ? 'migration' : lookup.result ? 'patch' : 'book';
             const value = journalCover(type === 'patch' ? changedBookFields(lookup.result, updated) : updated, updated, type === 'patch' ? lookup.result : null, cover);
             if (file || Object.keys(value).length) {
-              record(tx, {requestId, type, id: book.id, value, hasFile: Boolean(file), legacyFile: migrating && Boolean(file)}, migrating ? undefined : file);
+              record(tx, {requestId, type, id: book.id, value, hasFile: Boolean(file), legacyFile: migrating && Boolean(file),
+                ...(type === 'patch' ? {base: baseOf(value, lookup.result)} : {})}, migrating ? undefined : file);
             }
           } else if (file) tx.objectStore('documents').put(file, book.id);
         };
@@ -406,7 +481,9 @@ function createLibraryStorage(databaseName = 'app-lecture', sync = false) {
         return () => file.result;
       });
     },
-    patchBook(id, changes) {
+    // seen : ce que l'écran affichait pour ces champs (formulaire ouvert, liseuse). Si l'autre appareil a changé la fiche
+    // entre-temps, seul ce qu'elle a vraiment modifié est remplacé.
+    patchBook(id, changes, seen = null) {
       const requestId = sync ? crypto.randomUUID() : null;
       return transaction(withJournal(['books', 'covers']), 'readwrite', tx => {
         const store = tx.objectStore('books');
@@ -414,20 +491,38 @@ function createLibraryStorage(databaseName = 'app-lecture', sync = false) {
         let updated;
         lookup.onsuccess = () => {
           if (!lookup.result) { tx.abort(); return; }
-          updated = {...lookup.result, ...changes, updatedAt: Date.now()};
+          const previous = lookup.result;
+          changes = {...changes};
+          for (const key of Object.keys(seen || {})) {
+            if (!(key in changes)) continue;
+            if (key !== 'readerAnnotations') { changes[key] = ElpFusion.mergeField(key, seen[key], changes[key], previous[key]); continue; }
+            changes[key] = Object.fromEntries(Object.entries(changes[key]).map(([chapter, entry]) => [chapter, ElpFusion.merge(
+              ElpFusion.annotations(chapter, seen[key]?.[chapter]), ElpFusion.annotations(chapter, entry), ElpFusion.annotations(chapter, previous[key]?.[chapter]))]));
+          }
+          updated = {...previous, ...changes, updatedAt: Date.now()};
           if (changes.bookmarkMap) {
-            updated.bookmarkMap = {...lookup.result.bookmarkMap, ...changes.bookmarkMap};
+            updated.bookmarkMap = {...previous.bookmarkMap, ...changes.bookmarkMap};
             for (const key of Object.keys(updated.bookmarkMap)) if (!updated.bookmarkMap[key]) delete updated.bookmarkMap[key];
           }
           for (const key of ['readerAnnotations', 'readerReperes']) {
-            if (changes[key]) updated[key] = {...lookup.result[key], ...changes[key]};
+            if (changes[key]) updated[key] = {...previous[key], ...changes[key]};
           }
           const cover = updated.coverData;
-          updated = storeCover(updated, tx.objectStore('covers'), lookup.result);
+          updated = storeCover(updated, tx.objectStore('covers'), previous);
           store.put(updated);
+          if (!sync) return;
+          // Seuls les champs vraiment différents partent : une fiche enregistrée sans rien toucher n'efface plus rien ailleurs.
+          const maps = ['readerAnnotations', 'readerReperes', 'bookmarkMap'];
+          const reading = changes.readingPosition && changes.lastReadingAt;
+          const sent = Object.fromEntries(Object.entries(changes).filter(([key, value]) => key !== 'updatedAt' && value !== undefined &&
+            (maps.includes(key) || reading && readingKeys.has(key) || !ElpFusion.same(value, previous[key]))));
+          const value = journalCover(sent, updated, previous, cover);
+          if (!Object.keys(value).length) return;
+          const base = baseOf(value, previous);
+          for (const key of maps) if (base[key]) base[key] = Object.fromEntries(Object.keys(value[key]).map(part => [part, base[key][part]]));
           // readingBase : la lecture que cet appareil connaissait avant celle-ci (library-sync.js, settleReadings).
-          if (sync) record(tx, {requestId, type: 'patch', id, value: journalCover({...changes, updatedAt: updated.updatedAt}, updated, lookup.result, cover),
-            ...(changes.readingPosition && changes.lastReadingAt ? {readingBase: Math.max(Number(lookup.result.lastReadingAt) || 0, Number(lookup.result.finishedAt) || 0)} : {})});
+          record(tx, {requestId, type: 'patch', id, value: {...value, updatedAt: updated.updatedAt}, ...(onlyReading(value) ? {} : {base}),
+            ...(reading ? {readingBase: Math.max(Number(previous.lastReadingAt) || 0, Number(previous.finishedAt) || 0)} : {})});
         };
         return () => withCover(updated);
       });
@@ -555,18 +650,23 @@ function createLibraryStorage(databaseName = 'app-lecture', sync = false) {
       });
     },
     // Réglages : rangés sur l'appareil ; ceux qui changent partent aussi au serveur (sauf ceux propres à l'appareil).
-    putPreferences(patch, localOnly = []) {
+    // seen : ce que l'app avait en mémoire ; une série ou un défi arrivé entre-temps de l'autre appareil reste en place.
+    putPreferences(patch, localOnly = [], seen = null) {
       return transaction(withJournal(['preferences']), 'readwrite', tx => {
         const store = tx.objectStore('preferences');
         const lookup = store.get('library');
         lookup.onsuccess = () => {
           const current = lookup.result || {};
-          const shared = {};
+          const shared = {}, base = {};
+          patch = {...patch};
           for (const [key, value] of Object.entries(patch)) {
-            if (!localOnly.includes(key) && JSON.stringify(current[key]) !== JSON.stringify(value)) shared[key] = value;
+            if (seen && key in seen) patch[key] = ElpFusion.merge(seen[key], value, current[key]);
+            if (localOnly.includes(key) || JSON.stringify(current[key]) === JSON.stringify(patch[key])) continue;
+            shared[key] = patch[key];
+            base[key] = current[key];
           }
           store.put({...current, ...patch}, 'library');
-          if (sync && Object.keys(shared).length) record(tx, {requestId: crypto.randomUUID(), type: 'preferences', id: 'preferences', value: structuredClone(shared)});
+          if (sync && Object.keys(shared).length) record(tx, structuredClone({requestId: crypto.randomUUID(), type: 'preferences', id: 'preferences', value: shared, base}));
         };
       });
     },
@@ -577,6 +677,49 @@ function createLibraryStorage(databaseName = 'app-lecture', sync = false) {
         lookup.onsuccess = () => {
           const shared = Object.fromEntries(Object.entries(lookup.result || {}).filter(([key]) => !localOnly.includes(key)));
           if (sync && Object.keys(shared).length) record(tx, {requestId: crypto.randomUUID(), type: 'preferences', id: 'preferences', value: structuredClone(shared)});
+        };
+      });
+    },
+    // Tout ce que l'appareil a, dans un seul état, pour la copie de secours (sans les images ni ce qui est propre à l'appareil).
+    backupContents() {
+      return transaction(['books', 'preferences'], 'readonly', tx => {
+        const books = tx.objectStore('books').getAll();
+        const preferences = tx.objectStore('preferences');
+        const [library, folders, revision, waiting] = ['library', 'folders', revisionKey, preferencesKey].map(name => preferences.get(name));
+        return () => ({
+          books: books.result.map(({coverKey, coverData, ...book}) => typeof coverData === 'string' && coverData.startsWith('https://') ? {...book, coverData} : book),
+          preferences: library.result || {}, folders: folders.result || [], revision: revision.result, waiting: waiting.result?.length || 0,
+        });
+      });
+    },
+    // Changement refusé par le serveur : sorti de la file pour ne pas bloquer les suivants, et gardé sur l'appareil.
+    setAside(ids, reason, title = '') {
+      return transaction(['preferences'], 'readwrite', tx => {
+        const store = tx.objectStore('preferences');
+        const waiting = store.get(preferencesKey), aside = store.get(asideKey);
+        aside.onsuccess = () => {
+          const pending = waiting.result ?? [], moved = pending.filter(op => ids.includes(op.requestId));
+          store.put(pending.filter(op => !ids.includes(op.requestId)), preferencesKey);
+          store.put([...(aside.result ?? []), ...moved.map(operation => ({operation, reason, title, at: Date.now()}))], asideKey);
+        };
+      });
+    },
+    aside() {
+      return transaction(['preferences'], 'readonly', tx => {
+        const request = tx.objectStore('preferences').get(asideKey);
+        return () => request.result ?? [];
+      });
+    },
+    // retry : les changements mis de côté repartent ; sinon ils sont oubliés, avec leur fichier.
+    clearAside(retry) {
+      return transaction(['preferences', 'documents'], 'readwrite', tx => {
+        const store = tx.objectStore('preferences');
+        const waiting = store.get(preferencesKey), aside = store.get(asideKey);
+        aside.onsuccess = () => {
+          const operations = (aside.result ?? []).map(item => item.operation);
+          if (retry) store.put([...operations, ...(waiting.result ?? [])], preferencesKey);
+          else for (const operation of operations) if (operation.hasFile) tx.objectStore('documents').delete(pendingFileKey(operation.requestId));
+          store.delete(asideKey);
         };
       });
     },
