@@ -1,0 +1,58 @@
+/* ===== Les pages du quiz « Ta prochaine lecture », retravaillées une par une (23 déc. 2026) ===== */
+
+/* Page 2, roman ou manga : la question en deux temps, puis la page coupée en deux.
+   Un seul trait, celui du milieu avec le « ou » : rien sous la question ni au-dessus de « Continuer ». */
+#app-lecture #bibliotheque-app .qz-pane[data-look="deux"] { display: flex; flex-direction: column; inline-size: 100%; min-block-size: 100%; padding: 6px 0 0; }
+#app-lecture #bibliotheque-app .qz-title.qz-deux-temps { margin: 0; padding: 0 20px 22px; font-size: min(37px, 9.6vw); line-height: 1.12; text-align: center; }
+#app-lecture #bibliotheque-app .qz-deux-temps > span { display: block; }
+#app-lecture #bibliotheque-app .qz-deux-temps > .qz-debut { margin-block-end: 6px; font: italic 20px/1.3 var(--qz-sc); letter-spacing: 0; color: var(--muted); }
+#app-lecture #bibliotheque-app .qz-suite > span { display: inline-block; }
+#app-lecture #bibliotheque-app .qz-carnet .qz-pane > .qz-deux-temps.qz-title::after { content: none; }
+#app-lecture #bibliotheque-app .qz-moities { position: relative; flex: 1; display: grid; grid-auto-rows: minmax(168px, 1fr); }
+#app-lecture #bibliotheque-app .qz-screen:has(.qz-pane[data-look="deux"]) > .qz-foot { border-block-start-color: transparent; }
+#app-lecture #bibliotheque-app .qz-moitie {
+  position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 14px 20px;
+  border: 0; background: none; color: var(--title); text-align: center; transition: opacity 220ms ease;
+}
+#app-lecture #bibliotheque-app .qz-moitie + .qz-moitie { border-block-start: 1px solid var(--rule); }
+/* Une réponse touchée : elle grandit un peu, l'autre s'efface */
+#app-lecture #bibliotheque-app .qz-moities:has([aria-pressed="true"]) > .qz-moitie[aria-pressed="false"] { opacity: .42; }
+#app-lecture #bibliotheque-app .qz-moitie[aria-pressed="true"] > .qz-moitie-art { transform: scale(1.14); }
+#app-lecture #bibliotheque-app .qz-moitie[aria-pressed="true"] > small { color: var(--title); }
+#app-lecture #bibliotheque-app .qz-moitie > :not(.qz-tick) { transition: transform 200ms var(--qz-ease), color 220ms ease; }
+#app-lecture #bibliotheque-app .qz-moitie:active > :not(.qz-tick) { transform: scale(.97); }
+#app-lecture #bibliotheque-app .qz-moitie:focus-visible { outline: 2px solid var(--accent); outline-offset: -4px; }
+#app-lecture #bibliotheque-app .qz-moitie > .qz-moitie-art { inline-size: 92px; block-size: 92px; margin-block-end: 6px; color: var(--accent); }
+#app-lecture #bibliotheque-app .qz-moitie > b { font: 400 25px/1.2 var(--qz-sc); }
+#app-lecture #bibliotheque-app .qz-moitie > small { font: italic 17.5px/1.35 var(--qz-sc); color: var(--muted); text-wrap: balance; }
+#app-lecture #bibliotheque-app .qz-moitie > .qz-tick { inset-block-start: 12px; inset-inline-end: 12px; inline-size: 26px; block-size: 26px; background: var(--button); color: var(--button-text); }
+#app-lecture #bibliotheque-app .qz-moitie > .qz-tick svg { inline-size: 16px; block-size: 16px; }
+#app-lecture #bibliotheque-app .qz-moitie[aria-pressed="true"] > .qz-tick { opacity: 1; transform: none; }
+/* Le « ou », posé sur la ligne entre les deux */
+#app-lecture #bibliotheque-app .qz-ou {
+  position: absolute; inset-block-start: 50%; inset-inline-start: 50%; z-index: 1; display: grid; place-items: center; inline-size: 52px; block-size: 52px; padding-block-end: 3px;
+  translate: -50% -50%; border: 1px solid var(--rule); border-radius: 50%; background: light-dark(#F7EEEB, #241E25); color: var(--muted);
+  font: italic 19px/1 var(--qz-sc); pointer-events: none;
+}
+@media (max-height: 700px) {
+  #app-lecture #bibliotheque-app .qz-title.qz-deux-temps { padding-block-end: 14px; font-size: min(32px, 9vw); }
+  #app-lecture #bibliotheque-app .qz-moitie > .qz-moitie-art { inline-size: 64px; block-size: 64px; margin-block-end: 2px; }
+  #app-lecture #bibliotheque-app .qz-moitie > b { font-size: 22px; }
+  #app-lecture #bibliotheque-app .qz-moitie > small { font-size: 16px; }
+}
+/* Téléphone couché : côte à côte */
+@media (orientation: landscape) {
+  #app-lecture #bibliotheque-app .qz-moities { grid-auto-flow: column; grid-auto-columns: 1fr; }
+  #app-lecture #bibliotheque-app .qz-moitie + .qz-moitie { border-block-start: 0; border-inline-start: 1px solid var(--rule); }
+}
+/* Tablette : côte à côte, en plus grand */
+#app-lecture #bibliotheque-app[data-format="tablet"] .qz-moities { grid-auto-flow: column; grid-auto-columns: 1fr; }
+#app-lecture #bibliotheque-app[data-format="tablet"] .qz-moitie + .qz-moitie { border-block-start: 0; border-inline-start: 1px solid var(--rule); }
+#app-lecture #bibliotheque-app[data-format="tablet"] .qz-title.qz-deux-temps { padding: 8px 40px 34px; font-size: 54px; }
+#app-lecture #bibliotheque-app[data-format="tablet"] .qz-deux-temps > .qz-debut { font-size: 26px; }
+#app-lecture #bibliotheque-app[data-format="tablet"] .qz-moitie > .qz-moitie-art { inline-size: 150px; block-size: 150px; }
+#app-lecture #bibliotheque-app[data-format="tablet"] .qz-moitie > .qz-tick { inset-block-start: 20px; inset-inline-end: 22px; }
+#app-lecture #bibliotheque-app[data-format="tablet"] .qz-moitie > b { font-size: 32px; }
+#app-lecture #bibliotheque-app[data-format="tablet"] .qz-moitie > small { font-size: 21px; }
+#app-lecture #bibliotheque-app[data-format="tablet"] .qz-ou { inline-size: 72px; block-size: 72px; font-size: 25px; }
+@media (prefers-reduced-motion: reduce) { #app-lecture #bibliotheque-app .qz-moitie[aria-pressed="true"] > .qz-moitie-art { transform: none; } }

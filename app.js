@@ -5169,7 +5169,7 @@ async function activateLibrary(root) {
   accDice?.addEventListener('click', async () => {
     try {
       if (!questionnaire) {
-        const module = await import('./questionnaire.js?v=lot-5');
+        const module = await import('./questionnaire.js?v=quiz-1');
         questionnaire = module.mountQuestionnaire({
           host: root,
           books: () => books,
@@ -5869,7 +5869,9 @@ async function activateLibrary(root) {
   // Réglages : ce que la page montre et ce que ses boutons font (reglages.js dessine).
   // La date de la version est écrite dans la page au moment de publier (scripts/offline.mjs).
   const APP_VERSION = document.querySelector('meta[name="elp-version"]')?.content || '';
-  const APP_NEWS = [{date: '22 décembre 2026', items: [
+  const APP_NEWS = [{date: '26 décembre 2026', items: [
+    ['Ta prochaine lecture', 'Le quiz est refait : une carte qui change avec la saison, des questions pour les romans et d’autres pour les mangas, une roue avec les titres de ta pile, puis jusqu’à cinq livres choisis pour toi.'],
+  ]}, {date: '22 décembre 2026', items: [
     ['Bouton Retour', 'Sur Android, il ferme ce qui est ouvert puis revient d’un écran, au lieu de fermer l’app.'],
     ['Lecture', 'Aller voir une annotation ne change plus ta page, et un livre s’ouvre à la progression que tu as notée.'],
     ['Vitesse', 'Les pages se tournent plus vite, et tes mangas s’ouvrent sans attendre tout le fichier.'],

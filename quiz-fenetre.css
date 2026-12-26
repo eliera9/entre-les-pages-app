@@ -1,0 +1,54 @@
+/* ===== La carte d'entrée en fenêtre (23 déc. 2026) : un paysage par saison derrière une vitre en arche,
+   qui s'efface dans la carte. Le bas prend la couleur du dehors (--qz-dehors, une par saison). ===== */
+#app-lecture #bibliotheque-app .qz-card.is-window {
+  --qz-demi: calc(min(100vw - 32px, 380px) / 2); --qz-ligne: calc(var(--qz-demi) * 1.175); --qz-vue: calc(var(--qz-ligne) + 40px); --qz-rond: 76px;
+  --qz-fond: light-dark(#F7EEEB, #241E25);
+  border-radius: var(--qz-demi) var(--qz-demi) 22px 22px;
+  background: linear-gradient(color-mix(in oklab, var(--qz-dehors) 46%, var(--qz-fond)) 36%, color-mix(in oklab, var(--qz-dehors) 20%, var(--qz-fond)));
+}
+#app-lecture #bibliotheque-app[data-format="tablet"] .qz-card.is-window { --qz-demi: calc(min(100vw - 48px, 480px) / 2); --qz-ligne: calc(var(--qz-demi) * 1.19); --qz-rond: 92px; border-end-start-radius: 24px; border-end-end-radius: 24px; }
+#app-lecture #bibliotheque-app .qz-card[data-saison="noel"] { --qz-dehors: #7F62B8; }
+#app-lecture #bibliotheque-app .qz-card[data-saison="hiver"] { --qz-dehors: #5C7CC0; }
+#app-lecture #bibliotheque-app .qz-card[data-saison="saint-valentin"] { --qz-dehors: #B8506F; }
+#app-lecture #bibliotheque-app .qz-card[data-saison="printemps"] { --qz-dehors: #B8707F; }
+#app-lecture #bibliotheque-app .qz-card[data-saison="ete"] { --qz-dehors: #D3805C; }
+#app-lecture #bibliotheque-app .qz-card[data-saison="rentree"] { --qz-dehors: #B8743C; }
+#app-lecture #bibliotheque-app .qz-card[data-saison="automne"] { --qz-dehors: #B4651F; }
+#app-lecture #bibliotheque-app .qz-card[data-saison="halloween"] { --qz-dehors: #5F4286; }
+#app-lecture #bibliotheque-app .qz-card.is-window::after {
+  content: ""; position: absolute; inset: 7px; z-index: 1; border: 1px solid var(--accent); opacity: .45; pointer-events: none;
+  border-radius: calc(var(--qz-demi) - 7px) calc(var(--qz-demi) - 7px) 16px 16px;
+}
+#app-lecture #bibliotheque-app .is-window .qz-intro { padding-block-start: 0; }
+#app-lecture #bibliotheque-app .qz-vue {
+  position: relative; flex: none; align-self: stretch; block-size: var(--qz-vue); margin-inline: -22px; overflow: hidden;
+  -webkit-mask: linear-gradient(#000 46%, #000b 64%, #0006 80%, #0000); mask: linear-gradient(#000 46%, #000b 64%, #0006 80%, #0000);
+}
+#app-lecture #bibliotheque-app .qz-vue > * { position: absolute; inset: 0; inline-size: 100%; block-size: 100%; }
+#app-lecture #bibliotheque-app .qz-vue > img { object-fit: cover; object-position: 50% 40%; }
+/* Le reflet : deux bandes de lumière en biais, qui glissent une fois à l'ouverture */
+#app-lecture #bibliotheque-app .qz-vitre {
+  background:
+    linear-gradient(114deg, #fff0 16%, #ffffff42 17%, #ffffff17 29%, #fff0 30%, #fff0 33.5%, #ffffff2e 34%, #ffffff12 38%, #fff0 38.5%),
+    radial-gradient(130% 95% at 50% 100%, #fff0 62%, #ffffff1c 100%);
+  animation: qz-reflet 900ms 260ms var(--qz-ease) both;
+}
+@keyframes qz-reflet { from { transform: translateX(-46%); opacity: 0; } }
+/* Le dé flotte là où le paysage s'efface : le seul dé de la carte */
+#app-lecture #bibliotheque-app .is-window .qz-medal {
+  position: relative; z-index: 1; flex: none; box-sizing: border-box; inline-size: var(--qz-rond); block-size: var(--qz-rond); margin-block-start: calc(var(--qz-rond) / -2 - 50px);
+  border: 1px solid var(--accent); background: color-mix(in oklab, var(--qz-rose) 88%, #0000);
+}
+#app-lecture #bibliotheque-app .qz-card.is-window > .qz-close { inset-block-start: calc(var(--qz-ligne) + 4px); inset-inline-end: 14px; }
+#app-lecture #bibliotheque-app .is-window .qz-meta { gap: 0 6px; letter-spacing: .035em; }
+#app-lecture #bibliotheque-app .is-window .qz-meta > span { text-wrap: balance; }
+@media (max-width: 379px) { #app-lecture #bibliotheque-app .is-window .qz-meta { font-size: 14px; letter-spacing: 0; } }
+#app-lecture #bibliotheque-app .qz-meta.is-two { flex-direction: column; align-items: center; }
+#app-lecture #bibliotheque-app .qz-meta.is-two > .qz-meta-star { display: none; }
+#app-lecture #bibliotheque-app .is-window .qz-phrase { text-wrap: balance; }
+#app-lecture #bibliotheque-app .is-window .qz-phrase span { display: inline-block; }
+#app-lecture #bibliotheque-app .is-window :is(.qz-meta, .qz-phrase, .qz-random) { color: var(--title); }
+#app-lecture #bibliotheque-app .qz-card.is-window > .qz-close { color: var(--title); }
+#app-lecture #bibliotheque-app .is-window .qz-start { background: color-mix(in oklab, var(--qz-dehors) 38%, var(--button)); }
+#app-lecture #bibliotheque-app .is-window .qz-random-medal { border-color: color-mix(in oklab, var(--title) 45%, #0000); background: none; }
+@media (prefers-reduced-motion: reduce) { #app-lecture #bibliotheque-app .qz-vitre { animation: none; } }

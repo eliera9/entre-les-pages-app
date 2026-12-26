@@ -1,16 +1,17 @@
-// Le dé de la pile et le quiz « Ta prochaine lecture » (refait le 9 décembre 2026).
-// Tu dis ce dont tu as envie, l'app regarde le reste seule : la saison, ta pile, tes sagas, tes coups de cœur.
-import {findPromesse, makeReadingArt} from "./promesse-form.js?v=manga-1";
-import {ENVIES, enviesOf, saisonsOf} from "./promesse.js?v=envies-1";
-import {isMangaBook as isManga} from "./annee-lecture.js?v=lot-5";
+// Le dé de la pile et le quiz « Ta prochaine lecture » (refait le 22 décembre 2026).
+// Les questions sont dans quiz-questions.js, les séries de mangas dans quiz-mangas.js ; ici, l'écran et le choix du livre.
+// L'app ajoute seule ce qu'elle sait déjà : la saison, la priorité de lecture, les sagas commencées, les coups de cœur.
+import {findPromesse} from "./promesse-form.js?v=manga-1";
+import {enviesOf, saisonsOf} from "./promesse.js?v=envies-1";
+import {isMangaBook as isMangaTome} from "./annee-lecture.js?v=lot-5";
+import {QUESTIONS, copine, copineManga, nextQuestion, valeur} from "./quiz-questions.js?v=quiz-1";
+import {fillMoods, mangaCards, pileMots} from "./quiz-mangas.js?v=quiz-1";
+import {fenetre, phraseFenetre} from "./quiz-fenetre.js?v=quiz-1";
+import {roue} from "./quiz-roue.js?v=quiz-1";
+import {combien, pageLivres} from "./quiz-resultats.js?v=quiz-1";
 
 const ART = name => `./art/questionnaire/${name}.webp`;
 const DAY = 86400000;
-
-const SAISON_RAISON = {
-  hiver: "Un livre d'hiver", noel: "Parfait pour Noël", "saint-valentin": "Pour la Saint-Valentin", printemps: "Un livre de printemps",
-  ete: "Un livre d'été", rentree: "Pour la rentrée", automne: "Un livre d'automne", halloween: "Pour Halloween",
-};
 
 // La période du moment : ce que l'app sait seule, sans rien te demander.
 export function seasonNow(date = new Date()) {
@@ -26,16 +27,9 @@ export function seasonNow(date = new Date()) {
   return {ids: ["automne"], label: "L'automne"};
 }
 
-const TEMPS = [
-  ["soiree", "1 soirée", "moins de 300 pages", "temps-1-soiree", 0, 300, "Se lit en une soirée"],
-  ["jours", "3 à 5 jours", "300 à 500 pages", "temps-3-a-5-jours", 300, 500, "Quelques jours de lecture"],
-  ["semaine", "1 semaine et +", "plus de 500 pages", "temps-1-semaine", 500, Infinity, "Un pavé pour la semaine"],
-];
-
 const CHECK = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const CLOSE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>';
 const BACK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-const STAR = on => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.6l2.5 5.2 5.7.8-4.1 4 1 5.7L12 16.6l-5.1 2.7 1-5.7-4.1-4 5.7-.8z" fill="${on ? "currentColor" : "none"}" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>`;
 
 function make(tag, className, text) {
   const node = document.createElement(tag);
@@ -49,6 +43,13 @@ const art = (name, extra = "") => {
   node.setAttribute("aria-hidden", "true");
   return node;
 };
+// Le dessin rond des cartes : les mêmes que dans tes fiches et dans l'ancien quiz.
+function roundArt(name) {
+  const node = make("span", "reading-mood-art");
+  node.style.setProperty("--mood-art", `url("${name.includes("/") ? `./art/reading-${name}.webp` : ART(name)}")`);
+  node.setAttribute("aria-hidden", "true");
+  return node;
+}
 const reduceMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 const lower = value => String(value || "").trim().toLowerCase();
 const volumeOf = book => {
@@ -65,28 +66,53 @@ function title(text, tag = "h2") {
   node.append(initial, rest);
   return node;
 }
+// La question en deux temps : le début en petit, puis la question en grand, qui se coupe avant « ou ».
+function titreEnDeuxTemps(text, tag = "h2") {
+  const [debut, suite] = text.split(/, (.+)/);
+  const [avant, apres] = suite.split(/ (?=ou )/);
+  const node = make(tag, "qz-title qz-deux-temps");
+  node.setAttribute("aria-label", text);
+  const petit = make("span", "qz-debut", `${debut},`);
+  const grand = make("span", "qz-suite");
+  grand.append(make("span", "", avant), " ", make("span", "", apres.replace(/ \?$/, "\u00a0?")));
+  for (const part of [petit, grand]) part.setAttribute("aria-hidden", "true");
+  node.append(petit, grand);
+  return node;
+}
 const finishedTime = book => {
   const end = book.readingEnd;
   if (end?.year) return new Date(Number(end.year), Math.max(0, Number(end.month || 12) - 1), Number(end.day || 28)).getTime();
   return book.finishDateUnknown ? 0 : Number(book.finishedAt) || 0;
 };
 
+// Ce que coûte une réponse manquée (1 pour les autres questions).
+const POIDS = {histoire: 2, m_suite: 2, mood: 1.5};
+// À réponses égales, c'est la priorité de lecture de la fiche qui décide.
+const PRIORITE = {"En premier": 30, "Bientôt": 15};
+// Lu une fois, même si une nouvelle lecture est commencée.
+const isDone = book => book.status === "Terminé" || book.status === "Lu" || Boolean(book.readingHistory?.length);
+
 export function mountQuestionnaire({host, books, cover, openBook, startBook, saveBook, onPick}) {
-  let state = {step: -1, answers: {}, visited: new Set()};
+  const fresh = (extra = {}) => ({step: -1, path: ["genre"], answers: {}, visited: new Set(), ...extra});
+  let state = fresh();
   let overlay = null;
   let card = null;
   let trigger = null;
   let enrichment = null;
   let enrichDone = Promise.resolve();
+  let moodsDone = Promise.resolve();
   const searched = new Set();
   let results = null;
   let tablet = false;
+  let vitre = null;
+  let tourne = null; // la roue de la recherche
+  let page = null; // les livres trouvés
 
   const pile = () => books().filter(book => book.status === "À lire");
   const sagaInfo = () => {
     const read = new Map();
     for (const book of books()) {
-      if (!book.saga || book.status !== "Terminé") continue;
+      if (!book.saga || !isDone(book)) continue;
       const volume = volumeOf(book);
       if (Number.isFinite(volume)) read.set(lower(book.saga), Math.max(read.get(lower(book.saga)) || 0, volume));
     }
@@ -97,16 +123,54 @@ export function mountQuestionnaire({host, books, cover, openBook, startBook, sav
     .filter(book => book.status === "Terminé" && (book.coupDeCoeur || Number(book.rating) >= 4.5) && finishedTime(book) > Date.now() - 183 * DAY)
     .sort((a, b) => finishedTime(b) - finishedTime(a));
 
-  const SLIDES = [
-    {key: "envies", text: "Ce soir, tu as envie de…", kind: "envies"},
-    {key: "temps", text: "Ce livre, tu le lis en…", kind: "frise"},
-  ];
-  const slides = () => SLIDES;
+  const chosen = key => (QUESTIONS[key]?.choices || []).filter(choice => (state.answers[key] || []).includes(choice[0]));
+  const isManga = () => (state.answers.genre || []).includes("manga");
+  // Les livres possibles : dans chaque saga, seulement le premier tome pas encore lu, si celui d'avant est lu.
+  // Ce sont des copies : ce que le quiz calcule ne doit jamais s'enregistrer dans une fiche.
+  function romans() {
+    const all = books();
+    const read = sagaInfo();
+    const pending = pile().filter(book => !isMangaTome(book));
+    const known = new Set(all.filter(isDone).map(book => lower(book.saga)).filter(Boolean));
+    const count = new Map(), first = new Map();
+    for (const book of pending) {
+      const saga = lower(book.saga), volume = volumeOf(book);
+      if (!saga) continue;
+      count.set(saga, (count.get(saga) || 0) + 1);
+      if (Number.isFinite(volume)) first.set(saga, Math.min(first.get(saga) ?? Infinity, volume));
+    }
+    return pending.filter(book => {
+      const saga = lower(book.saga), volume = volumeOf(book);
+      if (!saga || !Number.isFinite(volume)) return true;
+      return volume === first.get(saga) && (volume <= 1 || volume <= (read.get(saga) || 0) + 1.5);
+    }).map(book => {
+      const saga = lower(book.saga), volume = volumeOf(book);
+      return {...book, promesse: {...book.promesse, envies: enviesOf(book)}, _livre: book,
+        _suite: Boolean(saga && known.has(saga)), _premier: !Number.isFinite(volume) || volume <= 1, _apres: Boolean(saga && count.get(saga) > 1)};
+    });
+  }
+  // Au hasard : tous les livres possibles, romans et séries de mangas.
+  const eligible = () => state.random ? [...romans(), ...mangaCards(books())] : isManga() ? mangaCards(books()) : romans();
+  // Un livre reste en course s'il colle à toutes tes réponses. S'il en reste trop peu, on accepte un écart, puis deux.
+  // L'histoire (le genre) et, pour un manga, la suite ou du nouveau comptent double ; le mood, une fois et demie.
+  function manques(book, path) {
+    return path.reduce((total, key) => key === "genre" || !state.answers[key]?.length ? total
+      : total + (1 - valeur(key, state.answers[key], book)) * (POIDS[key] || 1), 0);
+  }
+  function poolAfter(path) {
+    const all = eligible().map(book => [book, manques(book, path)]);
+    for (let max = 0; max < 9; max += 0.5) {
+      const kept = all.filter(([, miss]) => miss <= max);
+      // Pour les mangas, une carte est toute une série : on garde seulement celles qui collent à tout.
+      if (kept.length >= (isManga() ? 1 : 5)) return kept.map(([book]) => book);
+    }
+    return all.map(([book]) => book);
+  }
 
   function enrichPile() {
     if (enrichment) return enrichDone;
     // Les mangas n'ont pas de « promesse » ; dix livres au plus par ouverture, et jamais deux fois le même.
-    const missing = pile().filter(book => !book.promesse && !isManga(book) && !searched.has(book.id)).slice(0, 10);
+    const missing = pile().filter(book => !book.promesse && !isMangaTome(book) && !searched.has(book.id)).slice(0, 10);
     if (!missing.length) return enrichDone;
     enrichment = new AbortController();
     const signal = enrichment.signal;
@@ -126,46 +190,25 @@ export function mountQuestionnaire({host, books, cover, openBook, startBook, sav
     return enrichDone;
   }
 
-  // Chaque livre gagne des points ; ses raisons servent à dire pourquoi il est proposé.
+  // Chaque livre gagne des points : d'abord ce qui colle à tes réponses, puis ce que l'app sait déjà.
   function rank() {
     const now = seasonNow();
     const read = sagaInfo();
     const loves = recentLoves();
-    const wanted = (state.answers.envies || []).filter(id => id !== "__vide");
-    const temps = TEMPS.find(([id]) => (state.answers.temps || []).includes(id));
-    const candidates = pile().filter(book => {
-      if (!book.saga) return true;
-      const volume = volumeOf(book);
-      if (!Number.isFinite(volume) || volume <= 1) return true;
-      return volume <= (read.get(lower(book.saga)) || 0) + 1;
-    });
-    return candidates.map(book => {
-      const envies = enviesOf(book);
-      const matched = wanted.filter(id => envies.includes(id));
-      const season = now.ids.find(id => saisonsOf(book).includes(id));
-      const top = book.readingPriority === "En premier";
+    const all = state.path.flatMap(key => chosen(key)).filter(choice => choice[4]);
+    return eligible().map(book => {
+      const matched = all.filter(choice => choice[4](book));
+      const season = !book._manga && now.ids.some(id => saisonsOf(book).includes(id));
       const last = book.saga ? read.get(lower(book.saga)) || 0 : 0;
-      const suite = last && volumeOf(book) === last + 1 ? book.saga : null;
+      const suite = Boolean(last || book._suite);
       const genres = new Set((book.genres || []).map(lower));
-      const like = loves.find(love => (love.genres || []).some(name => genres.has(lower(name))));
-      const pages = Number(book.promesse?.pages || book.pageCount || book.pages);
-      const fits = temps && pages > 0 && pages > temps[4] && pages <= temps[5];
-      let score = matched.length * 10 + (season ? 3 : 0) + (top ? 3 : 0) + (suite ? 3 : 0) + (like ? 2 : 0);
-      if (wanted.length && !matched.length) score -= 20;
-      if (temps) score += fits ? 4 : -3;
-      return {book, score, tie: Math.random(), why: {matched, season, top, suite, like, fits: fits ? temps : null}};
+      const author = loves.find(love => love.author && lower(love.author) === lower(book.author));
+      const like = book._manga ? null : author || loves.find(love => (love.genres || []).some(name => genres.has(lower(name))));
+      // Au hasard : le dé décide seul, tous les livres possibles ont la même chance.
+      const ecart = state.random ? 0 : manques(book, state.path);
+      const score = state.random ? 0 : -ecart * 100 + matched.length * 2 + (season ? 3 : 0) + (PRIORITE[book.readingPriority] || 0) + (suite ? 3 : 0) + (author ? 5 : like ? 2 : 0);
+      return {book, ecart, score, tie: Math.random()};
     }).sort((a, b) => b.score - a.score || a.tie - b.tie);
-  }
-
-  function reasons(why) {
-    const lines = [];
-    if (why.matched.length) lines.push({main: true, text: why.matched.map(id => ENVIES.find(([key]) => key === id)[1]).join(" · ")});
-    if (why.season) lines.push({text: SAISON_RAISON[why.season]});
-    if (why.top) lines.push({text: "En tête de ta pile"});
-    if (why.suite) lines.push({text: `La suite de ${why.suite}`});
-    if (why.like) lines.push({text: `Comme ${why.like.title}, ton coup de cœur`});
-    if (why.fits) lines.push({text: why.fits[6]});
-    return lines;
   }
 
   /* ---------- Ouverture : le dé roule, la carte sort du dé ---------- */
@@ -174,7 +217,7 @@ export function mountQuestionnaire({host, books, cover, openBook, startBook, sav
     const format = host.dataset.format === "tablet";
     if (format !== tablet) {
       tablet = format;
-      state = {step: -1, answers: {}, visited: new Set()};
+      state = fresh();
       results = null;
     }
     trigger = fromButton;
@@ -185,6 +228,7 @@ export function mountQuestionnaire({host, books, cover, openBook, startBook, sav
       dice.classList.add("is-rolling");
     }
     enrichPile();
+    moodsDone = Promise.all([moodsDone, fillMoods(books)]).catch(() => {});
     setTimeout(build, reduceMotion() ? 0 : 420);
   }
 
@@ -214,12 +258,12 @@ export function mountQuestionnaire({host, books, cover, openBook, startBook, sav
     document.documentElement.classList.add("qz-lock");
     setOrigin(card);
     overlay.addEventListener("keydown", event => {
-      if (event.key === "Escape") { event.preventDefault(); close(); }
+      if (event.key === "Escape") { event.preventDefault(); if (!page?.ferme()) close(); }
       if (event.key === "Tab") trapFocus(event);
     });
     if (state.step === "fin" && results) {
       card.classList.add("is-full");
-      renderEnd(0);
+      renderEnd();
     } else if (state.step >= 0 && state.step !== "fin") {
       card.classList.add("is-full");
       renderStep();
@@ -229,7 +273,8 @@ export function mountQuestionnaire({host, books, cover, openBook, startBook, sav
   }
 
   function trapFocus(event) {
-    const items = [...card.querySelectorAll("button:not([disabled]), input, [tabindex='0']")].filter(item => item.offsetParent);
+    const zone = card.querySelector(".is-volet > .qz-volet") || card;
+    const items = [...zone.querySelectorAll("button:not([disabled]), input, [tabindex='0']")].filter(item => item.offsetParent);
     if (!items.length) return;
     const first = items[0];
     const last = items[items.length - 1];
@@ -239,6 +284,10 @@ export function mountQuestionnaire({host, books, cover, openBook, startBook, sav
 
   function close(after) {
     if (!overlay) return;
+    vitre?.stop();
+    vitre = null;
+    tourne?.stop();
+    tourne = page = null;
     const leaving = overlay;
     const leavingCard = card;
     overlay = null;
@@ -268,18 +317,24 @@ export function mountQuestionnaire({host, books, cover, openBook, startBook, sav
     return button;
   }
 
-  /* ---------- La petite carte d'entrée ---------- */
+  /* ---------- La petite carte d'entrée : une fenêtre sur la saison ---------- */
   function renderIntro() {
     card.classList.remove("is-full");
+    card.classList.add("is-window");
     const count = pile().length;
+    const now = seasonNow();
+    vitre?.stop();
+    card.dataset.saison = now.ids[0];
+    vitre = fenetre(now.ids[0], reduceMotion());
     const medal = make("div", "qz-medal");
     medal.append(art("de", "qz-medal-art"));
     const meta = make("p", "qz-meta");
-    meta.append(make("span", "", seasonNow().label), make("span", "qz-meta-star", "✦"), make("span", "", `${count} livre${count > 1 ? "s" : ""} dans ta pile`));
-    const phrase = make("p", "qz-phrase", "Dis-moi ce dont tu as envie, je fouille ta pile.");
+    meta.append(make("span", "", now.label), make("span", "qz-meta-star", "✦"), make("span", "", pileMots(books())));
+    const phrase = make("p", "qz-phrase");
+    phrase.append(...phraseFenetre(now.ids[0]));
     const start = make("button", "qz-start cursor-interaction");
     start.type = "button";
-    start.append(art("de", "qz-btn-art"), make("span", "", state.step === -1 && !Object.keys(state.answers).length ? "Commencer" : "Reprendre"));
+    start.append(make("span", "", state.step === -1 && !Object.keys(state.answers).length ? "Commencer" : "Reprendre"));
     start.addEventListener("click", () => {
       if (state.step === -1 || state.step === "fin") state.step = 0;
       state.random = false;
@@ -288,14 +343,14 @@ export function mountQuestionnaire({host, books, cover, openBook, startBook, sav
     const random = make("button", "qz-random cursor-interaction");
     random.type = "button";
     const randomMedal = make("span", "qz-random-medal");
-    randomMedal.append(art("de", "qz-random-art"));
+    randomMedal.append(art("je-ne-sais-pas", "qz-random-art"));
     random.append(randomMedal, make("span", "", "Au hasard"));
     random.addEventListener("click", () => {
-      state = {step: "fin", answers: {}, visited: new Set(), random: true};
+      state = fresh({step: "fin", random: true});
       expand(true);
     });
     const body = make("div", "qz-intro");
-    body.append(medal, meta, title("Ta prochaine lecture"), phrase);
+    body.append(vitre.vue, medal, meta, title("Ta prochaine lecture"), phrase);
     if (tablet) {
       const actions = make("div", "qz-intro-actions");
       actions.append(start, random);
@@ -307,22 +362,35 @@ export function mountQuestionnaire({host, books, cover, openBook, startBook, sav
       phrase.textContent = "Ta pile est vide pour l'instant. Ajoute un livre « à lire » et reviens me voir.";
     }
     card.replaceChildren(closeButton(), body);
+    // Sur deux lignes, l'étoile entre la saison et le nombre de livres n'a plus rien à séparer.
+    const deuxLignes = () => {
+      meta.classList.remove("is-two");
+      meta.classList.toggle("is-two", meta.lastChild.offsetTop > meta.firstChild.offsetTop);
+    };
+    deuxLignes();
+    document.fonts?.ready.then(deuxLignes);
+    vitre.start();
   }
 
   function expand(toEnd = false) {
+    vitre?.stop();
+    vitre = null;
+    card.classList.remove("is-window");
     card.classList.add("is-full");
     if (toEnd) searchThenEnd();
     else renderStep();
   }
 
-  /* ---------- Les deux questions ---------- */
+  /* ---------- Les questions, une par page ---------- */
   function renderStep(direction = 1) {
-    const list = slides();
-    if (state.step >= list.length) { searchThenEnd(); return; }
-    const index = Math.max(0, Math.min(state.step, list.length - 1));
+    tourne = page = null;
+    delete card.dataset.layout;
+    const index = Math.max(0, Math.min(state.step, state.path.length - 1));
     state.step = index;
-    const slide = list[index];
-    state.visited.add(slide.key);
+    const key = state.path[index];
+    const slide = {key, ...QUESTIONS[key]};
+    state.visited.add(index);
+    const list = Array.from({length: Math.max(isManga() ? 5 : 8, index + 1)});
 
     const head = make("header", "qz-head");
     const back = make("button", "qz-back cursor-interaction");
@@ -330,19 +398,19 @@ export function mountQuestionnaire({host, books, cover, openBook, startBook, sav
     back.innerHTML = BACK;
     back.setAttribute("aria-label", index ? "Question d'avant" : "Revenir à l'accueil du quiz");
     back.addEventListener("click", () => {
-      if (index === 0) { state.step = -1; card.classList.remove("is-full"); renderIntro(); }
+      if (index === 0) { state.step = -1; renderIntro(); }
       else { state.step = index - 1; renderStep(-1); }
     });
     const dots = make("div", "qz-dots");
     dots.setAttribute("role", "group");
-    dots.setAttribute("aria-label", `Question ${index + 1} sur ${list.length}`);
+    dots.setAttribute("aria-label", `Question ${index + 1}`);
     list.forEach((item, i) => {
       const dot = make("button", "qz-dot");
       dot.type = "button";
       dot.setAttribute("aria-label", `Question ${i + 1}`);
       if (i === index) { dot.classList.add("now"); dot.setAttribute("aria-current", "step"); }
-      else if (state.visited.has(item.key)) dot.classList.add("on");
-      dot.disabled = !state.visited.has(item.key) && i !== index;
+      else if (state.visited.has(i) && i < state.path.length) dot.classList.add("on");
+      dot.disabled = i !== index && !(state.visited.has(i) && i < state.path.length);
       dot.addEventListener("click", () => { if (i !== index) { state.step = i; renderStep(i > index ? 1 : -1); } });
       dots.append(dot);
     });
@@ -350,23 +418,38 @@ export function mountQuestionnaire({host, books, cover, openBook, startBook, sav
 
     const pane = make("div", "qz-pane");
     pane.dataset.question = slide.key;
-    pane.append(title(slide.text));
+    // Ce que ton amie répond à ta réponse d'avant.
+    const said = index ? chosen(state.path[index - 1]).at(-1)?.[5] : "";
+    if (said) { pane.append(make("p", "qz-limit-note qz-said", said)); }
+    pane.append(slide.key === "genre" ? titreEnDeuxTemps(slide.text) : title(slide.text));
     const foot = make("footer", "qz-foot");
-    const skip = make("button", "qz-skip cursor-interaction", "Passer");
-    skip.type = "button";
-    const go = make("button", "qz-go cursor-interaction", index === list.length - 1 ? "Voir mes livres" : "Continuer");
+    const go = make("button", "qz-go cursor-interaction", "Continuer");
     go.type = "button";
-    const next = () => { state.step = index + 1; renderStep(1); };
-    skip.addEventListener("click", () => { delete state.answers[slide.key]; next(); });
+    const next = () => {
+      state.path = state.path.slice(0, index + 1);
+      const following = nextQuestion(state.path, poolAfter(state.path), isManga(), state.answers);
+      if (!following) { searchThenEnd(); return; }
+      delete state.answers[following];
+      state.path.push(following);
+      state.step = index + 1;
+      renderStep(1);
+    };
     go.addEventListener("click", next);
-    foot.append(skip, go);
+    foot.append(go);
     const refresh = () => {
       const value = state.answers[slide.key];
       go.disabled = !value?.length;
     };
-    if (slide.kind === "envies") envies(slide, pane, refresh);
+    if (slide.key === "genre") moities(slide, pane, refresh);
+    else if (slide.kind === "cartes") envies(slide, pane, refresh);
     else frise(slide, pane, refresh);
     refresh();
+    if (index > 2) {
+      const now = make("button", "qz-again qz-already cursor-interaction", isManga() ? "Montre-moi déjà un manga" : "Montre-moi déjà un livre");
+      now.type = "button";
+      now.addEventListener("click", () => searchThenEnd());
+      pane.append(now);
+    }
 
     const scroller = make("div", "qz-scroll");
     scroller.append(pane);
@@ -390,11 +473,13 @@ export function mountQuestionnaire({host, books, cover, openBook, startBook, sav
     pane.dataset.look = look;
     pane.append(make("p", "qz-limit-note", "Touche tout ce qui te fait envie."));
     const list = make("div", "qz-envies");
-    for (const [id, label, detail, group, drawing] of ENVIES) {
+    const before = poolAfter(state.path.slice(0, state.step));
+    for (const [id, label, detail, drawing, test] of slide.choices) {
+      if (test && !before.some(test)) continue; // une réponse qui ne mène à aucun livre n'est pas montrée
       const button = make("button", "qz-envie cursor-interaction");
       button.type = "button";
       button.dataset.id = id;
-      button.append(makeReadingArt(group, drawing));
+      button.append(roundArt(drawing));
       const text = make("span", "qz-envie-text");
       text.append(make("b", "", label));
       text.append(make("small", "", detail));
@@ -402,9 +487,9 @@ export function mountQuestionnaire({host, books, cover, openBook, startBook, sav
       tick.innerHTML = CHECK;
       button.append(text, tick);
       button.addEventListener("click", () => {
-        const chosen = new Set(state.answers.envies || []);
-        chosen.has(id) ? chosen.delete(id) : chosen.add(id);
-        state.answers.envies = [...chosen];
+        const picked = new Set(state.answers[slide.key] || []);
+        picked.has(id) ? picked.delete(id) : picked.add(id);
+        state.answers[slide.key] = [...picked];
         sync(pane, slide);
         refresh();
       });
@@ -414,16 +499,46 @@ export function mountQuestionnaire({host, books, cover, openBook, startBook, sav
     sync(pane, slide);
   }
 
+  // « Un roman ou un manga ? » : la page coupée en deux, chaque moitié est une réponse.
+  function moities(slide, pane, refresh) {
+    pane.dataset.look = "deux";
+    const page = make("div", "qz-moities");
+    for (const [id, label, sub, image] of slide.choices) {
+      if (!(id === "manga" ? mangaCards(books()) : romans()).length) continue;
+      const button = make("button", "qz-moitie cursor-interaction");
+      button.type = "button";
+      button.dataset.id = id;
+      const tick = make("i", "qz-tick");
+      tick.innerHTML = CHECK;
+      button.append(art(image, "qz-moitie-art"), make("b", "", label), make("small", "", sub), tick);
+      button.addEventListener("click", () => {
+        state.answers[slide.key] = pressed(slide, id) ? [] : [id];
+        sync(pane, slide);
+        refresh();
+      });
+      page.append(button);
+    }
+    if (page.children.length === 2) {
+      const ou = make("span", "qz-ou", "ou");
+      ou.setAttribute("aria-hidden", "true");
+      page.append(ou);
+    }
+    pane.append(page);
+    sync(pane, slide);
+  }
+
   // « Ce livre, tu le lis en… » : une seule durée, ou « Peu importe ».
   function frise(slide, pane, refresh) {
     const line = make("div", "qz-frise");
     line.append(make("span", "qz-thread"));
     const choose = id => {
-      state.answers.temps = pressed(slide, id) ? [] : [id];
+      state.answers[slide.key] = pressed(slide, id) ? [] : [id];
       sync(pane, slide);
       refresh();
     };
-    for (const [id, label, sub, image] of TEMPS) {
+    const before = poolAfter(state.path.slice(0, state.step));
+    for (const [id, label, sub, image, test] of slide.choices) {
+      if (test && !before.some(test)) continue;
       const button = make("button", "qz-choice qz-step cursor-interaction");
       button.type = "button";
       button.dataset.id = id;
@@ -436,183 +551,88 @@ export function mountQuestionnaire({host, books, cover, openBook, startBook, sav
       button.addEventListener("click", () => choose(id));
       line.append(button);
     }
+    if (line.querySelectorAll(".qz-step").length === 2) line.classList.add("is-two");
     pane.append(line);
     const tail = make("div", "qz-grid qz-tail");
     const any = make("button", "qz-choice is-dashed cursor-interaction");
     any.type = "button";
     any.dataset.id = "__vide";
     any.append(art("surprends-moi"), make("span", "qz-choice-text"));
-    any.lastChild.append(make("b", "", "Peu importe"));
+    any.lastChild.append(make("b", "", "Je te laisse choisir"));
     any.addEventListener("click", () => choose("__vide"));
     tail.append(any);
     pane.append(tail);
     sync(pane, slide);
   }
 
-  /* ---------- « Je fouille ta pile… » puis la fin ---------- */
+  /* ---------- « Je fouille ta pile… » : la roue des titres tourne, puis les livres choisis arrivent ---------- */
+  const phrase = book => (book._manga ? copineManga : copine)(book, state.random ? {} : state.answers);
+  // Les titres de la roue : ceux de la pile, dans le désordre (une série de mangas compte une fois).
+  function titresPile() {
+    const titres = [...new Set(eligible().map(book => book.title).filter(Boolean))];
+    for (let i = titres.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [titres[i], titres[j]] = [titres[j], titres[i]]; }
+    return titres.slice(0, 40);
+  }
   async function searchThenEnd() {
     state.step = "fin";
-    const wait = make("div", "qz-wait");
-    wait.append(art("de", "qz-wait-art"), title("Je fouille ta pile…", "p"));
-    card.replaceChildren(closeButton(), wait);
-    const pause = new Promise(resolve => setTimeout(resolve, reduceMotion() ? 300 : 1200));
-    const ready = Promise.race([enrichDone, new Promise(resolve => setTimeout(resolve, 8000))]);
+    results = null;
+    const mine = card, calme = reduceMotion(), titres = titresPile();
+    if (!titres.length) { results = []; renderEnd(); return; }
+    const wheel = roue(titres, calme);
+    tourne?.stop();
+    tourne = wheel;
+    card.replaceChildren(closeButton(), wheel.vue);
+    card.focus({preventScroll: true});
+    wheel.demarre();
+    const pause = new Promise(resolve => setTimeout(resolve, calme ? 300 : 0));
+    const ready = state.random ? null : Promise.race([isManga() ? moodsDone : enrichDone, new Promise(resolve => setTimeout(resolve, 8000))]);
     await Promise.all([pause, ready]);
-    if (!card) return;
-    results = rank();
-    renderEnd(0);
+    if (card !== mine || tourne !== wheel) return;
+    const ranked = rank();
+    results = ranked.slice(0, combien(ranked.map(item => item.ecart), {manga: isManga(), hasard: Boolean(state.random)}));
+    if (!results.length) { renderEnd(); return; }
+    const places = await wheel.vise(results.map(item => item.book.title));
+    if (card !== mine || tourne !== wheel) return;
+    renderEnd({wheel, places});
   }
 
-  function whyList(item, short = false) {
-    const lines = reasons(item.why);
-    const list = make("ul", short ? "qz-why is-short" : "qz-why");
-    if (!short) list.setAttribute("aria-label", "Pourquoi lui");
-    for (const {main, text} of short ? lines.slice(0, 2) : lines.slice(0, 4)) {
-      const li = make("li", main ? "is-main" : "", text);
-      list.append(li);
-    }
-    if (!lines.length) return null;
-    if (short) return list;
-    const box = make("div", "qz-why-box");
-    box.append(make("p", "qz-why-title", "Pourquoi lui ?"), list);
-    return box;
-  }
-
-  function renderEnd(offset) {
+  function renderEnd(arrivee) {
     if (!card) return;
+    page = null;
     if (!results.length) {
       const empty = make("div", "qz-end");
       empty.append(title("Ta pile est vide"), make("p", "qz-low", "Ajoute un livre « à lire » pour que je puisse fouiller."));
       card.replaceChildren(closeButton(), empty);
       return;
     }
-    const ordered = [...results.slice(offset), ...results.slice(0, offset)];
-    const [best, ...rest] = ordered;
-    const end = make("div", "qz-end");
-    end.append(title("Ce soir, ce sera…"));
-    // Téléphone : les boutons restent en bas de l'écran. Tablette : les deux liens centrés tout en bas.
-    const layout = tablet ? "ta" : "fb";
-
-    const main = make("button", "qz-best cursor-interaction");
-    main.type = "button";
-    main.setAttribute("aria-label", `${best.book.title}, ouvrir la fiche`);
-    const big = make("span", "qz-best-cover");
-    big.append(cover(best.book));
-    const details = tablet ? make("div", "qz-best-details") : main;
-    main.append(big);
-    details.append(make("b", "qz-best-title", best.book.title));
-    if (best.book.author) details.append(make("span", "qz-best-author", best.book.author));
-    const why = whyList(best);
-    if (tablet) {
-      if (why) details.append(why);
-      main.append(details);
-    }
-    main.addEventListener("click", () => close(() => openBook(best.book)));
-
-    const startNow = make("button", "qz-start cursor-interaction", "Je le commence");
-    startNow.type = "button";
-    startNow.addEventListener("click", () => {
-      startNow.disabled = true;
-      const book = best.book;
-      // Mes succès : un livre pris au quiz (au hasard ou non) compte pour « Le hasard fait bien les choses ».
-      onPick?.(book, Boolean(state.random));
-      state = {step: -1, answers: {}, visited: new Set()};
-      close(() => startBook(book));
-    });
-    const actions = make("div", "qz-book-actions");
-    const sheet = make("button", "qz-sheet cursor-interaction", "Voir sa fiche");
-    sheet.type = "button";
-    sheet.addEventListener("click", () => close(() => openBook(best.book)));
-    const top = make("button", "qz-top cursor-interaction");
-    top.type = "button";
-    const drawTop = on => {
-      top.setAttribute("aria-pressed", String(on));
-      top.innerHTML = STAR(on);
-      top.append(make("span", "", on ? "En tête de ta pile" : "En tête de ma pile"));
-    };
-    const before = best.book.readingPriority;
-    drawTop(before === "En premier");
-    top.addEventListener("click", async () => {
-      const on = top.getAttribute("aria-pressed") !== "true";
-      const priority = on ? "En premier" : before && before !== "En premier" ? before : "Bientôt";
-      drawTop(on);
-      top.disabled = true;
-      try {
-        await saveBook({...best.book, readingPriority: priority}, true);
-        best.book.readingPriority = priority;
-        if (on) onPick?.(best.book, Boolean(state.random));
-      } catch {
-        drawTop(!on);
-      } finally {
-        top.disabled = false;
-      }
-    });
-    actions.append(sheet, top);
-
-    const feature = tablet ? make("div", "qz-feature") : end;
-    if (tablet) {
-      const backdrop = make("div", "qz-feature-backdrop");
-      backdrop.setAttribute("aria-hidden", "true");
-      backdrop.append(cover(best.book));
-      feature.append(backdrop);
-      end.append(feature);
-    }
-    feature.append(main);
-    if (!tablet && why) end.append(why);
-
-    const others = rest.slice(0, 2);
-    if (others.length) {
-      end.append(make("p", "qz-also", "Et aussi"));
-      const row = make("div", tablet ? "qz-also-row" : "qz-also-row is-lines");
-      for (const item of others) {
-        const small = make("button", "qz-small cursor-interaction");
-        small.type = "button";
-        small.setAttribute("aria-label", `${item.book.title}, ouvrir la fiche`);
-        const slot = make("span", "qz-small-cover");
-        slot.append(cover(item.book));
-        const text = make("span", "qz-small-text");
-        text.append(make("b", "", item.book.title));
-        if (item.book.author) text.append(make("i", "", item.book.author));
-        const short = whyList(item, true);
-        if (short) text.append(short);
-        small.append(slot, text);
-        small.addEventListener("click", () => close(() => openBook(item.book)));
-        row.append(small);
-      }
-      end.append(row);
-    }
-
-    const foot = make("div", "qz-end-foot");
-    const notThis = results.length > 1 ? make("button", "qz-not cursor-interaction", "Pas celui-là") : null;
-    if (notThis) { notThis.type = "button"; notThis.addEventListener("click", () => renderEnd((offset + 1) % results.length)); }
-    const again = make("button", "qz-again cursor-interaction", "Refaire le quiz");
-    again.type = "button";
-    again.addEventListener("click", () => { state = {step: 0, answers: {}, visited: new Set()}; renderStep(1); });
-    const links = make("div", "qz-end-links");
-    if (notThis) links.append(notThis);
-    links.append(again);
-
-    if (tablet) {
-      const buttons = make("div", "qz-feature-actions");
-      buttons.append(startNow, sheet, top);
-      feature.append(buttons);
-      foot.append(links);
-      foot.classList.add("is-center");
+    const mine = card, hasard = Boolean(state.random);
+    page = pageLivres(results.map(({book}) => ({book, phrase: phrase(book)})), {
+      cover,
+      commence(book) {
+        // Mes succès : un livre pris au quiz (au hasard ou non) compte pour « Le hasard fait bien les choses ».
+        onPick?.(book._livre, hasard);
+        state = fresh();
+        close(() => startBook(book._livre));
+      },
+      fiche: book => close(() => openBook(book._livre)),
+      async enTete(book, oui) {
+        const fiche = book._livre, avant = book.readingPriority;
+        const priority = oui ? "En premier" : avant && avant !== "En premier" ? avant : "Bientôt";
+        await saveBook({...fiche, readingPriority: priority}, true);
+        fiche.readingPriority = priority;
+        if (oui) onPick?.(fiche, hasard);
+      },
+      refaire: () => { state = fresh({step: 0}); renderStep(1); },
+    }, {calme: reduceMotion(), moment: seasonNow().ids});
+    card.dataset.layout = "livres";
+    const pret = () => { if (card === mine && page) page.premier.focus({preventScroll: true}); };
+    if (arrivee && page.arrive) {
+      card.append(page.vue);
+      page.arrive(arrivee.wheel, arrivee.wheel.allume(arrivee.places, (node, frames, duration, delay, easing) => node.animate(frames, {duration, delay, easing, fill: "both"}))).then(() => { arrivee.wheel.vue.remove(); pret(); });
     } else {
-      foot.append(startNow, actions);
-      end.append(links);
+      card.replaceChildren(closeButton(), page.vue);
+      card.focus({preventScroll: true});
     }
-    card.dataset.layout = layout;
-
-    const scroller = make("div", "qz-scroll");
-    scroller.append(end);
-    const screen = make("div", "qz-screen is-end");
-    if (!reduceMotion()) screen.classList.add("from-right");
-    screen.append(make("header", "qz-head qz-head-end"), scroller);
-    if (foot.childNodes.length) screen.append(foot);
-    screen.firstChild.append(closeButton());
-    card.replaceChildren(screen);
-    card.focus({preventScroll: true});
   }
 
   return {open, close: () => close(), enrichPile};

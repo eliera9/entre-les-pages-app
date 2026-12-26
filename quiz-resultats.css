@@ -1,0 +1,120 @@
+/* ===== Quiz « Ta prochaine lecture » : la roue des titres, les livres trouvés et leur volet (24 déc. 2026) ===== */
+
+/* La roue : le rose et le violet de « Ton année » */
+#app-lecture #bibliotheque-app .qz-cherche {
+  --r1: light-dark(#C2557F, #FF9CBC); --r2: light-dark(#7F5AAE, #B896F0); --d1: light-dark(#F2A3C4, #A8416F); --d2: light-dark(#BD9CF2, #6245A0);
+  --encre: light-dark(#3A1A35, #FFF3F8); --coeur: light-dark(#5A2A50, #2E1F47); --petale: light-dark(#F0A6C6, #F29AC0); --livre: light-dark(#FFF5F6, #FBE4EE);
+  --pointe: light-dark(#784B5B, #FF9CBC); --vide: light-dark(#F7EEEB, #241E25);
+  --roue: min(100vw - 14px, (100dvh - 190px) * .98, 700px); --ecrit: min(12.5vw, 76px, 13dvh);
+  position: absolute; inset: 0; overflow: hidden; pointer-events: none;
+}
+#app-lecture #bibliotheque-app .qz-roulette {
+  position: absolute; inset-block-start: calc(53% - var(--roue) / 2); inset-inline-start: calc(50% - var(--roue) / 2); inline-size: var(--roue); block-size: var(--roue);
+  animation: qz-roue-entre 420ms var(--qz-ease) both;
+}
+@keyframes qz-roue-entre { from { opacity: 0; transform: scale(.94); } }
+#app-lecture #bibliotheque-app .qz-roulette::before { content: ""; position: absolute; inset: 4%; border-radius: 50%; box-shadow: 0 14px 34px 2px light-dark(rgba(120,75,91,.18), rgba(0,0,0,.47)); }
+#app-lecture #bibliotheque-app .qz-roulette > svg { position: absolute; inset: 0; inline-size: 100%; block-size: 100%; overflow: visible; }
+#app-lecture #bibliotheque-app .qz-disque { will-change: transform; }
+#app-lecture #bibliotheque-app .qz-disque text { font-family: var(--qz-sc); }
+#app-lecture #bibliotheque-app .qz-fleche { transform-origin: 200px 9px; }
+#app-lecture #bibliotheque-app .qz-cherche-titre {
+  position: absolute; inset-inline: 0; inset-block-end: calc(47% + var(--roue) / 2 + var(--ecrit) * .5); display: flex; align-items: center; justify-content: center; gap: 15px; margin: 0;
+  color: var(--title); font: 400 var(--ecrit)/1.1 "Italianno Accueil", cursive; animation: qz-roue-titre 420ms var(--qz-ease) 80ms both;
+}
+@keyframes qz-roue-titre { from { opacity: 0; transform: translateY(10px); } }
+#app-lecture #bibliotheque-app .qz-cherche-titre > svg { inline-size: .56em; block-size: .56em; flex: none; fill: none; stroke: var(--accent); stroke-width: 1.2; stroke-linejoin: round; }
+
+/* Un grand livre, puis les autres : toutes les tailles suivent l'écran */
+#app-lecture #bibliotheque-app .qz-livres { position: absolute; inset: 0; overflow: hidden; }
+#app-lecture #bibliotheque-app .qz-livres-page {
+  position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: safe center; gap: 1.35em;
+  padding: max(2.6em, env(safe-area-inset-top) + 1.6em) 0 max(.4em, env(safe-area-inset-bottom)); overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: none;
+  font-size: clamp(14.4px, min(4.1026vw, 1.985dvh), 25.92px); color: var(--title);
+}
+#app-lecture #bibliotheque-app .qz-livres-page::-webkit-scrollbar { display: none; }
+#app-lecture #bibliotheque-app .qz-livres-titre { flex: none; padding: 0 1em; text-align: center; }
+#app-lecture #bibliotheque-app .qz-livres-titre > h2 { margin: 0; font: 400 2.75em/1 "Italianno Accueil", cursive; color: var(--title); }
+#app-lecture #bibliotheque-app .qz-livres-titre > p { margin: 0; font: italic .97em/1.35 var(--qz-sc); color: var(--muted); }
+#app-lecture #bibliotheque-app .qz-livre { display: grid; flex: none; justify-items: center; }
+#app-lecture #bibliotheque-app .qz-livre-couv {
+  position: relative; display: block; flex: none; inline-size: var(--l); block-size: calc(var(--l) * 1.5); padding: 0; border: 0; border-radius: .28em; overflow: hidden;
+  background: var(--tint); box-shadow: 0 .5em 1.1em -.6em light-dark(rgba(90,42,80,.5), rgba(0,0,0,.7)); transition: scale 160ms var(--qz-ease);
+}
+#app-lecture #bibliotheque-app .qz-livre-couv:active { scale: .97; }
+#app-lecture #bibliotheque-app .qz-livre-couv:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+#app-lecture #bibliotheque-app :is(.qz-livre-couv, .qz-volet-couv) > .elp-cover { display: flex; align-items: center; justify-content: center; inline-size: 100%; block-size: 100%; object-fit: cover; border-radius: 0; background: var(--tint); color: var(--accent); }
+#app-lecture #bibliotheque-app .qz-livre.is-grand { --l: 10em; max-inline-size: 100%; }
+#app-lecture #bibliotheque-app .qz-livres-page > .qz-livre.is-grand:nth-last-child(2) { --l: 13em; }
+#app-lecture #bibliotheque-app .is-grand > .qz-livre-nom { inline-size: 22.5em; max-inline-size: 100%; margin-block-start: .8em; padding: 0 1em; text-align: center; }
+#app-lecture #bibliotheque-app .is-grand > .qz-livre-nom > b { display: block; margin-block-end: .3em; font: small-caps 400 1.06em/1.2 var(--qz-sc); letter-spacing: .09em; color: var(--accent); text-wrap: balance; }
+#app-lecture #bibliotheque-app .is-grand > .qz-livre-nom > h3 { margin: 0; font: 400 2.35em/1.04 var(--qz-hint); letter-spacing: -.012em; color: var(--title); text-wrap: balance; }
+#app-lecture #bibliotheque-app .is-grand > .qz-livre-nom > em { display: block; margin-block-start: .25em; font: italic 1.05em/1.3 var(--qz-sc); color: var(--muted); }
+#app-lecture #bibliotheque-app .qz-livres-rang { --l: 5.8em; display: flex; flex: none; align-items: flex-start; justify-content: center; gap: 1.4em; }
+#app-lecture #bibliotheque-app .qz-livres-rang[data-n="4"] { --l: 4.7em; gap: 1em; }
+#app-lecture #bibliotheque-app .qz-livres-rang > .qz-livre { inline-size: var(--l); }
+#app-lecture #bibliotheque-app .qz-livres-rang .qz-livre-nom { inline-size: calc(100% + 1em); margin-block-start: .55em; text-align: center; }
+#app-lecture #bibliotheque-app .qz-livres-rang .qz-livre-nom > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; padding-block-end: .06em; font: 400 1.06em/1.1 var(--qz-hint); text-wrap: balance; overflow-wrap: anywhere; }
+#app-lecture #bibliotheque-app .qz-livres-rang .qz-livre-nom > small { display: block; margin-block-start: .28em; font: italic .83em/1.2 var(--qz-sc); color: var(--muted); text-wrap: balance; }
+#app-lecture #bibliotheque-app .qz-livres-page > .qz-refaire { flex: none; min-block-size: 44px; padding: 0 10px; font-size: 1.03em; white-space: nowrap; }
+/* Tablette : la rangée prend la largeur de l'écran */
+#app-lecture #bibliotheque-app[data-format="tablet"] .qz-livres-page { font-size: clamp(14.4px, min(3.6vw, 1.86dvh), 27px); }
+#app-lecture #bibliotheque-app[data-format="tablet"] .qz-livre.is-grand { --l: 10.4em; }
+#app-lecture #bibliotheque-app[data-format="tablet"] .qz-livres-rang { --l: 7em; gap: 2.4em; }
+#app-lecture #bibliotheque-app[data-format="tablet"] .qz-livres-rang[data-n="4"] { --l: 6.4em; gap: 2em; }
+/* Le dos d'un livre avant qu'il se retourne, et le reflet qui passe sur le meilleur */
+#app-lecture #bibliotheque-app .qz-dos { position: absolute; inset: 0; background: linear-gradient(160deg, light-dark(#F2A3C4, #A8416F), light-dark(#BD9CF2, #6245A0)); color: light-dark(#5A2A50, #FFE3EF); }
+#app-lecture #bibliotheque-app .qz-dos > svg { display: block; inline-size: 100%; block-size: 100%; }
+#app-lecture #bibliotheque-app .qz-eclat { position: absolute; inset: 0; background: linear-gradient(112deg, rgba(255,255,255,0) 38%, rgba(255,255,255,.44) 49%, rgba(255,255,255,0) 60%); }
+
+/* Le volet du bas : toute la largeur, 32 à 75 % de la hauteur selon le contenu, comme Mon Drive */
+#app-lecture #bibliotheque-app .qz-volet-voile { position: absolute; inset: 0; background: light-dark(rgba(69,44,53,.42), rgba(11,8,13,.6)); opacity: 0; pointer-events: none; transition: opacity 220ms ease; }
+#app-lecture #bibliotheque-app .is-volet > .qz-volet-voile { opacity: 1; pointer-events: auto; }
+#app-lecture #bibliotheque-app .qz-volet {
+  position: absolute; inset-inline: 0; inset-block-end: 0; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; min-block-size: 32%; max-block-size: 75%;
+  border-radius: 22px 22px 0 0; background: light-dark(#FFFAF8, #2D2630); color: var(--title); visibility: hidden; transform: translateY(102%);
+  transition: transform 420ms var(--qz-drawer), visibility 0s 420ms;
+}
+#app-lecture #bibliotheque-app .qz-volet[hidden] { display: none; }
+#app-lecture #bibliotheque-app .is-volet > .qz-volet { visibility: visible; transform: none; transition-delay: 0s; }
+#app-lecture #bibliotheque-app .qz-volet.is-tire { transition: none; }
+#app-lecture #bibliotheque-app .qz-volet-prise { padding: 10px 0 12px; touch-action: none; cursor: grab; }
+#app-lecture #bibliotheque-app .qz-volet-prise > span { display: block; inline-size: 40px; block-size: 5px; margin: auto; border-radius: 3px; background: var(--rule); }
+#app-lecture #bibliotheque-app .qz-volet-lit {
+  min-block-size: 0; padding: 0 max(24px, 50% - 300px) 22px; overflow: hidden auto; overscroll-behavior: contain; outline: 0; scrollbar-width: none;
+  -webkit-mask: linear-gradient(#000 calc(100% - 26px), transparent); mask: linear-gradient(#000 calc(100% - 26px), transparent);
+}
+#app-lecture #bibliotheque-app .qz-volet-lit::-webkit-scrollbar { display: none; }
+#app-lecture #bibliotheque-app .qz-volet-duo { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 18px; align-items: center; }
+#app-lecture #bibliotheque-app .qz-volet-couv { display: block; inline-size: 104px; block-size: 156px; border-radius: 4px; overflow: hidden; background: var(--tint); box-shadow: 0 10px 18px -8px light-dark(rgba(90,42,80,.5), rgba(0,0,0,.7)); }
+#app-lecture #bibliotheque-app .qz-volet-fiche > b { display: block; font: small-caps 400 16px/1.2 var(--qz-sc); letter-spacing: .09em; color: var(--accent); }
+#app-lecture #bibliotheque-app .qz-volet-fiche > h3 { margin: 5px 0 0; font: small-caps 400 24px/1.14 var(--qz-sc); letter-spacing: .03em; color: var(--title); text-wrap: balance; overflow-wrap: anywhere; }
+#app-lecture #bibliotheque-app .qz-volet-fiche > em { display: block; margin-block-start: 4px; font: italic 17px/1.3 var(--qz-sc); color: var(--muted); }
+#app-lecture #bibliotheque-app .qz-volet-fiche > p { margin: 9px 0 0; font: 400 15.5px/1.45 var(--qz-sc); }
+#app-lecture #bibliotheque-app .qz-volet-fiche > p > span { white-space: nowrap; }
+#app-lecture #bibliotheque-app .qz-volet-lit > .qz-volet-copine { margin: 18px 0 0; font: italic 20.5px/1.3 var(--qz-hint); text-wrap: pretty; }
+#app-lecture #bibliotheque-app .qz-volet-lit > h4 { margin: 22px 0 8px; font: small-caps 400 17px/1.2 var(--qz-sc); letter-spacing: .09em; color: var(--accent); }
+#app-lecture #bibliotheque-app .qz-volet-lit > p { margin: 0 0 11px; font: 400 17px/1.58 var(--qz-sc); text-wrap: pretty; }
+#app-lecture #bibliotheque-app .qz-volet-lit > .qz-volet-accroche { font: italic 21px/1.32 var(--qz-hint); }
+#app-lecture #bibliotheque-app .qz-volet-pied { display: grid; grid-template-columns: 5fr 7fr; gap: 8px 10px; padding: 8px max(20px, 50% - 300px) max(16px, env(safe-area-inset-bottom)); }
+#app-lecture #bibliotheque-app :is(.qz-volet-go, .qz-volet-lien) {
+  min-block-size: 46px; padding: 0 6px; border: 1px solid var(--rule); border-radius: 27px; background: none; color: var(--title); font: small-caps 400 16px/1.2 var(--qz-sc); letter-spacing: .05em; white-space: nowrap;
+  transition: transform 160ms var(--qz-ease), background-color 180ms ease, border-color 180ms ease;
+}
+#app-lecture #bibliotheque-app .qz-volet-go { grid-column: 1 / -1; min-block-size: 52px; border: 0; background: var(--button); color: var(--button-text); font-size: 19.5px; letter-spacing: .08em; }
+#app-lecture #bibliotheque-app .qz-volet-lien[aria-pressed="true"] { border-color: transparent; background: var(--qz-rose); }
+#app-lecture #bibliotheque-app :is(.qz-volet-go, .qz-volet-lien):active { transform: scale(.97); }
+#app-lecture #bibliotheque-app :is(.qz-volet-go, .qz-volet-lien, .qz-volet-ferme):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+#app-lecture #bibliotheque-app .qz-volet-ferme { position: absolute; inline-size: 1px; block-size: 1px; padding: 0; border: 0; overflow: hidden; clip-path: inset(50%); }
+#app-lecture #bibliotheque-app[data-format="tablet"] .qz-volet-couv { inline-size: 150px; block-size: 225px; }
+#app-lecture #bibliotheque-app[data-format="tablet"] :is(.qz-volet-fiche > b, .qz-volet-lit > h4, .qz-volet-fiche > em, .qz-volet-fiche > p) { font-size: 20px; }
+#app-lecture #bibliotheque-app[data-format="tablet"] .qz-volet-fiche > h3 { font-size: 32px; }
+#app-lecture #bibliotheque-app[data-format="tablet"] .qz-volet-lit > .qz-volet-copine { font-size: 26px; }
+#app-lecture #bibliotheque-app[data-format="tablet"] .qz-volet-lit > .qz-volet-accroche { font-size: 25px; }
+#app-lecture #bibliotheque-app[data-format="tablet"] .qz-volet-lit > p:not(.qz-volet-copine, .qz-volet-accroche) { font-size: 19.5px; }
+#app-lecture #bibliotheque-app[data-format="tablet"] .qz-volet-lien { min-block-size: 52px; font-size: 18px; }
+#app-lecture #bibliotheque-app[data-format="tablet"] .qz-volet-go { min-block-size: 58px; font-size: 22px; }
+@media (prefers-reduced-motion: reduce) {
+  #app-lecture #bibliotheque-app :is(.qz-roulette, .qz-cherche-titre) { animation: none; }
+  #app-lecture #bibliotheque-app :is(.qz-volet, .qz-volet-voile, .qz-livre-couv) { transition: none; }
+}
