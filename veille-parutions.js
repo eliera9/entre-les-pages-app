@@ -12,10 +12,10 @@ const EbookReleases = (() => {
     const last = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
     return Date.UTC(year, month, Math.min(last, day));
   }
-  // Découverte : une sortie apparaît 6 mois avant et reste un mois après.
+  // Découverte : une sortie apparaît 6 mois avant et reste un an après (27 déc.).
   function soon(date, now) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || isNaN(stamp(date))) return false;
-    return stamp(now) >= shifted(date, -6) && stamp(now) <= shifted(date, 1);
+    return stamp(now) >= shifted(date, -6) && stamp(now) <= shifted(date, 12);
   }
   function visible(date, now) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return false;

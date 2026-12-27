@@ -744,8 +744,13 @@ const Decouverte = (() => {
         months.get(month).push(book);
       }
       const block = document.createDocumentFragment();
-      const thisYear = EbookReleases.today().slice(0, 4);
-      for (const [month, group] of months) {
+      const thisYear = EbookReleases.today().slice(0, 4), thisMonth = EbookReleases.today().slice(0, 7);
+      // 27 déc. : les sorties restent un an. Le mois en cours et la suite d'abord ; les mois passés après, du plus récent au plus ancien.
+      const past = [...months].filter(([month]) => month < thisMonth).reverse();
+      const next = [...months].filter(([month]) => month >= thisMonth);
+      for (const [month, group] of [...next, ...past.map(([month, group]) => [month, group.sort((a, b) => String(b.publicationDate).localeCompare(String(a.publicationDate)) ||
+        String(a.saga || a.title).localeCompare(String(b.saga || b.title), 'fr') || (Number(a.volume) || 0) - (Number(b.volume) || 0))])]) {
+        if (month === past[0]?.[0]) block.append(el('h2', 'decouverte-section', 'Déjà sortis'));
         const name = new Intl.DateTimeFormat('fr-FR', {timeZone: 'UTC', month: 'long', year: month.slice(0, 4) !== thisYear ? 'numeric' : undefined})
           .format(new Date(month + '-01T00:00:00Z'));
         const heading = el('h2', 'decouverte-mois', name.charAt(0).toUpperCase() + name.slice(1));

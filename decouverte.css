@@ -370,7 +370,7 @@
   grid-template-columns:62px minmax(0,1fr);align-items:center;justify-items:stretch;column-gap:14px;text-align:start;
 }
 #app-lecture #bibliotheque-app[data-format="tablet"] .decouverte-liste .elp-book-main {grid-template-columns:78px minmax(0,1fr)}
-#app-lecture #bibliotheque-app .decouverte-liste .elp-book-copy {display:block;padding:20px 34px 4px 0}
+#app-lecture #bibliotheque-app .decouverte-liste .elp-book-copy {display:block;padding:26px 34px 4px 0}
 #app-lecture #bibliotheque-app .decouverte-liste .elp-title {display:block;margin-block-end:3px;font-size:19px;line-height:1.15}
 #app-lecture #bibliotheque-app[data-format="tablet"] .decouverte-liste .elp-title {font-size:21px}
 #app-lecture #bibliotheque-app .decouverte-liste :is(.elp-book-author,.elp-book-meta,.elp-book-meta > span) {
