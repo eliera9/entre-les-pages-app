@@ -12,6 +12,55 @@ const EbookReleases = (() => {
     const last = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
     return Date.UTC(year, month, Math.min(last, day));
   }
+  // Une librairie numérote parfois un tome d'après sa petite série : « Les Âmes Damnées… », tome 4 des Couronnes de Nyaxia,
+  // y est « 2 » alors que deux tomes sans numéro sont sortis avant lui. Quand un livre sans numéro tombe entre les tomes n et n + 1,
+  // et qu'aucun titre ne donne de numéro, la saga est numérotée dans l'ordre des parutions.
+  const volumeMark = /(?:\b(?:tome|vol(?:ume)?\.?)\s*|\bT\.?\s*|#\s*)0*(\d+(?:[.,]\d+)?)/i;
+  const besideTitle = /coffret|bundle|int[ée]grale|guide|univers|nouvelle|pr[ée]quel/i;
+  function settleVolumes(items) {
+    const sagas = new Map();
+    for (const item of items) {
+      if (!item?.saga || !item.title || !item.date) continue;
+      const saga = normalize(item.saga), title = normalize(item.title);
+      if (!sagas.has(saga)) sagas.set(saga, new Map());
+      const known = sagas.get(saga).get(title);
+      const position = item.position == null || item.position === '' ? null : Number(item.position);
+      const aside = ['préquelle', 'nouvelle', 'intermédiaire'].includes(item.relation) || besideTitle.test(item.title);
+      sagas.get(saga).set(title, {date: known && known.date < item.date ? known.date : item.date,
+        position: known?.position ?? position, aside: Boolean(known?.aside || aside)});
+    }
+    const settled = new Map();
+    for (const [saga, titles] of sagas) {
+      if ([...titles.keys()].some(title => volumeMark.test(title))) continue;
+      const main = [...titles].filter(([, entry]) => !entry.aside).sort((a, b) => a[1].date.localeCompare(b[1].date));
+      if (main[0]?.[1].position !== 1) continue;
+      let last = 1, waiting = false, wrong = false;
+      for (const [, {position}] of main.slice(1)) {
+        if (position == null) waiting = true;
+        else { if (waiting && position === last + 1) wrong = true; last = position; waiting = false; }
+      }
+      if (wrong) settled.set(saga, new Map(main.map(([title], index) => [title, index + 1])));
+    }
+    if (!settled.size) return items;
+    return items.map(item => {
+      const position = settled.get(normalize(item?.saga || ''))?.get(normalize(item?.title || ''));
+      return position ? {...item, position} : item;
+    });
+  }
+  // Le titre seul, sans la saga, le numéro ni « Numérique » : « ACOTAR - Tome 7 - Un Palais… » devient « Un Palais… ».
+  function displayTitle(title, saga = '') {
+    const plain = value => String(value || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
+      .replace(/\b(?:serie|saga)\b/g, ' ').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+    const series = plain(saga);
+    const text = String(title || '').trim()
+      .replace(/\s*[-–—(]\s*(?:(?:version|[ée]dition)\s+)?(?:num[ée]rique|e-?book|fran[çc]aise|vf)\s*\)?\s*$/i, '');
+    const parts = text
+      .replace(/[\s,(–—-]*(?:\b(?:tome|vol(?:ume)?\.?)\s*\d+(?:[.,]\d+)?|\bT\.?\d+(?:[.,]\d+)?|#\s*\d+(?:[.,]\d+)?)\b\s*\)?\s*[:–—-]?\s*/gi, ' | ')
+      .split(/\s+[-–—|]+\s*(?:\|\s*)?|^\s*\|\s*/).map(part => part.trim()).filter(Boolean)
+      .filter(part => !series || plain(part) !== series)
+      .map(part => { const cut = part.lastIndexOf(', '); return series && cut > 0 && plain(part.slice(cut)) === series ? part.slice(0, cut) : part; });
+    return parts.join(' - ') || String(saga || '').trim() || text;
+  }
   // Découverte : une sortie apparaît 6 mois avant et reste un an après (27 déc.).
   function soon(date, now) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || isNaN(stamp(date))) return false;
@@ -68,7 +117,7 @@ const EbookReleases = (() => {
     }
     try {
       const cached=JSON.parse(localStorage.getItem(api.key));
-      if (Array.isArray(cached?.items) && Array.isArray(cached.names)) ({items,names}=cached);
+      if (Array.isArray(cached?.items) && Array.isArray(cached.names)) {names=cached.names;items=settleVolumes(cached.items);}
       for(const [key,value] of cached?.archive||[]) archive.set(key,value);
       for(const [key,value] of cached?.dismissals||[]) dismissals.set(key,value);
     } catch {}
@@ -80,7 +129,7 @@ const EbookReleases = (() => {
       pending=Promise.all([api.authors(),api.feed()]).then(async ([nextNames,nextItems])=>{
         // Conserve aussi les propositions calculées à partir du cache avant de le rafraîchir.
         discoveries();
-        names=nextNames; items=Array.isArray(nextItems)?nextItems:[]; cache(); drawList(); changed();
+        names=nextNames; items=settleVolumes(Array.isArray(nextItems)?nextItems:[]); cache(); drawList(); changed();
         await syncArchive();
       }).catch(()=>{loadedAt=Date.now()-14*60000;}).finally(()=>{pending=null;});
       return pending;
@@ -463,6 +512,12 @@ const EbookReleases = (() => {
       cache();changed();
       void refresh(true);
     }
+    // Un tome annoncé mais pas encore paru ne compte pas dans « lus sur le total ».
+    function awaited(saga,volume){
+      const name=normalize(saga||'');
+      const dates=items.filter(item=>item.saga&&normalize(item.saga)===name&&Number(item.position??titleVolume(item.title)?.replace(',','.'))===volume).map(item=>item.date);
+      return dates.length>0&&dates.every(date=>date>today());
+    }
     function removedDiscoveries(){discoveries();return hiddenBooks;}
     function hideDiscovery(book){setDiscoveryRemoved(book,true);}
     function restoreDiscovery(book){setDiscoveryRemoved(book,false);}
@@ -475,8 +530,8 @@ const EbookReleases = (() => {
       void refresh(true);setInterval(tick,60000);document.addEventListener('visibilitychange',tick);
       window.addEventListener('online',()=>refresh(true));window.addEventListener('pageshow',tick);
     }
-    return {feed,ignore,lookup,discoveries,removedDiscoveries,correctDiscovery,hideDiscovery,restoreDiscovery,authorSettings,authors:()=>[...names],start,has,follow,refresh,
+    return {feed,ignore,lookup,awaited,discoveries,removedDiscoveries,correctDiscovery,hideDiscovery,restoreDiscovery,authorSettings,authors:()=>[...names],start,has,follow,refresh,
       syncStart:api.syncStart,syncStatus:api.syncStatus};
   }
-  return {visible,today,accountApi,mount};
+  return {visible,today,accountApi,mount,settleVolumes,displayTitle};
 })();

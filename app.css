@@ -1866,7 +1866,13 @@ body { margin: 0; }
   content: "A"; inline-size: auto; color: var(--masthead-ink, var(--title));
   font: 400 calc(var(--library-word-size) * 2.1)/.8 "Italianno Accueil", cursive;
 }
-#app-lecture .accueil { display: flex; flex-direction: column; gap: 26px; margin-block: 10px 120px; }
+#app-lecture .accueil { display: flex; flex-direction: column; gap: 26px; margin-block: 10px 32px; }
+/* Dans ces rangées, un seul titre sur deux lignes agrandit toute la rangée : on reprend une partie de cet espace. */
+#app-lecture [data-acc-row="pile"] { margin-block-end: -9px; }
+#app-lecture [data-format="tablet"] [data-acc-row="pile"] { margin-block-end: -12px; }
+#app-lecture [data-format="tablet"] [data-acc-row="sagas"] { margin-block-end: -8px; }
+/* Livre en cours : son rond reste au-dessus de la barre, la dernière rangée s'arrête avant lui. */
+#app-lecture #bibliotheque-app:has(.acc-pill:not([hidden])) .accueil { margin-block-end: 72px; }
 #app-lecture .accueil[hidden] { display: none; }
 #app-lecture .acc-row[hidden] { display: none; }
 #app-lecture .acc-head { display: flex; align-items: center; gap: 8px; margin-block-end: 10px; }
@@ -2107,7 +2113,8 @@ body { margin: 0; }
 #app-lecture #bibliotheque-app[data-format="tablet"] .acc-pill-text small { font-size: 15px; }
 #app-lecture #bibliotheque-app[data-format="tablet"] .acc-pill-play { inline-size: 52px; block-size: 52px; border-radius: 26px; }
 #app-lecture #bibliotheque-app[data-format="tablet"] .acc-pill-bar { inset-inline: 72px 80px; inset-block-end: 9px; }
-#app-lecture #bibliotheque-app[data-format="tablet"] .accueil { margin-block-end: 140px; }
+#app-lecture #bibliotheque-app[data-format="tablet"] .accueil { margin-block-end: 40px; }
+#app-lecture #bibliotheque-app[data-format="tablet"]:has(.acc-pill:not([hidden])) .accueil { margin-block-end: 84px; }
 
 /* Haut de l'accueil : objectif à droite, salutation et rappel de la pile. */
 #app-lecture #bibliotheque-app:is(:not([data-accueil-page]), [data-book-open]) :is(.acc-goal, .acc-hello) { display: none; }
@@ -2137,9 +2144,9 @@ body { margin: 0; }
 #app-lecture .acc-goal-star circle { fill: var(--paper); }
 #app-lecture .acc-goal-star path { fill: var(--goal-rose); }
 #app-lecture .acc-goal-star { transform-box: fill-box; transform-origin: center; }
-#app-lecture .acc-goal text { font: italic 400 20px "Annee Instrument", Georgia, serif; fill: var(--title); }
-#app-lecture .acc-goal[data-long] .acc-goal-count { font-size: 15.2px; }
-#app-lecture .acc-goal .acc-goal-unit { font-size: 9.6px; fill: var(--muted); }
+#app-lecture .acc-goal text { font: italic 400 16px "Annee Instrument", Georgia, serif; fill: var(--title); }
+#app-lecture .acc-goal[data-long] .acc-goal-count { font-size: 14.5px; }
+#app-lecture .acc-goal .acc-goal-unit { font-size: 11.2px; fill: var(--muted); }
 #app-lecture .acc-hello {
   --hello-ink: light-dark(#604259, #C5ADCC);
   margin: 4px 0 14px;
@@ -2308,8 +2315,8 @@ body { margin: 0; }
 #app-lecture .annee-fond-lilas { stop-color: var(--an-bg2); }
 #app-lecture .annee-rose { stop-color: light-dark(#c9688d, #ff9cbc); }
 #app-lecture .annee-lilas { stop-color: light-dark(#8f63b8, #b89cf5); }
-#app-lecture .annee-medal text { font: italic 400 16.5px "Annee Instrument", Georgia, serif; fill: var(--an-ink); }
-#app-lecture .annee-medal .annee-word { font-size: 8.6px; fill: light-dark(#8f4b66, #ff9cbc); }
+#app-lecture .annee-medal text { font: italic 400 14.5px "Annee Instrument", Georgia, serif; fill: var(--an-ink); }
+#app-lecture .annee-medal .annee-word { font-size: 11.2px; fill: light-dark(#8f4b66, #ff9cbc); }
 @media (prefers-reduced-motion: reduce) { #app-lecture #bibliotheque-app .annee-medal:active { transform: none; } }
 @media (prefers-reduced-motion: no-preference) {
   #app-lecture .next-reading-die { transform-origin: center; transform-box: fill-box; animation: next-reading-breathe 4.4s ease-in-out infinite; }
