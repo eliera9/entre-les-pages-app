@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Entre les pages">
 <meta name="robots" content="noindex, nofollow">
-<meta name="elp-version" content="27 décembre 2026" data-contenu="138d0736e2f1c65f">
+<meta name="elp-version" content="27 décembre 2026" data-contenu="bc7ed0b546532a5a">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob: https://catalogue.immateriel.fr https://*.hardcover.app https://*.mzstatic.com https://covers.openlibrary.org https://openapi.bnf.fr https://books.google.com https://books.googleusercontent.com https://cdn.mangaupdates.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; script-src 'self'; form-action 'self'; worker-src 'self' blob:; media-src 'self' blob:; connect-src 'self' https://onbizlpuzybodnmdtacx.supabase.co https://itunes.apple.com https://catalogue.bnf.fr https://openlibrary.org https://www.googleapis.com https://*.hardcover.app; object-src 'none'; base-uri 'none'">
 <style>
 #app-lecture[data-starting] { visibility: hidden !important; }
@@ -19,7 +19,7 @@ html:has(#app-lecture[data-starting]):not(:has(#elp-connexion:not([hidden]))) bo
 <link rel="manifest" href="./app.webmanifest?v=accueil-direct" crossorigin="use-credentials">
 <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png?v=entre-les-pages" sizes="180x180">
 <link rel="icon" href="./icons/app-192.png?v=entre-les-pages" sizes="192x192" type="image/png">
-<link rel="stylesheet" href="./app.css?v=lot-5">
+<link rel="stylesheet" href="./app.css?v=medaillon-2">
 <script defer src="./vendor/lucide.min.js"></script>
 <script defer src="./book-document.js?v=lot-5"></script>
 <link rel="stylesheet" href="./compte.css?v=sans-connexion-1">
@@ -75,7 +75,7 @@ html:has(#app-lecture[data-starting]):not(:has(#elp-connexion:not([hidden]))) bo
 <link rel="stylesheet" href="./etiquettes.css?v=lectures-1">
 <script defer src="./etiquettes.js?v=lectures-1"></script>
 <script defer src="./reglages.js?v=lot-3"></script>
-<script defer src="./app.js?v=quiz-1"></script>
+<script defer src="./app.js?v=medaillon-2"></script>
 <link rel="stylesheet" href="./mobile-surface.css?v=1">
 <script defer src="./mobile-surface.js?v=1"></script>
 </head>
@@ -251,16 +251,19 @@ html:has(#app-lecture[data-starting]):not(:has(#elp-connexion:not([hidden]))) bo
           <svg class="navigation-icon" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 17V7a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v2"/><path d="M5 19h12a2 2 0 0 0 1.9-1.4l1.8-5.6a1 1 0 0 0-.9-1.3h-12a2 2 0 0 0-1.9 1.4L4 17.7A1 1 0 0 0 5 19z"/><path d="M12.5 12.5v4M10.5 14.5h4"/></svg>
         </button>
         <button type="button" class="round toolbar-action cursor-interaction" aria-label="Menu" data-window-choice="organiser" aria-haspopup="dialog" aria-controls="elp-organiser" aria-expanded="false"><svg class="navigation-icon" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h8m4 0h4M4 12h3m4 0h9M4 18h10m4 0h2"/><circle cx="14" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="16" cy="18" r="2"/></svg></button>
-        <div class="acc-goal" data-acc-goal role="img" hidden>
-          <span class="acc-goal-icon" aria-hidden="true">
-            <svg class="acc-goal-ring" viewBox="0 0 36 36" fill="none" focusable="false">
-              <circle class="acc-goal-track" cx="18" cy="18" r="16"></circle>
-              <circle cx="18" cy="18" r="16" pathLength="100" stroke-dasharray="0 100" transform="rotate(-90 18 18)" data-acc-goal-ring></circle>
-            </svg>
-            <i data-lucide="book-open" aria-hidden="true"></i>
-          </span>
-          <span class="acc-goal-copy" aria-hidden="true"><b data-acc-goal-count></b><small>Cette année</small></span>
-        </div>
+        <button type="button" class="acc-goal cursor-interaction" data-acc-goal hidden>
+          <svg viewBox="0 0 44 44" fill="none" aria-hidden="true" focusable="false">
+            <defs><linearGradient id="acc-goal-teinte" gradientUnits="userSpaceOnUse" x1="4" y1="40" x2="40" y2="4"><stop class="acc-goal-rose"/><stop class="acc-goal-lilas" offset="1"/></linearGradient></defs>
+            <circle class="acc-goal-track" cx="22" cy="22" r="20"/>
+            <path class="acc-goal-ring" d="M22 2A20 20 0 1 1 21.99 2" pathLength="100" stroke="url(#acc-goal-teinte)" data-acc-goal-ring/>
+            <g class="acc-goal-star" data-acc-goal-star><circle cx="36.1" cy="7.9" r="5.4"/><path transform="translate(36.1 7.9) scale(5.5)" d="M0-1Q.13-.13 1 0Q.13.13 0 1Q-.13.13-1 0Q-.13-.13 0-1Z"/></g>
+            <g data-acc-goal-text>
+              <text class="acc-goal-count" x="21.4" y="25.4" text-anchor="middle" data-acc-goal-count></text>
+              <text class="acc-goal-unit" x="22" y="34.2" text-anchor="middle" data-acc-goal-unit></text>
+            </g>
+          </svg>
+          <span class="acc-goal-sides" aria-hidden="true"><i></i><i></i></span>
+        </button>
       </div>
 
       <section class="dropdown read-filter-popover organise-panel" id="elp-organiser" data-organise-popover role="dialog" aria-labelledby="elp-organiser-title" hidden>

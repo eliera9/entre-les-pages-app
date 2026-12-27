@@ -2121,18 +2121,34 @@ body { margin: 0; }
 /* Haut de l'accueil : objectif à droite, salutation et rappel de la pile. */
 #app-lecture #bibliotheque-app:is(:not([data-accueil-page]), [data-book-open]) :is(.acc-goal, .acc-hello) { display: none; }
 #app-lecture #bibliotheque-app[data-accueil-page]:not([data-book-open]) .toolbar { align-items: center; }
+/* L'objectif est un médaillon (27 déc.) : anneau au trait fin rose et lilas, le nombre lu et « romans » ou « tomes » au centre. */
 #app-lecture #bibliotheque-app .acc-goal {
-  display: flex; align-items: center; gap: 8px; min-inline-size: 0;
-  color: light-dark(#784B5B, #C8B9CC);
+  --goal-rose: light-dark(#c9688d, #ff9cbc); --goal-lilas: light-dark(#8f63b8, #b89cf5);
+  position: relative; flex: none; inline-size: 44px; block-size: 44px; padding: 0; border: 0; border-radius: 50%; background: none; color: inherit;
+  -webkit-tap-highlight-color: transparent; transition: transform 160ms cubic-bezier(.23, 1, .32, 1);
 }
-#app-lecture #bibliotheque-app .acc-goal-icon { display: grid; place-items: center; flex: none; }
-#app-lecture #bibliotheque-app .acc-goal-icon > :is(i, svg) { grid-area: 1 / 1; }
-#app-lecture #bibliotheque-app .acc-goal-icon > :not(.acc-goal-ring) { inline-size: 17px; block-size: 17px; stroke-width: 1.45; }
-#app-lecture #bibliotheque-app .acc-goal-ring { inline-size: 33px; block-size: 33px; stroke: currentColor; stroke-width: 2; }
-#app-lecture .acc-goal-track { stroke: var(--rule); }
-#app-lecture .acc-goal-copy { display: grid; min-inline-size: 0; line-height: 1.12; }
-#app-lecture .acc-goal-copy b { color: var(--title); font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-#app-lecture .acc-goal-copy small { color: var(--muted); font-size: 11px; white-space: nowrap; }
+#app-lecture #bibliotheque-app .acc-goal:active:not(:disabled) { transform: scale(.95); }
+#app-lecture #bibliotheque-app .acc-goal:disabled { opacity: 1; cursor: default; }
+/* Deux points sous l'anneau : romans, mangas. */
+#app-lecture .acc-goal-sides { position: absolute; inset: auto 0 -4px; display: flex; justify-content: center; gap: 3px; }
+#app-lecture .acc-goal-sides i { inline-size: 3px; block-size: 3px; border-radius: 50%; background: var(--rule); transition: background-color 200ms ease; }
+#app-lecture .acc-goal[data-side="romans"] .acc-goal-sides i:first-child, #app-lecture .acc-goal[data-side="mangas"] .acc-goal-sides i:last-child { background: var(--goal-rose); }
+#app-lecture .acc-goal:disabled .acc-goal-sides { display: none; }
+#app-lecture #bibliotheque-app[data-format="tablet"] .acc-goal-sides { inset-block-end: -5px; gap: 4px; }
+#app-lecture #bibliotheque-app[data-format="tablet"] .acc-goal-sides i { inline-size: 4px; block-size: 4px; }
+@media (prefers-reduced-motion: reduce) { #app-lecture #bibliotheque-app .acc-goal:active { transform: none; } }
+#app-lecture #bibliotheque-app .acc-goal svg { display: block; inline-size: 100%; block-size: 100%; overflow: visible; }
+#app-lecture .acc-goal-rose { stop-color: var(--goal-rose); }
+#app-lecture .acc-goal-lilas { stop-color: var(--goal-lilas); }
+#app-lecture .acc-goal-track { stroke: var(--rule); stroke-width: .7; }
+#app-lecture .acc-goal-ring { stroke-width: 1.4; stroke-linecap: round; }
+#app-lecture .acc-goal-ring[hidden], #app-lecture .acc-goal:not([data-reached]) .acc-goal-star { display: none; }
+#app-lecture .acc-goal-star circle { fill: var(--paper); }
+#app-lecture .acc-goal-star path { fill: var(--goal-rose); }
+#app-lecture .acc-goal-star { transform-box: fill-box; transform-origin: center; }
+#app-lecture .acc-goal text { font: italic 400 20px "Annee Instrument", Georgia, serif; fill: var(--title); }
+#app-lecture .acc-goal[data-long] .acc-goal-count { font-size: 15.2px; }
+#app-lecture .acc-goal .acc-goal-unit { font-size: 9.6px; fill: var(--muted); }
 #app-lecture .acc-hello {
   --hello-ink: light-dark(#604259, #C5ADCC);
   margin: 4px 0 14px;
@@ -2221,12 +2237,7 @@ body { margin: 0; }
   inline-size: var(--acc-button-icon);
   block-size: var(--acc-button-icon);
 }
-#app-lecture #bibliotheque-app[data-accueil-page][data-format="tablet"] .acc-goal-ring {
-  inline-size: 42px;
-  block-size: 42px;
-}
-#app-lecture #bibliotheque-app[data-accueil-page][data-format="tablet"] .acc-goal-copy b { font-size: 19px; }
-#app-lecture #bibliotheque-app[data-accueil-page][data-format="tablet"] .acc-goal-copy small { font-size: 14px; }
+#app-lecture #bibliotheque-app[data-accueil-page][data-format="tablet"] .acc-goal { inline-size: 56px; block-size: 56px; margin-block: -1px; }
 
 #app-lecture .search-caption {display:flex;align-items:center;gap:7px;margin:12px 0 5px;color:var(--title);font:small-caps 25px/1.2 var(--heading)}
 #app-lecture .search-caption .search-book-art {

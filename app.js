@@ -5700,18 +5700,61 @@ async function activateLibrary(root) {
     subtitle.append(el('span', 'acc-hello-sep', ' · '), line);
   }
 
-  // L'objectif de l'année compte les romans ; les mangas ont leur propre objectif en tomes dans Bilans (16 décembre).
+  // Le médaillon (27 déc.) : l'objectif de l'année, romans d'un côté, tomes de mangas de l'autre (chacun a son objectif).
+  // Le toucher change de côté ; il garde le dernier côté choisi. Une étoile quand l'objectif est atteint.
+  const goalSideStore = 'elp-accueil-objectif';
+  let goalSide = 'romans';
+  try { if (localStorage.getItem(goalSideStore) === 'mangas') goalSide = 'mangas'; } catch {}
+  let goalTurn = 0;
+  const goalPart = name => find(`[data-acc-goal-${name}]`, accGoal);
   function renderAnnualGoal(now) {
     const year = now.getFullYear();
-    const count = books.filter(book => !isMangaBook(book) && finishedInYear(book, year)).length;
-    const percent = Math.min(count / annualReadingGoal, 1) * 100;
-    find('[data-acc-goal-count]', accGoal).textContent = `${count} / ${annualReadingGoal}`;
-    find('[data-acc-goal-ring]', accGoal).setAttribute('stroke-dasharray', `${percent} 100`);
-    const unit = count > 1 ? 'livres lus' : 'livre lu';
-    accGoal.setAttribute('aria-label', `Objectif de lecture ${year}, ${count} ${unit} sur ${annualReadingGoal}`);
+    const read = withoutChapters(books).filter(book => finishedInYear(book, year));
+    const tomes = read.filter(isMangaBook).length;
+    // Sans manga lu ni objectif manga, il n'y a qu'un côté : rien à toucher.
+    const both = Boolean(tomes || annualMangaGoal);
+    const mangas = both && goalSide === 'mangas';
+    const count = mangas ? tomes : read.length - tomes;
+    const goal = mangas ? annualMangaGoal : annualReadingGoal;
+    const percent = goal ? Math.min(count / goal, 1) * 100 : 0;
+    const unit = mangas ? (count > 1 ? 'tomes' : 'tome') : count > 1 ? 'romans' : 'roman';
+    goalPart('count').textContent = count;
+    goalPart('unit').textContent = unit;
+    goalPart('ring').toggleAttribute('hidden', !percent);
+    goalPart('ring').setAttribute('stroke-dasharray', percent < 100 ? `${percent} 200` : '101 200');
+    accGoal.toggleAttribute('data-reached', percent >= 100);
+    accGoal.toggleAttribute('data-long', count > 99);
+    accGoal.dataset.side = mangas ? 'mangas' : 'romans';
+    accGoal.disabled = !both;
+    accGoal.setAttribute('aria-label', `Objectif de lecture ${year}, ${count} ${unit}${goal ? ` sur ${goal}` : ''}` +
+      (both ? `. Voir les ${mangas ? 'romans' : 'mangas'}` : ''));
     accGoal.hidden = false;
     renderProfileYear(now);
   }
+  // L'anneau se vide puis se redessine jusqu'au score de l'autre côté. Retoucher pendant ce temps repart tout de suite.
+  accGoal.addEventListener('click', async () => {
+    const turn = ++goalTurn;
+    const ring = goalPart('ring'), text = goalPart('text'), star = goalPart('star');
+    const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const stop = () => { for (const part of [ring, text, star]) for (const move of part.getAnimations()) move.cancel(); };
+    const play = (part, frames, duration, easing, more) => part.animate(frames, {duration, easing, fill: 'both', ...more});
+    const over = async move => { await move.finished.catch(() => {}); return turn === goalTurn; };
+    stop();
+    goalSide = accGoal.dataset.side === 'mangas' ? 'romans' : 'mangas';
+    accGoal.dataset.side = goalSide;
+    try { localStorage.setItem(goalSideStore, goalSide); } catch { /* Stockage local refusé par le navigateur. */ }
+    const from = ring.getAttribute('stroke-dasharray');
+    const leave = play(text, [{opacity: 1}, {opacity: 0}], 140, 'ease');
+    if (!still) {
+      play(star, [{opacity: 1}, {opacity: 0}], 140, 'ease');
+      if (!await over(play(ring, [{strokeDasharray: from}, {strokeDasharray: '0 200'}], 200, 'ease-out'))) return;
+    } else if (!await over(leave)) return;
+    renderAnnualGoal(new Date());
+    const enter = play(text, [{opacity: 0}, {opacity: 1}], 240, 'ease');
+    if (still) { if (await over(enter)) stop(); return; }
+    play(ring, [{strokeDasharray: '0 200'}, {strokeDasharray: ring.getAttribute('stroke-dasharray')}], 520, 'cubic-bezier(.77, 0, .175, 1)');
+    if (await over(play(star, [{opacity: 0, transform: 'scale(.6)'}, {opacity: 1, transform: 'none'}], 220, 'cubic-bezier(.23, 1, .32, 1)', {delay: 420}))) stop();
+  });
 
   // En-tête de la barre latérale : l'année de lecture sous le prénom, et la photo du profil.
   function renderProfileYear(now = new Date()) {
