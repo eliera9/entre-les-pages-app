@@ -1905,14 +1905,11 @@ body { margin: 0; }
   background:var(--paper); color:var(--accent); font-size:12px; line-height:1;
   box-shadow:0 1px 3px rgba(0,0,0,.15);
 }
-#app-lecture .acc-status { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+#app-lecture .acc-read { font: italic 400 14.8px/1.25 "Annee Instrument", Georgia, serif; color: var(--muted); }
+#app-lecture #bibliotheque-app[data-format="tablet"] .acc-read { font-size: 19px; }
 #app-lecture .acc-pill-tag { font: 600 10.5px var(--body); padding: 2px 8px; border-radius: 9px; }
 #app-lecture .acc-pill-tag.pile { background: var(--button); color: var(--button-text); }
 #app-lecture .acc-pill-tag.buy { background: light-dark(#EBCFD6, #4A3A50); color: var(--accent); }
-#app-lecture .acc-ticks { display: flex; gap: 3px; }
-#app-lecture .acc-ticks i { inline-size: 14px; block-size: 3px; border-radius: 2px; background: var(--rule); }
-#app-lecture .acc-ticks i.read { background: var(--accent); }
-#app-lecture .acc-ticks i.next { background: light-dark(#D7AEBA, #7C5F86); }
 #app-lecture .acc-more .acc-cover { display: flex; flex-direction: column; align-items: center; justify-content: center; border: 1.5px dashed var(--rule); border-radius: 4px; box-sizing: border-box; }
 #app-lecture .acc-more-count { font: 400 28px var(--heading); color: var(--accent); }
 #app-lecture .acc-more .acc-cover small { font: 12px var(--body); color: var(--muted); }
@@ -2021,7 +2018,6 @@ body { margin: 0; }
 #app-lecture .eli-bibliotheque[data-format="tablet"] .acc-sub { font-size: 13.5px; }
 #app-lecture .eli-bibliotheque[data-format="tablet"] .acc-stamp { font-size: 11px; padding: 3px 8px; }
 #app-lecture .eli-bibliotheque[data-format="tablet"] .acc-pill-tag { font-size: 12px; padding: 3px 10px; }
-#app-lecture .eli-bibliotheque[data-format="tablet"] .acc-ticks i { inline-size: 18px; }
 #app-lecture .eli-bibliotheque[data-format="tablet"] #bibliotheque-app-search { block-size: 46px; min-block-size: 46px; }
 #app-lecture .eli-bibliotheque[data-format="tablet"] #bibliotheque-app-search input { font-size: 17px; }
 #app-lecture .eli-bibliotheque[data-format="tablet"] .acc-recent { inline-size: 100%; }
@@ -2105,7 +2101,6 @@ body { margin: 0; }
 #app-lecture #bibliotheque-app[data-format="tablet"] .acc-more-count { font-size: 36px; }
 #app-lecture #bibliotheque-app[data-format="tablet"] .acc-more .acc-cover small { font-size: 14px; }
 #app-lecture #bibliotheque-app[data-format="tablet"] .acc-pill-tag { font-size: 13px; padding: 4px 12px; }
-#app-lecture #bibliotheque-app[data-format="tablet"] .acc-ticks i { inline-size: 22px; block-size: 4px; }
 /* Pastille du livre en cours : toute la largeur de la page sur tablette */
 #app-lecture #bibliotheque-app[data-format="tablet"] .acc-pill:not(.mini) { inline-size: calc(min(100vw, 1060px) - 2 * clamp(12px, 3vw, 30px)); block-size: 84px; border-radius: 42px; }
 #app-lecture #bibliotheque-app[data-format="tablet"] .acc-pill { inset-inline-end: calc((100vw - min(100vw, 1060px)) / 2 + clamp(12px, 3vw, 30px)); inset-block-end: calc(92px + env(safe-area-inset-bottom)); }
@@ -2346,8 +2341,6 @@ body { margin: 0; }
 #app-lecture #bibliotheque-app [data-acc-row="sagas"] .acc-name {
   max-inline-size: 100%; overflow-wrap: anywhere; text-align: center;
 }
-#app-lecture [data-acc-row="sagas"] .acc-status { width: 100%; }
-#app-lecture [data-acc-row="sagas"] .acc-ticks { width: fit-content; max-width: 100%; }
 #app-lecture .acc-remote-open { position:absolute; inset:0; border:0; background:transparent; }
 #app-lecture .acc-remote-open + .acc-plus { z-index:1; }
 #app-lecture .acc-saga-details { max-width:min(86vw,23rem); padding:20px; color:var(--title); background:var(--paper); border:1px solid var(--rule); border-radius:12px; }
@@ -2372,8 +2365,6 @@ body { margin: 0; }
   letter-spacing:normal; text-transform:none; white-space:normal;
 }
 #app-lecture #bibliotheque-app[data-format="tablet"] :is([data-acc-row="bientot"],[data-acc-row="sagas"],[data-acc-row="lus"]) .acc-band {font-size:18px}
-#app-lecture [data-acc-row="sagas"] .acc-ticks i {background:light-dark(#c69dab,#947f95)}
-#app-lecture [data-acc-row="sagas"] .acc-ticks.many-unread i {background:light-dark(#ac426c,#e3a2d3)}
 
 #app-lecture .veille-dialog button + button { margin-inline-start: .6rem; }
 #app-lecture .veille-settings form, #app-lecture .veille-settings li { display:flex; gap:.6rem; align-items:center; }

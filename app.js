@@ -5389,18 +5389,14 @@ async function activateLibrary(root) {
   }
   window.addEventListener('resize', () => { if (!accueil.hidden) accDotsFit(); });
   const accOpenList = view => () => openCatalogue(view);
-  function sagaProgress(readVolumes, total, what = 'tome') {
-    const status = el('span', 'acc-status');
-    const ticks = el('span', 'acc-ticks');
-    ticks.setAttribute('aria-hidden', 'true');
-    const remaining = Math.max(0, total - readVolumes.size);
-    ticks.classList.toggle('many-unread', remaining > 4);
-    for (let i = 0; i < Math.min(remaining, 4); i++) ticks.append(el('i'));
-    status.setAttribute('role', 'img');
-    status.setAttribute('aria-label', remaining === 1 ? `1 ${what} restant` : `${remaining} ${what}s restants`);
-    status.append(ticks);
-    return status;
+  // « 5 lus sur 6 », en mauve doux sous le nom (choix de la lectrice le 27 décembre, à la place des traits).
+  // Le tome 0 et les hors-série (2,5) ne comptent pas : le total ne les compte pas non plus.
+  function sagaProgress(readVolumes, total) {
+    const read = [...readVolumes].filter(volume => Number.isInteger(volume) && volume > 0 && volume <= total).length;
+    return total > 0 && read ? el('span', 'acc-read', `${read}\u00a0lu${read > 1 ? 's' : ''} sur\u00a0${total}`) : null;
   }
+  // Série suivie en chapitres : leur total n'est pas connu, on dit ce qu'il reste à lire.
+  const chaptersToRead = left => el('span', 'acc-read', `${left}\u00a0chapitre${left > 1 ? 's' : ''} à\u00a0lire`);
 
   /* ---------- Tomes à découvrir : la veille de Découverte (ebooks en français) remplace Hardcover ---------- */
   try { localStorage.removeItem('elp-parutions'); } catch {}
@@ -5620,7 +5616,7 @@ async function activateLibrary(root) {
       readAt, preferred,
       card: accCard(book, {
         homeCover:true, label:sagaGroup(book), volumeLabel:sagaPlaceLabel(book).replace(' ', ' '),
-        sub:reading ? 'En cours' : '', extra:chaptersLeft ? sagaProgress(new Set(), chaptersLeft, 'chapitre') : sagaProgress(readVolumes, total)
+        sub:reading ? 'En cours' : '', extra:chaptersLeft ? chaptersToRead(chaptersLeft) : sagaProgress(readVolumes, total)
       })
     }));
     for (const item of accToBuy()) sagaCards.push(item);
