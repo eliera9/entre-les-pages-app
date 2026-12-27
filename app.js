@@ -5374,20 +5374,8 @@ async function activateLibrary(root) {
     const remaining = moreTarget?.remaining ? moreTarget.remaining(cards.length) : total - cards.length;
     if (remaining > 0 && moreTarget) cards.push(accMore(remaining, noun(remaining), moreTarget));
     track.replaceChildren(...cards);
-    const dots = find('[data-acc-dots]', row);
-    dots.replaceChildren(...cards.map((_, index) => el('i', index === 0 ? 'on' : '')));
-    dots.hidden = cards.length < 2;
     track.scrollLeft = 0;
-    requestAnimationFrame(accDotsFit);
   }
-  // Les points n'apparaissent que si la rangée déborde de l'écran
-  function accDotsFit() {
-    for (const track of all('[data-acc-track]', accueil)) {
-      const dots = track.nextElementSibling;
-      dots.hidden = track.children.length < 2 || track.scrollWidth <= track.clientWidth + 2;
-    }
-  }
-  window.addEventListener('resize', () => { if (!accueil.hidden) accDotsFit(); });
   const accOpenList = view => () => openCatalogue(view);
   // « 5 lus sur 6 », en mauve doux sous le nom (choix de la lectrice le 27 décembre, à la place des traits).
   // Le tome 0 et les hors-série (2,5) ne comptent pas : le total ne les compte pas non plus.
@@ -5647,15 +5635,6 @@ async function activateLibrary(root) {
   for (const more of all('[data-acc-more]')) {
     more.addEventListener('click', () => openCatalogue({pile: 'pile', sagas: 'sagas', lus: 'finished'}[more.dataset.accMore]));
   }
-  accueil.addEventListener('scroll', event => {
-    const track = event.target;
-    if (!track.matches?.('[data-acc-track]')) return;
-    const cards = [...track.children];
-    if (!cards.length) return;
-    const step = cards[1] ? cards[1].offsetLeft - cards[0].offsetLeft : track.clientWidth;
-    const index = Math.min(cards.length - 1, Math.round(track.scrollLeft / Math.max(1, step)));
-    [...track.nextElementSibling.children].forEach((dot, i) => dot.classList.toggle('on', i === index));
-  }, true);
   /* Pastille : ouverte en haut de page, réduite en rond quand on fait défiler vers le bas, rouverte en remontant tout en haut. */
   let accPillMini = false;
   function renderPill(show) {

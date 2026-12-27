@@ -1913,10 +1913,6 @@ body { margin: 0; }
 #app-lecture .acc-more .acc-cover { display: flex; flex-direction: column; align-items: center; justify-content: center; border: 1.5px dashed var(--rule); border-radius: 4px; box-sizing: border-box; }
 #app-lecture .acc-more-count { font: 400 28px var(--heading); color: var(--accent); }
 #app-lecture .acc-more .acc-cover small { font: 12px var(--body); color: var(--muted); }
-#app-lecture .acc-dots { display: flex; justify-content: center; gap: 5px; margin-block-start: 8px; }
-#app-lecture .acc-dots[hidden] { display: none; }
-#app-lecture .acc-dots i { inline-size: 5px; block-size: 5px; border-radius: 3px; background: var(--rule); transition: inline-size 200ms cubic-bezier(.23,1,.32,1), background-color 200ms ease; }
-#app-lecture .acc-dots i.on { inline-size: 14px; background: var(--accent); }
 
 /* Pastille du livre en cours */
 #app-lecture .acc-pill { position: fixed; z-index: 30; inset-inline-end: max(12px, calc((100vw - var(--width)) / 2 + 12px)); inset-block-end: calc(77px + env(safe-area-inset-bottom)); inline-size: min(calc(100vw - 24px), calc(var(--width) - 24px)); block-size: 70px; padding: 0; border-radius: 35px; overflow: hidden; border: 1px solid var(--rule); background: light-dark(rgba(242,230,226,.86), rgba(45,38,48,.88)); -webkit-backdrop-filter: blur(14px) saturate(1.3); backdrop-filter: blur(14px) saturate(1.3); box-shadow: 0 10px 28px -10px rgba(69,44,53,.45); color: var(--title); text-align: start; transition: inline-size 340ms cubic-bezier(.32,.72,0,1), block-size 340ms cubic-bezier(.32,.72,0,1), border-radius 340ms cubic-bezier(.32,.72,0,1), transform 160ms cubic-bezier(.23,1,.32,1); }
@@ -1941,7 +1937,7 @@ body { margin: 0; }
 #app-lecture .acc-pill .acc-book { inline-size: 20px !important; block-size: 20px !important; }
 #app-lecture:has([data-book-open]) .acc-pill, #app-lecture .eli-bibliotheque[data-book-open] .acc-pill { display: none; }
 @media (prefers-reduced-motion: reduce) {
-  #app-lecture .acc-pill, #app-lecture .acc-pill-full, #app-lecture .acc-pill-mini, #app-lecture .acc-dots i { transition-duration: 120ms !important; }
+  #app-lecture .acc-pill, #app-lecture .acc-pill-full, #app-lecture .acc-pill-mini { transition-duration: 120ms !important; }
 }
 
 #app-lecture .library-title.accueil-title { display: flex; justify-content: center; align-items: baseline; gap: 0; }
@@ -2333,7 +2329,6 @@ body { margin: 0; }
 #app-lecture #bibliotheque-app[data-format="tablet"] [data-recent-clear] {font-size:22px}
 #app-lecture :is(.pile-title-link,#acc-bientot-title)::before,#app-lecture :is(.pile-title-link,#acc-bientot-title)::after {content:"";flex:1;height:1px;background:var(--rule)}
 #app-lecture #bibliotheque-app :is(#acc-pile-title,#acc-sagas-title,#acc-bientot-title,#acc-lus-title) .acc-count {font:italic 16px/1.2 var(--heading);padding:0;background:none;color:var(--muted)}
-#app-lecture :is([data-acc-row="pile"],[data-acc-row="sagas"],[data-acc-row="bientot"]) .acc-dots {display:none}
 #app-lecture #bibliotheque-app[data-format="tablet"] :is(#acc-pile-title,#acc-sagas-title,#acc-bientot-title,#acc-lus-title) {font-size:30px}
 
 @font-face { font-family: "DM Sans"; src: url("./fonts/dm-sans.woff") format("woff"); font-weight: 400; font-style: normal; font-display: swap; }
