@@ -674,6 +674,11 @@
 #bibliotheque-app .reading-edp .delete-choice .delete-choice-all { color:var(--accent); font-weight:500; }
 
 @font-face { font-family:"Alegreya Lecture"; src:url("./fonts/alegreya.woff") format("woff"); font-weight:400; font-display:swap; }
+@font-face { font-family:"Roman Lecture"; src:url("./fonts/roman-lecture.woff2") format("woff2"); font-weight:400; font-display:swap; }
+@font-face { font-family:"Roman Lecture"; src:url("./fonts/roman-lecture-ext.woff2") format("woff2"); font-weight:400; font-display:swap; unicode-range:U+0100-0130,U+0132-0151,U+0154-02BA,U+1E00-1EFF; }
+@font-face { font-family:"Roman Lecture"; src:url("./fonts/roman-lecture-italique.woff2") format("woff2"); font-weight:400; font-style:italic; font-display:swap; }
+@font-face { font-family:"Roman Lecture"; src:url("./fonts/roman-lecture-gras.woff2") format("woff2"); font-weight:700; font-display:swap; }
+@font-face { font-family:"Titre Lecture"; src:url("./fonts/titre-lecture.woff2") format("woff2"); font-weight:100 900; font-display:swap; }
 @font-face { font-family:"Playfair Lecture"; src:url("./fonts/playfair.woff") format("woff"); font-weight:400; font-display:swap; }
 #bibliotheque-app .reading-edp .page {
   padding:8px 17px 4px 21px; min-width:0; min-height:0; touch-action:pan-y pinch-zoom;
@@ -684,7 +689,7 @@
 }
 #bibliotheque-app .reading-edp .leaf-viewport:focus:not(:focus-visible) {outline:0}
 #bibliotheque-app .reading-edp .reading[data-flow="chapter"] {
-  font:400 15px/1.55 "Alegreya Lecture",Georgia,serif; color:#493a3b;
+  font:400 15px/1.55 "Roman Lecture",Georgia,serif; letter-spacing:.012em; color:#493a3b;
   height:var(--leaf-height); max-width:none; column-width:var(--leaf-width,100vw);
   column-fill:auto; column-gap:32px; text-align:justify; text-indent:0;
   hyphens:manual; overflow-wrap:break-word;
@@ -695,22 +700,58 @@
 #bibliotheque-app .reading-edp .reading[data-flow="chapter"] figure {margin:0; break-inside:avoid}
 #bibliotheque-app .reading-edp .reading[data-flow="chapter"] :is(table,pre) {max-width:100%; white-space:pre-wrap; overflow-wrap:anywhere}
 
-#bibliotheque-app .reading-edp .reading[data-flow="chapter"] [data-reader-chapter="title"] {
-  display:grid;grid-template-columns:clamp(17px,5vw,39px) minmax(0,max-content) clamp(17px,5vw,39px);
-  align-items:center;justify-content:center;gap:clamp(7px,2vw,15px);
-  margin:0 0 8px;text-align:center;text-indent:0;
-  color:var(--encre);font:400 clamp(25px,4vw,32px)/1.12 "Playfair Lecture",Georgia,serif;
-  break-after:avoid;break-inside:avoid;
+/* Présentation des romans (choix de la lectrice, 27 décembre, d'après un livre papier) : texte étroit et droit,
+   titre en capitales sous un trait fin, première lettre sur deux lignes, « Fin » après la dernière phrase. */
+#bibliotheque-app .reading-edp .reading[data-flow="chapter"] {--titre-roman:#3a2a2e; --filet-roman:#a98791}
+#bibliotheque-app[data-theme="dark"] .reading-edp .reading[data-flow="chapter"] {--titre-roman:#c8b9cc; --filet-roman:#8f7596}
+#bibliotheque-app .reading-edp .reading[data-flow="chapter"] [data-reader-chapter] {
+  display:block;margin:0 !important;text-align:center !important;text-indent:0 !important;text-wrap:balance;break-after:avoid;break-inside:avoid;
+  color:var(--encre);font:400 var(--reader-body-size)/1.35 "Roman Lecture",Georgia,serif !important;letter-spacing:.012em !important;font-synthesis:none;hyphens:manual;
 }
-#bibliotheque-app .reading-edp .reading[data-flow="chapter"] [data-reader-chapter="title"]::before,
-#bibliotheque-app .reading-edp .reading[data-flow="chapter"] [data-reader-chapter="title"]::after {
-  content:"";height:1px;background:color-mix(in srgb,var(--trait-lu) 72%,var(--piste));
+#bibliotheque-app .reading-edp .reading[data-flow="chapter"] [data-reader-chapter="title"] {padding-top:calc(var(--reader-body-size) * 1.6)}
+#bibliotheque-app .reading-edp .reading[data-flow="chapter"] [data-reader-chapter][data-reader-derniere] {margin-bottom:calc(var(--reader-body-size) * 1.9) !important}
+#bibliotheque-app .reading-edp .reading[data-flow="chapter"] [data-reader-chapter] * {font:inherit !important;letter-spacing:inherit !important}
+#bibliotheque-app .reading-edp .reader-chapter-label {display:block;text-align:center}
+#bibliotheque-app .reading-edp .reading[data-flow="chapter"] :is(.reader-chapter-tete,.reader-chapter-part) {display:block}
+#bibliotheque-app .reading-edp .reading[data-flow="chapter"] .reader-chapter-mute {display:none}
+#bibliotheque-app .reading-edp .reading[data-flow="chapter"] [data-reader-mot]::before {content:attr(data-reader-mot) "\00a0"}
+/* « Chapitre 2 » en petit, le trait, le nom en grand ; sans nom, le trait passe sous le titre. */
+#bibliotheque-app .reading-edp .reading[data-flow="chapter"] [data-reader-ligne="haut"] {
+  font:400 calc(var(--reader-body-size) * .86)/1.35 "Roman Lecture",Georgia,serif !important;letter-spacing:.16em !important;text-transform:uppercase;
 }
-#bibliotheque-app .reading-edp .reader-chapter-label {text-align:center}
-#bibliotheque-app .reading-edp .reading[data-flow="chapter"] [data-reader-chapter="subtitle"] {
-  text-align:center;text-indent:0;margin:0 0 20px;color:var(--encre);
-  font:400 clamp(17px,2.8vw,20px)/1.15 "Alegreya Lecture",Georgia,serif;break-after:avoid;
+#bibliotheque-app .reading-edp .reading[data-flow="chapter"] [data-reader-chapter="subtitle"][data-reader-ligne="haut"] {padding-top:calc(var(--reader-body-size) * .35)}
+#bibliotheque-app .reading-edp .reading[data-flow="chapter"] :is([data-reader-ligne="nom"],[data-reader-ligne="titre"]) {
+  color:var(--titre-roman);font:400 calc(var(--reader-body-size) * var(--titre-taille,2.05))/1.15 "Titre Lecture",Georgia,serif !important;
+  letter-spacing:normal !important;text-transform:uppercase;
 }
+#bibliotheque-app .reading-edp .reading[data-flow="chapter"] [data-reader-ligne="nom"] {--titre-taille:1.85}
+#bibliotheque-app .reading-edp .reading[data-flow="chapter"] [data-reader-long="1"] {--titre-taille:1.6}
+#bibliotheque-app .reading-edp .reading[data-flow="chapter"] [data-reader-long="2"] {--titre-taille:1.35}
+#bibliotheque-app .reading-edp .reading[data-flow="chapter"] [data-reader-long="3"] {--titre-taille:1.15}
+#bibliotheque-app .reading-edp .reading[data-flow="chapter"] [data-reader-ligne="nom"]:not([data-reader-mot])::before,
+#bibliotheque-app .reading-edp .reading[data-flow="chapter"] [data-reader-ligne="titre"]::after {
+  content:"";display:block;width:46%;max-width:240px;height:1px;margin:calc(var(--reader-body-size) * .85) auto;background:var(--filet-roman);
+}
+#bibliotheque-app .reading-edp .reading[data-flow="chapter"] [data-reader-ligne="titre"]::after {margin-bottom:0}
+#bibliotheque-app .reading-edp .reading[data-flow="chapter"] [data-reader-ligne="bas"] {padding-top:calc(var(--reader-body-size) * .6)}
+#bibliotheque-app .reading-edp .reading[data-flow="chapter"] [data-reader-filet] {display:none}
+#bibliotheque-app .reading-edp .reading[data-flow="chapter"] [data-reader-first] {text-indent:0 !important;display:flow-root;min-height:3.1em}
+#bibliotheque-app .reading-edp .reading[data-flow="chapter"] [data-reader-first]::first-letter {
+  float:left;padding:.07em .07em 0 0;color:var(--titre-roman);font:400 3.35em/.8 "Titre Lecture",Georgia,serif;letter-spacing:0;text-transform:uppercase;
+}
+/* J, Q et Ç descendent sous la ligne : un peu plus petits, ils ne touchent pas la ligne d'après. */
+#bibliotheque-app .reading-edp .reading[data-flow="chapter"] [data-reader-first="longue"]::first-letter {font-size:2.75em;padding-top:.1em}
+#bibliotheque-app .reading-edp .reading[data-flow="chapter"] .edition-sheet[data-reader-fin]::after {
+  content:"Fin";display:block;width:46%;max-width:240px;margin:calc(var(--reader-body-size) * 3) auto 0;padding-top:calc(var(--reader-body-size) * .9);
+  border-top:1px solid var(--filet-roman);text-align:center;break-inside:avoid;
+  color:var(--titre-roman);font:400 calc(var(--reader-body-size) * 2.05)/1.15 "Titre Lecture",Georgia,serif;text-transform:uppercase;
+}
+#bibliotheque-app .reading-edp .reading[data-flow="chapter"] [data-reader-fin="editeur"] {
+  text-align:center !important;text-indent:0 !important;margin-top:calc(var(--reader-body-size) * 2);text-transform:uppercase;font-synthesis:none;
+  color:var(--titre-roman);font:400 calc(var(--reader-body-size) * 2.05)/1.15 "Titre Lecture",Georgia,serif;
+}
+#bibliotheque-app .reading-edp .reading[data-flow="chapter"] [data-reader-fin="editeur"]::before {content:"";display:block;width:46%;max-width:240px;height:1px;margin:0 auto calc(var(--reader-body-size) * .9);background:var(--filet-roman)}
+#bibliotheque-app .reading-edp .reading[data-flow="chapter"] [data-reader-fin="editeur"] * {font-weight:inherit !important;font-style:inherit !important}
 #bibliotheque-app[data-theme="dark"] .reading-edp img[data-reader-publisher-mark="ink"] {
   filter:brightness(0) invert(74%) sepia(15%) saturate(399%) hue-rotate(233deg);
 }
@@ -767,7 +808,7 @@ html:has(#bibliotheque-app .reading-edp:not([hidden])) {scrollbar-gutter:auto; o
 #bibliotheque-app .reading-edp .reading-column > .page[data-with-margin-reperes] {padding-inline-start:var(--repere-margin-width)}
 #bibliotheque-app .reading-edp .leaf-viewport {
   box-sizing:border-box; flex:1 1 0; width:100%; max-width:82ch; min-height:0; margin:0 auto; 
-  font:400 var(--reader-body-size)/1.55 "Alegreya Lecture",Georgia,serif;
+  font:400 var(--reader-body-size)/1.55 "Roman Lecture",Georgia,serif;
 }
 #bibliotheque-app .reading-edp .reading[data-flow="chapter"] {font-size:var(--reader-body-size); height:var(--leaf-height,100%); align-content:start}
 #bibliotheque-app .reading-edp .page:is([data-page-kind="plate"],[data-page-kind="pdf"]) {padding:0}
@@ -877,9 +918,9 @@ html:has(#bibliotheque-app .reading-edp:not([hidden])) {scrollbar-gutter:auto; o
 #bibliotheque-app .reading-edp .livre .apercu-page[data-origine]::after{content:'';position:absolute;top:0;right:12%;height:13px;width:8px;background:var(--accent);clip-path:polygon(0 0,100% 0,100% 100%,50% 72%,0 100%)}
 #bibliotheque-app .reading-edp .livre .numero-page{flex:none;border-top:1px solid var(--piste);padding:3px;text-align:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--accent);font:400 14px/1.2 "Alegreya Lecture",Georgia,serif}
 #bibliotheque-app .reading-edp .livre .mini-contenu{display:block;container-type:inline-size;overflow:hidden;flex:1;min-height:0;position:relative;text-align:left}
-#bibliotheque-app .reading-edp .livre .fac-simile{position:absolute;inset:6% 7%;overflow:hidden;font:400 3.3cqw/1.35 "Alegreya Lecture",Georgia,serif;text-align:justify;color:var(--encre);hyphens:auto}
+#bibliotheque-app .reading-edp .livre .fac-simile{position:absolute;inset:6% 7%;overflow:hidden;font:400 3.3cqw/1.35 "Roman Lecture",Georgia,serif;text-align:justify;color:var(--encre);hyphens:auto}
 #bibliotheque-app .reading-edp .livre .fac-simile p{margin:0 0 .5em;font:inherit;color:inherit}
-#bibliotheque-app .reading-edp .livre .fac-simile .titre-folio{display:block;text-align:center;margin:1.8em 0 1em;font:400 1.45em/1.2 "Playfair Lecture",Georgia,serif}
+#bibliotheque-app .reading-edp .livre .fac-simile .titre-folio{display:block;text-align:center;margin:1.8em 0 1em;font:400 1.45em/1.2 "Titre Lecture",Georgia,serif}
 #bibliotheque-app .reading-edp .livre .fac-simile .centre-folio{text-align:center}
 #bibliotheque-app .reading-edp .livre .fac-simile img,#bibliotheque-app .reading-edp .livre .illustration-folio img{width:100%;height:100%;object-fit:contain;display:block}
 #bibliotheque-app .reading-edp .livre .fac-simile.illust{inset:2%}
@@ -903,7 +944,7 @@ html:has(#bibliotheque-app .reading-edp:not([hidden])) {scrollbar-gutter:auto; o
 #bibliotheque-app .reading-edp .livre .pied .bascule-pages{flex:none;align-self:end}
 #bibliotheque-app .reading-edp .livre .lecture .colonnes .texte-folio p{font:inherit;text-align:justify;line-height:1.55;margin:0 0 9px;hyphens:manual}
 #bibliotheque-app .reading-edp .livre .lecture .colonnes .texte-folio .centre-folio{text-align:center}
-#bibliotheque-app .reading-edp .livre .texte-folio .titre-folio{font:400 23px/1.15 "Playfair Lecture",Georgia,serif;text-align:center;margin:0 0 14px;color:var(--encre)}
+#bibliotheque-app .reading-edp .livre .texte-folio .titre-folio{font:400 23px/1.15 "Titre Lecture",Georgia,serif;text-align:center;margin:0 0 14px;color:var(--encre)}
 #bibliotheque-app .reading-edp .livre .texte-folio .titre-folio::before,#bibliotheque-app .reading-edp .livre .texte-folio .titre-folio::after{content:'';display:inline-block;vertical-align:middle;width:20px;margin:0 8px;height:1px;background:var(--piste)}
 #bibliotheque-app .reading-edp .livre .lecture .illustration-folio{position:absolute;inset:54px 0 3px;display:grid;place-items:center;overflow:hidden}
 #bibliotheque-app .reading-edp .livre .lecture .texte-folio.ouverture{padding-top:max(0px,calc(var(--haut-editeur) - 40px))}
@@ -1006,7 +1047,7 @@ html:has(#bibliotheque-app .reading-edp:not([hidden])) {scrollbar-gutter:auto; o
 #bibliotheque-app .reading-edp .livre .rail-options {right:calc(var(--course-rail) + 2px);max-height:calc(100% - 68px);overflow:auto;z-index:6}
 #bibliotheque-app .reading-edp:is([data-explorer],[data-finished]) .livre :is(.tool-rail,.poignee) {visibility:hidden}
 #bibliotheque-app .reading-edp[data-explorer] .livre .reading-column {visibility:hidden}
-#bibliotheque-app .reading-edp .livre .apercu-page .fac-simile :is(h1,h2,h3,.leaf-number) {font:400 1.45em/1.2 "Playfair Lecture",Georgia,serif;text-align:center;margin:.7em 0}
+#bibliotheque-app .reading-edp .livre .apercu-page .fac-simile :is(h1,h2,h3,.leaf-number) {font:400 1.45em/1.2 "Titre Lecture",Georgia,serif;text-align:center;margin:.7em 0}
 #bibliotheque-app .reading-edp .livre .fac-simile :is(img,canvas) {max-width:100%;object-fit:contain}
 #bibliotheque-app .reading-edp .livre .fac-simile.illust .pdf-page {height:100%;width:100%;display:grid;align-content:center}
 #bibliotheque-app .reading-edp .livre .fac-simile.illust > canvas {display:block;width:100%;height:100%;object-fit:contain}
@@ -1026,7 +1067,7 @@ html:has(#bibliotheque-app .reading-edp:not([hidden])) {scrollbar-gutter:auto; o
 #bibliotheque-app .reading-edp .livre .leaf-viewport:focus {outline:0}
 #bibliotheque-app .reading-edp .livre .pied {flex-wrap:nowrap}
 
-#bibliotheque-app .reading-edp .livre .fac-simile .titre-folio {font:400 1.45em/1.2 "Playfair Lecture",Georgia,serif;margin:1.8em 0 1em;text-transform:capitalize}
+#bibliotheque-app .reading-edp .livre .fac-simile .titre-folio {font:400 1.45em/1.2 "Titre Lecture",Georgia,serif;margin:1.8em 0 1em;text-transform:capitalize}
 #bibliotheque-app .reading-edp .livre .fac-simile .titre-folio span {font:inherit}
 
 /* Persistent progress control. */
@@ -1105,7 +1146,7 @@ html:has(#bibliotheque-app .reading-edp:not([hidden])) {scrollbar-gutter:auto; o
   }
 }
 #bibliotheque-app .reading-edp .livre .fac-simile.epub-preview-leaf {
-  font:400 var(--reader-body-size)/1.45 "Alegreya Lecture",Georgia,serif;
+  font:400 var(--reader-body-size)/1.45 "Roman Lecture",Georgia,serif;
   text-align:start;hyphens:manual;
 }
 #bibliotheque-app .reading-edp .livre .epub-preview-leaf > .edition-sheet {

@@ -2182,7 +2182,7 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
       if (renderSequence !== version) return;
       // The previous leaf stays on screen until the new one can be painted in its final theme and position.
       if (section.sectionInfo) {
-        readingFonts ??= Promise.allSettled(['16px "Alegreya Lecture"','21px "Playfair Lecture"'].map(font => document.fonts?.load(font)));
+        readingFonts ??= Promise.allSettled(['16px "Roman Lecture"','italic 16px "Roman Lecture"','700 16px "Roman Lecture"','30px "Titre Lecture"'].map(font => document.fonts?.load(font)));
         const images = Array.from(result.querySelectorAll('img'));
         await Promise.allSettled([readingFonts,...images.map(image => image.decode())]);
         if (version !== renderSequence) return;

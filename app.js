@@ -33,6 +33,12 @@ function createCoverReader({zip, getPdfEngine, createCanvas, parseXml, decodeIma
       if (!declaration) throw Error('Ce document contient une déclaration XML non prise en charge.');
       body = xml.slice(0,start) + xml.slice(start + declaration[0].length);
     }
+    // &nbsp; ou &eacute; sont permis dans les pages d'un EPUB 2, mais inconnus du lecteur XML : le livre entier restait illisible.
+    const entity = document.createElement('textarea');
+    body = body.replace(/&(?!(?:amp|lt|gt|quot|apos);)[a-z][a-z0-9]{1,30};/giu, name => {
+      entity.innerHTML = name;
+      return entity.value === name ? '&amp;' + name.slice(1) : entity.value;
+    });
     const root = parseXml(body);
     if (named(root, 'parsererror').length) throw Error('Les métadonnées du livre sont illisibles.');
     return root;
@@ -166,6 +172,16 @@ function createCoverReader({zip, getPdfEngine, createCanvas, parseXml, decodeIma
     const sectionInfo = [];
     const ordered = chapters.sort((a,b) => a.position-b.position);
     const clean = value => String(value || '').replace(/\s+/gu,' ').trim();
+    const titleLines = node => {
+      const lines = [''];
+      const walk = item => {
+        if (item.nodeType === 3) lines[lines.length-1] += item.nodeValue;
+        else if (item.localName === 'br') lines.push('');
+        else for (const child of item.childNodes) walk(child);
+      };
+      if (node) walk(node);
+      return lines.map(clean).filter(Boolean).join(' · ');
+    };
     const normal = value => clean(value).normalize('NFD').replace(/\p{M}/gu,'').toLowerCase();
     const editionTitle = named(opf,'metadata')[0] && named(named(opf,'metadata')[0],'title')[0]?.textContent;
     const bookTitle = normal(editionTitle);
@@ -225,14 +241,17 @@ function createCoverReader({zip, getPdfEngine, createCanvas, parseXml, decodeIma
       if (kind === 'body') {
         for (const entry of sourceEntries) {
           if (publisherMatter.test(clean(entry.label))) continue;
-          const anchor = entry.anchor && headingById.get(entry.anchor);
-          if (entry.anchor && !anchor) continue;
+          // Le sommaire peut viser la page elle-même (l'identifiant du body) : c'est le début du chapitre.
+          const wholePage = entry.anchor && entry.anchor === body?.getAttribute('id');
+          const anchor = !wholePage && entry.anchor && headingById.get(entry.anchor);
+          if (entry.anchor && !wholePage && !anchor) continue;
           const opening = anchor ? (anchor.closest('h1,h2,h3,h4,h5,h6') || anchor.querySelector('h1,h2,h3,h4,h5,h6')) : headings[0];
-          const headingLabel = clean(opening?.textContent);
+          // « 1 », retour à la ligne, « Sierra » : deux lignes du titre, jamais collées.
+          const headingLabel = titleLines(opening);
           const printedNumber = chapterNumber(headingLabel) || chapterNumber(entry.label);
           const displayLabel = printedNumber ? 'Chapitre '+printedNumber : headingLabel || clean(entry.label);
           const noteKey = 'note-chapter-'+(position+1)+(legacyKeys.get(entry.anchor) ?? (candidates.length ? '@'+entry.anchor : ''));
-          candidates.push({...entry,printedNumber,displayLabel,noteKey});
+          candidates.push({...entry,...(wholePage && {anchor:''}),printedNumber,displayLabel,noteKey});
         }
       }
       const cover = types.includes('cover') || /^(?:couverture|cover)$/iu.test(label);
@@ -254,11 +273,15 @@ function createCoverReader({zip, getPdfEngine, createCanvas, parseXml, decodeIma
         /^(?:page de titre|page de garde|title page)$/u.test(editionLabel(label)) ||
         position < 6 && !explicit && words <= 85 && editionLabel(editionTitle) &&
         headings.some(node => editionLabel(node.textContent) === editionLabel(editionTitle)));
-      sectionInfo.push({kind,plate:isPlate,cover,center,titlePage,label,chapters:candidates,pageBreaks});
+      // Prologue, épilogue, interlude : des pages de l'histoire, présentées comme un chapitre.
+      const story = !cover && !isPlate && !titlePage && (/^(?:prologue|[ée]pilogue|interlude)(?=$|[\s.:–—-])/iu.test(label) ||
+        types.some(type => type === 'prologue' || type === 'epilogue'));
+      sectionInfo.push({kind,plate:isPlate,cover,center,titlePage,story,label,chapters:candidates,pageBreaks});
       weights.push(Math.max(1,words));
     }
     const printedTotal = sectionInfo.reduce((last,info) => Math.max(last,...info.pageBreaks.map(item => Number(item.number)||0)),0);
     const tocChapters = sectionInfo.flatMap(info => info.chapters);
+    const lastStory = epubStoryEnd(sectionInfo,weights);
     const language = named(opf,'language')[0]?.textContent?.trim();
     const editionStyles = createEpubEditionStyles(async (path,ref,cache,parse) => {
       const file = archivePath(path,ref);
@@ -277,12 +300,12 @@ function createCoverReader({zip, getPdfEngine, createCanvas, parseXml, decodeIma
       const fragment = document.createDocumentFragment();
       const info = sectionInfo[index];
       const headings = !preview && !info.titlePage && !info.plate && !info.cover
-        ? epubChapterHeadings(body,info.chapters) : new Map();
-      const applyEdition = await editionStyles(doc,paths[index],{...info,preview});
+        ? epubChapterHeadings(body,info.story && !info.chapters.length ? [{anchor:'',label:info.label}] : info.chapters) : new Map();
+      const applyEdition = await editionStyles(doc,paths[index],{...info,kind:info.story ? 'body' : info.kind,preview});
       const frame = document.createElement('div');
       frame.className='edition-sheet';
       if (info.center) frame.dataset.editionCenter='';
-      if ((preview || info.kind === 'matter') && !info.plate) applyEdition(body,frame);
+      if ((preview || info.kind === 'matter' && !info.story) && !info.plate) applyEdition(body,frame);
       fragment.append(frame);
       const allowed = new Set('p div section article aside header footer h1 h2 h3 h4 h5 h6 span em i strong b u s small mark abbr cite dfn q time bdi bdo ruby rt rp br wbr hr ol ul li dl dt dd blockquote sup sub pre code figure figcaption table caption thead tfoot tr td th tbody'.split(' '));
       async function append(source, target) {
@@ -351,6 +374,7 @@ function createCoverReader({zip, getPdfEngine, createCanvas, parseXml, decodeIma
         }
       }
       await append(body, frame);
+      if (!preview && (info.story || info.kind === 'body')) dressEpubChapter(frame,{words:weights[index],end:index === lastStory,language});
       return fragment;
     }};
   }

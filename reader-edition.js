@@ -120,8 +120,26 @@ function epubChapterHeadings(body, chapters) {
       node && (node.matches(heading) || node.matches('p') && (label(node) === editionLabel(chapter.label) || chapterNumber(node)))));
     if (shortTitle(candidate)) headings.set(candidate,'title');
   }
+  const ordered = [...body.querySelectorAll(heading)];
   for (const node of [...headings.keys()]) {
     const following = node.nextElementSibling;
+    // Le narrateur, la date ou le lieu, dans un ou deux titres plus petits juste après, sans texte entre les deux.
+    for (let from=node, left=2; left; left--) {
+      const next = ordered.find(item => from.compareDocumentPosition(item) & 4 && !from.contains(item));
+      if (!next || headings.has(next) || !shortTitle(next) || chapterNumber(next)) break;
+      const between = body.ownerDocument.createRange();
+      between.setStartAfter(from);
+      between.setEndBefore(next);
+      if (between.toString().trim()) break;
+      headings.set(next,'subtitle');
+      from = next;
+    }
+    // Titre fait de deux lignes de texte simples (« 2 », puis « Vipères et Musclor »), de la même classe.
+    if (node.matches('p') && following?.matches('p') && node.className && following.className === node.className &&
+        chapterNumber(node) && label(following) && following.textContent.trim().length <= 80 && !chapterNumber(following)) {
+      headings.set(following,'subtitle');
+      continue;
+    }
     if (shortTitle(following) && !headings.has(following) && !chapterNumber(following) &&
         (following.matches(heading+', [role="doc-subtitle"]') || following.getAttribute('epub:type') === 'subtitle' ||
          /(?:^|[\s_-])(?:sous-?titre|subtitle)(?:$|[\s_-])/iu.test(following.className))) {
@@ -129,6 +147,147 @@ function epubChapterHeadings(body, chapters) {
     }
   }
   return headings;
+}
+
+// Où finit l'histoire : l'épilogue ou le dernier chapitre numéroté. -1 si un long texte sans nom connu suit
+// (on ne sait pas s'il fait partie de l'histoire) : dans ce cas, pas de « Fin ».
+function epubStoryEnd(sections, weights) {
+  const after = /^(?:remerciements?|merci|acknowledg|playlist|bande[- ]son|notes?(?=$|[\s.:])|mots? de|lettre d|biographie|bio(?=$|[\s.:])|[àa] propos|l['’]aut|sommaire|table |glossaire|index|personnages|lexique|appendice|annexe|bibliographie|du m[eê]me|de la m[eê]me|d[ée]j[àa] paru|d[ée]couvr|dans la m[eê]me|extrait|excerpt|bonus|chapitre bonus|sneak|[àa] para[iî]tre|copyright|mentions|cr[ée]dits|trigger|avertissement|suivez|newsletter|r[ée]seaux|postface|inconnu|suite de la page)/iu;
+  let last = -1;
+  sections.forEach((info,position) => {
+    if (info.story && !/^(?:prologue|interlude)/iu.test(info.label) || info.kind === 'body' && info.chapters.some(chapter => chapter.printedNumber)) last = position;
+  });
+  if (last < 0 || sections[last].chapters.length > 1) return -1;
+  for (let position=last+1;position<sections.length;position++) {
+    const info = sections[position];
+    if (after.test(info.label)) break;
+    if ((weights[position] || 0) < 600) continue;
+    // L'éditeur a mis le titre « Épilogue » seul sur sa page : le texte vient juste après.
+    if ((weights[last] || 0) > 20) return -1;
+    last = position;
+  }
+  return last;
+}
+
+// Les lignes d'un en-tête, dans l'ordre de la page. Chacune reçoit son rôle (data-reader-ligne) :
+// « haut » (petit, avant le trait), « nom » (grand, après le trait), « titre » (grand, le trait dessous), « bas » (petit, après).
+function dressEpubTitle(label, subtitles, language) {
+  const text = node => (node?.textContent || '').replace(/\s+/gu,' ').trim();
+  // Enveloppe une partie du titre, comptée en caractères, sans toucher au texte.
+  const wrap = (from,to,className) => {
+    const range = document.createRange();
+    const place = (offset,start) => {
+      const walker = document.createTreeWalker(label,NodeFilter.SHOW_TEXT);
+      let left = offset;
+      while (walker.nextNode()) {
+        const node = walker.currentNode;
+        if (start ? left < node.length : left <= node.length) return [node,left];
+        left -= node.length;
+      }
+      return [label,label.childNodes.length];
+    };
+    if (from === 0) range.setStart(label,0); else range.setStart(...place(from,true));
+    if (to === label.textContent.length) range.setEnd(label,label.childNodes.length); else range.setEnd(...place(to,false));
+    const box = document.createElement('span');
+    box.className = className;
+    box.append(range.extractContents());
+    range.insertNode(box);
+    return box;
+  };
+  const word = '(?:chapitre|chapter|cap[ií]tulo|capitolo|kapitel)\\s+[\\p{L}\\d]+(?:-[\\p{L}]+)*|prologue|[ée]pilogue|interlude';
+  const raw = label.textContent;
+  let head, part = null;
+  const cut = [...label.childNodes].find((node,at,all) => node.nodeName === 'BR' && all.slice(0,at).some(text) && all.slice(at+1).some(text));
+  // « 2 » puis « Sierra » à la ligne, ou « I – Le tartuffe » d'un seul tenant.
+  const joined = !cut && raw.match(new RegExp('^(\\s*(?:'+word+'|\\d{1,3}|[IVX]{1,7}))(\\s*[–—:.]\\s+|\\s+-\\s+)(?=\\S)(.+)$','isu'));
+  if (cut) {
+    const range = document.createRange();
+    range.setStart(label,0);
+    range.setEndAfter(cut);
+    const before = range.toString().length;
+    head = document.createElement('span');
+    head.className = 'reader-chapter-tete';
+    head.append(range.extractContents());
+    part = wrap(0,raw.length-before,'reader-chapter-part');
+    label.prepend(head);
+  } else if (joined) {
+    part = wrap(joined[1].length+joined[2].length,raw.length,'reader-chapter-part');
+    wrap(joined[1].length,joined[1].length+joined[2].length,'reader-chapter-mute');
+    head = wrap(0,joined[1].length,'reader-chapter-tete');
+  } else {
+    const dot = raw.match(/^\s*(?:\d{1,3}|[IVX]{1,7})(\s*\.\s*)$/u);
+    if (dot) wrap(raw.length-dot[1].length,raw.length,'reader-chapter-mute');
+    head = wrap(0,raw.length-(dot ? dot[1].length : 0),'reader-chapter-tete');
+  }
+  const first = text(head);
+  const number = /^(?:\d{1,3}|[IVX]{1,7})\.?$/u.test(first) || /^\p{Lu}/u.test(first) && editionChapterOrdinal(first);
+  if (number) {
+    const chapter = /^en/iu.test(language) ? 'Chapter' : !language || /^fr/iu.test(language) ? 'Chapitre' : '';
+    if (chapter) head.dataset.readerMot = chapter;
+  }
+  const numbered = number || new RegExp('^(?:'+word+')$','iu').test(first);
+  const date = /\b(?:janvier|f[ée]vrier|mars|avril|mai|juin|juillet|ao[ûu]t|septembre|octobre|novembre|d[ée]cembre|lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche)\b|\b1[5-9]\d\d\b|\b20\d\d\b/iu;
+  const later = /\bplus t(?:ard|[ôo]t)\W*$|\bavant\W*$/iu;
+  const lines = [head,...(part ? [part] : []),...subtitles];
+  const rest = lines.slice(1).filter(line => !date.test(text(line)));
+  // Le nom ou le titre : la première ligne qui n'est ni une date, ni « Quatre ans plus tôt » quand un vrai nom suit.
+  const name = numbered || later.test(first) ? rest.find(line => !later.test(text(line))) || (numbered ? rest[0] : null) : null;
+  const main = name || head;
+  const place = lines.indexOf(main);
+  lines.forEach((line,at) => {
+    line.dataset.readerLigne = at < place ? 'haut' : at > place ? 'bas' : name ? 'nom' : 'titre';
+  });
+  const length = text(main).length + (main.dataset.readerMot ? 9 : 0);
+  if (length > 16) main.dataset.readerLong = length > 48 ? '3' : length > 26 ? '2' : '1';
+  (subtitles.at(-1) || label.closest('[data-reader-chapter]') || label).dataset.readerDerniere = '';
+}
+
+// Présentation choisie par la lectrice le 27 décembre : « Chapitre 2 » en petit, un trait long, puis le nom ou le titre
+// en grand ; sans nom, « Chapitre 3 » ou « Prologue » en grand et le trait dessous. Une grande première lettre sur deux
+// lignes, « Fin » après la dernière phrase. Aucun texte n'est ajouté à la page (le mot « Chapitre » vient du style) :
+// les repères et les annotations gardent leur place.
+function dressEpubChapter(frame, {words = 0, end = false, language = ''} = {}) {
+  const text = node => (node.textContent || '').replace(/\s+/gu,' ').trim();
+  const titles = [...frame.querySelectorAll('[data-reader-chapter="title"]')];
+  const paragraphs = [...frame.querySelectorAll('p')];
+  const marked = [...frame.querySelectorAll('[data-reader-chapter]')];
+  titles.forEach((title,rank) => {
+    const label = title.querySelector('.reader-chapter-label') || title;
+    const subtitles = [];
+    for (let at=marked.indexOf(title)+1; marked[at]?.dataset.readerChapter === 'subtitle'; at++) subtitles.push(marked[at]);
+    dressEpubTitle(label,subtitles,language);
+    // Le filet et les lignes vides de l'éditeur, entre le titre et le récit, feraient double emploi avec le trait et ses marges.
+    const nextTitle = titles[rank+1];
+    for (const node of frame.querySelectorAll('p,hr')) {
+      if (!(title.compareDocumentPosition(node) & 4) || title.contains(node) || node.dataset.readerChapter) continue;
+      if (text(node) || node.querySelector('img') || nextTitle && nextTitle.compareDocumentPosition(node) & 4) break;
+      node.dataset.readerFilet = '';
+    }
+
+    if (words < 250) return;
+    let skipped = 0;
+    for (const paragraph of paragraphs) {
+      if (!(title.compareDocumentPosition(paragraph) & 4)) continue;
+      if (nextTitle && nextTitle.compareDocumentPosition(paragraph) & 4) break;
+      const line = text(paragraph);
+      if (!line || title.contains(paragraph) || paragraph.dataset.readerChapter) continue;
+      if (paragraph.closest('li,table,blockquote')) break;
+      // Une date, un lieu, « Lettre n° 1 », « Chère Ella, » : le récit commence plus bas.
+      if (skipped < 4 && line.length < 60 && (!/[.!?…»”"]$/u.test(line) || /plus t(?:ard|[ôo]t)\W*$/iu.test(line))) {skipped++;continue;}
+      if (line.length < 20 || !/^\p{L}/u.test(line)) break;
+      const initial = paragraph.querySelector('span');
+      if (initial?.style.fontSize && text(initial).length === 1) {initial.style.removeProperty('font-size');initial.style.removeProperty('line-height');}
+      paragraph.dataset.readerFirst = /^[JQÇ]/iu.test(line) ? 'longue' : '';
+      break;
+    }
+  });
+  if (!end) return;
+  const blocks = [...frame.querySelectorAll('p,h1,h2,h3,h4,h5,h6,div,li')].filter(node => text(node) && !node.querySelector('p,h1,h2,h3,h4,h5,h6,div,li'));
+  const last = blocks.at(-1);
+  if (!last || last.closest('[data-reader-chapter]') || /^[àa] suivre|[àa] suivre\W*$/iu.test(text(last))) return;
+  // Déjà écrit par l'éditeur : la même présentation, sans le répéter.
+  if (/^(?:fin|the end)\W*$/iu.test(text(last))) last.dataset.readerFin = 'editeur';
+  else frame.dataset.readerFin = '';
 }
 
 // Read only the uniform white matte around a small, standalone mark.
