@@ -2174,11 +2174,10 @@ async function activateLibrary(root) {
   }
 
   function updateLibrarySwitcher(mode) {
-    const destination = mode === 'books' ? 'collections' : 'books';
-    libraryToggle.setAttribute('aria-label', destination === 'books' ? 'Afficher les livres' : 'Afficher les dossiers');
-    for (const symbol of all('[data-library-icon]', libraryToggle)) {
-      symbol.hidden = symbol.dataset.libraryIcon !== destination;
-    }
+    // La pièce montre la vue ouverte (choix de la lectrice, 27 déc.), plus celle où le bouton mène.
+    const view = mode === 'books' ? 'books' : 'collections';
+    if (libraryToggle.dataset.view !== view) libraryToggle.dataset.view = view;
+    libraryToggle.setAttribute('aria-label', view === 'books' ? 'Livres affichés, passer aux dossiers' : 'Dossiers affichés, passer aux livres');
     libraryToggle.hidden = Boolean(search.value.trim()) || recentOpen() || Boolean(libraryMove?.active);
   }
 
@@ -2195,10 +2194,7 @@ async function activateLibrary(root) {
       return;
     }
     title.textContent = gallery ? libraryLists[scope].title : libraryLists.all.title;
-    if (gallery) {
-      updateLibrarySwitcher(carouselReturn.mode);
-      return;
-    }
+    if (gallery) return;
     const everyKind = filterBooks(true, applied, false).filter(book => !favoritesOnly || book.coupDeCoeur);
     const mangaCount = everyKind.filter(isMangaBook).length;
     for (const button of libraryKindButtons) {
@@ -2259,16 +2255,17 @@ async function activateLibrary(root) {
     showWindow('remove');
   });
 
+  let libraryTurn = 0;
   libraryToggle.addEventListener('click', () => {
-    const gallery = inCoverGallery();
-    const showingBooks = (gallery ? carouselReturn.mode : libraryDisplayMode()) === 'books';
-    if (gallery) {
-      const {tab, favorite} = carouselReturn;
-      setScope(tab);
-      favoritesOnly = favorite;
-    }
-    selectCatalogueMode(showingBooks ? 'collections' : 'books');
-    announce(showingBooks ? 'Vue Dossiers' : 'Vue Livres');
+    const next = libraryToggle.dataset.view === 'books' ? 'collections' : 'books';
+    const turn = ++libraryTurn;
+    updateLibrarySwitcher(next);
+    // La pièce part tout de suite ; la page, plus longue à dessiner, suit à l'image d'après.
+    requestAnimationFrame(() => setTimeout(() => {
+      if (turn !== libraryTurn) return;
+      selectCatalogueMode(next);
+      announce(next === 'books' ? 'Vue Livres' : 'Vue Dossiers');
+    }));
   });
 
   const choiceLabels = {

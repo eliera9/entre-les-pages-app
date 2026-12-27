@@ -2481,11 +2481,11 @@ body { margin: 0; }
 
 /* Romans | Mangas : les deux vues de Ma bibliothèque, sous les onglets (validé avec la lectrice le 16 décembre). */
 #app-lecture #bibliotheque-app .library-kind {
-  display: flex; inline-size: max-content; margin: 14px auto 0; padding: 4px; gap: 2px;
+  display: flex; inline-size: max-content; padding: 4px; gap: 2px;
   border: 1px solid color-mix(in srgb, var(--title) 25%, transparent); border-radius: 999px;
 }
 #app-lecture #bibliotheque-app .library-kind button {
-  display: flex; align-items: baseline; gap: 8px; min-block-size: 40px; padding: 8px 24px;
+  display: flex; align-items: center; gap: 8px; min-block-size: 40px; padding: 8px 24px;
   border: 0; border-radius: 999px; background: none; color: var(--title); opacity: .75;
   font: 500 15px/1.2 "Source Sans 3 Formulaire", Arial, sans-serif;
   cursor: pointer; touch-action: manipulation; user-select: none; -webkit-user-select: none;
@@ -2500,6 +2500,47 @@ body { margin: 0; }
 }
 @media (prefers-reduced-motion: reduce) {
   #app-lecture #bibliotheque-app .library-kind button { transition: none; }
+}
+
+/* Livres ou dossiers : une pièce qui se retourne et le nom de la vue ouverte, à côté de Romans | Mangas (choix de la lectrice, 27 décembre). */
+#app-lecture #bibliotheque-app .library-view-row { display: flex; align-items: center; justify-content: center; gap: 12px; margin-block-start: 14px; }
+#app-lecture #bibliotheque-app .library-coin {
+  display: flex; align-items: center; gap: 9px; flex: none; block-size: 50px; padding: 0 12px 0 5px; border: 0; border-radius: 999px;
+  background: light-dark(#784b5b, #d4c5ee); color: light-dark(#fff1e9, #211c20);
+  font: 400 16px/1.2 "Baskervville Formulaire", Baskervville, Georgia, serif;
+  cursor: pointer; touch-action: manipulation; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent;
+  transition: transform 160ms cubic-bezier(.23, 1, .32, 1);
+}
+#app-lecture #bibliotheque-app .library-coin[hidden] { display: none; }
+#app-lecture #bibliotheque-app .library-coin:active { transform: scale(.97); }
+#app-lecture #bibliotheque-app .library-coin:focus-visible { outline: 2px solid light-dark(#784b5b, #d4c5ee); outline-offset: 2px; }
+#app-lecture .library-coin-disc { flex: none; inline-size: 40px; block-size: 40px; perspective: 320px; }
+#app-lecture .library-coin-turn { position: relative; display: block; block-size: 100%; transform-style: preserve-3d; transition: transform 360ms cubic-bezier(.77, 0, .175, 1); }
+#app-lecture .library-coin[data-view="collections"] .library-coin-turn { transform: rotateY(180deg); }
+#app-lecture .library-coin-turn > span {
+  position: absolute; inset: 0; display: grid; place-items: center; border-radius: 50%;
+  background: var(--paper); color: var(--title); backface-visibility: hidden; -webkit-backface-visibility: hidden;
+}
+#app-lecture .library-coin-turn > span + span { transform: rotateY(180deg); }
+#app-lecture .library-coin-turn svg { inline-size: 22px; block-size: 22px; }
+/* Les deux noms occupent la même place : le bouton garde sa largeur, Romans | Mangas ne bouge pas. */
+#app-lecture .library-coin-word { display: grid; text-align: start; }
+#app-lecture .library-coin-word > span { grid-area: 1 / 1; transition: opacity 180ms ease; }
+#app-lecture .library-coin[data-view="books"] .library-coin-word > span + span,
+#app-lecture .library-coin[data-view="collections"] .library-coin-word > span:first-child { opacity: 0; }
+@media (max-width: 460px) {
+  #app-lecture #bibliotheque-app .library-view-row { gap: 8px; }
+  #app-lecture #bibliotheque-app .library-view-row:has(.library-coin:not([hidden])) .library-kind button { padding-inline: 12px; gap: 6px; }
+  #app-lecture #bibliotheque-app .library-coin { gap: 7px; padding-inline-end: 10px; font-size: 15px; }
+}
+@media (max-width: 372px) {
+  #app-lecture #bibliotheque-app .library-view-row { gap: 6px; }
+  #app-lecture #bibliotheque-app .library-view-row:has(.library-coin:not([hidden])) .library-kind button { padding-inline: 8px; gap: 5px; font-size: 14px; }
+  #app-lecture #bibliotheque-app .library-coin { gap: 5px; padding-inline: 4px 8px; font-size: 14px; }
+  #app-lecture .library-coin-disc { inline-size: 36px; block-size: 36px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #app-lecture #bibliotheque-app .library-coin, #app-lecture .library-coin-turn { transition: none; }
 }
 
 #bibliotheque-app .library-book-carousel {
@@ -2580,19 +2621,6 @@ body { margin: 0; }
 #app-lecture #bibliotheque-app .library-tablet-tool,
 #app-lecture #bibliotheque-app[data-format="tablet"] .library-mobile-tools { display: none; }
 #app-lecture #bibliotheque-app[data-format="tablet"] .library-tablet-tool { display: inline-grid; }
-#app-lecture #bibliotheque-app .library-toggle {
-  position: absolute; inset-inline-end: calc(var(--library-right) + var(--library-toolbar-button) + 4px);
-  inset-block-start: 0;
-  inline-size: var(--library-toolbar-button); block-size: var(--library-toolbar-button);
-  border-color: transparent; background: transparent;
-}
-#app-lecture #bibliotheque-app .library-toggle::before {
-  content: ''; grid-area: 1 / 1; inline-size: calc(100% - 6px); aspect-ratio: 1;
-  border: 0; border-radius: 50%; background: var(--tint); /* pastille pleine, comme ☰ et + */
-}
-#app-lecture #bibliotheque-app .library-toggle > span { grid-area: 1 / 1; }
-#app-lecture #bibliotheque-app .library-toggle span { display: grid; }
-#app-lecture #bibliotheque-app .library-toggle svg { inline-size: 23px; block-size: 23px; stroke-width: 1.2; }
 
 #app-lecture #bibliotheque-app :is(.library-popup, .library-sheet) {
   color: var(--title); background: var(--card); border: 1px solid var(--rule);
@@ -2677,11 +2705,11 @@ body { margin: 0; }
   --nav-disc: 42px;
   --nav-icon: 23px;
 }
-#app-lecture #bibliotheque-app[data-format] .toolbar :is(.round,.library-toggle)::before {
+#app-lecture #bibliotheque-app[data-format] .toolbar .round::before {
   inline-size: var(--nav-disc);
   block-size: var(--nav-disc);
 }
-#app-lecture #bibliotheque-app[data-format] .toolbar :is(.round,.library-toggle) :is(svg,i),
+#app-lecture #bibliotheque-app[data-format] .toolbar .round :is(svg,i),
 #app-lecture #bibliotheque-app .library-destinations .navigation-icon {
   inline-size: var(--nav-icon);
   block-size: var(--nav-icon);
@@ -2783,9 +2811,6 @@ body { margin: 0; }
   position: relative; inset-inline-end: auto;
 }
 #app-lecture #bibliotheque-app[data-library-organise-toolbar] .toolbar { --library-organise-width: 80px; }
-#app-lecture #bibliotheque-app[data-library-organise-toolbar] .toolbar .library-toggle {
-  inset-inline-end: calc(var(--library-right) + var(--library-organise-width) + 4px);
-}
 #app-lecture #bibliotheque-app[data-library-organise-toolbar] .toolbar > .library-organise-button {
   position: absolute; inset-inline-end: var(--library-right); min-block-size: 36px;
   inline-size: var(--library-organise-width); box-sizing: border-box; padding: 5px 4px;
@@ -2803,9 +2828,6 @@ body { margin: 0; }
     --library-organise-width: 62px;
     --library-toolbar-edge: min(var(--library-right), 13px);
     padding-inline: var(--library-toolbar-edge);
-  }
-  #app-lecture #bibliotheque-app[data-library-organise-toolbar] .toolbar .library-toggle {
-    inset-inline-end: calc(var(--library-toolbar-edge) + var(--library-organise-width) + 4px);
   }
   #app-lecture #bibliotheque-app[data-library-organise-toolbar] .toolbar > .library-organise-button {
     inset-inline-end: var(--library-toolbar-edge); font-size: 12px;
