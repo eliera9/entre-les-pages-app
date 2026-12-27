@@ -27,9 +27,9 @@ const mood = (...ids) => b => ids.some(id => (b.moods || []).includes(id));
 const univers = (...ids) => b => ids.some(id => (b.univers || []).includes(id));
 const choisis = (id, suite, dit) => [id, "Je ne sais pas", "choisis pour moi", "surprends-moi", null, dit, ""];
 export const QUESTIONS = {
-  genre: {text: "Sous ton plaid ce soir, tu veux un roman ou un manga ?", kind: "frise", choices: [
-    ["roman", "Un roman", "je veux m'installer dans une histoire", "roman", null, "", ""],
-    ["manga", "Un manga", "je veux que ça se lise vite", "manga", null, "", ""],
+  genre: {text: "Plutôt roman ou plutôt manga ?", kind: "pioches", choices: [
+    ["roman", "Un roman", "", "", null, "", ""],
+    ["manga", "Un manga", "", "", null, "", ""],
   ]},
   mood: {text: "Ce soir, je te cherche un livre qui finit bien, ou un de ceux qui te détruisent et dont tu parles encore des mois après ?", kind: "cartes", choices: [
     ["bien", "Un qui finit bien", "j'ai besoin qu'il me fasse du bien", "humeur-calme", b => (noir(b) > 0 && noir(b) <= 3) || (noir(b) === 4 && !env("frissons", "sombre")(b) && env("blottir", "rire")(b)), "Promis, ce soir on protège ton cœur.", "Il va te faire du bien."],

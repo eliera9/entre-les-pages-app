@@ -47,7 +47,7 @@ export function mangaCards(books) {
 }
 
 // Ce qu'il y a dans la pile : les romans un par un, les mangas par série.
-export function pileMots(books) {
+export function pileCompte(books) {
   const series = new Set();
   let romans = 0;
   for (const book of books) {
@@ -56,8 +56,7 @@ export function pileMots(books) {
     const name = seriesName(book);
     series.add(name ? seriesKey(name) : book.id);
   }
-  const mots = [[romans, "roman"], [series.size, "manga"]].filter(([n]) => n).map(([n, mot]) => `${n}\u00a0${mot}${n > 1 ? "s" : ""}`);
-  return mots.length ? `${mots.join(" et ")} dans ta pile` : "Ta pile est vide";
+  return {romans, mangas: series.size};
 }
 
 /* ---------- Le mood et l'univers, d'après les genres de la série ---------- */

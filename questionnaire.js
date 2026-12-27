@@ -1,12 +1,14 @@
 // Le dé de la pile et le quiz « Ta prochaine lecture » (refait le 22 décembre 2026).
-// Les questions sont dans quiz-questions.js, les séries de mangas dans quiz-mangas.js ; ici, l'écran et le choix du livre.
+// Les questions sont dans quiz-questions.js, les séries de mangas dans quiz-mangas.js, la première page et l'ouverture dans
+// quiz-entree.js, « roman ou manga » dans quiz-pioche.js ; ici, l'écran et le choix du livre.
 // L'app ajoute seule ce qu'elle sait déjà : la saison, la priorité de lecture, les sagas commencées, les coups de cœur.
 import {findPromesse} from "./promesse-form.js?v=manga-1";
 import {enviesOf, saisonsOf} from "./promesse.js?v=envies-1";
 import {isMangaBook as isMangaTome} from "./annee-lecture.js?v=lot-5";
-import {QUESTIONS, copine, copineManga, nextQuestion, valeur} from "./quiz-questions.js?v=quiz-1";
-import {fillMoods, mangaCards, pileMots} from "./quiz-mangas.js?v=quiz-1";
-import {fenetre, phraseFenetre} from "./quiz-fenetre.js?v=quiz-1";
+import {QUESTIONS, copine, copineManga, nextQuestion, valeur} from "./quiz-questions.js?v=quiz-2";
+import {fillMoods, mangaCards, pileCompte} from "./quiz-mangas.js?v=quiz-2";
+import {ouverture, pageEntree} from "./quiz-entree.js?v=quiz-2";
+import {pioche, tirage} from "./quiz-pioche.js?v=quiz-2";
 import {roue} from "./quiz-roue.js?v=quiz-1";
 import {combien, pageLivres} from "./quiz-resultats.js?v=quiz-1";
 
@@ -29,6 +31,7 @@ export function seasonNow(date = new Date()) {
 
 const CHECK = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const CLOSE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>';
+const ETOILE = '<svg viewBox="0 0 100 100" aria-hidden="true"><path d="M50 2Q53 45 98 50 53 55 50 98 47 55 2 50 47 45 50 2z" vector-effect="non-scaling-stroke"/></svg>';
 const BACK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
 function make(tag, className, text) {
@@ -66,19 +69,6 @@ function title(text, tag = "h2") {
   node.append(initial, rest);
   return node;
 }
-// La question en deux temps : le début en petit, puis la question en grand, qui se coupe avant « ou ».
-function titreEnDeuxTemps(text, tag = "h2") {
-  const [debut, suite] = text.split(/, (.+)/);
-  const [avant, apres] = suite.split(/ (?=ou )/);
-  const node = make(tag, "qz-title qz-deux-temps");
-  node.setAttribute("aria-label", text);
-  const petit = make("span", "qz-debut", `${debut},`);
-  const grand = make("span", "qz-suite");
-  grand.append(make("span", "", avant), " ", make("span", "", apres.replace(/ \?$/, "\u00a0?")));
-  for (const part of [petit, grand]) part.setAttribute("aria-hidden", "true");
-  node.append(petit, grand);
-  return node;
-}
 const finishedTime = book => {
   const end = book.readingEnd;
   if (end?.year) return new Date(Number(end.year), Math.max(0, Number(end.month || 12) - 1), Number(end.day || 28)).getTime();
@@ -104,9 +94,10 @@ export function mountQuestionnaire({host, books, cover, openBook, startBook, sav
   const searched = new Set();
   let results = null;
   let tablet = false;
-  let vitre = null;
+  let porte = null; // l'ouverture et la fermeture
   let tourne = null; // la roue de la recherche
   let page = null; // les livres trouvés
+  let paquets = []; // les pioches de « roman ou manga »
 
   const pile = () => books().filter(book => book.status === "À lire");
   const sagaInfo = () => {
@@ -211,7 +202,7 @@ export function mountQuestionnaire({host, books, cover, openBook, startBook, sav
     }).sort((a, b) => b.score - a.score || a.tie - b.tie);
   }
 
-  /* ---------- Ouverture : le dé roule, la carte sort du dé ---------- */
+  /* ---------- Ouverture : le bouton de l'Accueil s'agrandit jusqu'à remplir l'écran ---------- */
   function open(fromButton) {
     if (overlay) return;
     const format = host.dataset.format === "tablet";
@@ -221,54 +212,30 @@ export function mountQuestionnaire({host, books, cover, openBook, startBook, sav
       results = null;
     }
     trigger = fromButton;
-    const dice = fromButton?.querySelector(".acc-dice-art") || fromButton;
-    if (dice && !reduceMotion()) {
-      dice.classList.remove("is-rolling");
-      void dice.offsetWidth;
-      dice.classList.add("is-rolling");
-    }
     enrichPile();
     moodsDone = Promise.all([moodsDone, fillMoods(books)]).catch(() => {});
-    setTimeout(build, reduceMotion() ? 0 : 420);
-  }
-
-  function originOf() {
-    const origin = trigger?.querySelector(".next-reading-die") || trigger;
-    const rect = origin?.getBoundingClientRect();
-    return rect ? {x: rect.left + rect.width / 2, y: rect.top + rect.height / 2} : {x: innerWidth / 2, y: innerHeight / 2};
-  }
-  function setOrigin(node) {
-    const {x, y} = originOf();
-    const left = innerWidth / 2 - node.offsetWidth / 2;
-    const top = innerHeight / 2 - node.offsetHeight / 2;
-    node.style.transformOrigin = `${Math.round(x - left)}px ${Math.round(y - top)}px`;
+    build();
   }
 
   function build() {
     overlay = make("div", "qz-overlay");
-    const veil = make("div", "qz-veil");
-    veil.addEventListener("click", () => close());
-    card = make("section", tablet ? "qz-card qz-carnet" : "qz-card");
+    card = make("section", tablet ? "qz-card is-full qz-carnet" : "qz-card is-full");
     card.setAttribute("role", "dialog");
     card.setAttribute("aria-modal", "true");
-    card.setAttribute("aria-label", "Ta prochaine lecture");
+    card.setAttribute("aria-label", "On lit quoi ce soir ?");
     card.tabIndex = -1;
-    overlay.append(veil, card);
+    overlay.append(card);
     host.append(overlay);
     document.documentElement.classList.add("qz-lock");
-    setOrigin(card);
     overlay.addEventListener("keydown", event => {
       if (event.key === "Escape") { event.preventDefault(); if (!page?.ferme()) close(); }
       if (event.key === "Tab") trapFocus(event);
     });
-    if (state.step === "fin" && results) {
-      card.classList.add("is-full");
-      renderEnd();
-    } else if (state.step >= 0 && state.step !== "fin") {
-      card.classList.add("is-full");
-      renderStep();
-    } else renderIntro();
-    requestAnimationFrame(() => overlay.classList.add("is-open"));
+    if (state.step === "fin" && results) renderEnd();
+    else if (state.step >= 0 && state.step !== "fin") renderStep(0);
+    else renderIntro();
+    porte = ouverture(card, trigger);
+    porte.ouvre();
     card.focus({preventScroll: true});
   }
 
@@ -282,30 +249,19 @@ export function mountQuestionnaire({host, books, cover, openBook, startBook, sav
     else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
   }
 
-  function close(after) {
+  // after : on part lire ou voir une fiche. Sinon, le quiz redevient le bouton de l'Accueil.
+  async function close(after) {
     if (!overlay) return;
-    vitre?.stop();
-    vitre = null;
     tourne?.stop();
     tourne = page = null;
-    const leaving = overlay;
-    const leavingCard = card;
-    overlay = null;
-    card = null;
-    if (leavingCard?.classList.contains("is-full")) {
-      leavingCard.classList.remove("is-full");
-      setOrigin(leavingCard);
-    }
-    leaving.classList.remove("is-open");
+    const leaving = overlay, sortie = porte;
+    overlay = card = porte = null;
     leaving.classList.add("is-closing");
-    const done = () => {
-      leaving.remove();
-      document.documentElement.classList.remove("qz-lock");
-      if (after) after();
-      else trigger?.focus({preventScroll: true});
-    };
-    if (reduceMotion()) done();
-    else setTimeout(done, 280);
+    await sortie.ferme(Boolean(after));
+    leaving.remove();
+    if (!overlay) document.documentElement.classList.remove("qz-lock");
+    if (after) after();
+    else if (!overlay) trigger?.focus({preventScroll: true});
   }
 
   function closeButton() {
@@ -317,68 +273,27 @@ export function mountQuestionnaire({host, books, cover, openBook, startBook, sav
     return button;
   }
 
-  /* ---------- La petite carte d'entrée : une fenêtre sur la saison ---------- */
-  function renderIntro() {
-    card.classList.remove("is-full");
-    card.classList.add("is-window");
-    const count = pile().length;
-    const now = seasonNow();
-    vitre?.stop();
-    card.dataset.saison = now.ids[0];
-    vitre = fenetre(now.ids[0], reduceMotion());
-    const medal = make("div", "qz-medal");
-    medal.append(art("de", "qz-medal-art"));
-    const meta = make("p", "qz-meta");
-    meta.append(make("span", "", now.label), make("span", "qz-meta-star", "✦"), make("span", "", pileMots(books())));
-    const phrase = make("p", "qz-phrase");
-    phrase.append(...phraseFenetre(now.ids[0]));
-    const start = make("button", "qz-start cursor-interaction");
-    start.type = "button";
-    start.append(make("span", "", state.step === -1 && !Object.keys(state.answers).length ? "Commencer" : "Reprendre"));
-    start.addEventListener("click", () => {
-      if (state.step === -1 || state.step === "fin") state.step = 0;
-      state.random = false;
-      expand();
+  /* ---------- La première page : « On lit quoi ce soir ? » ---------- */
+  function renderIntro(direction = 0) {
+    tourne = page = null;
+    delete card.dataset.layout;
+    card.dataset.page = "entree";
+    const vue = pageEntree({
+      pile: pileCompte(books()),
+      reprendre: state.step !== -1 || Object.keys(state.answers).length > 0,
+      commence() {
+        if (state.step === -1 || state.step === "fin") state.step = 0;
+        state.random = false;
+        renderStep();
+      },
+      hasard() {
+        state = fresh({step: "fin", random: true});
+        searchThenEnd();
+      },
     });
-    const random = make("button", "qz-random cursor-interaction");
-    random.type = "button";
-    const randomMedal = make("span", "qz-random-medal");
-    randomMedal.append(art("je-ne-sais-pas", "qz-random-art"));
-    random.append(randomMedal, make("span", "", "Au hasard"));
-    random.addEventListener("click", () => {
-      state = fresh({step: "fin", random: true});
-      expand(true);
-    });
-    const body = make("div", "qz-intro");
-    body.append(vitre.vue, medal, meta, title("Ta prochaine lecture"), phrase);
-    if (tablet) {
-      const actions = make("div", "qz-intro-actions");
-      actions.append(start, random);
-      body.append(actions);
-    } else body.append(start, random);
-    if (!count) {
-      start.disabled = true;
-      random.disabled = true;
-      phrase.textContent = "Ta pile est vide pour l'instant. Ajoute un livre « à lire » et reviens me voir.";
-    }
-    card.replaceChildren(closeButton(), body);
-    // Sur deux lignes, l'étoile entre la saison et le nombre de livres n'a plus rien à séparer.
-    const deuxLignes = () => {
-      meta.classList.remove("is-two");
-      meta.classList.toggle("is-two", meta.lastChild.offsetTop > meta.firstChild.offsetTop);
-    };
-    deuxLignes();
-    document.fonts?.ready.then(deuxLignes);
-    vitre.start();
-  }
-
-  function expand(toEnd = false) {
-    vitre?.stop();
-    vitre = null;
-    card.classList.remove("is-window");
-    card.classList.add("is-full");
-    if (toEnd) searchThenEnd();
-    else renderStep();
+    if (direction && !reduceMotion()) vue.classList.add("from-left");
+    card.replaceChildren(vue, closeButton());
+    card.focus({preventScroll: true});
   }
 
   /* ---------- Les questions, une par page ---------- */
@@ -390,6 +305,9 @@ export function mountQuestionnaire({host, books, cover, openBook, startBook, sav
     const key = state.path[index];
     const slide = {key, ...QUESTIONS[key]};
     state.visited.add(index);
+    // Les pages déjà refaites ont leur propre fond ; les autres gardent l'ancien en attendant.
+    if (key === "genre") card.dataset.page = "genre";
+    else delete card.dataset.page;
     const list = Array.from({length: Math.max(isManga() ? 5 : 8, index + 1)});
 
     const head = make("header", "qz-head");
@@ -398,7 +316,7 @@ export function mountQuestionnaire({host, books, cover, openBook, startBook, sav
     back.innerHTML = BACK;
     back.setAttribute("aria-label", index ? "Question d'avant" : "Revenir à l'accueil du quiz");
     back.addEventListener("click", () => {
-      if (index === 0) { state.step = -1; renderIntro(); }
+      if (index === 0) { state.step = -1; renderIntro(-1); }
       else { state.step = index - 1; renderStep(-1); }
     });
     const dots = make("div", "qz-dots");
@@ -410,18 +328,20 @@ export function mountQuestionnaire({host, books, cover, openBook, startBook, sav
       dot.setAttribute("aria-label", `Question ${i + 1}`);
       if (i === index) { dot.classList.add("now"); dot.setAttribute("aria-current", "step"); }
       else if (state.visited.has(i) && i < state.path.length) dot.classList.add("on");
+      if (key === "genre") dot.innerHTML = ETOILE;
       dot.disabled = i !== index && !(state.visited.has(i) && i < state.path.length);
       dot.addEventListener("click", () => { if (i !== index) { state.step = i; renderStep(i > index ? 1 : -1); } });
       dots.append(dot);
     });
     head.append(back, dots, closeButton());
 
+    paquets = [];
     const pane = make("div", "qz-pane");
     pane.dataset.question = slide.key;
     // Ce que ton amie répond à ta réponse d'avant.
     const said = index ? chosen(state.path[index - 1]).at(-1)?.[5] : "";
     if (said) { pane.append(make("p", "qz-limit-note qz-said", said)); }
-    pane.append(slide.key === "genre" ? titreEnDeuxTemps(slide.text) : title(slide.text));
+    pane.append(slide.key === "genre" ? titreGenre() : title(slide.text));
     const foot = make("footer", "qz-foot");
     const go = make("button", "qz-go cursor-interaction", "Continuer");
     go.type = "button";
@@ -440,7 +360,7 @@ export function mountQuestionnaire({host, books, cover, openBook, startBook, sav
       const value = state.answers[slide.key];
       go.disabled = !value?.length;
     };
-    if (slide.key === "genre") moities(slide, pane, refresh);
+    if (slide.key === "genre") pioches(slide, pane, refresh);
     else if (slide.kind === "cartes") envies(slide, pane, refresh);
     else frise(slide, pane, refresh);
     refresh();
@@ -455,8 +375,12 @@ export function mountQuestionnaire({host, books, cover, openBook, startBook, sav
     scroller.append(pane);
     const screen = make("div", "qz-screen");
     screen.append(head, scroller, foot);
-    if (!reduceMotion()) screen.classList.add(direction < 0 ? "from-left" : "from-right");
+    if (direction && !reduceMotion()) screen.classList.add(direction < 0 ? "from-left" : "from-right");
     card.replaceChildren(screen);
+    for (const paquet of paquets) {
+      paquet.demarre();
+      if (state.answers.genre?.length && !pressed(slide, paquet.id)) paquet.arrete();
+    }
     card.focus({preventScroll: true});
   }
 
@@ -499,31 +423,38 @@ export function mountQuestionnaire({host, books, cover, openBook, startBook, sav
     sync(pane, slide);
   }
 
-  // « Un roman ou un manga ? » : la page coupée en deux, chaque moitié est une réponse.
-  function moities(slide, pane, refresh) {
-    pane.dataset.look = "deux";
-    const page = make("div", "qz-moities");
-    for (const [id, label, sub, image] of slide.choices) {
-      if (!(id === "manga" ? mangaCards(books()) : romans()).length) continue;
-      const button = make("button", "qz-moitie cursor-interaction");
-      button.type = "button";
-      button.dataset.id = id;
-      const tick = make("i", "qz-tick");
-      tick.innerHTML = CHECK;
-      button.append(art(image, "qz-moitie-art"), make("b", "", label), make("small", "", sub), tick);
-      button.addEventListener("click", () => {
+  // « Plutôt roman ou plutôt manga ? » : deux pioches de couvertures, chacune est une réponse.
+  function titreGenre() {
+    const node = make("h2", "qz-question");
+    node.append(make("small", "", "Pour commencer"), " ", make("span", "", "Plutôt roman"), " ", make("span", "", "ou plutôt manga\u00a0?"));
+    return node;
+  }
+  function pioches(slide, pane, refresh) {
+    pane.dataset.look = "pioches";
+    const zone = make("div", "qz-pioches");
+    // Les mêmes couvertures tant que le quiz n'est pas recommencé.
+    state.tirage ||= {roman: tirage(romans()), manga: tirage(mangaCards(books()))};
+    const montre = () => {
+      const choix = state.answers[slide.key]?.[0] || "";
+      zone.dataset.choix = choix;
+      for (const paquet of paquets) paquet.id === choix || !choix ? paquet.reprend() : paquet.arrete();
+      sync(pane, slide);
+      refresh();
+    };
+    for (const [id, mot] of slide.choices) {
+      const livres = state.tirage[id];
+      if (!livres.length) continue;
+      const paquet = {id, ...pioche({mot, livres, cover, cote: id === "manga" ? 1 : -1})};
+      paquet.vue.dataset.id = id;
+      paquet.vue.addEventListener("click", () => {
         state.answers[slide.key] = pressed(slide, id) ? [] : [id];
-        sync(pane, slide);
-        refresh();
+        montre();
       });
-      page.append(button);
+      paquets.push(paquet);
+      zone.append(paquet.vue);
     }
-    if (page.children.length === 2) {
-      const ou = make("span", "qz-ou", "ou");
-      ou.setAttribute("aria-hidden", "true");
-      page.append(ou);
-    }
-    pane.append(page);
+    pane.append(zone);
+    zone.dataset.choix = state.answers[slide.key]?.[0] || "";
     sync(pane, slide);
   }
 
@@ -581,6 +512,7 @@ export function mountQuestionnaire({host, books, cover, openBook, startBook, sav
     const wheel = roue(titres, calme);
     tourne?.stop();
     tourne = wheel;
+    delete card.dataset.page;
     card.replaceChildren(closeButton(), wheel.vue);
     card.focus({preventScroll: true});
     wheel.demarre();
@@ -599,6 +531,7 @@ export function mountQuestionnaire({host, books, cover, openBook, startBook, sav
   function renderEnd(arrivee) {
     if (!card) return;
     page = null;
+    delete card.dataset.page;
     if (!results.length) {
       const empty = make("div", "qz-end");
       empty.append(title("Ta pile est vide"), make("p", "qz-low", "Ajoute un livre « à lire » pour que je puisse fouiller."));

@@ -1,33 +1,21 @@
-/* Questionnaire « Ta prochaine lecture » : la carte sort du dé, puis passe en plein écran */
-html.qz-lock, html.qz-lock body { overflow: hidden; }
-#app-lecture #bibliotheque-app .qz-overlay { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; }
-#app-lecture #bibliotheque-app .qz-veil {
-  position: absolute; inset: 0; background: light-dark(rgba(69,44,53,.28), rgba(10,8,12,.55));
-  -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); opacity: 0; transition: opacity 260ms ease;
-}
-#app-lecture #bibliotheque-app .qz-overlay.is-open .qz-veil { opacity: 1; }
+/* Le quiz : toujours en pleine page. La première page et « roman ou manga » sont dans quiz-pages.css. */
+/* Seulement la page entière : body en overflow ferait descendre la barre du bas, qui se verrait pendant l'ouverture. */
+html.qz-lock { overflow: hidden; scrollbar-gutter: auto; }
+#app-lecture #bibliotheque-app .qz-overlay { position: fixed; inset: 0; z-index: 60; }
+#app-lecture #bibliotheque-app .qz-overlay.is-closing { pointer-events: none; }
 #app-lecture #bibliotheque-app .qz-card {
   --qz-ease: cubic-bezier(.23,1,.32,1); --qz-drawer: cubic-bezier(.32,.72,0,1); --qz-rose: light-dark(#EBCFD6, #4A3A50);
-  position: fixed; inset-block-start: 50%; inset-inline-start: 50%;
-  inline-size: min(calc(100vw - 32px), 380px); block-size: auto; max-block-size: calc(100dvh - 48px);
-  translate: -50% -50%; display: flex; flex-direction: column; overflow: hidden;
-  border-radius: 20px; background: light-dark(#F7EEEB, #241E25); color: var(--title);
-  box-shadow: 0 24px 60px -24px rgba(40,20,30,.55);
-  opacity: 0; transform: scale(.4); outline: none;
-  transition: opacity 340ms var(--qz-ease), transform 340ms var(--qz-ease),
-    inline-size 360ms var(--qz-drawer), block-size 360ms var(--qz-drawer), max-block-size 360ms var(--qz-drawer), border-radius 360ms var(--qz-drawer);
+  position: absolute; inset: 0; display: flex; flex-direction: column; overflow: hidden;
+  background: light-dark(#F7EEEB, #241E25); color: var(--title); outline: none; transition: background-color 280ms ease;
 }
-#app-lecture #bibliotheque-app .qz-overlay.is-open .qz-card { opacity: 1; transform: none; }
-#app-lecture #bibliotheque-app .qz-overlay.is-closing .qz-card { opacity: 0; transform: scale(.4); transition-duration: 260ms; }
-#app-lecture #bibliotheque-app .qz-card.is-full { inline-size: 100vw; block-size: 100dvh; max-block-size: 100dvh; border-radius: 0; }
 #app-lecture #bibliotheque-app .qz-close, #app-lecture #bibliotheque-app .qz-back {
   display: grid; place-items: center; inline-size: 44px; block-size: 44px; flex: none; padding: 0; border: 0; border-radius: 50%;
   background: none; color: var(--muted); transition: transform 160ms var(--qz-ease), background-color 150ms ease;
 }
 #app-lecture #bibliotheque-app .qz-close svg, #app-lecture #bibliotheque-app .qz-back svg { inline-size: 22px; block-size: 22px; }
 #app-lecture #bibliotheque-app .qz-card > .qz-close { position: absolute; inset-block-start: 8px; inset-inline-end: 8px; z-index: 2; }
-#app-lecture #bibliotheque-app :is(.qz-close, .qz-back, .qz-start, .qz-random, .qz-choice, .qz-go, .qz-skip, .qz-again):active { transform: scale(.97); }
-#app-lecture #bibliotheque-app :is(.qz-close, .qz-back, .qz-start, .qz-random, .qz-choice, .qz-go, .qz-skip, .qz-again, .qz-dot, .qz-range):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+#app-lecture #bibliotheque-app :is(.qz-close, .qz-back, .qz-choice, .qz-go, .qz-skip, .qz-again):active { transform: scale(.97); }
+#app-lecture #bibliotheque-app :is(.qz-close, .qz-back, .qz-choice, .qz-go, .qz-skip, .qz-again, .qz-dot, .qz-range):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* Titres : initiale manuscrite */
 #app-lecture #bibliotheque-app .qz-title { margin: 0; font: 400 clamp(28px, 7.4vw, 40px)/1.1 var(--section); color: var(--title); text-wrap: balance; }
@@ -38,23 +26,6 @@ html.qz-lock, html.qz-lock body { overflow: hidden; }
   -webkit-mask: var(--art) center / contain no-repeat; mask: var(--art) center / contain no-repeat; }
 #app-lecture #bibliotheque-app .qz-art-big { inline-size: 96px; block-size: 96px; color: var(--accent); }
 
-/* L'accueil de la carte */
-#app-lecture #bibliotheque-app .qz-intro { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 26px 22px 22px; text-align: center; overflow-y: auto; }
-#app-lecture #bibliotheque-app .qz-medal { display: grid; place-items: center; inline-size: 64px; block-size: 64px; border-radius: 50%; background: var(--qz-rose); color: var(--accent); }
-#app-lecture #bibliotheque-app .qz-medal-art { inline-size: 40px; block-size: 40px; }
-#app-lecture #bibliotheque-app .qz-meta { margin: 4px 0 0; font: 600 13px var(--body); letter-spacing: .02em; color: var(--muted); }
-#app-lecture #bibliotheque-app .qz-phrase { margin: 0 0 8px; font: italic 16px/1.4 var(--heading); color: var(--muted); }
-#app-lecture #bibliotheque-app .qz-start {
-  display: flex; align-items: center; justify-content: center; gap: 10px; inline-size: 100%; min-block-size: 50px; padding: 0 20px;
-  border: 0; border-radius: 25px; background: var(--button); color: var(--button-text); font: 600 16px var(--body);
-  transition: transform 160ms var(--qz-ease), opacity 150ms ease;
-}
-#app-lecture #bibliotheque-app .qz-start:disabled { opacity: .45; }
-#app-lecture #bibliotheque-app .qz-btn-art { inline-size: 22px; block-size: 22px; }
-#app-lecture #bibliotheque-app .qz-random { display: flex; flex-direction: column; align-items: center; gap: 6px; margin-block-start: 6px; padding: 4px 10px; border: 0; background: none; color: var(--accent); font: 600 13px var(--body); transition: transform 160ms var(--qz-ease); }
-#app-lecture #bibliotheque-app .qz-random:disabled { opacity: .45; }
-#app-lecture #bibliotheque-app .qz-random-medal { display: grid; place-items: center; inline-size: 50px; block-size: 50px; border-radius: 50%; border: 1px solid var(--qz-rose); background: var(--card); }
-#app-lecture #bibliotheque-app .qz-random-art { inline-size: 30px; block-size: 30px; }
 /* Les écrans de question */
 #app-lecture #bibliotheque-app .qz-screen { flex: 1; display: flex; flex-direction: column; block-size: 100%; min-block-size: 0; }
 #app-lecture #bibliotheque-app .qz-screen.from-right { animation: qz-in-right 280ms var(--qz-ease); }
@@ -154,20 +125,14 @@ html.qz-lock, html.qz-lock body { overflow: hidden; }
 #app-lecture #bibliotheque-app .qz-again { color: var(--muted); font-size: 13.5px; min-block-size: 36px; }
 
 @media (prefers-reduced-motion: reduce) {
-  #app-lecture #bibliotheque-app .qz-card, #app-lecture #bibliotheque-app .qz-veil { transition-duration: 1ms; }
-  #app-lecture #bibliotheque-app .qz-card { transform: none; }
+  #app-lecture #bibliotheque-app .qz-card { transition-duration: 1ms; }
   #app-lecture #bibliotheque-app .qz-screen { animation: none; }
 }
 #app-lecture #bibliotheque-app .qz-range:focus-visible { border-radius: 22px; outline-offset: 0; }
 
 /* Tablette : plus grand */
-#app-lecture #bibliotheque-app[data-format="tablet"] .qz-card:not(.is-full) { inline-size: min(calc(100vw - 48px), 480px); }
 #app-lecture #bibliotheque-app[data-format="tablet"] .qz-title { font-size: 46px; }
-#app-lecture #bibliotheque-app[data-format="tablet"] .qz-phrase { font-size: 19px; }
-#app-lecture #bibliotheque-app[data-format="tablet"] .qz-meta { font-size: 15px; }
-#app-lecture #bibliotheque-app[data-format="tablet"] .qz-medal { inline-size: 80px; block-size: 80px; }
-#app-lecture #bibliotheque-app[data-format="tablet"] .qz-medal-art { inline-size: 50px; block-size: 50px; }
-#app-lecture #bibliotheque-app[data-format="tablet"] :is(.qz-start, .qz-go) { min-block-size: 58px; font-size: 18px; }
+#app-lecture #bibliotheque-app[data-format="tablet"] .qz-go { min-block-size: 58px; font-size: 18px; }
 #app-lecture #bibliotheque-app[data-format="tablet"] .qz-pane, #app-lecture #bibliotheque-app[data-format="tablet"] .qz-foot { inline-size: min(100%, 760px); }
 #app-lecture #bibliotheque-app[data-format="tablet"] .qz-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
 #app-lecture #bibliotheque-app[data-format="tablet"] .qz-choice { min-block-size: 150px; border-radius: 20px; }
@@ -237,14 +202,6 @@ html.qz-lock, html.qz-lock body { overflow: hidden; }
   content: ""; display: block; inline-size: 205px; block-size: 18px; margin: 7px auto 0;
   background: var(--quiz-title); mask: url("./art/etoile-entete.png") center / 100% auto no-repeat;
 }
-#app-lecture #bibliotheque-app .qz-carnet .qz-intro-actions { display: flex; gap: 10px; inline-size: 100%; align-items: stretch; }
-#app-lecture #bibliotheque-app .qz-carnet .qz-intro-actions .qz-start { flex: 1 1 auto; inline-size: auto; }
-#app-lecture #bibliotheque-app .qz-carnet .qz-intro-actions .qz-random {
-  flex: 0 0 auto; flex-direction: row; padding: 0 13px; margin: 0; min-block-size: 44px;
-  border: 1px solid var(--rule); border-radius: 28px;
-}
-#app-lecture #bibliotheque-app .qz-carnet .qz-random-medal { inline-size: 30px; block-size: 30px; border: 0; background: none; }
-#app-lecture #bibliotheque-app .qz-carnet .qz-random-art { inline-size: 24px; block-size: 24px; }
 #app-lecture #bibliotheque-app .qz-carnet .qz-choice { border-radius: 6px; }
 #app-lecture #bibliotheque-app .qz-carnet .qz-choice[aria-pressed="true"] {
   background: var(--quiz-selection); border-color: var(--accent); color: var(--quiz-title);
@@ -326,21 +283,16 @@ html.qz-lock, html.qz-lock body { overflow: hidden; }
   --qz-sc: BalanceBaskervville, Baskervville, Georgia, serif; --qz-hint: "Cormorant Garamond", Georgia, serif;
 }
 /* Polices comme Réglages : Baskervville en petites capitales, Cormorant pour les phrases et les titres */
-#app-lecture #bibliotheque-app :is(.qz-meta, .qz-random > span:last-child, .qz-start, .qz-go, .qz-skip, .qz-again) {
+#app-lecture #bibliotheque-app :is(.qz-go, .qz-skip, .qz-again) {
   font-family: var(--qz-sc); font-weight: 400; font-variant: small-caps; text-transform: none; letter-spacing: .1em;
 }
-#app-lecture #bibliotheque-app .qz-meta { display: flex; justify-content: center; align-items: baseline; flex-wrap: wrap; gap: 0 8px; font-size: 15px; }
-#app-lecture #bibliotheque-app .qz-meta-star { color: var(--accent); font-size: 10px; }
-#app-lecture #bibliotheque-app .qz-random > span:last-child { font-size: 15px; }
-#app-lecture #bibliotheque-app :is(.qz-start, .qz-go) { font-size: 18px; }
+#app-lecture #bibliotheque-app .qz-go { font-size: 18px; }
 #app-lecture #bibliotheque-app .qz-skip { font-size: 16.5px; text-decoration-thickness: 1px; text-underline-offset: 5px; }
 #app-lecture #bibliotheque-app .qz-again { font-size: 15.5px; text-decoration-thickness: 1px; text-underline-offset: 5px; }
 #app-lecture #bibliotheque-app .qz-choice-text small { font: italic 15px/1.25 var(--qz-hint); }
 #app-lecture #bibliotheque-app .qz-title { font-family: var(--qz-hint); font-weight: 400; }
 #app-lecture #bibliotheque-app .qz-title > span:last-child { letter-spacing: -.005em; }
-#app-lecture #bibliotheque-app[data-format="tablet"] .qz-meta { font-size: 16.5px; }
-#app-lecture #bibliotheque-app[data-format="tablet"] .qz-random > span:last-child { font-size: 16px; }
-#app-lecture #bibliotheque-app[data-format="tablet"] :is(.qz-start, .qz-go) { font-size: 20px; }
+#app-lecture #bibliotheque-app[data-format="tablet"] .qz-go { font-size: 20px; }
 #app-lecture #bibliotheque-app[data-format="tablet"] :is(.qz-skip, .qz-again) { font-size: 17.5px; }
 #app-lecture #bibliotheque-app[data-format="tablet"] .qz-choice-text small { font-size: 16.5px; }
 #app-lecture #bibliotheque-app .qz-card:not(.qz-carnet) .qz-pane .qz-limit-note { margin: -8px 0 14px; text-align: start; color: var(--muted); font: italic 17px/1.3 var(--qz-hint); }
