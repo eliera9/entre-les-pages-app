@@ -1221,11 +1221,14 @@ async function activateLibrary(root) {
   }
   const folderTrail = [];
   const libraryOrganise = find('[data-library-organise]');
+  const libraryTools = find('[data-library-tools]');
+  const libraryToolsMenu = find('[data-library-tools-menu]');
   const libraryMoveBar = find('[data-library-move-bar]');
   const libraryDropHere = find('[data-library-drop-here]');
   const libraryMoveCancel = find('[data-library-move-cancel]');
   const libraryMoveMessage = find('[data-library-move-message]');
-  let libraryOrganising = false;
+  // 'move' : ranger des livres ; 'rename' : renommer des dossiers.
+  let libraryOrganising = '';
   let libraryMove = null;
   let librarySaving = false;
   const libraryFolderPath = find('[data-library-folder-path]');
@@ -2179,16 +2182,18 @@ async function activateLibrary(root) {
     if (libraryToggle.dataset.view !== view) libraryToggle.dataset.view = view;
     libraryToggle.setAttribute('aria-label', view === 'books' ? 'Livres affichés, passer aux dossiers' : 'Dossiers affichés, passer aux livres');
     libraryToggle.hidden = Boolean(search.value.trim()) || recentOpen() || Boolean(libraryMove?.active);
+    libraryTools.hidden = view === 'books' || libraryToggle.hidden || Boolean(libraryOrganising);
   }
 
   function renderLibraryHeader(visible) {
     const gallery = inCoverGallery();
     root.toggleAttribute('data-library-refitted', visible);
     root.toggleAttribute('data-library-organise-toolbar', visible && !gallery);
-    libraryOrganise.hidden = !visible || gallery;
+    libraryOrganise.hidden = !visible || gallery || !libraryOrganising;
     find('[data-library-refit]').hidden = !visible || gallery;
     const title = find('.library-toolbar-title');
     title.hidden = !visible;
+    if (!visible || gallery) libraryTools.hidden = true;
     if (!visible) {
       libraryToggle.hidden = true;
       return;
@@ -2263,6 +2268,8 @@ async function activateLibrary(root) {
     // La pièce part tout de suite ; la page, plus longue à dessiner, suit à l'image d'après.
     requestAnimationFrame(() => setTimeout(() => {
       if (turn !== libraryTurn) return;
+      if (libraryMove) cancelLibraryMove();
+      libraryOrganising = '';
       selectCatalogueMode(next);
       announce(next === 'books' ? 'Vue Livres' : 'Vue Dossiers');
     }));
@@ -2412,10 +2419,8 @@ async function activateLibrary(root) {
   });
 
   function updateLibraryOrganising() {
-    root.toggleAttribute('data-library-organising', libraryOrganising);
+    root.toggleAttribute('data-library-organising', Boolean(libraryOrganising));
     catalogueView.toggleAttribute('data-library-moving', Boolean(libraryMove));
-    libraryOrganise.textContent = libraryOrganising ? 'Terminé' : 'Modifier';
-    libraryOrganise.setAttribute('aria-pressed', String(libraryOrganising));
     libraryMoveBar.hidden = !libraryMove;
     if (libraryMove) {
       const name = currentFolder()?.name;
@@ -2551,7 +2556,7 @@ async function activateLibrary(root) {
   }
 
   function queueLibraryMove(book, cover, event) {
-    if (!libraryOrganising || libraryMove || librarySaving || (event && event.button !== 0)) return;
+    if (libraryOrganising !== 'move' || libraryMove || librarySaving || (event && event.button !== 0)) return;
     libraryMove = {
       book, cover, from: currentFolder()?.id ?? null, trail: folderTrail.slice(),
       mode: catalogueMode, scroll: window.scrollY, pointerId: event?.pointerId,
@@ -2686,14 +2691,48 @@ async function activateLibrary(root) {
   libraryOrganise.addEventListener('click', () => {
     if (librarySaving) return;
     if (libraryMove) cancelLibraryMove();
-    if (libraryOrganising) {
-      libraryOrganising = false;
-      renderContent();
-    } else {
-      libraryOrganising = true;
-      search.value = '';
-      selectCatalogueMode('collections');
+    libraryOrganising = '';
+    renderContent();
+    if (!libraryTools.hidden) libraryTools.focus({preventScroll: true});
+  });
+  // Les trois points, seulement dans les dossiers (choix de la lectrice, 28 déc.).
+  libraryToolsMenu.addEventListener('beforetoggle', event => {
+    if (event.newState !== 'open') return;
+    const box = libraryTools.getBoundingClientRect();
+    libraryToolsMenu.style.top = `${Math.round(box.bottom + 6)}px`;
+    libraryToolsMenu.style.right = `${Math.max(8, Math.round(document.documentElement.clientWidth - box.right))}px`;
+    find('[data-library-tool="rename"]', libraryToolsMenu).hidden = !find('[data-folder-id]', folderGrid);
+  });
+  libraryToolsMenu.addEventListener('toggle', event => {
+    libraryTools.setAttribute('aria-expanded', String(event.newState === 'open'));
+  });
+  // Toucher à côté ferme la petite fenêtre, sans ouvrir le livre ou le dossier qui est dessous.
+  let libraryToolsAside = false;
+  document.addEventListener('pointerdown', event => {
+    libraryToolsAside = libraryToolsMenu.matches(':popover-open') && !libraryToolsMenu.contains(event.target) && !libraryTools.contains(event.target);
+    if (libraryToolsAside) event.stopPropagation();
+  }, true);
+  document.addEventListener('click', event => {
+    if (!libraryToolsAside || event.detail === 0) return;
+    libraryToolsAside = false;
+    event.preventDefault();
+    event.stopPropagation();
+  }, true);
+  window.addEventListener('scroll', () => {
+    if (libraryToolsMenu.matches(':popover-open')) libraryToolsMenu.hidePopover();
+  }, {passive: true});
+  for (const tool of all('[data-library-tool]', libraryToolsMenu)) tool.addEventListener('click', () => {
+    libraryToolsMenu.hidePopover();
+    if (librarySaving) return;
+    const choice = tool.dataset.libraryTool;
+    if (choice === 'create') {
+      openFolderEditor({trigger: libraryTools, destination: folderParent()});
+      return;
     }
+    libraryOrganising = choice;
+    renderContent();
+    libraryOrganise.focus({preventScroll: true});
+    announce(choice === 'move' ? 'Fais glisser un livre vers un dossier, puis touche Terminé.' : 'Touche le nom d’un dossier pour le changer, puis Terminé.');
   });
 
   function moveWithinCatalogue() {
@@ -2867,7 +2906,7 @@ async function activateLibrary(root) {
   function folderGridItem(folder, count, open, illustrated = false) {
     const item = el('li');
     const card = collectionTile(folder.name, illustrated ? folderMedallion(folder) : createFolderArt(folder), count, open);
-    if (illustrated && inLibraryCatalogue() && libraryOrganising && !libraryMove?.active) {
+    if (illustrated && inLibraryCatalogue() && libraryOrganising === 'rename') {
       const modeCard = el('div', card.className + ' library-edit-folder-card');
       modeCard.dataset.folderId = folder.id;
       const illustration = find('.genre-illustration', card);
@@ -4135,7 +4174,7 @@ async function activateLibrary(root) {
     const grid = el('ul', 'elp-mosaic');
     const shared = sameTitles(matching);
     for (const {first, volumes} of entries) {
-      if (libraryOrganising && inLibraryCatalogue()) {
+      if (libraryOrganising === 'move' && inLibraryCatalogue()) {
         const atPlacement = Boolean(currentFolder()) || libraryDisplayMode() === 'collections';
         grid.append(...volumes.map(book => catalogueBookTile(book, {
           movable: atPlacement || !book.folderIds?.length, showSaga: false
@@ -4559,7 +4598,7 @@ async function activateLibrary(root) {
     if (view === 'home') homeReturnTop = null;
     if (catalogues.has(view) && scope !== view) catalogueFrom = inLibraryRoot() ? scope : catalogues.has(scope) ? catalogueFrom : 'home';
     if (libraryMove) cancelLibraryMove();
-    libraryOrganising = false;
+    libraryOrganising = '';
     closeFolderForm();
     dismissImport();
     const entering = catalogues.has(view);
@@ -6351,7 +6390,7 @@ async function activateLibrary(root) {
 
   function openSecondary(view, book = null, source = document.activeElement, {read = false, fromLibrary = false, finishing = false, slide = null, linkTo = null, linkStart = null, chapterIntro = false, fromStart = false} = {}) {
     if (libraryMove) cancelLibraryMove();
-    libraryOrganising = false;
+    libraryOrganising = '';
     root.removeAttribute('data-library-organising');
     closeFolderForm();
     const space = previewSpaces[view];

@@ -2817,11 +2817,42 @@ body { margin: 0; }
   border: 1px solid transparent; border-radius: 999px; background: var(--tint); color: var(--title);
   font: 600 15px/1 Baskervville, Georgia, serif; cursor: pointer;
 }
-/* « Terminé » (mode Modifier en cours) : la même teinte active que les boutons ronds ouverts. */
-#app-lecture #bibliotheque-app[data-library-organise-toolbar] .toolbar > .library-organise-button[aria-pressed="true"] {
+/* Les trois points, dans les dossiers seulement, et leur petite fenêtre. */
+#app-lecture #bibliotheque-app .toolbar > .library-tools-button {
+  position: absolute; inset-inline-end: calc(var(--library-right) - 3px);
+}
+#app-lecture #bibliotheque-app .toolbar > .library-tools-button::before { background: var(--tint); }
+#app-lecture #bibliotheque-app .toolbar > .library-tools-button[aria-expanded="true"] { color: var(--paper); }
+#app-lecture #bibliotheque-app .toolbar > .library-tools-button[aria-expanded="true"]::before { background: var(--accent); }
+#app-lecture #bibliotheque-app .library-tools-menu {
+  position: fixed; inset: auto; margin: 0; padding: 4px 14px; box-sizing: border-box; min-inline-size: 232px;
+  border: 1px solid var(--quiet-line, var(--rule)); border-radius: 16px;
+  background: var(--tint); color: var(--title); box-shadow: 0 10px 28px rgb(0 0 0 / .28);
+  opacity: 0; transform: scale(.95); transform-origin: calc(100% - 22px) 0;
+  transition: opacity 140ms cubic-bezier(.23,1,.32,1), transform 140ms cubic-bezier(.23,1,.32,1), display 140ms allow-discrete, overlay 140ms allow-discrete;
+}
+#app-lecture #bibliotheque-app .library-tools-menu:popover-open {
+  opacity: 1; transform: none; transition-duration: 190ms;
+  @starting-style { opacity: 0; transform: scale(.95); }
+}
+#app-lecture #bibliotheque-app .library-tools-menu button {
+  display: flex; align-items: center; gap: 12px; inline-size: 100%; min-block-size: 48px; padding: 0;
+  border: 0; border-block-start: 1px solid var(--rule); background: none; color: inherit; text-align: start;
+  font: 400 16px/1.2 Baskervville, Georgia, serif; cursor: pointer;
+}
+#app-lecture #bibliotheque-app .library-tools-menu button:first-child { border-block-start: 0; }
+#app-lecture #bibliotheque-app .library-tools-menu button[hidden] { display: none; }
+#app-lecture #bibliotheque-app .library-tools-menu svg { inline-size: 21px; block-size: 21px; flex: none; color: var(--accent); }
+#app-lecture #bibliotheque-app[data-format="tablet"] .library-tools-menu { min-inline-size: 270px; }
+#app-lecture #bibliotheque-app[data-format="tablet"] .library-tools-menu button { min-block-size: 54px; font-size: 18px; }
+@media (prefers-reduced-motion: reduce) {
+  #app-lecture #bibliotheque-app .library-tools-menu, #app-lecture #bibliotheque-app .library-tools-menu:popover-open { transform: none; }
+}
+/* « Terminé », pendant le rangement : la même teinte active que les boutons ronds ouverts. */
+#app-lecture #bibliotheque-app[data-library-organise-toolbar] .toolbar > .library-organise-button {
   background: color-mix(in srgb, var(--tint) 86%, var(--accent) 14%);
 }
-#bibliotheque-app .library-organise-button[aria-pressed="true"],
+#bibliotheque-app .library-organise-button,
 #bibliotheque-app [data-library-drop-here] { background: var(--filter-tint, var(--card)); }
 @media (max-width: 460px) {
   #app-lecture #bibliotheque-app[data-library-organise-toolbar] .toolbar {
@@ -2832,6 +2863,7 @@ body { margin: 0; }
   #app-lecture #bibliotheque-app[data-library-organise-toolbar] .toolbar > .library-organise-button {
     inset-inline-end: var(--library-toolbar-edge); font-size: 12px;
   }
+  #app-lecture #bibliotheque-app[data-library-organise-toolbar] .toolbar > .library-tools-button { inset-inline-end: calc(var(--library-toolbar-edge) - 3px); }
   #app-lecture #bibliotheque-app[data-library-organise-toolbar] .library-toolbar-title { font-size: clamp(10px, 3vw, 14px); }
 }
 @media (max-width: 345px) {
