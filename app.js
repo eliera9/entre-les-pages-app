@@ -5491,7 +5491,7 @@ async function activateLibrary(root) {
     });
   }
 
-  // « Mon année de lecture » (16-19 décembre 2026) : une bannière en haut de l'Accueil, du 1er décembre au 15 janvier
+  // « Mon année de lecture » (16-19 décembre 2026) : un médaillon en haut de l'Accueil, du 1er décembre au 15 janvier
   // (en janvier, c'est l'année d'avant), seulement s'il y a des livres lus cette année-là. Elle revient seule chaque année.
   // L'histoire, ses dessins et ses polices ne se chargent qu'en l'ouvrant.
   const ANNEE_V = 'lot-5';
@@ -5520,11 +5520,9 @@ async function activateLibrary(root) {
     const recap = anneeRecap(year, now), total = recap?.mur?.total || 0;
     anneeBanner.hidden = !total;
     if (!total) return;
-    // « Le ruban » (choix de la lectrice le 19 décembre) : l'anneau avec la fin de l'année, puis « Ton année 2026 »
+    // Un médaillon à côté de l'objectif (choix de la lectrice le 27 décembre) : l'année, puis « ton année »
     const read = `${total}\u00a0livre${total > 1 ? 's' : ''} lu${total > 1 ? 's' : ''}`;
-    find('[data-annee-ring]', anneeBanner).textContent = String(year).slice(-2);
-    find('[data-annee-title]', anneeBanner).replaceChildren('Ton année ', el('span', 'annee-year', String(year)));
-    find('[data-annee-sub]', anneeBanner).textContent = `${read}, ton histoire est prête`;
+    find('[data-annee-year]', anneeBanner).textContent = String(year);
     anneeBanner.setAttribute('aria-label', `Ouvrir ton année de lecture ${year}, ${read}`);
   }
   anneeBanner?.addEventListener('click', () => openAnnee());
