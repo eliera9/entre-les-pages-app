@@ -239,6 +239,21 @@
 #bibliotheque-app[data-format="tablet"] .elp-mosaic:has(> li:nth-child(4) > .elp-saga-close) {
   padding-block-start: var(--elp-saga-close-height);
 }
+/* La saga ouverte dans Ma bibliothèque : un cadre sur toute la largeur ; les livres suivants remplissent la ligne d'avant. */
+#bibliotheque-app .elp-mosaic:has(> .elp-saga-frame) { grid-auto-flow: dense; }
+#bibliotheque-app .elp-saga-frame {
+  grid-column: 1 / -1; padding: 6px 12px 16px; border: 1px solid var(--rule); border-radius: 18px;
+  background: light-dark(#f2e6e2, #2d2630); scroll-margin-block: calc(10px + env(safe-area-inset-top)) 96px;
+}
+#bibliotheque-app .elp-saga-heading {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-block-end: 6px;
+  color: var(--title); font: 400 17px/1.25 Baskervville, Georgia, serif; font-variant-numeric: lining-nums;
+}
+#bibliotheque-app .elp-saga-heading > span { min-inline-size: 0; overflow-wrap: anywhere; }
+#app-lecture #bibliotheque-app .elp-saga-shut {
+  flex: none; min-block-size: 44px; padding: 0 4px; border: 0; background: transparent; color: inherit;
+  font: 400 15px/1 Baskervville, Georgia, serif; text-decoration: underline; text-underline-offset: 4px; cursor: pointer;
+}
 #bibliotheque-app .elp-saga-close {
   position: absolute;
   inset-block-end: 100%;
@@ -854,3 +869,34 @@
 #bibliotheque-app .elp-book-meta > .elp-book-saga { min-inline-size: 0; }
 #bibliotheque-app .elp-book-meta > .elp-book-saga + .elp-book-volume { flex: none; }
 #bibliotheque-app .elp-book-meta > .elp-book-saga + .elp-book-volume::before { content: "·\a0"; margin-inline-start: .22em; }
+
+/* Les lettres au bord droit de Ma bibliothèque (choix de la lectrice, 28 déc.). */
+#bibliotheque-app .catalogue-fold-clip:has(.library-letters) { overflow: clip; overflow-clip-margin: 40px; }
+#bibliotheque-app [data-catalogue-books]:has(.library-letters) { padding-inline-end: max(0px, calc(28px - var(--library-right, 12px))); }
+#bibliotheque-app [data-letter] { scroll-margin-block-start: calc(12px + env(safe-area-inset-top)); }
+#bibliotheque-app .library-letters {
+  position: absolute; inset-block: 0; inset-inline-end: calc(2px + env(safe-area-inset-right) - var(--library-right, 12px)); inline-size: 24px; pointer-events: none;
+}
+#bibliotheque-app .library-letters > div {
+  position: sticky; inset-block-start: calc(12px + env(safe-area-inset-top)); display: flex; flex-direction: column;
+  pointer-events: auto; touch-action: none; user-select: none; -webkit-user-select: none; transition: opacity 180ms ease;
+}
+#bibliotheque-app .library-letters[data-short] > div { opacity: 0; visibility: hidden; }
+#app-lecture #bibliotheque-app .library-letters button {
+  flex: 1 1 0; min-block-size: 0; inline-size: 100%; padding: 0; border: 0; background: transparent; cursor: pointer; position: relative;
+  color: light-dark(#784b5b, #d4c5ee); font: 400 11.5px/1 var(--body);
+}
+#app-lecture #bibliotheque-app[data-format="tablet"] .library-letters button { font-size: 13px; }
+#app-lecture #bibliotheque-app .library-letters button[data-held]::after {
+  content: attr(data-shown); position: absolute; inset-inline-end: 34px; inset-block-start: 50%; translate: 0 -50%; display: grid; place-items: center;
+  inline-size: 52px; block-size: 52px; border-radius: 50%; background: light-dark(#784b5b, #d4c5ee); color: light-dark(#fff1e9, #2b2130);
+  font: 400 26px/1 Baskervville, Georgia, serif; pointer-events: none;
+}
+/* Le bouton « remonter » laisse la place aux lettres. */
+#app-lecture #bibliotheque-app[data-library-letters][data-library-refitted] .library-scroll-top {
+  inset-inline-start: max(13px, env(safe-area-inset-left)); inset-inline-end: auto;
+}
+#bibliotheque-app .library-search-near { display: grid; justify-items: center; gap: 8px; margin: 4px 0 18px; text-align: center; }
+#bibliotheque-app .library-search-near[hidden] { display: none; }
+#bibliotheque-app .library-search-near p { margin: 0; color: var(--elp-muted); font: 400 15px/1.35 Baskervville, Georgia, serif; overflow-wrap: anywhere; }
+#app-lecture #bibliotheque-app .library-search-near .search-elsewhere { flex: none; max-inline-size: 100%; margin: 0; }

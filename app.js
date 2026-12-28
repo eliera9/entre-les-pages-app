@@ -845,8 +845,10 @@ async function activateLibrary(root) {
     return id;
   };
   // Ordre A–Z : « Le », « La », « The »… ne comptent pas (« À », avec son accent, est un vrai mot du titre).
-  const filed = title => title.replace(/^(?:l[’']|(?:les?|la|une?|des|the|an?)\s+)(?=\S)/i, '');
+  // La ponctuation du début non plus : « (Blue)rnout » est à B.
+  const filed = title => (title.replace(/^[^\p{L}\p{N}]+/u, '') || title).replace(/^(?:l[’']|(?:les?|la|une?|des|the|an?)\s+)(?=\S)/i, '');
   const byTitle = (a, b) => collator.compare(filed(a), filed(b)) || collator.compare(a, b);
+  const letterOf = name => /[a-z]/.exec(key(name).match(/[\p{L}\p{N}]/u)?.[0] ?? '')?.[0].toUpperCase() ?? '#';
   const unique = values => [...new Map(values.map(value => [key(value), value])).values()];
   const genreByName = new Map(genres.map(genre => [genre.name, genre]));
   const subgenresOf = genre => unique([...genre.groups.flatMap(id => families[id]), ...genre.observed]);
@@ -1067,6 +1069,9 @@ async function activateLibrary(root) {
   const resultsHome = results.parentElement;
   const resultsHeader = find('[data-results-header]');
   const searchEmpty = find('[data-search-empty]');
+  const searchNear = find('[data-search-near]');
+  const searchNearLine = find('p', searchNear);
+  const searchNearAsk = find('button', searchNear);
   const other = find('[data-other-view]');
   const otherBody = find('[data-other-body]');
   const addBookPage = find('[data-add-book-page]');
@@ -4068,7 +4073,9 @@ async function activateLibrary(root) {
       {output = catalogueOutput, render = renderCatalogue, tile: makeTile = catalogueBookTile} = {}) {
     const id = sagaKey(first);
     const expanded = expandedSagas.get(id) ?? false;
-    const toggle = button('', expanded ? 'elp-saga-close' : 'elp-book-main', () => {
+    // Dans Ma bibliothèque, la saga ouverte est encadrée avec son nom (choix de la lectrice, 28 déc.) ; Découverte garde son bouton.
+    const framed = output === catalogueOutput;
+    const toggle = button('', !expanded ? 'elp-book-main' : framed ? 'elp-saga-shut' : 'elp-saga-close', () => {
       // Une série de manga a sa propre fiche : la carte l'ouvre au lieu de déplier les tomes.
       const mangaEntry = !expanded && globalThis.ElpMangaSerie?.seriesEntry(volumes, books);
       if (mangaEntry) {
@@ -4095,6 +4102,7 @@ async function activateLibrary(root) {
       next?.focus({preventScroll: true});
       if (scroller.scrollTop !== top) scroller.scrollTop = top;
       if (expanded) next?.scrollIntoView({block: 'nearest'});
+      else if (framed) next?.closest('.elp-saga-frame')?.scrollIntoView({block: 'nearest', behavior: sectionMotion.matches ? 'instant' : 'smooth'});
     });
     toggle.dataset.sagaFolder = id;
     toggle.setAttribute('aria-label', expanded
@@ -4113,6 +4121,16 @@ async function activateLibrary(root) {
       });
       toggle.setAttribute('aria-controls', tiles.map(tile => tile.firstElementChild.id).join(' '));
       const count = `${volumes.length} ${(volumes.every(isTome) ? (volumes.length === 1 ? 'tome' : 'tomes') : (volumes.length === 1 ? 'livre' : 'livres'))}`;
+      if (framed) {
+        const frame = el('li', 'elp-saga-frame'), heading = el('div', 'elp-saga-heading'), inside = el('ul', 'elp-mosaic');
+        frame.dataset.tileKey = id;
+        inside.setAttribute('aria-label', sagaGroup(first));
+        toggle.textContent = 'Fermer';
+        heading.append(el('span', '', `${sagaGroup(first)} · ${count.replace(' ', '\u00a0')}`), toggle);
+        inside.append(...tiles);
+        frame.append(heading, inside);
+        return [frame];
+      }
       toggle.append(el('span', '', count), icon('minus'));
       tiles[0].append(toggle);
       return tiles;
@@ -4207,6 +4225,7 @@ async function activateLibrary(root) {
       const name = written(entry.first.author);
       return [entry, [surname(name), name]];
     }));
+    if (signed || sortBy === 'title') for (const entry of entries) entry.letter = letterOf(signed ? signed.get(entry)[0] : filed(entry.title));
     // Tris ajoutés le 28 décembre (note, pages, côté sombre, sagas commencées…) : un rang par livre ou saga.
     const rank = libraryPanels?.rank(sortBy);
     const ranks = rank && new Map(entries.map(entry => [entry, rank(entry)]));
@@ -4246,19 +4265,34 @@ async function activateLibrary(root) {
 
   const libraryPlaceName = (tab, kind) => tab === 'pile' ? (kind === libraryKind ? 'dans ta pile à lire' : `dans ta pile de ${kind}`)
     : tab === 'finished' ? `dans tes ${kind} lus` : `dans tous tes ${kind}`;
+  // Rien d'exact : les livres au nom le plus proche de ce qu'elle a écrit.
+  function nearestBooks(list) {
+    const finder = globalThis.ElpLibraryFinder;
+    return finder ? finder.nearest(search.value, list.map(book => ({book, names: [book.title, sagaGroup(book) || book.saga, book.author]})), key) : null;
+  }
+  function correctSearch(label) {
+    search.value = label;
+    renderContent();
+  }
   function searchElsewhere() {
     const other = libraryKind === 'mangas' ? 'romans' : 'mangas';
     const places = [...(currentFolder() ? [[scope, libraryKind]] : []),
       ...['pile', 'finished', 'all'].filter(tab => tab !== scope).map(tab => [tab, libraryKind]),
       [scope, other], ['all', other]];
-    const found = filterBooks(true, activeFilters(), false);
-    for (const [tab, kind] of places) {
-      const count = found.filter(book => isMangaBook(book) === (kind === 'mangas') && libraryLists[tab].includes(book)).length;
-      if (count) return {tab, kind, count};
-    }
-    return null;
+    const look = (found, near = '') => {
+      for (const [tab, kind] of places) {
+        const count = found.filter(book => isMangaBook(book) === (kind === 'mangas') && libraryLists[tab].includes(book)).length;
+        if (count) return {tab, kind, count, near};
+      }
+      return null;
+    };
+    const exact = look(filterBooks(true, activeFilters(), false));
+    if (exact) return exact;
+    const near = nearestBooks(filterBooks(false, activeFilters(), false));
+    return near?.label ? look(near.books, near.label) : null;
   }
-  function showElsewhere(tab, kind) {
+  function showElsewhere(tab, kind, near = '') {
+    if (near) search.value = near;
     libraryKind = kind;
     try { localStorage.setItem(libraryKindStore, kind); } catch {}
     openLibraryTab(tab, false);
@@ -4273,13 +4307,14 @@ async function activateLibrary(root) {
     const go = find('[data-search-elsewhere]', panel);
     go.hidden = !elsewhere;
     if (elsewhere) {
-      const {tab, kind, count} = elsewhere;
+      const {tab, kind, count, near} = elsewhere;
       go.textContent = kind === 'mangas' ? (count > 1 ? `Voir ces ${count} tomes` : 'Voir ce tome') : count > 1 ? `Voir ces ${count} romans` : 'Voir ce roman';
-      go.onclick = () => showElsewhere(tab, kind);
+      go.onclick = () => showElsewhere(tab, kind, near);
     }
     // Une phrase par ligne : le message ne se coupe pas au milieu d'une phrase.
     const lines = filtered
       ? [searching ? 'Essaie un autre titre ou modifie les filtres.' : 'Essaie de modifier les filtres.']
+      : elsewhere?.near ? [`Tu cherchais «\u00a0${elsewhere.near}\u00a0»\u00a0?`, `C’est ${libraryPlaceName(elsewhere.tab, elsewhere.kind)}.`]
       : elsewhere ? [`Rien ${currentFolder() ? 'dans ce dossier' : libraryPlaceName(scope, libraryKind)},`, `mais ${elsewhere.count} ${libraryPlaceName(elsewhere.tab, elsewhere.kind)}.`]
       : ['Ce livre n’est pas encore dans ta bibliothèque.', 'Essaie un autre titre, une autrice ou une saga.'];
     find('p', panel).replaceChildren(...lines.flatMap((line, i) => i ? [document.createElement('br'), line] : [line]));
@@ -4303,6 +4338,20 @@ async function activateLibrary(root) {
       if (next < entries.length) setTimeout(more, 16);
     };
     if (next < entries.length) requestAnimationFrame(() => setTimeout(more, 0));
+    // Tout dessiner d'un coup, pour aller à une lettre pas encore dessinée.
+    return () => {
+      if (turn !== drawTurn || next >= entries.length) return;
+      const rest = entries.slice(next);
+      next = entries.length;
+      for (const entry of rest) mosaic.append(...draw(entry));
+      refreshIcons();
+    };
+  }
+  // Les lettres au bord : seulement dans une longue page triée par titre ou par autrice.
+  function railLetters(entries) {
+    if (!inLibraryCatalogue() || libraryOrganising || !globalThis.ElpLibraryFinder || entries.length < 30) return [];
+    const letters = [...new Set(entries.map(entry => entry.letter).filter(Boolean))];
+    return letters.length > 4 ? letters : [];
   }
   function renderCatalogue() {
     const fast = drawFirst;
@@ -4357,7 +4406,14 @@ async function activateLibrary(root) {
     const entries = sortedCatalogueEntries(matching, inLibraryCatalogue() ? librarySort() : catalogue.sort, !favorites);
     const grid = el('ul', 'elp-mosaic');
     const shared = sameTitles(matching);
-    const draw = ({first, volumes}) => {
+    const letters = railLetters(entries);
+    const starts = new Map(letters.map(letter => [letter, entries.find(entry => entry.letter === letter)]));
+    const draw = entry => {
+      const nodes = tiles(entry);
+      if (entry.letter && starts.get(entry.letter) === entry) nodes[0].dataset.letter = entry.letter;
+      return nodes;
+    };
+    const tiles = ({first, volumes}) => {
       if (libraryOrganising === 'move' && inLibraryCatalogue()) {
         return volumes.map(book => catalogueBookTile(book, {pickable: true, showSaga: false}));
       }
@@ -4370,8 +4426,16 @@ async function activateLibrary(root) {
       }
       return catalogueSaga(volumes, first, catalogue.expandedSagas);
     };
-    fillMosaic(grid, entries, draw, fast);
+    const finish = fillMosaic(grid, entries, draw, fast);
     catalogueOutput.replaceChildren(grid);
+    if (letters.length) catalogueOutput.append(globalThis.ElpLibraryFinder.letterRail({
+      letters, dock: find('[data-nav-dock]'),
+      go: letter => {
+        finish();
+        find(`[data-letter="${letter}"]`, grid)?.scrollIntoView({block: 'start', behavior: 'instant'});
+      },
+    }));
+    root.toggleAttribute('data-library-letters', letters.length > 0);
     refreshIcons();
   }
 
@@ -4535,10 +4599,24 @@ async function activateLibrary(root) {
     drawFirst = false;
     const query = Boolean(search.value.trim());
     const list = scope === 'genre' ? libraryLists[activeLibraryTab] : libraryLists[scope];
-    const matching = filterBooks(true).filter(book => query ? (!inLibraryCatalogue() || (catalogueIncludes(book) && (!heartsOnly() || hasHeart(book)))) : (
+    const here = book => !inLibraryCatalogue() || (catalogueIncludes(book) && (!heartsOnly() || hasHeart(book)));
+    let matching = filterBooks(true).filter(book => query ? here(book) : (
       (scope !== 'genre' || book.genres.includes(selectedGenre.name)) &&
       (scope !== 'collection' || collection.ids.includes(book.id)) && (!list || list.includes(book))
     ));
+    // Une faute de frappe : les livres les plus proches s'affichent tout de suite, sous la question.
+    // Le titre exact rangé ailleurs passe avant : le message dit où il est.
+    const near = query && !matching.length && inLibraryCatalogue() && !filterBooks(true, activeFilters(), false).length
+      ? nearestBooks(filterBooks(false).filter(here)) : null;
+    if (near) matching = near.books;
+    searchNear.hidden = !near;
+    if (near) {
+      searchNearAsk.hidden = !near.label;
+      searchNearAsk.textContent = `Tu cherchais «\u00a0${near.label}\u00a0»\u00a0?`;
+      searchNearAsk.onclick = () => { correctSearch(near.label); search.focus({preventScroll: true}); };
+      const line = near.label ? `Rien d’exact pour «\u00a0${search.value.trim()}\u00a0».` : 'Rien d’exact. Les livres les plus proches\u00a0:';
+      if (searchNearLine.textContent !== line) searchNearLine.textContent = line;
+    }
     find('[data-results-title]').textContent = query ? 'Résultats' : scope === 'genre' ? selectedGenre.name : scope === 'collection' ? collection.name : (list?.title ?? 'Tous les livres');
     find('[data-results-count]').textContent = countLabel(matching.length);
     const noMatch = query && !matching.length;
