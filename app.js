@@ -1223,13 +1223,14 @@ async function activateLibrary(root) {
   const libraryOrganise = find('[data-library-organise]');
   const libraryTools = find('[data-library-tools]');
   const libraryToolsMenu = find('[data-library-tools-menu]');
-  const libraryMoveBar = find('[data-library-move-bar]');
-  const libraryDropHere = find('[data-library-drop-here]');
-  const libraryMoveCancel = find('[data-library-move-cancel]');
-  const libraryMoveMessage = find('[data-library-move-message]');
+  const arrangeStrip = find('[data-library-arrange-strip]');
+  const arrangeBar = find('[data-library-arrange-bar]');
+  const arrangeCovers = find('[data-arrange-covers]');
+  const arrangeText = find('[data-arrange-text]');
+  const arrangeClear = find('[data-arrange-clear]');
+  const arrangeDone = find('[data-arrange-done]');
   // 'move' : ranger des livres ; 'rename' : renommer des dossiers.
   let libraryOrganising = '';
-  let libraryMove = null;
   let librarySaving = false;
   const libraryFolderPath = find('[data-library-folder-path]');
   const catalogues = new Map(['all', 'pile', 'finished', 'favorites', 'sagas', 'genre', 'priority', 'read-favorites'].map(view => [view, {
@@ -2181,7 +2182,7 @@ async function activateLibrary(root) {
     const view = mode === 'books' ? 'books' : 'collections';
     if (libraryToggle.dataset.view !== view) libraryToggle.dataset.view = view;
     libraryToggle.setAttribute('aria-label', view === 'books' ? 'Livres affichés, passer aux dossiers' : 'Dossiers affichés, passer aux livres');
-    libraryToggle.hidden = Boolean(search.value.trim()) || recentOpen() || Boolean(libraryMove?.active);
+    libraryToggle.hidden = Boolean(search.value.trim()) || recentOpen();
     libraryTools.hidden = view === 'books' || libraryToggle.hidden || Boolean(libraryOrganising);
   }
 
@@ -2189,7 +2190,7 @@ async function activateLibrary(root) {
     const gallery = inCoverGallery();
     root.toggleAttribute('data-library-refitted', visible);
     root.toggleAttribute('data-library-organise-toolbar', visible && !gallery);
-    libraryOrganise.hidden = !visible || gallery || !libraryOrganising;
+    libraryOrganise.hidden = !visible || gallery || libraryOrganising !== 'rename';
     find('[data-library-refit]').hidden = !visible || gallery;
     const title = find('.library-toolbar-title');
     title.hidden = !visible;
@@ -2198,7 +2199,7 @@ async function activateLibrary(root) {
       libraryToggle.hidden = true;
       return;
     }
-    title.textContent = gallery ? libraryLists[scope].title : libraryLists.all.title;
+    title.textContent = gallery ? libraryLists[scope].title : arranging() ? 'Ranger mes livres' : libraryLists.all.title;
     if (gallery) return;
     const everyKind = filterBooks(true, applied, false).filter(book => !favoritesOnly || book.coupDeCoeur);
     const mangaCount = everyKind.filter(isMangaBook).length;
@@ -2268,7 +2269,6 @@ async function activateLibrary(root) {
     // La pièce part tout de suite ; la page, plus longue à dessiner, suit à l'image d'après.
     requestAnimationFrame(() => setTimeout(() => {
       if (turn !== libraryTurn) return;
-      if (libraryMove) cancelLibraryMove();
       libraryOrganising = '';
       selectCatalogueMode(next);
       announce(next === 'books' ? 'Vue Livres' : 'Vue Dossiers');
@@ -2419,13 +2419,15 @@ async function activateLibrary(root) {
   });
 
   function updateLibraryOrganising() {
+    const on = arranging();
     root.toggleAttribute('data-library-organising', Boolean(libraryOrganising));
-    catalogueView.toggleAttribute('data-library-moving', Boolean(libraryMove));
-    libraryMoveBar.hidden = !libraryMove;
-    if (libraryMove) {
-      const name = currentFolder()?.name;
-      libraryDropHere.textContent = name ? `Déposer dans « ${name} »` : 'Déposer dans Livres sans dossier';
-    }
+    root.toggleAttribute('data-library-arranging', on);
+    arrangeBar.hidden = !on;
+    arrangeStrip.hidden = !on;
+    if (on) return;
+    arranged.clear();
+    arrangeLit = undefined;
+    arrangeProblem = '';
   }
 
   function replaceLibraryFolders(next) {
@@ -2439,7 +2441,7 @@ async function activateLibrary(root) {
   }
 
   function editFolderTitle(folder, trigger) {
-    if (librarySaving || libraryMove) return;
+    if (librarySaving) return;
     const form = el('form', 'library-rename-field');
     const input = el('input', '');
     input.type = 'text';
@@ -2497,200 +2499,176 @@ async function activateLibrary(root) {
     });
   }
 
-  function renderLibraryMoveDestination(focus = false) {
-    catalogueMode = 'collections';
+  // Ranger mes livres (choix de la lectrice, 28 déc.) : les dossiers restent accrochés en haut, on coche
+  // plusieurs livres, puis toucher un dossier les range tous. Sans livre coché, toucher un dossier l'ouvre.
+  const arranged = new Map(); // id du livre → dossier d'où il part (null : sans dossier)
+  let arrangeLit; // dossier qui vient de recevoir des livres (null : sans dossier)
+  let arrangeLitTimer;
+  let arrangeProblem = '';
+
+  function arranging() { return libraryOrganising === 'move' && inLibraryCatalogue(); }
+
+  // Nombre de livres par dossier, sous-dossiers compris ; la clé null compte les livres sans dossier.
+  function countByFolder(list) {
+    const byId = new Map(folders.map(folder => [folder.id, folder]));
+    const counts = new Map();
+    for (const book of list) {
+      const seen = new Set();
+      for (const id of book.folderIds ?? []) {
+        for (let folder = byId.get(id); folder && !seen.has(folder.id); folder = byId.get(folder.parent)) seen.add(folder.id);
+      }
+      if (!seen.size) seen.add(null);
+      for (const id of seen) counts.set(id, (counts.get(id) ?? 0) + 1);
+    }
+    return counts;
+  }
+
+  function arrangeTargets() {
+    const kind = countByFolder(books.filter(inLibraryKind));
+    const every = countByFolder(books);
+    // Un dossier vide se propose aussi ; un dossier de mangas ne se propose pas pour les romans.
+    const useful = folder => kind.has(folder.id) || !every.has(folder.id);
+    const inside = id => childFolders(id).filter(useful);
+    const here = currentFolder();
+    let list = inside(folderParent());
+    if (here) {
+      const parent = folders.find(folder => folder.id === here.parent);
+      if (!list.length) list = inside(parent?.id ?? libraryFolderRoot).filter(folder => folder.id !== here.id);
+      list.push(...(parent ? [parent] : []), null);
+    }
+    const shown = countByFolder(books.filter(book => inLibraryKind(book) && (libraryLists[scope]?.includes(book) ?? true)));
+    return list.map(folder => ({folder, count: shown.get(folder?.id ?? null) ?? 0, deeper: folder !== null && inside(folder.id).length > 0}));
+  }
+
+  function renderArrangeStrip() {
+    if (!arranging()) { arrangeStrip.replaceChildren(); return; }
+    const place = currentFolder()?.id ?? '';
+    const left = arrangeStrip.dataset.place === place ? arrangeStrip.scrollLeft : 0;
+    arrangeStrip.dataset.place = place;
+    arrangeStrip.replaceChildren(...arrangeTargets().map(({folder, count, deeper}) => {
+      const item = el('li', 'library-arrange-folder');
+      const name = folder?.name ?? 'Sans dossier';
+      const main = button('', 'library-arrange-target', () => arranged.size ? arrangeInto(folder) : arrangeOpen(folder));
+      main.dataset.arrangeTarget = folder?.id ?? '';
+      main.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 7V3.8h12.8q1.6 0 1.6 1.5V9M2 18.8V8.6A2.6 2.6 0 0 1 4.6 6h4.6c1 0 1.7.5 2.4 1.4l.8 1h6.7a2.8 2.8 0 0 1 2.9 2.8v7.6a2.5 2.5 0 0 1-2.5 2.5h-15A2.5 2.5 0 0 1 2 18.8Z"/></svg>';
+      main.append(el('span', 'library-arrange-name', name));
+      if (arrangeLit !== undefined && arrangeLit === (folder?.id ?? null)) {
+        item.dataset.lit = '';
+        main.append(el('span', 'library-arrange-count', countLabel(count)));
+      }
+      item.append(main);
+      // La flèche ouvre toujours le dossier, même avec des livres cochés : on peut les ranger plus loin.
+      if (deeper) {
+        const open = button('', 'library-arrange-open', () => arrangeOpen(folder));
+        open.setAttribute('aria-label', `Voir les dossiers de « ${name} »`);
+        open.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9.500 6 6 6-6 6"/></svg>';
+        item.append(open);
+      }
+      return item;
+    }));
+    arrangeStrip.scrollLeft = left;
+  }
+
+  function updateArrangeBar() {
+    if (!arranging()) return;
+    const byId = new Map(books.map(book => [book.id, book]));
+    for (const id of arranged.keys()) if (!byId.has(id)) arranged.delete(id);
+    const count = arranged.size;
+    root.toggleAttribute('data-arrange-ready', count > 0);
+    arrangeBar.toggleAttribute('aria-busy', librarySaving);
+    const picked = [...arranged.keys()].slice(-3);
+    const kept = new Map([...arrangeCovers.children].map(cover => [cover.dataset.arrangeCover, cover]));
+    arrangeCovers.replaceChildren(...picked.map(id => {
+      if (kept.has(id)) return kept.get(id);
+      const cover = el('span', '');
+      cover.dataset.arrangeCover = id;
+      cover.append(catalogueCover(byId.get(id)));
+      return cover;
+    }));
+    arrangeCovers.hidden = !count;
+    const text = arrangeProblem || (count ? `${count} ${count > 1 ? 'cochés' : 'coché'}`
+      : find('[data-arrange-book]', catalogueOutput) ? 'Touche les livres à ranger' : 'Touche un dossier pour l’ouvrir');
+    if (arrangeText.textContent !== text) arrangeText.textContent = text;
+    arrangeClear.hidden = !count;
+    for (const target of all('[data-arrange-target]', arrangeStrip)) {
+      const name = find('.library-arrange-name', target).textContent;
+      target.setAttribute('aria-label', count ? `Ranger dans « ${name} »` : `Ouvrir « ${name} »`);
+    }
+  }
+
+  function toggleArranged(book, tile) {
+    if (librarySaving) return;
+    if (!arranged.delete(book.id)) arranged.set(book.id, currentFolder()?.id ?? null);
+    arrangeProblem = '';
+    tile.setAttribute('aria-pressed', String(arranged.has(book.id)));
+    updateArrangeBar();
+  }
+
+  function arrangeOpen(folder) {
+    if (librarySaving) return;
+    const byId = new Map(folders.map(item => [item.id, item]));
+    const path = [];
+    for (let step = folder; step && !path.includes(step); step = byId.get(step.parent)) path.unshift(step);
+    const title = folderTrail[0]?.title ?? catalogueTitleText();
+    folderTrail.splice(0, folderTrail.length, ...path.map((step, depth) => ({
+      folder: step, title: depth ? path[depth - 1].name : title, query: '', top: 0, mode: 'collections',
+    })));
     renderContent();
     expandVisibleCatalogueSections();
     window.scrollTo({top: 0, behavior: 'instant'});
-    if (focus) libraryDropHere.focus({preventScroll: true});
+    announce(folder ? `Dossier « ${folder.name} ».` : 'Tous les dossiers.');
   }
 
-  function navigateLibraryMove(folder, depth) {
-    if (!libraryMove || librarySaving) return;
-    if (folder) folderTrail.push({folder, title: catalogueTitleText(), query: '', top: 0, mode: 'collections'});
-    else folderTrail.length = depth;
-    renderLibraryMoveDestination(libraryMove.pointerId === undefined);
-  }
-
-  function clearLibraryMoveTarget() {
-    if (!libraryMove) return;
-    clearTimeout(libraryMove.hoverTimer);
-    libraryMove.target?.removeAttribute('data-library-move-target');
-    libraryMove.target = null;
-  }
-
-  function cancelLibraryMove() {
-    if (!libraryMove || librarySaving) return;
-    const move = libraryMove;
-    clearLibraryMoveTarget();
-    cancelAnimationFrame(move.scrollFrame);
-    libraryMove = null;
-    move.ghost?.remove();
-    if (move.pointerId !== undefined && catalogueView.hasPointerCapture(move.pointerId)) {
-      catalogueView.releasePointerCapture(move.pointerId);
-    }
-    if (!move.active) return;
-    folderTrail.splice(0, folderTrail.length, ...move.trail);
-    catalogueMode = move.mode;
-    renderContent();
-    expandVisibleCatalogueSections();
-    window.scrollTo({top: move.scroll, behavior: 'instant'});
-    all('[data-library-move-book]', catalogueView).find(handle => handle.dataset.libraryMoveBook === move.book.id)?.focus({preventScroll: true});
-  }
-
-  function startLibraryMove(move, x, y) {
-    move.active = true;
-    libraryMoveMessage.textContent = '';
-    dismissBookmark();
-    if (move.pointerId !== undefined && move.cover) {
-      move.ghost = move.cover.cloneNode(true);
-      move.ghost.setAttribute('aria-hidden', 'true');
-      move.ghost.classList.add('library-moving-cover');
-      if (move.ghost.tagName === 'IMG') move.ghost.alt = '';
-      move.ghost.style.left = `${x}px`;
-      move.ghost.style.top = `${y}px`;
-      root.append(move.ghost);
-    }
-    renderLibraryMoveDestination(move.pointerId === undefined);
-    announce(`Déplacement de « ${move.book.title} ».`);
-  }
-
-  function queueLibraryMove(book, cover, event) {
-    if (libraryOrganising !== 'move' || libraryMove || librarySaving || (event && event.button !== 0)) return;
-    libraryMove = {
-      book, cover, from: currentFolder()?.id ?? null, trail: folderTrail.slice(),
-      mode: catalogueMode, scroll: window.scrollY, pointerId: event?.pointerId,
-      startX: event?.clientX, startY: event?.clientY,
-    };
-    if (event) catalogueView.setPointerCapture(event.pointerId);
-    else startLibraryMove(libraryMove);
-  }
-
-  async function saveLibraryMove() {
-    const move = libraryMove;
-    if (!move?.active || librarySaving) return;
-    const folder = currentFolder();
+  async function arrangeInto(folder) {
+    if (librarySaving || !arranged.size) return;
     const to = folder?.id ?? null;
-    if (to === move.from) { cancelLibraryMove(); return; }
-    clearLibraryMoveTarget();
-    cancelAnimationFrame(move.scrollFrame);
     librarySaving = true;
-    libraryDropHere.disabled = true;
-    libraryMoveCancel.disabled = true;
-    move.ghost?.remove();
-    try {
-      const result = await storage.moveBook(move.book.id, move.from, to);
-      if (result.outcome || !result.book) {
-        libraryMoveMessage.textContent = result.outcome === 'moved'
-          ? 'Ce livre a déjà été déplacé. Annule pour retrouver son dossier.'
-          : 'Ce dossier ou ce livre est indisponible.';
-        return;
+    arrangeProblem = '';
+    updateArrangeBar();
+    let placed = 0;
+    for (const [id, from] of [...arranged]) {
+      if (from !== to) {
+        try {
+          const result = await storage.moveBook(id, from, to);
+          if (result.outcome || !result.book) continue;
+          const book = books.find(item => item.id === id);
+          if (book) Object.assign(book, result.book);
+        } catch { continue; }
       }
-      Object.assign(move.book, result.book);
-      libraryMove = null;
-      renderContent();
-      expandVisibleCatalogueSections();
-      libraryOrganise.focus({preventScroll: true});
-      announce(folder ? `Livre déplacé dans « ${folder.name} ».` : 'Livre retiré de ce dossier.');
-    } catch {
-      libraryMoveMessage.textContent = 'Le déplacement n’a pas pu être enregistré. Réessaie ou annule.';
-    } finally {
-      librarySaving = false;
-      libraryDropHere.disabled = false;
-      libraryMoveCancel.disabled = false;
+      arranged.delete(id);
+      placed += 1;
     }
+    librarySaving = false;
+    if (!arranging()) { renderContent(); return; }
+    const left = arranged.size;
+    if (left) arrangeProblem = left > 1 ? `${left} livres pas rangés, réessaie` : '1 livre pas rangé, réessaie';
+    const before = !sectionMotion.matches ? catalogueTilePositions() : null;
+    clearTimeout(arrangeLitTimer);
+    arrangeLit = placed ? to : undefined;
+    renderContent();
+    if (before) animateCatalogue(before);
+    const target = all('[data-arrange-target]', arrangeStrip).find(item => item.dataset.arrangeTarget === (to ?? ''));
+    target?.focus({preventScroll: true});
+    target?.scrollIntoView({block: 'nearest', inline: 'nearest', behavior: sectionMotion.matches ? 'auto' : 'smooth'});
+    if (!placed) return;
+    announce(`${countLabel(placed)} ${placed > 1 ? 'rangés' : 'rangé'} dans « ${folder?.name ?? 'Sans dossier'} ».`);
+    arrangeLitTimer = setTimeout(() => {
+      arrangeLit = undefined;
+      delete find('[data-lit]', arrangeStrip)?.dataset.lit;
+    }, 2800);
   }
 
-  function libraryMoveTarget(x, y) {
-    const target = document.elementFromPoint(x, y)?.closest('[data-folder-id], [data-library-move-level], [data-library-drop-here]');
-    return target && catalogueView.contains(target) ? target : null;
-  }
-
-  function updateLibraryMoveTarget(x, y) {
-    const target = libraryMoveTarget(x, y);
-    if (target === libraryMove.target) return;
-    clearLibraryMoveTarget();
-    libraryMove.target = target;
-    if (!target) return;
-    target.setAttribute('data-library-move-target', '');
-    if (target.hasAttribute('data-library-drop-here')) return;
-    libraryMove.hoverTimer = setTimeout(() => {
-      if (libraryMove?.target !== target) return;
-      clearLibraryMoveTarget();
-      const folder = folders.find(item => item.id === target.dataset.folderId);
-      if (folder || target.hasAttribute('data-library-move-level')) {
-        navigateLibraryMove(folder, Number(target.dataset.libraryMoveLevel));
-      }
-    }, 650);
-  }
-
-  function scrollWhileMovingBook(move) {
-    if (move.scrollFrame) return;
-    const scroll = () => {
-      move.scrollFrame = 0;
-      if (libraryMove !== move || librarySaving) return;
-      const distance = move.y < 72 ? move.y - 72 : move.y > innerHeight - 84 ? move.y - innerHeight + 84 : 0;
-      if (!distance) return;
-      const before = window.scrollY;
-      window.scrollBy({top: Math.sign(distance) * Math.min(20, Math.max(4, Math.abs(distance) / 3)), behavior: 'instant'});
-      if (before !== window.scrollY) {
-        updateLibraryMoveTarget(move.x, move.y);
-        move.scrollFrame = requestAnimationFrame(scroll);
-      }
-    };
-    move.scrollFrame = requestAnimationFrame(scroll);
-  }
-
-  catalogueView.addEventListener('pointermove', event => {
-    const move = libraryMove;
-    if (!move || move.pointerId !== event.pointerId || librarySaving) return;
-    const {clientX: x, clientY: y} = event;
-    if (!move.active) {
-      if (Math.hypot(x - move.startX, y - move.startY) < 7) return;
-      startLibraryMove(move, x, y);
-    }
-    move.x = x;
-    move.y = y;
-    if (move.ghost) {
-      move.ghost.style.left = `${x}px`;
-      move.ghost.style.top = `${y}px`;
-    }
-    updateLibraryMoveTarget(x, y);
-    scrollWhileMovingBook(move);
+  arrangeClear.addEventListener('click', () => {
+    if (librarySaving) return;
+    arranged.clear();
+    arrangeProblem = '';
+    for (const tile of all('[data-arrange-book]', catalogueOutput)) tile.setAttribute('aria-pressed', 'false');
+    updateArrangeBar();
+    arrangeDone.focus({preventScroll: true});
   });
-  catalogueView.addEventListener('pointerup', event => {
-    const move = libraryMove;
-    if (move?.pointerId !== event.pointerId) return;
-    if (!move.active) {
-      const {book, cover} = move;
-      cancelLibraryMove();
-      queueLibraryMove(book, cover);
-      return;
-    }
-    const target = libraryMoveTarget(event.clientX, event.clientY);
-    const folder = folders.find(item => item.id === target?.dataset.folderId);
-    if (folder) navigateLibraryMove(folder);
-    if (folder || target?.hasAttribute('data-library-drop-here')) {
-      void saveLibraryMove();
-    } else cancelLibraryMove();
-  });
-  for (const name of ['pointercancel', 'lostpointercapture']) {
-    catalogueView.addEventListener(name, event => {
-      if (libraryMove?.pointerId === event.pointerId) cancelLibraryMove();
-    });
-  }
-  libraryDropHere.addEventListener('click', saveLibraryMove);
-  libraryMoveCancel.addEventListener('click', cancelLibraryMove);
-  catalogueView.addEventListener('keydown', event => {
-    if (event.key === 'Escape' && libraryMove) {
-      event.preventDefault();
-      event.stopPropagation();
-      cancelLibraryMove();
-    }
-  });
+  arrangeDone.addEventListener('click', () => libraryOrganise.click());
   libraryOrganise.addEventListener('click', () => {
     if (librarySaving) return;
-    if (libraryMove) cancelLibraryMove();
     libraryOrganising = '';
     renderContent();
     if (!libraryTools.hidden) libraryTools.focus({preventScroll: true});
@@ -2731,8 +2709,15 @@ async function activateLibrary(root) {
     }
     libraryOrganising = choice;
     renderContent();
-    libraryOrganise.focus({preventScroll: true});
-    announce(choice === 'move' ? 'Fais glisser un livre vers un dossier, puis touche Terminé.' : 'Touche le nom d’un dossier pour le changer, puis Terminé.');
+    if (choice === 'rename') {
+      libraryOrganise.focus({preventScroll: true});
+      announce('Touche le nom d’un dossier pour le changer, puis Terminé.');
+      return;
+    }
+    expandVisibleCatalogueSections();
+    window.scrollTo({top: 0, behavior: 'instant'});
+    arrangeDone.focus({preventScroll: true});
+    announce('Coche les livres à ranger, puis touche un dossier.');
   });
 
   function moveWithinCatalogue() {
@@ -2783,7 +2768,7 @@ async function activateLibrary(root) {
   }
 
   function renderFolderPath() {
-    const show = inLibraryCatalogue() && (folderTrail.length > 0 || libraryMove?.active);
+    const show = inLibraryCatalogue() && folderTrail.length > 0;
     libraryFolderPath.hidden = !show;
     if (!show) {
       libraryFolderPath.replaceChildren();
@@ -2805,10 +2790,9 @@ async function activateLibrary(root) {
         item.append(current);
       } else {
         const back = button(name, 'library-path-link', () => {
-          if (libraryMove?.active) navigateLibraryMove(null, depth);
+          if (arranging()) arrangeOpen(depth ? folderTrail[depth - 1].folder : null);
           else returnFromFolder(depth);
         });
-        back.dataset.libraryMoveLevel = depth;
         item.append(back);
       }
       list.append(item);
@@ -2970,14 +2954,12 @@ async function activateLibrary(root) {
   }
 
   function drawCollections() {
-    const moving = libraryMove?.active;
-    const entries = moving
-      ? childFolders(folderParent()).map(folder => ({folder, count: 0}))
-      : collectionEntries();
+    const entries = collectionEntries();
     folderEmpty.hidden = entries.length > 0;
     folderGrid.hidden = !entries.length;
     folderGrid.replaceChildren(...entries.map(({folder, count}) => folderGridItem(folder, count,
-      () => moving ? navigateLibraryMove(folder) : openFolder(folder), true)));
+      () => openFolder(folder), true)));
+    renderArrangeStrip();
     refreshIcons();
   }
 
@@ -3880,7 +3862,7 @@ async function activateLibrary(root) {
     return book => seen.get(key(book.title || '')) > 1;
   }
 
-  function catalogueBookTile(book, {showSaga = true, showVolume = false, linkId, volumeOnly = false, action, movable = false} = {}) {
+  function catalogueBookTile(book, {showSaga = true, showVolume = false, linkId, volumeOnly = false, action, pickable = false} = {}) {
     const tile = el('li', 'elp-tile');
     tile.dataset.tileKey = `book:${book.id}`;
     // Le livre d'origine d'un spin-off, montré seul, garde sa tuile de livre unique.
@@ -3913,14 +3895,23 @@ async function activateLibrary(root) {
     const status = book.status === 'Terminé' && scope !== 'finished' ? 'done' : book.status === 'En cours' ? 'reading' : '';
     const statusLabel = status === 'done' ? 'lu' : status === 'reading' ? `en cours, ${progress} %` : '';
     const label = [saga, book.title, book.author, statusLabel].filter(Boolean).join(', ');
-    // En mode Modifier, toucher la couverture prend le livre pour le déplacer : il ne s'ouvre pas dans la liseuse.
+    // Pendant le rangement, toucher la couverture coche le livre : il ne s'ouvre pas dans la liseuse.
     const link = action ? button('', 'elp-book-main', () => action(link))
-      : movable ? button('', 'elp-book-main', () => queueLibraryMove(book, find('img', link) ?? link.firstElementChild))
+      : pickable ? button('', 'elp-book-main', () => toggleArranged(book, link))
       : catalogueBookLink(book, 'elp-book-main', label);
     if (action) link.setAttribute('aria-label', label);
-    if (movable && !action) link.setAttribute('aria-label', `Déplacer « ${book.title} »`);
+    if (pickable && !action) {
+      link.setAttribute('aria-label', label);
+      link.setAttribute('aria-pressed', String(arranged.has(book.id)));
+      link.dataset.arrangeBook = book.id;
+    }
     link.append(catalogueCover(book), copy);
-    if (status) {
+    if (pickable) {
+      const check = el('span', 'library-arrange-check');
+      check.setAttribute('aria-hidden', 'true');
+      check.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.500 4.500 4.500L19 7.500"/></svg>';
+      link.append(check);
+    } else if (status) {
       const badge = el('span', `elp-status-badge is-${status}`);
       badge.setAttribute('aria-hidden', 'true');
       badge.innerHTML = status === 'done'
@@ -3930,21 +3921,6 @@ async function activateLibrary(root) {
     }
     if (linkId) link.id = linkId;
     tile.append(link);
-    if (movable) {
-      const cover = find('img', link) ?? link.firstElementChild;
-      const handle = button('', 'library-move-handle', event => {
-        if (event?.detail === 0) queueLibraryMove(book, cover);
-      });
-      handle.dataset.libraryMoveBook = book.id;
-      handle.setAttribute('aria-label', `Déplacer « ${book.title} »`);
-      handle.append(icon('grip-vertical'));
-      handle.addEventListener('pointerdown', event => {
-        if (!event.isPrimary || event.button !== 0) return;
-        event.preventDefault();
-        queueLibraryMove(book, cover, event);
-      });
-      tile.append(handle);
-    }
     return tile;
   }
 
@@ -4175,10 +4151,7 @@ async function activateLibrary(root) {
     const shared = sameTitles(matching);
     for (const {first, volumes} of entries) {
       if (libraryOrganising === 'move' && inLibraryCatalogue()) {
-        const atPlacement = Boolean(currentFolder()) || libraryDisplayMode() === 'collections';
-        grid.append(...volumes.map(book => catalogueBookTile(book, {
-          movable: atPlacement || !book.folderIds?.length, showSaga: false
-        })));
+        grid.append(...volumes.map(book => catalogueBookTile(book, {pickable: true, showSaga: false})));
         continue;
       }
       if (favorites || searching) {
@@ -4542,6 +4515,7 @@ async function activateLibrary(root) {
         }
         drawCollections();
         renderCatalogue();
+        updateArrangeBar();
       }
       return;
     }
@@ -4597,7 +4571,6 @@ async function activateLibrary(root) {
   function setScope(view, value = null) {
     if (view === 'home') homeReturnTop = null;
     if (catalogues.has(view) && scope !== view) catalogueFrom = inLibraryRoot() ? scope : catalogues.has(scope) ? catalogueFrom : 'home';
-    if (libraryMove) cancelLibraryMove();
     libraryOrganising = '';
     closeFolderForm();
     dismissImport();
@@ -6389,9 +6362,8 @@ async function activateLibrary(root) {
   };
 
   function openSecondary(view, book = null, source = document.activeElement, {read = false, fromLibrary = false, finishing = false, slide = null, linkTo = null, linkStart = null, chapterIntro = false, fromStart = false} = {}) {
-    if (libraryMove) cancelLibraryMove();
     libraryOrganising = '';
-    root.removeAttribute('data-library-organising');
+    updateLibraryOrganising();
     closeFolderForm();
     const space = previewSpaces[view];
     markBottomPage(view === 'reading' || space ? view : 'home');
