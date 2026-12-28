@@ -1,0 +1,78 @@
+/* ===== Le spice : une étoile qui glisse et une bougie, page choisie zone par zone le 28 décembre 2026 (quiz-curseur.js) =====
+   Même mesure --u que quiz-pages.css : 1 px sur une tablette debout de 800 px. */
+#app-lecture #bibliotheque-app .qz-curseur { position: relative; flex: 1; min-block-size: 0; inline-size: 100%; margin-block: calc(20 * var(--u)) calc(24 * var(--u)); display: flex; flex-direction: column; justify-content: center; font: 400 calc(var(--t, 34) * var(--u))/1.08 var(--q-titre); text-align: center; }
+#app-lecture #bibliotheque-app .qz-curseur.is-longue { flex: none; }
+#app-lecture #bibliotheque-app .qz-curseur b { display: block; font-weight: 400; }
+
+/* La bougie : lilas, avec une flamme du rose au violet */
+#app-lecture #bibliotheque-app .qz-c-bougie { flex: none; display: grid; place-items: center; pointer-events: none; }
+#app-lecture #bibliotheque-app .qz-c-bougie svg { display: block; inline-size: calc(var(--d, 450) * var(--u)); block-size: calc(var(--d, 450) * var(--u)); overflow: visible; }
+#app-lecture #bibliotheque-app .qz-c-f1 { stop-color: color-mix(in oklab, var(--q-mot) calc(var(--c, 0) * 100%), var(--q-doux)); }
+#app-lecture #bibliotheque-app .qz-c-f2 { stop-color: color-mix(in oklab, var(--q-mot2) calc(var(--c, 0) * 100%), var(--q-doux)); }
+#app-lecture #bibliotheque-app .qz-c-cire path { fill: var(--q-doux); stroke: var(--q-doux); stroke-width: 14; }
+#app-lecture #bibliotheque-app .qz-c-bougeoir { fill: none; stroke: var(--q-doux); stroke-width: 7; stroke-linecap: round; stroke-linejoin: round; }
+#app-lecture #bibliotheque-app .qz-c-etincelle path { fill: var(--q-mot); }
+#app-lecture #bibliotheque-app .qz-c-etincelle .is-violette { fill: var(--q-mot2); }
+
+/* Le fil et son étoile : on peut poser le doigt un peu à côté */
+#app-lecture #bibliotheque-app .qz-c-rail { position: relative; flex: none; block-size: max(52px, 96 * var(--u)); touch-action: pan-y; cursor: grab; }
+#app-lecture #bibliotheque-app .is-tenu .qz-c-rail { cursor: grabbing; }
+#app-lecture #bibliotheque-app .qz-c-rail::before { content: ""; position: absolute; inset: 0 calc(-16 * var(--u)); }
+#app-lecture #bibliotheque-app :is(.qz-c-fil, .qz-c-file) { position: absolute; inset-inline: 2%; pointer-events: none; }
+#app-lecture #bibliotheque-app .qz-c-fil { --e: max(1.5px, 3 * var(--u)); inset-block-start: calc(50% - var(--e) / 2); block-size: var(--e); border-radius: 9px; background: var(--q-trait); }
+/* La traînée de l'étoile filante : fine à gauche, épaisse près de l'étoile */
+#app-lecture #bibliotheque-app .qz-c-file { inset-block-start: calc(50% - 6 * var(--u)); block-size: calc(12 * var(--u)); clip-path: polygon(0 49%, 100% 0, 100% 100%, 0 51%); transform-origin: 0 50%; background: linear-gradient(90deg, transparent, color-mix(in oklab, var(--q-mot2) 80%, transparent) 45%, var(--q-mot)); }
+#app-lecture #bibliotheque-app .qz-c-cran { position: absolute; inset-block-start: 50%; inline-size: calc(38 * var(--u)); block-size: calc(38 * var(--u)); margin: calc(-19 * var(--u)); border-radius: 50%; background: var(--q-fond); display: grid; place-items: center; pointer-events: none; transition: opacity 260ms ease; }
+#app-lecture #bibliotheque-app .qz-c-cran svg { inline-size: calc(20 * var(--u)); block-size: calc(20 * var(--u)); fill: var(--q-trait); }
+#app-lecture #bibliotheque-app .qz-c-cran.is-passe { opacity: 0; }
+#app-lecture #bibliotheque-app .qz-c-main { position: absolute; inset: 0 auto auto 0; inline-size: calc(92 * var(--u)); block-size: calc(92 * var(--u)); margin: calc(-46 * var(--u)); display: grid; place-items: center; pointer-events: none; will-change: transform; }
+#app-lecture #bibliotheque-app .qz-c-main svg { inline-size: calc(62 * var(--u)); block-size: calc(62 * var(--u)); overflow: visible; fill: var(--q-fond); stroke: var(--q-doux); stroke-width: 4; transition: fill 260ms ease, stroke 260ms ease, transform 220ms var(--q-ease); }
+#app-lecture #bibliotheque-app .qz-c-main.is-prise svg { fill: var(--q-mot); stroke: var(--q-mot); }
+#app-lecture #bibliotheque-app .is-tenu .qz-c-main svg { transform: scale(1.2); }
+
+/* Les réponses : l'essentiel en grand, la suite en petit, la réponse choisie du rose au violet */
+#app-lecture #bibliotheque-app .qz-c-liste { flex: none; display: grid; margin-block-end: calc(20 * var(--u)); }
+#app-lecture #bibliotheque-app :is(.qz-c-rep, .qz-c-sais) { display: block; min-inline-size: 0; margin: 0; border: 0; border-radius: calc(16 * var(--u)); background: none; color: var(--q-encre); font: inherit; letter-spacing: 0; transition: color 260ms ease, transform 160ms var(--q-ease); }
+#app-lecture #bibliotheque-app :is(.qz-c-rep, .qz-c-sais):active { transform: scale(.98); }
+#app-lecture #bibliotheque-app .qz-c-rep { align-self: stretch; min-block-size: max(44px, 70 * var(--u)); padding: calc(6 * var(--u)) calc(5 * var(--u)) calc(8 * var(--u)); font-size: 1.1em; }
+#app-lecture #bibliotheque-app .qz-c-mots { display: block; }
+#app-lecture #bibliotheque-app .qz-c-rep .qz-c-mots { display: flex; flex-direction: column; justify-content: flex-start; block-size: 100%; }
+#app-lecture #bibliotheque-app .qz-c-rep .qz-c-mots > b { margin-inline: calc(-16 * var(--u)); white-space: nowrap; }
+#app-lecture #bibliotheque-app .qz-c-rep .qz-c-suite { margin-block-start: .18em; font-size: max(12px, .68em); line-height: 1.14; color: var(--q-doux); }
+#app-lecture #bibliotheque-app .is-choisi :is(.qz-c-rep, .qz-c-sais):not([aria-pressed="true"]) { color: var(--q-doux); }
+#app-lecture #bibliotheque-app .qz-c-rep[aria-pressed="true"] .qz-c-mots > b { align-self: center; margin-inline: 0; padding-inline: .08em; }
+#app-lecture #bibliotheque-app :is(.qz-c-rep[aria-pressed="true"] .qz-c-mots > b, .qz-c-dite b) { color: transparent; background: linear-gradient(100deg, var(--q-mot), var(--q-mot2)); -webkit-background-clip: text; background-clip: text; }
+/* Le dégradé va jusqu'en bas des lettres qui descendent (g, j, p) */
+#app-lecture #bibliotheque-app :is(.qz-c-rep .qz-c-mots > b, .qz-c-dite b) { padding-block-end: .16em; margin-block-end: -.16em; }
+
+/* La phrase de ta copine, juste sous la réponse choisie. Sa place est gardée, rien ne bouge. */
+#app-lecture #bibliotheque-app .qz-c-dite { display: block; margin-block-start: .55em; font-size: max(12px, .76em); font-style: italic; line-height: 1.1; opacity: 0; transform: translateY(calc(-6 * var(--u))); transition: opacity 160ms ease, transform 160ms ease; }
+#app-lecture #bibliotheque-app .qz-c-dite b { position: relative; inset-inline-start: 50%; inline-size: max-content; padding-inline: .12em; white-space: nowrap; translate: -50% 0; }
+#app-lecture #bibliotheque-app [aria-pressed="true"] .qz-c-dite { opacity: 1; transform: none; transition: opacity 400ms ease 90ms, transform 500ms var(--q-ease) 90ms; }
+#app-lecture #bibliotheque-app .qz-c-rep[data-id="sage"] .qz-c-dite { margin-block-start: 1.74em; }
+
+/* « Je ne sais pas, choisis pour moi » : une étoile à cocher */
+#app-lecture #bibliotheque-app .qz-c-sais { flex: none; align-self: center; display: flex; align-items: center; justify-content: center; gap: calc(16 * var(--u)); min-block-size: max(44px, 72 * var(--u)); margin-block-end: calc(22 * var(--u)); padding: 0 calc(14 * var(--u)); color: var(--q-doux); font-size: .92em; }
+#app-lecture #bibliotheque-app .qz-curseur .qz-c-sais[aria-pressed="true"] { color: var(--q-encre); }
+#app-lecture #bibliotheque-app .qz-c-sais .qz-case { flex: none; inline-size: calc(32 * var(--u)); block-size: calc(32 * var(--u)); }
+#app-lecture #bibliotheque-app .qz-c-sais .qz-case path { fill: transparent; stroke: var(--q-doux); stroke-width: 5.5; transition: fill 260ms ease, stroke 260ms ease; }
+#app-lecture #bibliotheque-app .qz-c-sais[aria-pressed="true"] .qz-case path { fill: var(--q-mot); stroke: transparent; }
+#app-lecture #bibliotheque-app .qz-c-sais .qz-c-mots { position: relative; }
+#app-lecture #bibliotheque-app .qz-c-sais .qz-c-dite { position: absolute; inset: 100% 0 auto; margin: 0; font-size: .86em; }
+
+/* ---------- Tablette debout et téléphone ---------- */
+@media (max-aspect-ratio: 1/1) { #app-lecture #bibliotheque-app .qz-curseur[data-n="3"] .qz-c-rep[data-id="sage"] .qz-c-dite b { inset-inline-start: calc(50% + 20 * var(--u)); } }
+@media (min-width: 560px) and (max-aspect-ratio: 1/1) {
+  #app-lecture #bibliotheque-app .qz-c-liste { margin-block-end: calc(8 * var(--u)); }
+  #app-lecture #bibliotheque-app .qz-c-sais { margin-block-end: calc(34 * var(--u)); }
+}
+/* ---------- Tablette couchée : la bougie d'un côté, les réponses de l'autre ---------- */
+@media (min-aspect-ratio: 1/1) {
+  #app-lecture #bibliotheque-app .qz-curseur { display: grid; grid-template: auto auto auto auto / minmax(0, .72fr) minmax(0, 1fr); align-content: center; column-gap: calc(20 * var(--u)); margin-block: calc(10 * var(--u)) calc(14 * var(--u)); }
+  #app-lecture #bibliotheque-app .qz-c-bougie { grid-area: 1 / 1 / 5 / 2; align-self: center; }
+  #app-lecture #bibliotheque-app .qz-curseur > :not(.qz-c-bougie) { grid-column: 2; }
+  #app-lecture #bibliotheque-app .qz-c-sais { justify-self: center; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #app-lecture #bibliotheque-app .qz-curseur :is(button, span, svg, path, b) { transition: none !important; }
+}

@@ -1,15 +1,17 @@
 // Le dé de la pile et le quiz « Ta prochaine lecture » (refait le 22 décembre 2026).
 // Les questions sont dans quiz-questions.js, les séries de mangas dans quiz-mangas.js, la première page et l'ouverture dans
-// quiz-entree.js, « roman ou manga » dans quiz-pioche.js, le mood, le genre et le couple dans quiz-cartes.js ; ici, l'écran et le choix du livre.
+// quiz-entree.js, « roman ou manga » dans quiz-pioche.js, le mood, le genre, le couple et le décor dans quiz-cartes.js, le spice dans
+// quiz-curseur.js ; ici, l'écran et le choix du livre.
 // L'app ajoute seule ce qu'elle sait déjà : la saison, la priorité de lecture, les sagas commencées, les coups de cœur.
 import {findPromesse} from "./promesse-form.js?v=manga-1";
 import {enviesOf, saisonsOf} from "./promesse.js?v=envies-1";
 import {isMangaBook as isMangaTome} from "./annee-lecture.js?v=lot-5";
-import {QUESTIONS, copine, copineManga, nextQuestion, valeur} from "./quiz-questions.js?v=quiz-3";
+import {QUESTIONS, copine, copineManga, nextQuestion, valeur} from "./quiz-questions.js?v=quiz-4";
 import {fillMoods, mangaCards, pileCompte} from "./quiz-mangas.js?v=quiz-2";
 import {ouverture, pageEntree} from "./quiz-entree.js?v=quiz-2";
 import {pioche, tirage} from "./quiz-pioche.js?v=quiz-2";
-import {entete, lienDeja, pageCartes} from "./quiz-cartes.js?v=quiz-3";
+import {entete, lienDeja, pageCartes} from "./quiz-cartes.js?v=quiz-4";
+import {pageCurseur} from "./quiz-curseur.js?v=quiz-4";
 import {roue} from "./quiz-roue.js?v=quiz-1";
 import {combien, pageLivres} from "./quiz-resultats.js?v=quiz-1";
 
@@ -99,7 +101,7 @@ export function mountQuestionnaire({host, books, cover, openBook, startBook, sav
   let tourne = null; // la roue de la recherche
   let page = null; // les livres trouvés
   let paquets = []; // les pioches de « roman ou manga »
-  let cartes = null; // les réponses du mood, du genre ou du couple
+  let cartes = null; // les réponses d'une page refaite
 
   const pile = () => books().filter(book => book.status === "À lire");
   const sagaInfo = () => {
@@ -403,11 +405,12 @@ export function mountQuestionnaire({host, books, cover, openBook, startBook, sav
     for (const button of pane.querySelectorAll("[data-id]")) button.setAttribute("aria-pressed", String(pressed(slide, button.dataset.id)));
   }
 
-  // Le mood, le genre et le couple : une réponse qui ne mène à aucun livre n'est pas montrée.
+  // Les pages refaites : une réponse qui ne mène à aucun livre n'est pas montrée.
   function reponses(slide, pane, refresh) {
-    pane.append(make("p", "qz-aide", "Touche tout ce qui te fait envie"));
+    const curseur = slide.vue === "curseur";
+    pane.append(make("p", "qz-aide", curseur ? "Fais glisser l'étoile" : "Touche tout ce qui te fait envie"));
     const before = poolAfter(state.path.slice(0, state.step));
-    cartes = pageCartes({
+    cartes = (curseur ? pageCurseur : pageCartes)({
       slide,
       choix: slide.choices.filter(([, , , , test]) => !test || before.some(test)),
       cochees: state.answers[slide.key] || [],

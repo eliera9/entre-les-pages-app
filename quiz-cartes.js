@@ -1,20 +1,20 @@
-// Les pages « mood », « genre » et « couple » du quiz, choisies zone par zone le 28 décembre 2026.
-// Mood et couple : des cartes au trait fin, un dessin posé sur le bord, une étoile à cocher sur le trait du bas.
+// Les pages « mood », « genre », « couple » et « décor » du quiz, choisies zone par zone le 28 décembre 2026.
+// Mood, couple et décor : des cartes au trait fin, un dessin posé sur le bord, une étoile à cocher sur le trait du bas.
 // Genre : trois familles sans cadre, un dessin chacune, une ligne et une petite étoile entre elles.
 // Une réponse cochée montre aussitôt la phrase de ta copine. Plusieurs réponses sont possibles, sauf avec « Je ne sais pas ».
 const TRACE = "M50 2Q53 45 98 50 53 55 50 98 47 55 2 50 47 45 50 2z";
-const LIBRE = "libre";
+export const LIBRE = "libre";
 // Jamais un « ? » seul en début de ligne, ni un mot coupé à son trait d'union.
 const net = text => String(text).replace(/-/g, "-\u2060").replace(/ ([»?!:;])/g, "\u00a0$1");
 
-function make(tag, className, text) {
+export function make(tag, className, text) {
   const node = document.createElement(tag);
   if (className) node.className = className;
   if (text !== undefined) node.textContent = net(text);
   return node;
 }
-const cache = node => { node.setAttribute("aria-hidden", "true"); return node; };
-function etoile(className) {
+export const cache = node => { node.setAttribute("aria-hidden", "true"); return node; };
+export function etoile(className) {
   const node = cache(make("span", className));
   node.innerHTML = `<svg viewBox="0 0 100 100"><path d="${TRACE}"/></svg>`;
   return node;
@@ -26,7 +26,7 @@ function dessin(nom, echelle = 1) {
   return node;
 }
 // Le téléphone, la tablette debout ou la tablette couchée : les mêmes seuils que dans quiz-pages.css.
-const format = () => matchMedia("(min-aspect-ratio: 1/1)").matches ? "couche" : matchMedia("(max-width: 559px)").matches ? "tel" : "debout";
+export const format = () => matchMedia("(min-aspect-ratio: 1/1)").matches ? "couche" : matchMedia("(max-width: 559px)").matches ? "tel" : "debout";
 
 // La petite ligne en capitales, puis la question.
 export function entete({tete, text}) {
@@ -35,16 +35,18 @@ export function entete({tete, text}) {
   return node;
 }
 
-/* ---------- Mood et couple : les cartes ---------- */
+/* ---------- Mood, couple et décor : les cartes ---------- */
 // Chaque dessin est un peu agrandi ou réduit pour que tous paraissent de la même taille.
 const ECHELLE = {
   mood: {lapin: 1.04, masque: 1.02, "coeur-recousu": .95, "coeur-casse": .98, "bougie-fantome": 1.04, "livre-cadeau": .92, rose: 1.04, "livre-question": 1.04},
   couple: {"rose-dague": 1.08, papillon: 1.02, flamme: 1.04, infini: 1.12, "coeur-cadenas": .98, "coeur-casse": .96, planete: 1.06, rose: 1.04, "livre-lunettes": 1.04, "livre-question": 1.04},
+  endroit: {"vague-coquillage": 1.12, "immeubles-lune": .98, maison: .94, "boussole-montagnes": 1.02, toque: 1.06, "raquette-livre": 1.03, "chateau-lune": 1.08, "livre-question": 1.04},
 };
 // Les mesures validées avec toutes les réponses : colonnes, hauteur d'une rangée, dessin, lettres de la réponse et de la phrase.
 const CARTES = {
   mood: {tel: [2, 210, 83, 27.7, 25.2], debout: [3, 268, 122, 30, 27], couche: [4, 246, 80, 36.5, 35.9]},
   couple: {tel: [2, 160, 76, 26.5, 26.5], debout: [2, 166, 80, 30, 30], couche: [5, 232, 110, 29, 29]},
+  endroit: {tel: [2, 160, 76, 28, 27], debout: [2, 166, 80, 30, 30], couche: [5, 232, 110, 29, 29]},
 };
 // Une réponse sans livre n'est pas montrée : avec moins de cartes, elles se rangent sans laisser de trou.
 export function colonnes(max, n) {

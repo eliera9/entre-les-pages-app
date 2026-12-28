@@ -1,7 +1,7 @@
 // Les questions du quiz « Ta prochaine lecture » (refait le 22 décembre 2026) : huit pour un roman, quatre pour un manga.
 // Une réponse : [id, début de la phrase, suite, dessin, ce qu'elle cherche, ce que l'app répond, morceau de « Pourquoi lui ? »].
-// Mood, genre et couple ont été refaites le 28 décembre 2026 (quiz-cartes.js) : la réponse tient en une phrase, et « vue » dit
-// comment la page la montre (« cartes » ou « familles »).
+// Mood, genre, couple, spice et décor ont été refaites le 28 décembre 2026 : la réponse tient en une phrase, et « vue » dit comment la
+// page la montre (« cartes » ou « familles » dans quiz-cartes.js, « curseur » dans quiz-curseur.js).
 // Ce qu'elle cherche rend 1 (il colle), 0,5 (à moitié) ou 0 ; null pour « Je ne sais pas ».
 // Les livres reçus sont des copies préparées par questionnaire.js : _suite (série déjà commencée), _premier (tome 1),
 // _apres (la suite est aussi dans la pile) et, pour un manga, _reste (tomes à lire), moods et univers.
@@ -24,6 +24,22 @@ const magie = plein(b => M(MAGIE)(b) || E(/monde imaginaire|royaume imaginaire/)
 const ecroule = G(/dystop|post-apoc/);
 const polar = M(/thriller|polici|enquête|mystery/);
 const vrai = b => magie(b) < 1 && !ecroule(b);
+/* Le décor, en grandes familles : le lieu écrit dans « Époque », l'ambiance et les genres. Des mots entiers, jamais un bout de mot
+   (« aimer » n'est pas la mer, « tranche » n'est pas un ranch). Un livre peut être dans plusieurs familles. */
+const mots = list => new RegExp(`(?:^|[^\\p{L}])(?:${list})(?!\\p{L})`, "u");
+const ou = (...tests) => b => tests.some(test => test(b));
+const EL = re => ou(E(re), b => re.test(low(b.ambiance)));
+const MER = mots("plages?|(?:[a-z-]+ )?beach|[iî]les?|mer|oc[ée]an|hawa[iï]i?|key west|miami|malibu|santa barbara|newport|port [a-z]+|bretagne|camaret(?:-sur-mer)?|sausset(?:-les-pins)?|cara[iï]bes|cairns|blackpool|eastbourne|(?:[a-z]+ )?harbour|riviera|c[ôo]te d'azur|nice|cape cod|cornouailles");
+const BORD = mots("plages?|oc[ée]an|mer|[iî]les?|vagues|falaises?|port|bord de l'eau|surf");
+const COTE = ou(E(MER), b => BORD.test(low(b.ambiance)));
+const GRANDE = mots("new york|manhattan|brooklyn|chicago|los angeles|beverly hills|londres|paris|boston|san francisco|san diego|sacramento|washington|s[ée]oul|las vegas|macao|seattle|atlanta|dallas|houston|austin|nashville|memphis|charleston|minneapolis|philadelphie|denver|portland|saint-louis|miami|orlando|ottawa|toronto|vancouver|montr[ée]al|rome|naples|milan|marseille|lyon|bordeaux|toulouse|[ée]dimbourg|dublin|berlin|madrid|barcelone|amsterdam|moscou|saint-p[ée]tersbourg|tokyo|sydney|melbourne|grandes? villes?");
+const VILLE = mots("gratte-ciels?|penthouse|new-yorkais(?:es?)?|grande ville|manhattan|m[ée]tropole"), VILLAGE = mots("petites? villes?|villages?");
+const VERT = mots("for[êe]ts?|montagnes?|ranch|chalets?|lacs?|cabanes?|prairies?|sommets|grands espaces"), NEIGE = mots("neiges?|enneig[ée]e?s?");
+const NATURE = ou(E(mots("for[êe]ts?|montagnes?|alpes|alaska|ranch|colorado|montana|wyoming|highlands|lacs?|oregon|alberta|amazonie(?:nne)?|(?:[a-z]+ )?lakes?|campagne")), b => VERT.test(low(b.ambiance)), G(/cowboy|western/));
+const CAMPUS = ou(G(/campus|university|college/), EL(mots("campus|universit[ée]s?|universitaires?")));
+const ECOLE = ou(G(/academia|campus|high school|college|pensionnat|university/), EL(mots("campus|universit[ée]s?|universitaires?|pensionnat|internat|lyc[ée]e|amphis?")), E(mots("oxford|princeton|yale|harvard|[ée]cole|scolaire")));
+const AILLEURS = mots("italie|sicile|naples|rome|milan|russie|moscou|irlande|dublin|[ée]cosse|[ée]cossais|[ée]dimbourg|highlands|suisses?|qu[ée]bec|canada|ottawa|toronto|vancouver|montr[ée]al|alberta|colombie-britannique|japon|tokyo|br[ée]sil|cor[ée]e|s[ée]oul|gr[èe]ce|espagne|barcelone|madrid|portugal|allemagne|berlin|londres|angleterre|royaume-uni|oxford|cambridge|surrey|cornouailles|australie|sydney|macao|chine|inde|ukraine|guyane|mexique|venezuela|cuba|cara[iï]bes|norv[èe]ge|su[èe]de|islande|afrique|maroc|[ée]gypte|europe");
+const ROYAUME = ou(b => some([...(b.genres || []), ...(b.subgenres || [])].filter(x => !/urban|contemporary|vampir|paranormal/i.test(x)), /royal|court intrigue|fantasy|romantasy|fae/), E(/royaume(?!-uni)|empire|monde imaginaire/));
 // Le mood et l'univers d'une série de manga (quiz-mangas.js).
 const mood = (...ids) => b => ids.some(id => (b.moods || []).includes(id));
 const univers = (...ids) => b => ids.some(id => (b.univers || []).includes(id));
@@ -66,22 +82,24 @@ export const QUESTIONS = {
     ["intrigue", "Pas d'amour ce soir, je veux l'intrigue", "", "livre-lunettes", b => !env("amour", "brule")(b), "Alors on suit l'histoire d'abord.", ""],
     surprise("D'accord, je te fais la surprise."),
   ]},
-  spice: {text: "Sois honnête, niveau spice, tu veux un livre que tu lis devant tout le monde, ou un livre que tu caches ?", kind: "cartes", choices: [
-    ["sage", "Sage", "je veux surtout des papillons", "humeur-calin", b => spice(b) >= 0 && spice(b) <= 2, "C'est mignon, je prends.", "ça reste sage"],
-    ["scenes", "Quelques scènes", "au bon moment", "emo-frissons", b => spice(b) === 3, "Au bon moment, bien sûr.", "ça chauffe un peu"],
-    ["brulant", "Brûlant", "et tu ne me juges pas", "piment", b => spice(b) >= 4, "Je n'ai rien vu.", "c'est brûlant (je ne te juge pas)"],
-    choisis("libre", "", "D'accord, tu verras bien."),
+  // Une seule réponse, choisie en faisant glisser une étoile : la flamme d'une bougie grandit avec elle.
+  spice: {tete: "Promis, je ne dis rien", text: "Ça doit chauffer jusqu'où ?", kind: "vue", vue: "curseur", choices: [
+    ["sage", "Sage", "", "", b => spice(b) >= 0 && spice(b) <= 2, "C'est mignon, je prends.", "ça reste sage"],
+    ["scenes", "Quelques scènes, au bon moment", "", "", b => spice(b) === 3, "Au bon moment, bien sûr.", "ça chauffe un peu"],
+    ["brulant", "Brûlant, et tu ne me juges pas", "", "", b => spice(b) >= 4, "Je n'ai rien vu.", "c'est brûlant (je ne te juge pas)"],
+    surprise("D'accord, tu verras bien."),
   ]},
-  endroit: {text: "Pour le décor, tu veux un endroit qui te fait rêver, ou un endroit où tu regardes derrière toi ?", kind: "cartes", choices: [
-    ["petite", "Une petite ville", "où tout le monde se connaît", "decor-campagne", G(/small town/), "La voisine sait déjà que tu arrives.", "dans une petite ville"],
-    ["soleil", "Au soleil", "au bord de la mer", "decor-mer", b => G(/summer/)(b) || E(/key west|hawa|beach|port isabel|port bolivar|miami|cara[iï]bes|friday harbour/)(b), "Je prends mes lunettes de soleil.", "au soleil"],
-    ["grande", "Une grande ville", "le genre où l'on rentre très tard", "decor-ville-nuit", E(/new york|chicago|los angeles|londres|paris|boston|san francisco|washington|s[ée]oul|las vegas|macao|seattle/), "On ne dort pas beaucoup, là-bas.", "dans une grande ville"],
-    ["voyage", "En Italie, en Écosse ou au Japon", "je veux voyager", "decor-soleil-ete", E(/italie|sicile|naples|russie|irlande|[ée]cos|alpes|qu[ée]bec|japon|br[ée]sil|cor[ée]e|grèce|espagne/), "Tu voyages sans quitter ton plaid.", "loin de chez toi"],
-    ["ecole", "Une école", "où il se passe des choses bizarres", "decor-campus", b => G(/academia|campus|high school/)(b) || E(/universit|campus|oxford/)(b), "Et personne ne va en cours.", "dans une école"],
-    ["coulisses", "Dans les coulisses", "avec des sportifs ou des stars", "emo-emerveillee", G(/sport|celebrity|music/), "Tu as ton pass, suis-moi.", b => G(/sport/)(b) ? "dans les coulisses du sport" : G(/music/)(b) ? "dans les coulisses de la musique" : "dans les coulisses, avec une star"],
-    ["travail", "Au travail", "là où ils devraient rester professionnels", "genre-romance-contemporaine", G(/workplace|billionaire|medical/), "Ils ne le resteront pas.", "au travail"],
-    ["royaume", "Un royaume", "où tout le monde complote", "decor-chateau", b => G(/royal|court intrigue|high fantasy|fae/)(b) || E(/royaume(?!-uni)|empire|prythian|adarlan|dominions/)(b), "Ne fais confiance à personne.", "dans un royaume où tout le monde complote"],
-    choisis("libre", "", "D'accord, je t'emmène quelque part."),
+  endroit: {tete: "Ferme les yeux", text: "Tu vois quoi par la fenêtre ?", kind: "vue", vue: "cartes", choices: [
+    ["mer", "La mer", "", "vague-coquillage", plein(COTE, ou(G(/summer/), E(/floride/))), "Garde-moi une place sur ta serviette.", b => COTE(b) ? "au bord de la mer" : "au soleil"],
+    ["grande", "Une grande ville qui ne dort jamais", "", "immeubles-lune", ou(E(GRANDE), b => VILLE.test(low(b.ambiance))), "On ne dort pas beaucoup, là-bas.", "dans une grande ville"],
+    ["petite", "Une petite ville où tout le monde se connaît", "", "maison", ou(G(/small town/), b => VILLAGE.test(low(`${b.epoque} | ${b.ambiance}`).replace("greenwich village", ""))), "La voisine sait déjà que tu arrives.", "dans une petite ville"],
+    ["nature", "La nature, loin de tout", "", "boussole-montagnes", plein(NATURE, b => NEIGE.test(low(`${b.epoque} | ${b.ambiance}`).replace("comme la neige", ""))), "Il n'y a pas de réseau, et c'est parfait.", b => NATURE(b) ? "en pleine nature" : "sous la neige"],
+    ["ecole", "Un campus", "", "toque", ECOLE, "Et personne ne va en cours.", b => CAMPUS(b) ? "sur un campus" : "dans une école"],
+    ["coulisses", "Les coulisses, avec des sportifs ou des stars", "", "raquette-livre", G(/sport|celebrity|music|rock ?star|formule 1|motorsport|football|hockey|baseball|basket/), "Tu as ton pass, suis-moi.", b => G(/sport|formule 1|motorsport|football|hockey|baseball|basket/)(b) ? "dans les coulisses du sport" : G(/music|rock/)(b) ? "dans les coulisses de la musique" : "dans les coulisses, avec une star"],
+    ["travail", "Un bureau, avec un collègue trop charmant", "", "tableau-notes", G(/workplace|office romance|billionaire|medical romance|business|boss/), "La réunion va être longue.", "au travail"],
+    ["royaume", "Un royaume où je ne fais confiance à personne", "", "chateau-lune", ROYAUME, "Pas même au prince.", "dans un royaume où tout le monde complote"],
+    ["voyage", "Un autre pays, ma valise est prête", "", "globe-lettre", E(AILLEURS), "Tu voyages sans quitter ton plaid.", "loin de chez toi"],
+    surprise("D'accord, je t'emmène quelque part."),
   ]},
   taille: {text: "Tu as du temps devant toi ? Tu veux un livre que tu avales en un week-end, ou un livre que tu ne veux pas quitter ?", kind: "cartes", choices: [
     ["court", "Un court", "je veux le finir ce week-end", "temps-1-soiree", b => pages(b) > 0 && pages(b) <= 420, "Dimanche soir, tu seras fière de toi.", "tu peux le finir ce week-end"],
