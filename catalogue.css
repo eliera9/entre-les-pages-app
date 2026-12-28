@@ -315,6 +315,14 @@
 #bibliotheque-app .section-heading.catalogue-zone-heading {
   margin-block-end: 8px;
 }
+/* « Livres sans dossier » : la même taille que « En tête de ma pile ». */
+#app-lecture #bibliotheque-app[data-library-refitted] .section-heading.catalogue-zone-heading { font: 400 20px/1.2 Baskervville, Georgia, serif; }
+#app-lecture #bibliotheque-app .search-elsewhere {
+  flex: 1 0 100%; max-inline-size: 260px; min-block-size: 46px; margin-block: 2px 4px; padding: 8px 18px;
+  border: 1px solid light-dark(#d6c0bd, #57445d); border-radius: 99px; background: light-dark(#eadbd8, #3b303f);
+  color: var(--title); font: 400 16px/1.2 Baskervville, Georgia, serif; font-variant-numeric: lining-nums;
+}
+#app-lecture #bibliotheque-app .search-elsewhere[hidden] { display: none; }
 #bibliotheque-app .section-heading.catalogue-zone-heading::before,
 #bibliotheque-app .section-heading.catalogue-zone-heading::after {
   content: none;

@@ -84,6 +84,8 @@ const level = value => value === null || value === undefined || value === '' ? N
 // tools : ce que l'app sait déjà faire (books, key, sagaGroup, sagaKey, total, finishedAt, statuses…).
 export function createLibraryPanels(tools) {
   const {key} = tools;
+  // Deux façons d'écrire la même autrice ne font qu'un choix.
+  const idOf = (kind, value) => kind === 'author' ? tools.person(value) : key(value);
   let seed = Math.random();
   let memo = {at: 0, size: -1, series: new Map()};
   // Où elle en est dans chaque saga ou série ; recalculé au plus deux fois par seconde.
@@ -132,8 +134,8 @@ export function createLibraryPanels(tools) {
   // Les choix d'un critère dans l'onglet ouvert, avec leur nombre de livres ; « Slow burn » et « slow burn » ne font qu'un.
   function choices(kind, books) {
     const found = new Map();
-    for (const book of books) for (const id of new Set(values(book, kind).map(key))) {
-      const label = values(book, kind).find(value => key(value) === id);
+    for (const book of books) for (const id of new Set(values(book, kind).map(value => idOf(kind, value)))) {
+      const label = values(book, kind).find(value => idOf(kind, value) === id);
       const entry = found.get(id) || {id, count: 0, names: new Map()};
       entry.count++;
       entry.names.set(label, (entry.names.get(label) || 0) + 1);
@@ -146,7 +148,7 @@ export function createLibraryPanels(tools) {
     return list.sort((a, b) => b.count - a.count || a.value.localeCompare(b.value, 'fr'));
   }
   const matches = (book, filters) => Object.entries(filters).every(([kind, wanted]) => !wanted?.length || !read[kind]
-    || kind === 'heart' && values(book, kind).length > 0 || wanted.some(label => values(book, kind).some(value => key(value) === key(label))));
+    || kind === 'heart' && values(book, kind).length > 0 || wanted.some(label => values(book, kind).some(value => idOf(kind, value) === idOf(kind, label))));
 
   // Rang d'un livre ou d'une saga pour un tri : le plus petit d'abord, Infinity à la fin. null : tri déjà connu de l'app.
   const average = (list, get) => { const known = list.map(get).filter(Number.isFinite); return known.length ? known.reduce((sum, value) => sum + value, 0) / known.length : Infinity; };
@@ -230,10 +232,10 @@ export function createLibraryPanels(tools) {
       }
     }
     function pills(id, all, query = '') {
-      const chosen = new Set(draft[id].map(key));
+      const chosen = new Set(draft[id].map(value => idOf(id, value)));
       const long = SEARCHED[id] && all.length > 10;
       const wanted = key(query).replace(/[-']/g, ' ');
-      const shown = !long ? all : wanted ? all.filter(choice => choice.id.replace(/[-']/g, ' ').includes(wanted)).slice(0, 30)
+      const shown = !long ? all : wanted ? all.filter(choice => id === 'author' ? idOf(id, query).split(' ').every(word => choice.id.includes(word)) : choice.id.replace(/[-']/g, ' ').includes(wanted)).slice(0, 30)
         : [...all.filter(choice => chosen.has(choice.id)), ...all.filter(choice => !chosen.has(choice.id)).slice(0, 8)];
       const box = make('div', 'library-panel-pills');
       box.append(...shown.map(choice => {
@@ -242,7 +244,7 @@ export function createLibraryPanels(tools) {
         pill.setAttribute('aria-pressed', String(chosen.has(choice.id)));
         pill.addEventListener('click', () => {
           const on = pill.getAttribute('aria-pressed') !== 'true';
-          draft[id] = on ? [...draft[id], choice.value] : draft[id].filter(value => key(value) !== choice.id);
+          draft[id] = on ? [...draft[id], choice.value] : draft[id].filter(value => idOf(id, value) !== choice.id);
           pill.setAttribute('aria-pressed', String(on));
           count();
         });
@@ -254,7 +256,7 @@ export function createLibraryPanels(tools) {
     function unfold(id) {
       const line = lines.get(id);
       const all = choices(id, books);
-      for (const value of draft[id]) if (!all.some(choice => choice.id === key(value))) all.push({id: key(value), value, count: 0});
+      for (const value of draft[id]) if (!all.some(choice => choice.id === idOf(id, value))) all.push({id: idOf(id, value), value, count: 0});
       line.panel.replaceChildren();
       if (SEARCHED[id] && all.length > 10) {
         const field = make('input', 'library-panel-search');

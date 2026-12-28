@@ -2472,6 +2472,12 @@ body { margin: 0; }
   font-synthesis: none;
   text-wrap: balance;
 }
+/* Tous, À lire, Lus sur téléphone ; les noms entiers sur tablette (choix de la lectrice, 28 déc.). */
+#app-lecture #bibliotheque-app:not([data-format="tablet"]) .library-tab-long,
+#app-lecture #bibliotheque-app[data-format="tablet"] .library-tab-short { display: none; }
+#app-lecture #bibliotheque-app:not([data-format="tablet"]) .library-tab-copy > span:has(.library-tab-short) { font-size: clamp(14px, 3.9vw, 17px); }
+#app-lecture #bibliotheque-app:not([data-format="tablet"]) .library-scope-tabs button:has(.library-tab-short) { min-block-size: 66px; }
+#app-lecture #bibliotheque-app:not([data-format="tablet"]) .library-scope-tabs button:has(.library-tab-short) > span:first-child { inline-size: clamp(26px, 7.4vw, 32px); }
 #app-lecture #bibliotheque-app .library-tab-total {
   color: light-dark(#784b5b, #d4c5ee);
   font: 500 clamp(14px, 4vw, 19px)/1 Baskervville, Georgia, serif;
@@ -2585,7 +2591,7 @@ body { margin: 0; }
 #bibliotheque-app .library-book-carousel :focus-visible { outline-offset: -1px; }
 
 #app-lecture #bibliotheque-app .library-find-row {
-  display: flex; align-items: center; gap: 9px; margin-block: 15px 11px;
+  display: flex; align-items: center; gap: 9px; margin-block: 15px 13px;
 }
 #app-lecture #bibliotheque-app .library-find-row #bibliotheque-app-search {
   flex: 1; min-inline-size: 0; margin: 0; inline-size: auto;
@@ -2617,7 +2623,14 @@ body { margin: 0; }
   border-radius: 50%; border: 1px solid var(--rule); padding: 0;
   background: var(--tint); color: var(--title); cursor: pointer;
 }
-#app-lecture #bibliotheque-app .library-round.filter-active { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+#app-lecture #bibliotheque-app .library-find-tools .library-round { position: relative; }
+#app-lecture #bibliotheque-app .library-filter-count {
+  position: absolute; inset-block-start: -5px; inset-inline-end: -4px; display: grid; place-items: center;
+  min-inline-size: 21px; block-size: 21px; padding-inline: 5px; border: 2px solid var(--paper); border-radius: 99px;
+  background: light-dark(#784b5b, #d4c5ee); color: light-dark(#fff1e9, #2b2130);
+  font: 600 12.5px/1 var(--body); font-variant-numeric: lining-nums; pointer-events: none;
+}
+#app-lecture #bibliotheque-app .library-filter-count[hidden] { display: none; }
 #app-lecture #bibliotheque-app .library-tablet-tool,
 #app-lecture #bibliotheque-app[data-format="tablet"] .library-mobile-tools { display: none; }
 #app-lecture #bibliotheque-app[data-format="tablet"] .library-tablet-tool { display: inline-grid; }

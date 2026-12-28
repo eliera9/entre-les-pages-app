@@ -833,6 +833,20 @@ async function activateLibrary(root) {
     }
     return simple;
   };
+  // Une même autrice écrite de deux façons (« C. S. Quill » et « C.S. Quill », « Eny Heli » et « Heli Eny ») : un seul nom, sans toucher aux fiches.
+  const people = new Map();
+  const person = value => {
+    let id = people.get(value);
+    if (id === undefined) {
+      if (people.size > 3000) people.clear();
+      id = key(value).replace(/\s+(?:et|and)\s+/g, ' ').replace(/(?<!\p{L})(\p{L})\.\s*/gu, '$1').replace(/[^\p{L}\p{N}]+/gu, ' ').trim().split(' ').sort().join(' ');
+      people.set(value, id);
+    }
+    return id;
+  };
+  // Ordre A–Z : « Le », « La », « The »… ne comptent pas (« À », avec son accent, est un vrai mot du titre).
+  const filed = title => title.replace(/^(?:l[’']|(?:les?|la|une?|des|the|an?)\s+)(?=\S)/i, '');
+  const byTitle = (a, b) => collator.compare(filed(a), filed(b)) || collator.compare(a, b);
   const unique = values => [...new Map(values.map(value => [key(value), value])).values()];
   const genreByName = new Map(genres.map(genre => [genre.name, genre]));
   const subgenresOf = genre => unique([...genre.groups.flatMap(id => families[id]), ...genre.observed]);
@@ -1352,7 +1366,7 @@ async function activateLibrary(root) {
     const active = countFilters(activeFilters()) + Number(visible && heartsOnly());
     organiseButton.classList.toggle('filter-active', Boolean(active));
     organiseButton.setAttribute('aria-label', active ? `Menu, ${active} ${active === 1 ? 'critère actif' : 'critères actifs'}` : 'Menu');
-    updateScrollTop();
+    requestAnimationFrame(updateScrollTop);
   }
   let gesture = null;
 
@@ -1370,6 +1384,7 @@ async function activateLibrary(root) {
     return node;
   }
 
+  const drawnIcons = new Map();
   function icon(name) {
     const node = el('i');
     node.setAttribute('data-lucide', name);
@@ -1379,11 +1394,25 @@ async function activateLibrary(root) {
 
   // Seulement là où une icône attend d'être dessinée (la bibliothèque d'icônes refaisait toutes celles de la page).
   function refreshIcons() {
-    const places = new Set([...document.querySelectorAll('[data-lucide]:not(svg)')].map(node => node.parentElement).filter(Boolean));
-    for (const place of places) if (place.querySelector('[data-lucide]:not(svg)')) window.lucide?.createIcons?.({root: place});
+    // La même icône revient des centaines de fois (couvertures à venir) : dessinée une fois, puis copiée.
+    for (const node of [...document.querySelectorAll('[data-lucide]:not(svg)')]) {
+      const parent = node.parentElement, wanted = node.outerHTML;
+      if (!parent) continue;
+      const known = drawnIcons.get(wanted);
+      if (known) { node.replaceWith(known.cloneNode(true)); continue; }
+      const host = document.createElement('div');
+      host.append(node.cloneNode(true));
+      window.lucide?.createIcons?.({root: host});
+      const drawn = host.firstElementChild;
+      if (drawn?.localName !== 'svg') continue;
+      drawnIcons.set(wanted, drawn);
+      node.replaceWith(drawn.cloneNode(true));
+    }
   }
   function announce(text) { find('[data-feedback]').textContent = text; }
-  function countLabel(count) { return `${count} ${count === 1 ? 'livre' : 'livres'}`; }
+  // Côté Mangas de Ma bibliothèque, un dossier compte des tomes et un onglet des séries (choix de la lectrice, 28 déc.).
+  function countLabel(count) { return `${count} ${libraryKindApplies() && libraryKind === 'mangas' ? 'tome' : 'livre'}${count === 1 ? '' : 's'}`; }
+  const seriesLabel = list => { const count = new Set(list.map(book => sagaGroup(book) ? sagaKey(book) : `book:${book.id}`)).size; return `${count} ${count > 1 ? 'séries' : 'série'}`; };
 
   let sidebarHideTimer;
 
@@ -1509,7 +1538,7 @@ async function activateLibrary(root) {
     const previous = openWindow;
     openWindow = name;
     organisePopover.hidden = !name;
-    organisePopover.scrollTop = 0;
+    if (name) organisePopover.scrollTop = 0;
     const activePanel = all('[data-window]').find(panel => panel.dataset.window === name);
     all('[data-window]').forEach(panel => { panel.hidden = panel !== activePanel; });
     if (activePanel) organisePopover.setAttribute('aria-labelledby', find('h2', activePanel).id);
@@ -1940,7 +1969,7 @@ async function activateLibrary(root) {
 
   // Les fenêtres « Filtres » et « Trier par » de Ma bibliothèque, adaptées à l'onglet ouvert.
   const libraryPanels = globalThis.ElpLibraryPanels?.createLibraryPanels({
-    key, sagaGroup, sagaKey, statuses, books: () => books, isManga: isMangaBook, finishedAt: accFinishedAt,
+    key, person, sagaGroup, sagaKey, statuses, books: () => books, isManga: isMangaBook, finishedAt: accFinishedAt,
     total: (saga, volumes) => { try { return accTotal(saga, volumes); } catch { return 0; } },
     host: find('[data-library-dialog="filters"]').parentNode, closed: () => libraryInvoker?.focus({preventScroll: true}),
   });
@@ -1974,7 +2003,7 @@ async function activateLibrary(root) {
       const searchable = words.length ? plain([book.title, book.author, book.saga ?? '', sagaGroup(book)].join(' ')) : '';
       return words.every(word => (starts.has(word) ? ' ' + searchable : searchable).includes(starts.has(word) ? ' ' + word : word)) &&
         match('genre', book.genres) && match('subgenre', book.subgenres) && match('trope', book.tropes) &&
-        match('status', [book.status]) && match('author', [book.author]) && match('priority', [book.readingPriority ?? '']) && (!libraryPanels || libraryPanels.matches(book, filters));
+        match('status', [book.status]) && (libraryPanels || match('author', [book.author])) && match('priority', [book.readingPriority ?? '']) && (!libraryPanels || libraryPanels.matches(book, filters));
     });
   }
 
@@ -2094,14 +2123,15 @@ async function activateLibrary(root) {
     section.control.setAttribute('aria-expanded', String(expanded));
     section.panel.toggleAttribute('data-collapsed', !expanded);
     section.panel.inert = !expanded;
-    for (const filet of all('.catalogue-filet', section.control)) {
-      for (const animation of filet.getAnimations()) animation.cancel();
-      if (animateFilets && !sectionMotion.matches) {
-        filet.animate([
+    for (const animation of section.filets ?? []) animation.cancel();
+    section.filets = [];
+    if (animateFilets && !sectionMotion.matches) {
+      for (const filet of all('.catalogue-filet', section.control)) {
+        section.filets.push(filet.animate([
           {transform: 'scaleX(1)', opacity: 1},
           {transform: 'scaleX(.58)', opacity: .58, offset: .32},
           {transform: 'scaleX(1)', opacity: 1},
-        ], {duration: 480, easing: 'ease-out'});
+        ], {duration: 480, easing: 'ease-out'}));
       }
     }
   }
@@ -2237,7 +2267,9 @@ async function activateLibrary(root) {
     for (const button of libraryKindButtons) {
       const kind = button.dataset.libraryKind;
       button.setAttribute('aria-pressed', String(kind === libraryKind));
-      const number = String(seen(scope, kind).length);
+      const list = seen(scope, kind);
+      const number = kind === 'mangas' ? seriesLabel(list).split(' ')[0] : String(list.length);
+      button.setAttribute('aria-label', kind === 'mangas' ? `Mangas, ${seriesLabel(list)}` : `Romans, ${number}`);
       const total = find('[data-library-kind-total]', button);
       if (total.textContent !== number) total.textContent = number;
     }
@@ -2245,33 +2277,49 @@ async function activateLibrary(root) {
     for (const tab of libraryTabs) {
       const tabScope = tab.dataset.libraryScope;
       tab.setAttribute('aria-pressed', String(tabScope === scope));
-      const label = find('.library-tab-copy > span:first-child', tab);
+      // Sur téléphone, un mot court ; sur tablette, le nom entier (la feuille de style choisit).
+      const label = find('.library-tab-long', tab);
       if (label.textContent !== tabLabels[tabScope]) label.textContent = tabLabels[tabScope];
-      const count = seen(tabScope, libraryKind).filter(book => !hiddenChapter(book) && libraryLists[tabScope].includes(book)).length;
+      const list = seen(tabScope, libraryKind).filter(book => !hiddenChapter(book) && libraryLists[tabScope].includes(book));
+      const count = libraryKind === 'mangas' ? seriesLabel(list) : list.length;
+      tab.setAttribute('aria-label', `${tabLabels[tabScope]}, ${count}`);
       const total = find('[data-library-tab-total]', tab);
       const number = String(count);
       if (total.textContent !== number) total.textContent = number;
     }
     for (const trigger of all('.library-find-tools [data-library-open]')) {
-      if (trigger.dataset.libraryOpen !== 'sort') trigger.classList.toggle('filter-active', Boolean(countFilters(activeFilters()) || heartsOnly()));
+      if (trigger.dataset.libraryOpen === 'sort') continue;
+      // Le même nombre que sur « Appliquer » : chaque choix coché compte.
+      const count = Object.values(activeFilters()).reduce((sum, chosen) => sum + (chosen?.length || 0), 0) + Number(heartsOnly());
+      const badge = find('.library-filter-count', trigger) ?? trigger.appendChild(el('span', 'library-filter-count'));
+      badge.setAttribute('aria-hidden', 'true');
+      badge.hidden = !count;
+      badge.textContent = count || '';
+      trigger.setAttribute('aria-label', (trigger.dataset.libraryOpen === 'menu' ? 'Filtres et tri' : 'Filtrer') + (count ? `, ${count} ${count > 1 ? 'filtres posés' : 'filtre posé'}` : ''));
     }
   }
 
-  for (const tab of libraryTabs) tab.addEventListener('click', () => {
-    const next = tab.dataset.libraryScope;
-    if (next === scope) return;
+  // Changer d'onglet garde la vue, la recherche et le dossier ouvert.
+  function openLibraryTab(next, keepFolder = true) {
     const mode = libraryDisplayMode();
     const query = search.value;
     const favorite = favoritesOnly;
+    const trail = keepFolder ? [...folderTrail] : [];
     // Un seul affichage : setScope dessinait déjà la page, avant que le tri et la recherche soient remis.
     renderHeld = true;
     try { setScope(next); } finally { renderHeld = false; }
+    if (trail.length) trail[0] = {...trail[0], title: catalogueTitleText()};
+    folderTrail.push(...trail.map(entry => ({...entry, top: 0})));
     catalogueMode = mode;
     search.value = query;
     favoritesOnly = favorite;
     activeLibraryTab = next;
+    drawFirst = true;
     renderContent();
     savePreferences().catch(showStorageError);
+  }
+  for (const tab of libraryTabs) tab.addEventListener('click', () => {
+    if (tab.dataset.libraryScope !== scope) openLibraryTab(tab.dataset.libraryScope);
   });
 
   for (const button of libraryKindButtons) button.addEventListener('click', () => {
@@ -2279,6 +2327,7 @@ async function activateLibrary(root) {
     if (next === libraryKind) return;
     libraryKind = next;
     try { localStorage.setItem(libraryKindStore, next); } catch {}
+    drawFirst = true;
     renderContent();
   });
 
@@ -4096,6 +4145,16 @@ async function activateLibrary(root) {
   }
 
   // Où elle en est dans une saga : ce qu'il reste à lire, les tomes parus qu'elle n'a pas, ou tout lu.
+  // Les parutions trouvées, rangées par saga : relues au plus toutes les deux secondes, pas une fois par paquet de cartes.
+  let sagaReleases = {at: -Infinity, size: 0, map: new Map()};
+  function releasesBySaga() {
+    const now = performance.now();
+    if (now - sagaReleases.at < 2000 && sagaReleases.size === books.length) return sagaReleases.map;
+    const map = new Map();
+    for (const found of releaseWatch.discoveries()) if (found.saga) map.set(key(found.saga), [...map.get(key(found.saga)) ?? [], found]);
+    sagaReleases = {at: now, size: books.length, map};
+    return map;
+  }
   function sagaState(first, volumes) {
     const id = sagaKey(first), saga = sagaGroup(first);
     const inSaga = books.filter(book => sagaKey(book) === id && !isScanChapter(book));
@@ -4103,18 +4162,18 @@ async function activateLibrary(root) {
     const isRead = book => book.status === 'Terminé' || isReread(book);
     const read = owned.filter(isRead).length;
     const place = book => Number(String(book.volume ?? '').replace(',', '.') || NaN);
+    const started = owned.some(book => isRead(book) || book.status === 'En cours');
+    if (!started) return {missing: [], done: false, left: '', label: ''};
     const has = new Set(owned.map(place));
     // Tomes numérotés jusqu'au dernier paru ; une sortie annoncée ne compte pas encore.
-    const known = [...has, ...releaseWatch.discoveries().filter(found => found.saga && key(found.saga) === key(saga)).map(place)];
+    const known = [...has, ...(releasesBySaga().get(key(saga)) ?? []).map(place)];
     // Série de manga ajoutée « Sans fichier » (choix T2, 18 déc.) : les tomes parus comptent, même ceux qu'elle n'a pas.
     const published = isMangaBook(first) ? Number(globalThis.ElpSharedPreferences?.get('mangaSeries')?.[mangaNorm(first.saga)]?.tomes) || 0 : 0;
     const last = Math.max(0, published, ...known.filter(n => Number.isInteger(n) && n >= 1));
     // Un livre sans numéro prend d'abord la place d'un tome qui manque (le tome 1, quand seul le tome 2 est numéroté), sauf un spin-off.
     const missing = Array.from({length: last}, (_, index) => index + 1)
       .filter(n => !has.has(n) && !releaseWatch.awaited(saga, n)).slice(owned.filter(book => Number.isNaN(place(book)) && book.sagaRelation !== 'spin').length);
-    const started = owned.some(book => isRead(book) || book.status === 'En cours');
     const left = owned.length - read + missing.length;
-    if (!started) return {missing: [], done: false, left: '', label: ''};
     if (read < owned.length) {
       const text = `Encore ${left} ${owned.every(isTome) ? 'tome' : 'livre'}${left > 1 ? 's' : ''}`;
       return {missing: [], done: false, left: text, label: text.toLowerCase()};
@@ -4132,10 +4191,22 @@ async function activateLibrary(root) {
       const first = sagaGroup(book) ? firstInSaga?.get(sagaKey(book)) ?? book : book;
       return {first, volumes, title: groupSagas ? sagaGroup(first) || first.title : book.title};
     });
+    // Un livre écrit à deux se range à la première autrice ; un nom écrit de deux façons prend la plus fréquente.
+    const spelled = new Map();
+    if (sortBy === 'author') for (const {author} of books) {
+      if (!author) continue;
+      const forms = spelled.get(person(author)) ?? spelled.set(person(author), new Map()).get(person(author));
+      forms.set(author, (forms.get(author) ?? 0) + 1);
+    }
+    const written = author => author ? [...spelled.get(person(author)) ?? [[author, 1]]].sort((a, b) => b[1] - a[1] || collator.compare(a[0], b[0]))[0][0] : '';
     const surname = author => {
-      const name = (author ?? '').trim();
+      const name = author.trim().split(/\s+(?:et|and|&)\s+|\s*[&;/]\s*/i)[0];
       return name.includes(',') ? name.split(',')[0] : name.split(/\s+/).at(-1);
     };
+    const signed = sortBy === 'author' && new Map(entries.map(entry => {
+      const name = written(entry.first.author);
+      return [entry, [surname(name), name]];
+    }));
     // Tris ajoutés le 28 décembre (note, pages, côté sombre, sagas commencées…) : un rang par livre ou saga.
     const rank = libraryPanels?.rank(sortBy);
     const ranks = rank && new Map(entries.map(entry => [entry, rank(entry)]));
@@ -4166,30 +4237,76 @@ async function activateLibrary(root) {
         if (difference) return difference;
       }
       if (sortBy === 'author') {
-        const authorOrder = collator.compare(surname(a.first.author), surname(b.first.author)) ||
-          collator.compare(a.first.author ?? '', b.first.author ?? '');
+        const authorOrder = collator.compare(signed.get(a)[0], signed.get(b)[0]) || collator.compare(signed.get(a)[1], signed.get(b)[1]);
         if (authorOrder) return authorOrder;
       }
-      return collator.compare(a.title, b.title);
+      return byTitle(a.title, b.title);
     });
+  }
+
+  const libraryPlaceName = (tab, kind) => tab === 'pile' ? (kind === libraryKind ? 'dans ta pile à lire' : `dans ta pile de ${kind}`)
+    : tab === 'finished' ? `dans tes ${kind} lus` : `dans tous tes ${kind}`;
+  function searchElsewhere() {
+    const other = libraryKind === 'mangas' ? 'romans' : 'mangas';
+    const places = [...(currentFolder() ? [[scope, libraryKind]] : []),
+      ...['pile', 'finished', 'all'].filter(tab => tab !== scope).map(tab => [tab, libraryKind]),
+      [scope, other], ['all', other]];
+    const found = filterBooks(true, activeFilters(), false);
+    for (const [tab, kind] of places) {
+      const count = found.filter(book => isMangaBook(book) === (kind === 'mangas') && libraryLists[tab].includes(book)).length;
+      if (count) return {tab, kind, count};
+    }
+    return null;
+  }
+  function showElsewhere(tab, kind) {
+    libraryKind = kind;
+    try { localStorage.setItem(libraryKindStore, kind); } catch {}
+    openLibraryTab(tab, false);
+    libraryTabs.find(button => button.dataset.libraryScope === tab).focus({preventScroll: true});
   }
 
   function renderSearchEmpty(panel, noMatch, searching, filtered) {
     panel.hidden = !noMatch;
     if (!noMatch) return;
-    // Le livre cherché est peut-être de l'autre côté de l'interrupteur Romans | Mangas.
-    const elsewhere = searching && libraryKindApplies() ? filterBooks(true, activeFilters(), false).length : 0;
+    // Le livre cherché est peut-être dans un autre onglet, hors du dossier ouvert, ou de l'autre côté de Romans | Mangas.
+    const elsewhere = searching && !filtered && inLibraryCatalogue() ? searchElsewhere() : null;
+    const go = find('[data-search-elsewhere]', panel);
+    go.hidden = !elsewhere;
+    if (elsewhere) {
+      const {tab, kind, count} = elsewhere;
+      go.textContent = kind === 'mangas' ? (count > 1 ? `Voir ces ${count} tomes` : 'Voir ce tome') : count > 1 ? `Voir ces ${count} romans` : 'Voir ce roman';
+      go.onclick = () => showElsewhere(tab, kind);
+    }
     // Une phrase par ligne : le message ne se coupe pas au milieu d'une phrase.
     const lines = filtered
       ? [searching ? 'Essaie un autre titre ou modifie les filtres.' : 'Essaie de modifier les filtres.']
-      : elsewhere ? [`Rien côté ${libraryKind === 'mangas' ? 'Mangas' : 'Romans'}, mais ${elsewhere} côté ${libraryKind === 'mangas' ? 'Romans' : 'Mangas'}.`, `Touche «\u00a0${libraryKind === 'mangas' ? 'Romans' : 'Mangas'}\u00a0» juste au-dessus pour ${elsewhere > 1 ? 'les voir' : 'le voir'}.`]
+      : elsewhere ? [`Rien ${currentFolder() ? 'dans ce dossier' : libraryPlaceName(scope, libraryKind)},`, `mais ${elsewhere.count} ${libraryPlaceName(elsewhere.tab, elsewhere.kind)}.`]
       : ['Ce livre n’est pas encore dans ta bibliothèque.', 'Essaie un autre titre, une autrice ou une saga.'];
     find('p', panel).replaceChildren(...lines.flatMap((line, i) => i ? [document.createElement('br'), line] : [line]));
     find('[data-clear-catalogue-search], [data-clear-search]', panel).hidden = !searching;
     find('[data-clear-result-filters]', panel).hidden = !filtered;
   }
 
+  // Le premier écran d'abord, le reste juste après par paquets ; tout d'un coup quand la page doit garder sa hauteur.
+  let drawFirst = false;
+  let drawTurn = 0;
+  function fillMosaic(mosaic, entries, draw, fast) {
+    const turn = ++drawTurn;
+    let next = fast ? 36 : entries.length;
+    for (const entry of entries.slice(0, next)) mosaic.append(...draw(entry));
+    const more = () => {
+      if (turn !== drawTurn || !mosaic.isConnected || next >= entries.length) return;
+      const tiles = document.createDocumentFragment();
+      for (const entry of entries.slice(next, next += 48)) tiles.append(...draw(entry));
+      mosaic.append(tiles);
+      refreshIcons();
+      if (next < entries.length) setTimeout(more, 16);
+    };
+    if (next < entries.length) requestAnimationFrame(() => setTimeout(more, 0));
+  }
   function renderCatalogue() {
+    const fast = drawFirst;
+    drawFirst = false;
     if (inCoverGallery()) {
       renderCoverGallery();
       return;
@@ -4240,22 +4357,20 @@ async function activateLibrary(root) {
     const entries = sortedCatalogueEntries(matching, inLibraryCatalogue() ? librarySort() : catalogue.sort, !favorites);
     const grid = el('ul', 'elp-mosaic');
     const shared = sameTitles(matching);
-    for (const {first, volumes} of entries) {
+    const draw = ({first, volumes}) => {
       if (libraryOrganising === 'move' && inLibraryCatalogue()) {
-        grid.append(...volumes.map(book => catalogueBookTile(book, {pickable: true, showSaga: false})));
-        continue;
+        return volumes.map(book => catalogueBookTile(book, {pickable: true, showSaga: false}));
       }
       if (favorites || searching) {
-        grid.append(...volumes.map(book => catalogueBookTile(book, {showSaga: false, showVolume: shared(book)})));
-        continue;
+        return volumes.map(book => catalogueBookTile(book, {showSaga: false, showVolume: shared(book)}));
       }
       // Une saga dont un seul tome est là s'affiche comme un livre : un seul toucher pour l'ouvrir.
       if (!sagaGroup(first) || volumes.length === 1) {
-        grid.append(catalogueBookTile(volumes[0]));
-        continue;
+        return [catalogueBookTile(volumes[0])];
       }
-      grid.append(...catalogueSaga(volumes, first, catalogue.expandedSagas));
-    }
+      return catalogueSaga(volumes, first, catalogue.expandedSagas);
+    };
+    fillMosaic(grid, entries, draw, fast);
     catalogueOutput.replaceChildren(grid);
     refreshIcons();
   }
@@ -4416,6 +4531,8 @@ async function activateLibrary(root) {
   }
 
   function renderResults() {
+    const fast = drawFirst;
+    drawFirst = false;
     const query = Boolean(search.value.trim());
     const list = scope === 'genre' ? libraryLists[activeLibraryTab] : libraryLists[scope];
     const matching = filterBooks(true).filter(book => query ? (!inLibraryCatalogue() || (catalogueIncludes(book) && (!heartsOnly() || hasHeart(book)))) : (
@@ -4437,11 +4554,12 @@ async function activateLibrary(root) {
         const mosaic = el('ul', 'elp-mosaic');
         mosaic.setAttribute('aria-label', 'Livres trouvés');
         const shared = sameTitles(ordered);
-        mosaic.append(...ordered.map(book => catalogueBookTile(book, {
-          showSaga: false, showVolume: shared(book),
-          linkId: `library-book-${book.id}`,
-        })));
-        [...mosaic.children].forEach((tile,i) => tile.style.setProperty('--arrival', Math.min(i,8)*170+'ms'));
+        let arrival = 0;
+        fillMosaic(mosaic, ordered, book => {
+          const tile = catalogueBookTile(book, {showSaga: false, showVolume: shared(book), linkId: `library-book-${book.id}`});
+          tile.style.setProperty('--arrival', Math.min(arrival++, 8) * 170 + 'ms');
+          return [tile];
+        }, fast);
         bookList.replaceChildren(mosaic);
         if (!bookmark.hidden) placeBookmark();
       }
@@ -4659,7 +4777,36 @@ async function activateLibrary(root) {
     setScope('home');
     if (top) window.scrollTo({top, behavior: 'instant'});
   }
+  // Où elle en était dans Ma bibliothèque en partant vers une autre page : onglet, dossier, recherche, hauteur.
+  let libraryPlace = null;
+  function rememberLibraryPlace() {
+    if (!inLibraryCatalogue()) return;
+    libraryPlace = {tab: scope, mode: catalogueMode, trail: [...folderTrail], query: search.value, favorite: favoritesOnly,
+      top: other.hidden ? window.scrollY : (libraryBookReturn ?? catalogueReturn)?.top ?? 0};
+  }
+  function returnToLibrary() {
+    rememberLibraryPlace();
+    const {tab, mode, trail, query, favorite, top} = libraryPlace;
+    renderHeld = true;
+    try { setScope(tab); } finally { renderHeld = false; }
+    // Un dossier supprimé entre-temps : on revient au dernier qui existe encore.
+    for (const entry of trail) {
+      const folder = folders.find(item => item.id === entry.folder.id);
+      if (!folder) break;
+      folderTrail.push({...entry, folder});
+    }
+    catalogueMode = mode;
+    search.value = query;
+    favoritesOnly = favorite;
+    activeLibraryTab = tab;
+    drawFirst = !top;
+    renderContent();
+    expandVisibleCatalogueSections();
+    if (top) window.scrollTo({top, behavior: 'instant'});
+    libraryTabs.find(button => button.dataset.libraryScope === tab).focus({preventScroll: true});
+  }
   function setScope(view, value = null) {
+    if (view !== scope && !catalogues.has(view)) rememberLibraryPlace();
     if (view === 'home') homeReturnTop = null;
     if (catalogues.has(view) && scope !== view) catalogueFrom = inLibraryRoot() ? scope : catalogues.has(scope) ? catalogueFrom : 'home';
     libraryOrganising = '';
@@ -5440,7 +5587,8 @@ async function activateLibrary(root) {
       scheduleLibraryCarousel();
       return;
     }
-    const previous = libraryCarousel.dataset.view === view ? carouselTrack.scrollLeft : 0;
+    const same = libraryCarousel.dataset.view === view;
+    const previous = same ? carouselTrack.scrollLeft : 0;
     libraryCarousel.dataset.view = view;
     const title = libraryLists[view].title;
     carouselTitle.textContent = title;
@@ -5454,9 +5602,13 @@ async function activateLibrary(root) {
       tile.append(cover);
       return tile;
     }));
-    carouselTrack.scrollLeft = previous;
     refreshIcons();
-    scheduleLibraryCarousel();
+    if (same) carouselTrack.scrollLeft = previous;
+    // Mesurer ici ferait calculer la page deux fois : la position se remet à l'image d'après, avant qu'elle s'affiche.
+    requestAnimationFrame(() => {
+      if (!same) carouselTrack.scrollLeft = 0;
+      scheduleLibraryCarousel();
+    });
   }
 
   function renderCoverGallery() {
@@ -6979,6 +7131,7 @@ async function activateLibrary(root) {
     const view = choice.dataset.viewChoice;
     if (choice.dataset.balancesView) balancesStart = choice.dataset.balancesView;
     if (view === 'reading') resumeCurrentBook(choice);
+    else if (view === 'all' && choice.closest('[data-nav-dock]') && (inLibraryCatalogue() ? !other.hidden : libraryPlace)) returnToLibrary();
     else if (catalogues.has(view)) {
       // Une page du menu montre tout ce que le menu annonce : un filtre laissé ailleurs ne la vide pas.
       if (countFilters(applied)) applyFilters(emptyFilters());
@@ -7103,7 +7256,7 @@ async function activateLibrary(root) {
   });
   window.addEventListener('scroll', updateScrollTop, {passive: true});
   window.addEventListener('resize', updateScrollTop);
-  search.addEventListener('input',renderContent);
+  search.addEventListener('input', () => { drawFirst = inLibraryCatalogue(); renderContent(); });
   for (const clear of all('[data-clear-search]')) {
     clear.addEventListener('click', () => { search.value = ''; renderContent(); search.focus({preventScroll: true}); });
   }
