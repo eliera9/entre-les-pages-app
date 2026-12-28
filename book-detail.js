@@ -1356,6 +1356,7 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
     onBookmark:() => {}
   });
   const pagedPager = createReaderPagination(viewport,content,annotations);
+  window.createReaderLight?.({root, reader, signal: scope.signal});
   // Mode webtoon (CBR ou CBZ en longues bandes verticales) : la bande remplace la mise en pages.
   let pager = pagedPager;
   let webtoon = null;

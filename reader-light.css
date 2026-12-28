@@ -1,0 +1,29 @@
+/* Liseuse : la luminosité (voir reader-light.js). Le voile couvre toute la liseuse et laisse passer les touchers. */
+#bibliotheque-app .reading-edp .voile-lumiere {
+  position:fixed; inset:0; z-index:60; pointer-events:none; background:#000; opacity:calc(1 - var(--luminosite, 1));
+}
+#bibliotheque-app:not([data-luminosite]) .reading-edp .voile-lumiere { display:none; }
+/* Les fenêtres passent au-dessus du voile : chacune s'assombrit d'elle-même. */
+#bibliotheque-app[data-book-reading][data-luminosite] dialog[open]:not(.lumiere-volet) { filter:brightness(var(--luminosite, 1)); }
+/* La fenêtre du réglage reste un peu plus claire que la page, pour retrouver le curseur même au plus sombre. */
+#app-lecture #bibliotheque-app .library-sheet.lumiere-volet {
+  min-block-size:0; padding:10px max(20px, env(safe-area-inset-right)) max(18px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
+  filter:brightness(max(.6, var(--luminosite, 1)));
+}
+#app-lecture #bibliotheque-app .library-sheet.lumiere-volet::backdrop { background:transparent; }
+#bibliotheque-app .lumiere-ligne {
+  display:grid; grid-template-columns:30px minmax(0,1fr) auto; align-items:center; column-gap:12px; inline-size:min(100%,560px); margin-inline:auto;
+  color:var(--title); font:400 18px/1.25 Baskervville,Georgia,serif;
+}
+#bibliotheque-app .lumiere-ligne svg { grid-row:1 / 3; inline-size:28px; block-size:28px; color:var(--accent); }
+#bibliotheque-app .lumiere-ligne output { font-variant-numeric:lining-nums tabular-nums; }
+#bibliotheque-app .lumiere-ligne input {
+  --plein:light-dark(#784b5b,#d4c5ee); --rail:light-dark(#d8c5c6,#514552);
+  grid-column:2 / 4; appearance:none; -webkit-appearance:none; inline-size:100%; block-size:44px; margin:0; padding:0; border:0;
+  background:transparent; touch-action:none; cursor:pointer;
+}
+#bibliotheque-app .lumiere-ligne input::-webkit-slider-runnable-track { block-size:8px; border-radius:99px; background:linear-gradient(90deg,var(--plein) var(--rempli,100%),var(--rail) 0); }
+#bibliotheque-app .lumiere-ligne input::-moz-range-track { block-size:8px; border-radius:99px; background:linear-gradient(90deg,var(--plein) var(--rempli,100%),var(--rail) 0); }
+#bibliotheque-app .lumiere-ligne input::-webkit-slider-thumb { -webkit-appearance:none; inline-size:26px; block-size:26px; margin-block-start:-9px; border:0; border-radius:50%; background:var(--plein); box-shadow:0 1px 4px var(--shadow); }
+#bibliotheque-app .lumiere-ligne input::-moz-range-thumb { inline-size:26px; block-size:26px; border:0; border-radius:50%; background:var(--plein); }
+#bibliotheque-app .lumiere-ligne input:focus-visible { outline:2px solid var(--accent); outline-offset:-4px; border-radius:99px; }
