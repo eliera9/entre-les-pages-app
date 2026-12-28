@@ -3979,16 +3979,22 @@ async function activateLibrary(root) {
       check.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.500 4.500 4.500L19 7.500"/></svg>';
       link.append(check);
     } else if (status) {
-      const badge = el('span', `elp-status-badge is-${status}`);
-      badge.setAttribute('aria-hidden', 'true');
-      badge.innerHTML = status === 'done'
-        ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>'
-        : `<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-opacity=".25" stroke-width="3"/><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-dasharray="${(50.27 * Math.max(progress, 4) / 100).toFixed(1)} 99" transform="rotate(-90 12 12)"/></svg>`;
+      const badge = readBadge();
+      badge.className = `elp-status-badge is-${status}`;
+      if (status === 'reading') badge.innerHTML = `<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-opacity=".25" stroke-width="3"/><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-dasharray="${(50.27 * Math.max(progress, 4) / 100).toFixed(1)} 99" transform="rotate(-90 12 12)"/></svg>`;
       link.append(badge);
     }
     if (linkId) link.id = linkId;
     tile.append(link);
     return tile;
+  }
+
+  // La coche « lu », la même sur un livre et sur une saga.
+  function readBadge() {
+    const badge = el('span', 'elp-status-badge is-done');
+    badge.setAttribute('aria-hidden', 'true');
+    badge.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+    return badge;
   }
 
   function catalogueTilePositions(output = catalogueOutput) {
@@ -4068,39 +4074,53 @@ async function activateLibrary(root) {
     const art = el('span', 'elp-saga-art');
     art.setAttribute('aria-hidden', 'true');
     const miniatures = el('span', 'elp-saga-miniatures');
-    miniatures.classList.toggle('is-dense', volumes.length > 4);
-    for (const book of volumes.slice(0, 6)) miniatures.append(catalogueCover(book));
+    // Un visuel par état (choix de la lectrice, 28 déc.) : rien, « Encore 1 tome », une place vide, ou la coche des livres lus.
+    const state = sagaState(first, volumes);
+    const gaps = state.missing.slice(0, Math.max(1, 6 - volumes.length));
+    const cells = volumes.slice(0, 6 - gaps.length).map(book => ({order: volumeNumber(book), node: catalogueCover(book)}));
+    for (const number of gaps) cells.push({order: volumes.length + gaps.length > 6 ? Infinity : number, node: el('span', 'elp-cover elp-saga-gap', String(number))});
+    if (gaps.length) cells.sort((a, b) => a.order === b.order ? 0 : a.order - b.order);
+    miniatures.classList.toggle('is-dense', cells.length > 4);
+    miniatures.append(...cells.map(cell => cell.node));
     art.append(miniatures, el('span', 'elp-saga-total', String(volumes.length)));
     const copy = el('span', 'elp-book-copy');
     copy.append(el('span', 'elp-title', sagaGroup(first)));
     if (first.author) copy.append(el('span', 'elp-book-author', first.author));
-    // Progression de la saga : tomes lus sur tomes connus (dans la bibliothèque ou trouvés par la veille).
-    const progress = sagaReadProgress(first);
-    if (progress) copy.append(el('span', 'elp-saga-progress', progress));
+    if (state.left) copy.append(el('span', 'elp-saga-progress', state.left));
     toggle.append(art, copy);
+    // Comme pour un livre lu : pas de coche dans « Mes livres lus », où tout est lu.
+    if (state.done && scope !== 'finished') toggle.append(readBadge());
+    if (state.label) toggle.setAttribute('aria-label', `${toggle.getAttribute('aria-label')}, ${state.label}`);
     tile.append(toggle);
     return [tile];
   }
 
-  function sagaReadProgress(first) {
-    const id = sagaKey(first);
-    const owned = books.filter(book => sagaKey(book) === id && !isScanChapter(book));
-    const read = owned.filter(book => book.status === 'Terminé' || isReread(book)).length;
-    const numbers = new Set(owned.map(book => Number(String(book.volume ?? '').replace(',', '.'))).filter(n => Number.isFinite(n) && n >= 1));
-    for (const found of releaseWatch.discoveries()) {
-      const n = Number(String(found.volume ?? '').replace(',', '.'));
-      if (found.saga && key(found.saga) === key(sagaGroup(first)) && Number.isFinite(n) && n >= 1 && Number.isInteger(n)) numbers.add(n);
-    }
+  // Où elle en est dans une saga : ce qu'il reste à lire, les tomes parus qu'elle n'a pas, ou tout lu.
+  function sagaState(first, volumes) {
+    const id = sagaKey(first), saga = sagaGroup(first);
+    const inSaga = books.filter(book => sagaKey(book) === id && !isScanChapter(book));
+    const owned = inSaga.length ? inSaga : volumes;
+    const isRead = book => book.status === 'Terminé' || isReread(book);
+    const read = owned.filter(isRead).length;
+    const place = book => Number(String(book.volume ?? '').replace(',', '.') || NaN);
+    const has = new Set(owned.map(place));
+    // Tomes numérotés jusqu'au dernier paru ; une sortie annoncée ne compte pas encore.
+    const known = [...has, ...releaseWatch.discoveries().filter(found => found.saga && key(found.saga) === key(saga)).map(place)];
     // Série de manga ajoutée « Sans fichier » (choix T2, 18 déc.) : les tomes parus comptent, même ceux qu'elle n'a pas.
-    const published = isMangaBook(first) ? Number(globalThis.ElpSharedPreferences?.get('mangaSeries')?.[mangaNorm(first.saga)]?.tomes) : 0;
-    // Les tomes numérotés jusqu'au dernier connu, plus les tomes intermédiaires (tome 2,5, tome 0).
-    const whole = [...numbers].filter(Number.isInteger);
-    // Un livre sans aucun numéro prend d'abord la place d'un tome qui manque (le tome 1, quand seul le tome 2 est numéroté).
-    const placed = owned.map(book => Number(String(book.volume ?? '').replace(',', '.') || NaN));
-    const unnumbered = placed.filter(Number.isNaN).length;
-    const beside = placed.filter(n => !Number.isNaN(n) && !(Number.isInteger(n) && n >= 1)).length;
-    const total = Math.max(owned.length, Math.max(0, ...whole, whole.length + unnumbered, Number.isFinite(published) ? published : 0) + beside);
-    return total > 1 ? `${read} / ${total} lus` : '';
+    const published = isMangaBook(first) ? Number(globalThis.ElpSharedPreferences?.get('mangaSeries')?.[mangaNorm(first.saga)]?.tomes) || 0 : 0;
+    const last = Math.max(0, published, ...known.filter(n => Number.isInteger(n) && n >= 1));
+    // Un livre sans numéro prend d'abord la place d'un tome qui manque (le tome 1, quand seul le tome 2 est numéroté), sauf un spin-off.
+    const missing = Array.from({length: last}, (_, index) => index + 1)
+      .filter(n => !has.has(n) && !releaseWatch.awaited(saga, n)).slice(owned.filter(book => Number.isNaN(place(book)) && book.sagaRelation !== 'spin').length);
+    const started = owned.some(book => isRead(book) || book.status === 'En cours');
+    const left = owned.length - read + missing.length;
+    if (!started) return {missing: [], done: false, left: '', label: ''};
+    if (read < owned.length) {
+      const text = `Encore ${left} ${owned.every(isTome) ? 'tome' : 'livre'}${left > 1 ? 's' : ''}`;
+      return {missing: [], done: false, left: text, label: text.toLowerCase()};
+    }
+    if (missing.length) return {missing, done: false, left: '', label: missing.length > 1 ? `il manque les tomes ${missing.join(', ')}` : `il manque le tome ${missing[0]}`};
+    return {missing: [], done: true, left: '', label: 'tout lu'};
   }
 
   function sortedCatalogueEntries(matching, sortBy, groupSagas = true, catalogueBooks = books) {
