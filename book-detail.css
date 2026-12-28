@@ -826,6 +826,7 @@
 
 .pal-book-actions [data-action-art]::before{display:inline-block;width:1.1em;margin-right:.55em;vertical-align:middle;content:'';height:1.1em;background:currentColor;mask:var(--action-shape) center/contain no-repeat}
 .pal-book-actions [data-action-art="feather"]{--action-shape:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.5'%3E%3Cpath d='M3 21 17 7M6 17C3 4 15 2 21 3c1 7-6 16-15 14z'/%3E%3C/svg%3E")}
+.pal-book-actions [data-action-art="image"]{--action-shape:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.5'%3E%3Cpath d='M6 3h12v18H6zM9 3v18M12 8h3'/%3E%3C/svg%3E")}
 .pal-book-actions [data-action-art="folder"]{--action-shape:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.5'%3E%3Cpath d='M2 6h8l2 2h10v12H2z'/%3E%3C/svg%3E")}
 .pal-book-actions [data-action-art="trash-2"]{--action-shape:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.5'%3E%3Cpath d='M3 6h18M6 6l1 15h10l1-15M9 6V3h6v3'/%3E%3C/svg%3E")}
 

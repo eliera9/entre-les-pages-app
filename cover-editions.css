@@ -1,0 +1,64 @@
+/* Choisir la couverture d'un roman : une grande couverture à faire glisser, les autres en petit dessous. */
+#app-lecture #bibliotheque-app .cover-chooser {
+  --take: light-dark(#784b5b, #d4c5ee); --take-ink: light-dark(#fff1e9, #2b2130);
+  position: fixed; inset: 0; inline-size: 100%; block-size: 100%; max-inline-size: none; max-block-size: none; margin: 0; padding: 0; border: 0;
+  overflow: hidden; background: var(--paper); color: var(--title); font: 400 16px/1.3 "Baskervville Formulaire", Baskervville, Georgia, serif; font-variant-numeric: lining-nums;
+  opacity: 0; transform: translateY(14px);
+  transition: opacity 180ms cubic-bezier(.23,1,.32,1), transform 180ms cubic-bezier(.23,1,.32,1), display 180ms allow-discrete, overlay 180ms allow-discrete;
+}
+#app-lecture #bibliotheque-app .cover-chooser[open] {
+  display: grid; grid-template-rows: auto minmax(0, 1fr) auto auto auto auto;
+  opacity: 1; transform: none; transition-duration: 240ms;
+  @starting-style { opacity: 0; transform: translateY(14px); }
+}
+#app-lecture .cover-chooser::backdrop { background: transparent; }
+#app-lecture .cover-chooser header { display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; column-gap: 12px; align-items: center; padding: max(10px, env(safe-area-inset-top)) 14px 6px; }
+#app-lecture .cover-chooser h2 {
+  margin: 0; text-align: center; font: 600 17px/1.2 "Baskervville Formulaire", Baskervville, Georgia, serif; font-variant-caps: small-caps; letter-spacing: .035em; color: var(--title);
+  overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+}
+#app-lecture .cover-chooser button { font: inherit; color: inherit; border: 0; background: none; padding: 0; cursor: pointer; }
+#app-lecture .cover-chooser-close { display: grid; place-items: center; inline-size: 44px; block-size: 44px; }
+#app-lecture .cover-chooser .cover-chooser-close { border-radius: 50%; background: var(--tint); }
+#app-lecture .cover-chooser-close svg { inline-size: 20px; block-size: 20px; }
+#app-lecture .cover-chooser-track {
+  container-type: size; display: flex; align-items: center; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain;
+  scroll-snap-type: x mandatory; scrollbar-width: none; outline: 0;
+}
+#app-lecture .cover-chooser-track::-webkit-scrollbar, #app-lecture .cover-chooser-thumbs::-webkit-scrollbar { display: none; }
+#app-lecture .cover-chooser-slide {
+  flex: none; inline-size: min(62cqi, calc((100cqb - 52px) * 2 / 3), 420px); aspect-ratio: 2 / 3; margin-inline: 2px;
+  scroll-snap-align: center; transform: scale(.76); opacity: .42; transition: transform 260ms cubic-bezier(.23,1,.32,1), opacity 260ms ease;
+}
+#app-lecture .cover-chooser-slide:first-child { margin-inline-start: calc(50cqi - min(62cqi, calc((100cqb - 52px) * 2 / 3), 420px) / 2); }
+#app-lecture .cover-chooser-slide:last-child { margin-inline-end: calc(50cqi - min(62cqi, calc((100cqb - 52px) * 2 / 3), 420px) / 2); }
+#app-lecture .cover-chooser-slide[data-on] { transform: none; opacity: 1; }
+#app-lecture .cover-chooser-slide img { display: block; inline-size: 100%; block-size: 100%; object-fit: contain; filter: drop-shadow(0 8px 16px rgb(0 0 0 / .3)); -webkit-user-drag: none; user-select: none; }
+#app-lecture .cover-chooser-label { display: grid; justify-items: center; gap: 2px; min-block-size: 50px; margin: 8px 20px 0; text-align: center; }
+#app-lecture .cover-chooser-label strong { font-weight: 400; font-size: 20px; }
+#app-lecture .cover-chooser-label span { font-style: italic; font-size: 15px; color: var(--muted, inherit); }
+#app-lecture .cover-chooser-thumbs { display: flex; gap: 11px; overflow-x: auto; padding: 8px 20px 6px; scrollbar-width: none; justify-content: safe center; }
+#app-lecture .cover-chooser-thumbs[hidden] { display: none; }
+#app-lecture .cover-chooser-thumb { flex: none; inline-size: 44px; block-size: 66px; }
+#app-lecture .cover-chooser .cover-chooser-thumb { border-radius: 4px; outline: 2px solid transparent; outline-offset: 3px; transition: outline-color 150ms ease; }
+#app-lecture .cover-chooser .cover-chooser-thumb[aria-pressed="true"] { outline-color: var(--take); }
+#app-lecture .cover-chooser-thumb img { display: block; inline-size: 100%; block-size: 100%; object-fit: cover; border-radius: 4px; }
+#app-lecture .cover-chooser-state { margin: 4px 20px 8px; min-block-size: 20px; text-align: center; font-size: 14px; color: var(--muted, inherit); }
+#app-lecture .cover-chooser .cover-chooser-retry { min-block-size: 44px; margin-block: -12px; padding-inline: 6px; text-decoration: underline; text-underline-offset: 3px; color: var(--title); }
+#app-lecture .cover-chooser footer { display: grid; justify-items: center; gap: 2px; padding: 10px 16px max(8px, env(safe-area-inset-bottom)); border-block-start: 1px solid var(--rule); }
+#app-lecture .cover-chooser .cover-chooser-take { inline-size: min(100%, 420px); min-block-size: 50px; border-radius: 999px; background: var(--take); color: var(--take-ink); font-size: 17px; transition: transform 160ms cubic-bezier(.23,1,.32,1), background-color 150ms ease; }
+#app-lecture .cover-chooser-take:active:enabled { transform: scale(.97); }
+#app-lecture .cover-chooser .cover-chooser-take:disabled { background: var(--tint); color: var(--title); cursor: default; }
+#app-lecture .cover-chooser .cover-chooser-photo { min-block-size: 44px; padding-inline: 14px; text-decoration: underline; text-underline-offset: 4px; }
+#app-lecture .cover-chooser button:focus-visible { outline: 2px solid var(--take); outline-offset: 2px; }
+#app-lecture .cover-chooser .cover-chooser-slide:focus-visible { outline: 0; }
+#app-lecture [data-format="tablet"] .cover-chooser header { padding-inline: 24px; }
+#app-lecture [data-format="tablet"] .cover-chooser h2 { font-size: 22px; }
+#app-lecture [data-format="tablet"] .cover-chooser-label strong { font-size: 24px; }
+#app-lecture [data-format="tablet"] .cover-chooser-label span { font-size: 18px; }
+#app-lecture [data-format="tablet"] .cover-chooser-thumb { inline-size: 58px; block-size: 87px; }
+#app-lecture [data-format="tablet"] .cover-chooser-state { font-size: 16px; }
+@media (prefers-reduced-motion: reduce) {
+  #app-lecture #bibliotheque-app .cover-chooser, #app-lecture #bibliotheque-app .cover-chooser[open] { transform: none; }
+  #app-lecture .cover-chooser-slide { transition: opacity 150ms ease; }
+}

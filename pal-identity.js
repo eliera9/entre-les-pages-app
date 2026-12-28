@@ -2,7 +2,7 @@ function mountPalIdentity(root, {tagOptions, change, coverOf, editCover, signal}
  root.classList.add('ep-pal-identity');
  const etoile = '<svg class="repere-etoile" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round" aria-hidden="true"><path d="m8 1 1.8 5.2L15 8l-5.2 1.8L8 15 6.2 9.8 1 8l5.2-1.8Z"/></svg>';
  root.innerHTML=`<div class="livre">
- <button type="button" class="couverture" aria-label="Modifier la couverture et la fiche"></button>
+ <button type="button" class="couverture" aria-label="Changer la couverture"></button>
  <div class="identite">
   <div class="texte-infos">
    <span class="titre-livre" data-texte="title" data-vide="Ajouter un titre" role="textbox" contenteditable="plaintext-only" aria-label="Titre du livre"></span>

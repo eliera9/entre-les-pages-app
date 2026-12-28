@@ -1031,7 +1031,7 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
     const button = document.createElement('button');
     button.type = 'button';
     button.textContent = label;
-    const art = {'Suivre l’auteur':'feather','Ne plus suivre l’auteur':'feather','Gérer les dossiers':'folder','Supprimer':'trash-2'}[label];
+    const art = {'Suivre l’auteur':'feather','Ne plus suivre l’auteur':'feather','Changer la couverture':'image','Gérer les dossiers':'folder','Supprimer':'trash-2'}[label];
     if(art) button.dataset.actionArt=art;
     button.onclick = handler;
     actions.append(button);
@@ -1051,6 +1051,16 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
       });
       void releaseWatch.refresh().then(() => { follow.textContent = label(); });
     }
+    // Romans : choisir sa couverture parmi toutes les éditions, sans passer par « Modifier » (28 déc.).
+    if (!(mangaModule ? mangaModule.isManga(book) : /^(?:cbz|cbr)$/i.test(String(book.format || '')))) action('Changer la couverture', async () => {
+      actions.hidePopover();
+      const {openCoverChooser} = await import('./cover-editions.js?v=editions-1');
+      if (scope.signal.aborted) return;
+      openCoverChooser({book, current: book.coverData || '', async onPick(coverData) {
+        if (!await save({coverData})) return false;
+        render();
+      }});
+    });
     action('Gérer les dossiers', () => {
       actions.replaceChildren();
       const choices = folderChoices();

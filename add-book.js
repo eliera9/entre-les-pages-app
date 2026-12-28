@@ -1017,7 +1017,7 @@ function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, e
   const palIdentity=mountPalIdentity(palHost,{
     tagOptions:bookTagOptions,signal,
     coverOf:book=>drawBook(book,true).querySelector('.ep-cover'),
-    editCover:()=>manga?.owns(currentBook) ? manga.pickCover() : startEditing(),
+    editCover:()=>manga?.owns(currentBook) ? manga.pickCover() : chooseEditionCover(),
     change(book,name,value){
       if(stage.dataset.step==='next')unsaved=true;
       const edits=['genres','subgenres','tropes'].includes(name)?editedTags:editedFields;
@@ -1285,6 +1285,23 @@ function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, e
       editCoverPreview.replaceChildren();
       editCoverStatus.hidden=true;
     }
+  }
+
+  // Toucher la couverture d'un roman ouvre toutes ses éditions (choix de la lectrice, 28 déc.).
+  async function chooseEditionCover() {
+    const book=currentBook;
+    if (!book || addButton.disabled) return;
+    pickers.closeMenu();
+    const {openCoverChooser}=await import("./cover-editions.js?v=editions-1");
+    if (signal.aborted || book!==currentBook) return;
+    openCoverChooser({book,current:book.coverData || "",onPick(data) {
+      selectedCovers.add(book);
+      book.coverData=data;
+      unsaved=true;
+      renderBook(book);
+      if (book===digitalBook) drawDigital();
+      syncTouched();
+    }});
   }
 
   function startEditing() {
