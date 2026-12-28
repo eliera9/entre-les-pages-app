@@ -1288,17 +1288,16 @@ function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, e
   }
 
   // Toucher la couverture d'un roman ouvre toutes ses éditions (choix de la lectrice, 28 déc.).
-  async function chooseEditionCover() {
-    const book=currentBook;
-    if (!book || addButton.disabled) return;
+  async function chooseEditionCover(book=currentBook) {
+    if (!book || book===currentBook && addButton.disabled) return;
     pickers.closeMenu();
     const {openCoverChooser}=await import("./cover-editions.js?v=editions-1");
-    if (signal.aborted || book!==currentBook) return;
+    if (signal.aborted || book!==currentBook && book!==digitalBook) return;
     openCoverChooser({book,current:book.coverData || "",onPick(data) {
       selectedCovers.add(book);
       book.coverData=data;
       unsaved=true;
-      renderBook(book);
+      if (book===currentBook) renderBook(book);
       if (book===digitalBook) drawDigital();
       syncTouched();
     }});
@@ -1759,7 +1758,8 @@ function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, e
       const button=document.createElement("button");
       button.type="button";
       button.className="ep-cover ep-cover-picker";
-      button.addEventListener("click",()=>imageInput.click());
+      // Dès le premier écran, un roman montre toutes ses éditions (demande de la lectrice, 28 déc.) ; un tome de manga garde le choix d'une image.
+      button.addEventListener("click",()=>mangaImports.has(digitalBook) || isMangaBook(digitalBook) ? imageInput.click() : void chooseEditionCover(digitalBook));
       if (digitalBook.coverData) {
         button.setAttribute("aria-label","Changer la couverture");
         const band=document.createElement("span");
