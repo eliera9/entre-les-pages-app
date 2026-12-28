@@ -1,7 +1,7 @@
-// Les pages « mood », « genre », « couple », « décor », « taille » et « saga » du quiz, choisies zone par zone le 28 décembre 2026.
-// Mood, couple et décor : des cartes au trait fin, un dessin posé sur le bord, une étoile à cocher sur le trait du bas.
+// Les pages du quiz pour un roman (sauf le spice), choisies zone par zone le 28 décembre 2026.
+// Mood, couple, décor et priorité : des cartes au trait fin, un dessin posé sur le bord, une étoile à cocher sur le trait du bas.
 // Taille et saga : les mêmes cartes l'une sous l'autre, le dessin à gauche et les mots à côté.
-// Genre : trois familles sans cadre, un dessin chacune, une ligne et une petite étoile entre elles.
+// Genre : trois familles sans cadre, un dessin chacune, une ligne et une petite étoile entre elles. Sortie : pareil, une réponse par dessin.
 // Une réponse cochée montre aussitôt la phrase de ta copine. Plusieurs réponses sont possibles, sauf avec « Je ne sais pas ».
 const TRACE = "M50 2Q53 45 98 50 53 55 50 98 47 55 2 50 47 45 50 2z";
 export const LIBRE = "libre";
@@ -37,7 +37,7 @@ export function entete({tete, text}) {
   return node;
 }
 
-/* ---------- Mood, couple, décor, taille et saga : les cartes ---------- */
+/* ---------- Mood, couple, décor, taille, saga et priorité : les cartes ---------- */
 // Chaque dessin est un peu agrandi ou réduit (et parfois descendu) pour que tous paraissent de la même taille.
 const ECHELLE = {
   mood: {lapin: 1.04, masque: 1.02, "coeur-recousu": .95, "coeur-casse": .98, "bougie-fantome": 1.04, "livre-cadeau": .92, rose: 1.04, "livre-question": 1.04},
@@ -45,6 +45,8 @@ const ECHELLE = {
   endroit: {"vague-coquillage": 1.12, "immeubles-lune": .98, maison: .94, "boussole-montagnes": 1.02, toque: 1.06, "raquette-livre": 1.03, "chateau-lune": 1.08, "livre-question": 1.04},
   taille: {"tasse-livre": 1.06, "livres-bougie": 1.02, "pile-livres": 1.04, "livre-question": 1.04},
   suite: {"gros-livre-coeur": .97, "livre-enveloppe": [1.04, 7], "livre-question": 1.04},
+  priorite: {"livre-question": 1.04},
+  sortie: {"avion-papier": 1.03},
 };
 // Le dessin à gauche, les mots à côté.
 const GAUCHE = ["taille", "suite"];
@@ -55,6 +57,7 @@ const CARTES = {
   endroit: {tel: [2, 160, 76, 28, 27], debout: [2, 166, 80, 30, 30], couche: [5, 232, 110, 29, 29]},
   taille: {tel: [1, 193, 150, 38, 38], debout: [1, 199, 158, 43, 43], couche: [1, 119, 96, 36, 36]},
   suite: {tel: [1, 166, 122, 34, 34], debout: [1, 160, 140, 38, 38], couche: [2, 154, 122, 34, 34]},
+  priorite: {tel: [2, 398, 164, 36, 36], debout: [2, 381, 186, 43, 43], couche: [4, 404, 172, 37, 37]},
 };
 // Une réponse sans livre n'est pas montrée : avec moins de cartes, elles se rangent sans laisser de trou.
 export function colonnes(max, n) {
@@ -78,13 +81,21 @@ function carte([id, texte, , image, , phrase], page) {
   return vue;
 }
 
-/* ---------- Genre : les trois familles ---------- */
+/* ---------- Genre et sortie : les familles ---------- */
 // Les mesures validées : lettres, dessin, écart entre deux rangées, la place de chaque famille selon son nombre de réponses, celle de
 // « Je ne sais pas », et la plus grande place qu'une unité peut prendre quand il y a moins de familles.
+// Tablette couchée, la sortie met ses familles côte à côte, le dessin au-dessus de la réponse.
 const FAMILLES = {
-  tel: {lettres: 29, dessin: 146, ecart: 34, places: [0, 171, 204, 280], bas: 85, unite: 1.15},
-  debout: {lettres: 32, dessin: 170, ecart: 36, places: [0, 176, 176, 264], bas: 82, unite: 1.3},
-  couche: {lettres: 28, dessin: 142, ecart: 36, places: [0, 140, 160, 300], bas: 70, unite: 1.35},
+  histoire: {
+    tel: {lettres: 29, dessin: 146, ecart: 34, places: [0, 171, 204, 280], bas: 85, unite: 1.15},
+    debout: {lettres: 32, dessin: 170, ecart: 36, places: [0, 176, 176, 264], bas: 82, unite: 1.3},
+    couche: {lettres: 28, dessin: 142, ecart: 36, places: [0, 140, 160, 300], bas: 70, unite: 1.35},
+  },
+  sortie: {
+    tel: {lettres: 36, dessin: 168, ecart: 26, places: [0, 207], bas: 107, unite: 1.15},
+    debout: {lettres: 43, dessin: 186, ecart: 26, places: [0, 197], bas: 102, unite: 1.2},
+    couche: {lettres: 34.5, dessin: 196, ecart: 20, places: [0, 367], bas: 80, unite: 1.15, front: true},
+  },
 };
 
 function reponse([id, texte, , , , phrase]) {
@@ -126,7 +137,7 @@ export function pageCartes({slide, choix, cochees, change}) {
         const proche = [...liste.children].sort((a, b) => loin(a) - loin(b))[0];
         if (loin(proche) < 24) proche.click();
       });
-      famille.append(etoile("qz-ligne"), dessin(image), liste);
+      famille.append(etoile("qz-ligne"), dessin(image, ECHELLE[slide.key]?.[image]), liste);
       zone.append(famille);
     }
     const seule = choix.find(([id]) => id === LIBRE);
@@ -181,11 +192,11 @@ export function pageCartes({slide, choix, cochees, change}) {
     };
     // Avec moins de cartes, chacune prend un peu plus de place, sans devenir énorme. Quand la largeur ne change pas (dessin à gauche, ou
     // tablette couchée avec toutes ses colonnes), les lettres non plus.
-    const large = GAUCHE.includes(slide.key) || format() === "couche" && c === max ? 1.03 : 1.18;
+    const tout = n === slide.choices.length, large = GAUCHE.includes(slide.key) || tout && slide.key === "priorite" || format() === "couche" && c === max ? 1.03 : 1.18;
     // Un dessin à gauche prend sur la place des mots : il ne grandit que s'il y a moins de cartes.
-    const dessinMax = GAUCHE.includes(slide.key) && n === slide.choices.length ? 1.06 : 1.25;
+    const dessinMax = tout && (GAUCHE.includes(slide.key) || slide.key === "priorite") ? 1.06 : 1.25;
     // Jamais une carte trop basse pour le doigt : la page défile plutôt.
-    for (let h = Math.max(44 / u, Math.min(libre, ref * 1.3)), tour = 0; tour < 14; h *= 1.07, tour++) {
+    for (let h = Math.max(44 / u, Math.min(libre, ref * (slide.key === "priorite" && format() === "couche" ? 1.03 : 1.3))), tour = 0; tour < 14; h *= 1.07, tour++) {
       const part = h / ref, grand = Math.min(large, Math.max(1, part));
       zone.style.gridTemplateRows = `repeat(${rangs}, ${(h * u).toFixed(2)}px)`;
       pose("--d", (d * Math.min(dessinMax, part)).toFixed(1));
@@ -213,15 +224,16 @@ export function pageCartes({slide, choix, cochees, change}) {
       }));
     }
   }
-  // Téléphone et tablette debout : les familles l'une sous l'autre. Tablette couchée : l'amour d'un côté, les deux autres en face.
+  // Téléphone et tablette debout : les familles l'une sous l'autre. Tablette couchée : l'amour d'un côté, les deux autres en face ; pour la
+  // sortie, toutes côte à côte.
   function range(u) {
-    const f = format(), {ecart, places, bas, unite} = FAMILLES[f], familles = [...zone.querySelectorAll(".qz-famille")], seule = zone.querySelector(".qz-bas");
-    const poids = familles.map(node => places[Math.min(3, node.querySelectorAll(".qz-rep").length)]), deux = f === "couche" && familles.length > 1;
-    const rangees = [...(!deux ? poids : poids.length > 2 ? poids.slice(1) : [Math.max(...poids)]), ...(seule ? [bas] : [])];
-    zone.style.gridTemplateColumns = deux ? "repeat(2, minmax(0, 1fr))" : "minmax(0, 1fr)";
+    const f = format(), {ecart, places, bas, unite, front} = FAMILLES[slide.key][f], familles = [...zone.querySelectorAll(".qz-famille")], seule = zone.querySelector(".qz-bas");
+    const poids = familles.map(node => places[Math.min(places.length - 1, node.querySelectorAll(".qz-rep").length)]), deux = !front && f === "couche" && familles.length > 1;
+    const rangees = [...(front ? poids.slice(0, 1) : !deux ? poids : poids.length > 2 ? poids.slice(1) : [Math.max(...poids)]), ...(seule ? [bas] : [])];
+    zone.style.gridTemplateColumns = front ? `repeat(${familles.length || 1}, minmax(0, 1fr))` : deux ? "repeat(2, minmax(0, 1fr))" : "minmax(0, 1fr)";
     familles.forEach((node, i) => {
       node.style.gridArea = !deux ? "" : familles.length > 2 ? ["1 / 1 / 3 / 2", "1 / 2", "2 / 2"][i] : `1 / ${i + 1}`;
-      node.querySelector(".qz-ligne").dataset.place = deux ? (i === 0 ? "cote" : i === 1 ? "" : "haut") : i ? "haut" : "";
+      node.querySelector(".qz-ligne").dataset.place = front ? (familles[i + 1] ? "cote" : "") : deux ? (i === 0 ? "cote" : i === 1 ? "" : "haut") : i ? "haut" : "";
       node.classList.toggle("is-grande", deux && i === 0 && familles.length > 2);
     });
     if (seule) seule.style.gridColumn = "1 / -1";
@@ -230,13 +242,16 @@ export function pageCartes({slide, choix, cochees, change}) {
   }
   let longueur = 0;
   function ajusteFamilles(u) {
-    const {lettres, dessin: d} = FAMILLES[format()], plancher = Math.max(17, 12.5 / u);
+    const {lettres, dessin: d, front} = FAMILLES[slide.key][format()], plancher = Math.max(17, 12.5 / u);
     pose("--d", d);
     range(u);
+    // Petit téléphone : le dessin de la sortie ne dépasse jamais sa rangée.
+    if (slide.key === "sortie" && !front) pose("--d", Math.min(d, ...[...zone.querySelectorAll(".qz-famille")].map(node => node.clientHeight / u * .95)).toFixed(1));
     for (const vue of vues) vue.querySelector(".qz-dite b").textContent = net(vue.phrase);
     zone.classList.add("is-ouvert");
+    const haut = liste => [...liste.children].reduce((somme, x) => somme + x.offsetHeight, 0) + (liste.children.length - 1) * 3 * u;
     const tient = () => [...zone.querySelectorAll(".qz-rep-texte")].every(x => x.scrollWidth <= x.clientWidth + 1)
-      && [...zone.querySelectorAll(".qz-liste")].every(liste => [...liste.children].reduce((somme, x) => somme + x.offsetHeight, 0) + (liste.children.length - 1) * 3 * u <= liste.clientHeight + 1)
+      && [...zone.querySelectorAll(".qz-liste")].every(liste => haut(liste) <= (front ? liste.parentElement.clientHeight - (d + 8) * u : liste.clientHeight) + 1)
       && [...zone.querySelectorAll(".qz-bas")].every(bas => bas.querySelector(".qz-rep-mots").offsetHeight <= bas.clientHeight - 5 * u);
     let ok = false;
     for (let t = lettres; t >= plancher && !ok; t -= .5) { pose("--t", t); ok = tient(); }

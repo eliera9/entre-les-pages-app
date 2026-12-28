@@ -6,12 +6,12 @@
 import {findPromesse} from "./promesse-form.js?v=manga-1";
 import {enviesOf, saisonsOf} from "./promesse.js?v=envies-1";
 import {isMangaBook as isMangaTome} from "./annee-lecture.js?v=lot-5";
-import {QUESTIONS, copine, copineManga, nextQuestion, valeur} from "./quiz-questions.js?v=quiz-5";
+import {QUESTIONS, copine, copineManga, nextQuestion, valeur} from "./quiz-questions.js?v=quiz-6";
 import {fillMoods, mangaCards, pileCompte} from "./quiz-mangas.js?v=quiz-2";
 import {ouverture, pageEntree} from "./quiz-entree.js?v=quiz-2";
 import {pioche, tirage} from "./quiz-pioche.js?v=quiz-2";
-import {entete, lienDeja, pageCartes} from "./quiz-cartes.js?v=quiz-5";
-import {pageCurseur} from "./quiz-curseur.js?v=quiz-5";
+import {entete, lienDeja, pageCartes} from "./quiz-cartes.js?v=quiz-6";
+import {pageCurseur} from "./quiz-curseur.js?v=quiz-6";
 import {roue} from "./quiz-roue.js?v=quiz-1";
 import {combien, pageLivres} from "./quiz-resultats.js?v=quiz-1";
 
@@ -314,7 +314,7 @@ export function mountQuestionnaire({host, books, cover, openBook, startBook, sav
     const refaite = key === "genre" || Boolean(slide.vue);
     if (refaite) card.dataset.page = "question";
     else delete card.dataset.page;
-    const list = Array.from({length: Math.max(isManga() ? 5 : 8, index + 1)});
+    const list = Array.from({length: Math.max(isManga() ? 5 : 10, index + 1)});
 
     const head = make("header", "qz-head");
     const back = make("button", "qz-back cursor-interaction");

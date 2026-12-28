@@ -1,4 +1,4 @@
-// Les questions du quiz « Ta prochaine lecture » (refait le 22 décembre 2026) : huit pour un roman, quatre pour un manga.
+// Les questions du quiz « Ta prochaine lecture » (refait le 22 décembre 2026) : neuf pour un roman, quatre pour un manga.
 // Une réponse : [id, début de la phrase, suite, dessin, ce qu'elle cherche, ce que l'app répond, morceau de « Pourquoi lui ? »].
 // Celles des romans ont été refaites le 28 décembre 2026 : la réponse tient en une phrase, et « vue » dit comment la
 // page la montre (« cartes » ou « familles » dans quiz-cartes.js, « curseur » dans quiz-curseur.js).
@@ -40,6 +40,12 @@ const CAMPUS = ou(G(/campus|university|college/), EL(mots("campus|universit[ée]
 const ECOLE = ou(G(/academia|campus|high school|college|pensionnat|university/), EL(mots("campus|universit[ée]s?|universitaires?|pensionnat|internat|lyc[ée]e|amphis?")), E(mots("oxford|princeton|yale|harvard|[ée]cole|scolaire")));
 const AILLEURS = mots("italie|sicile|naples|rome|milan|russie|moscou|irlande|dublin|[ée]cosse|[ée]cossais|[ée]dimbourg|highlands|suisses?|qu[ée]bec|canada|ottawa|toronto|vancouver|montr[ée]al|alberta|colombie-britannique|japon|tokyo|br[ée]sil|cor[ée]e|s[ée]oul|gr[èe]ce|espagne|barcelone|madrid|portugal|allemagne|berlin|londres|angleterre|royaume-uni|oxford|cambridge|surrey|cornouailles|australie|sydney|macao|chine|inde|ukraine|guyane|mexique|venezuela|cuba|cara[iï]bes|norv[èe]ge|su[èe]de|islande|afrique|maroc|[ée]gypte|europe");
 const ROYAUME = ou(b => some([...(b.genres || []), ...(b.subgenres || [])].filter(x => !/urban|contemporary|vampir|paranormal/i.test(x)), /royal|court intrigue|fantasy|romantasy|fae/), E(/royaume(?!-uni)|empire|monde imaginaire/));
+// La priorité de lecture écrite dans la fiche, et le temps passé depuis la sortie. Une date à venir est une erreur ou un livre pas encore
+// paru : elle ne compte pas.
+const priorite = nom => b => b.readingPriority === nom;
+const jour = date => [date.getFullYear(), date.getMonth() + 1, date.getDate()].map(n => String(n).padStart(2, "0")).join("-");
+const ilYa = mois => { const date = new Date(); date.setMonth(date.getMonth() - mois); return jour(date); };
+const sorti = b => { const date = String(b.publicationDate || ""); return /^\d{4}/.test(date) && date <= jour(new Date()) ? date : ""; };
 // Le mood et l'univers d'une série de manga (quiz-mangas.js).
 const mood = (...ids) => b => ids.some(id => (b.moods || []).includes(id));
 const univers = (...ids) => b => ids.some(id => (b.univers || []).includes(id));
@@ -114,6 +120,18 @@ export const QUESTIONS = {
     ["commencee", "Une saga commencée, ils m'attendent", "", "livre-enveloppe", b => b._suite, "Ils se demandaient où tu étais passée.", ""],
     surprise("D'accord, on verra à la dernière page."),
   ]},
+  priorite: {tete: "Dans ta pile", text: "Une priorité ou un livre gardé pour plus tard ?", kind: "vue", vue: "cartes", choices: [
+    ["premier", "Une priorité, il passe devant tout le monde", "", "carnet-plume", priorite("En premier"), "Les autres attendront.", "il est en tête de ta pile"],
+    ["bientot", "Un que je voulais lire bientôt", "", "montre-gousset", priorite("Bientôt"), "Bientôt, c'est ce soir.", "tu voulais le lire bientôt"],
+    ["tard", "Un que je gardais pour plus tard", "", "gros-livre-cadenas", priorite("Plus tard"), "Plus tard, c'est maintenant.", "tu le gardais pour plus tard"],
+    surprise("D'accord, je regarde qui lève la main."),
+  ]},
+  sortie: {tete: "Côté sortie", text: "Tu suis l'actu ou tu rattrapes ton retard ?", kind: "vue", vue: "familles", familles: [["avion-papier", ["neuf"]], ["sablier", ["recent"]], ["escargot-fleuri", ["ancien"]]], choices: [
+    ["neuf", "Je suis l'actu, il\u00a0vient de sortir", "", "", b => sorti(b) >= ilYa(6), "Toujours à la page, toi.", "il vient de sortir"],
+    ["recent", "Je suis presque à jour", "", "", b => sorti(b) >= ilYa(24) && sorti(b) < ilYa(6), "Personne ne verra la différence.", "il n'est pas sorti depuis longtemps"],
+    ["ancien", "Je rattrape mon retard", "", "", b => sorti(b) !== "" && sorti(b) < ilYa(24), "Il n'est jamais trop tard.", "il est sorti depuis un moment"],
+    surprise("D'accord, on ne regarde pas la date."),
+  ]},
   // Les mangas : une carte par série. Peu de réponses et de grandes familles, pour qu'elles aillent à n'importe quelle série.
   m_suite: {text: "Tu veux retrouver des personnages que tu connais déjà, ou en rencontrer de nouveaux ?", kind: "cartes", choices: [
     ["suite", "La suite", "ils me manquent", "trope-second-chance", b => b._suite, "Toi aussi, tu leur manquais.", ""],
@@ -143,7 +161,7 @@ export const QUESTIONS = {
 };
 // Jamais un « : » ou un « ? » seul en début de ligne.
 for (const question of Object.values(QUESTIONS)) question.text = question.text.replace(/ ([:?])/g, "\u00a0$1");
-export const ORDRE = ["mood", "histoire", "couple", "spice", "endroit", "taille", "suite"];
+export const ORDRE = ["mood", "histoire", "couple", "spice", "endroit", "taille", "suite", "priorite", "sortie"];
 export const ORDRE_MANGA = ["m_suite", "m_mood", "m_univers", "m_longueur"];
 // Ce que tes réponses valent pour un livre : 1 il colle, 0,5 à moitié, 0 non. Quand sa fiche ne dit rien, on ne le punit presque pas.
 export function valeur(key, ids, book) {
@@ -180,7 +198,7 @@ export function copine(book, answers, short = false) {
   if (short) return trouve ? `${maj(trouve)}.` : dit("mood")?.texte || "";
   const saga = book._suite && book.saga ? `tu as déjà commencé la saga ${book.saga}` : "";
   if (!ORDRE.some(dit)) return `Tu m'as laissée choisir, alors je te donne celui-là.${saga ? ` ${maj(saga)}.` : ""}`;
-  const details = [saga, dit("spice")?.texte, dit("taille")?.texte, dit("suite")?.texte].filter(Boolean);
+  const details = [saga, dit("spice")?.texte, dit("taille")?.texte, dit("suite")?.texte, dit("priorite")?.texte, dit("sortie")?.texte].filter(Boolean);
   const suite = [endroit ? `ça se passe ${endroit}` : "", ...details].filter(Boolean).slice(0, 2).join(", et ");
   return [trouve ? `Je t'ai trouvé ${trouve}.` : "", suite ? `${maj(suite)}.` : "", dit("mood")?.texte].filter(Boolean).join(" ");
 }

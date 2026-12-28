@@ -1,4 +1,4 @@
-/* ===== Mood, genre, couple, décor, taille et saga : les pages du quiz choisies zone par zone le 28 décembre 2026 (quiz-cartes.js) =====
+/* ===== Mood, genre, couple, décor, taille, saga, priorité et sortie : les pages du quiz choisies zone par zone le 28 décembre 2026 (quiz-cartes.js) =====
    Même mesure --u que quiz-pages.css : 1 px sur une tablette debout de 800 px. */
 #app-lecture #bibliotheque-app .qz-question.is-petite { max-inline-size: calc(712 * var(--u)); margin-inline: auto; font-size: calc(56 * var(--u)); line-height: 1.03; letter-spacing: -.012em; text-wrap: balance; }
 #app-lecture #bibliotheque-app .qz-question.is-petite span { display: block; white-space: normal; }
@@ -47,7 +47,7 @@
 #app-lecture #bibliotheque-app .qz-carte[aria-pressed="true"] .qz-encoche { opacity: 1; transition: opacity 60ms ease; }
 #app-lecture #bibliotheque-app .qz-carte[aria-pressed="true"] .qz-case path { fill: var(--q-mot); stroke: transparent; }
 
-/* ---------- Genre : trois familles sans cadre ---------- */
+/* ---------- Genre et sortie : des familles sans cadre ---------- */
 #app-lecture #bibliotheque-app .qz-familles { --etoile: 31; gap: calc(34 * var(--u)) calc(72 * var(--u)); margin-block: calc(24 * var(--u)) calc(28 * var(--u)); font: 400 calc(var(--t, 28) * var(--u))/1.08 var(--q-titre); text-align: start; }
 #app-lecture #bibliotheque-app .qz-defs { position: absolute; }
 #app-lecture #bibliotheque-app .qz-d1 { stop-color: var(--q-mot); }
@@ -135,6 +135,31 @@
 @media (min-aspect-ratio: 1/1) {
   #app-lecture #bibliotheque-app .qz-cartes.is-gauche { --hf: .3; --gx: 60; --bb: 14; --tg: 1; row-gap: 0; margin-block: calc(8 * var(--u)) calc(6 * var(--u)); }
   #app-lecture #bibliotheque-app .qz-cartes.is-gauche[data-page="suite"] { --hf: .34; --gx: 26; --bb: 15; --tg: 5; gap: calc(4 * var(--u)) calc(24 * var(--u)); margin-block: calc(10 * var(--u)) calc(8 * var(--u)); }
+}
+/* ---------- Priorité : les cartes du mood et du couple, deux par deux, les quatre côte à côte sur la tablette couchée ---------- */
+#app-lecture #bibliotheque-app .qz-cartes[data-page="priorite"] { --cote: 34; --ta: 4; --tb: 10; --zb: 10; gap: calc(14 * var(--u)) calc(24 * var(--u)); }
+/* ---------- Sortie : les couleurs et les lignes du genre, un dessin par réponse ---------- */
+#app-lecture #bibliotheque-app .qz-familles[data-page="sortie"] { --etoile: 30; --col: 260; gap: calc(26 * var(--u)); line-height: 1.06; }
+#app-lecture #bibliotheque-app .qz-familles[data-page="sortie"] .qz-famille { gap: calc(8 * var(--u)); padding: 0; }
+#app-lecture #bibliotheque-app .qz-familles[data-page="sortie"] .qz-famille > .qz-dessin { margin-inline: calc((var(--col) - var(--d)) / 2 * var(--u)); transform: scale(var(--k, 1)); }
+#app-lecture #bibliotheque-app .qz-familles[data-page="sortie"] .qz-liste { justify-content: center; }
+#app-lecture #bibliotheque-app .qz-familles[data-page="sortie"] .qz-rep { display: flex; align-items: center; justify-content: flex-start; gap: calc(16 * var(--u)); padding: calc(8 * var(--u)) calc(16 * var(--u)); border-radius: calc(20 * var(--u)); }
+#app-lecture #bibliotheque-app .qz-familles[data-page="sortie"] .qz-rep .qz-case { position: relative; inset: auto; flex: none; margin: 0; }
+#app-lecture #bibliotheque-app .qz-familles[data-page="sortie"] .qz-rep.is-seule::before { display: none; }
+#app-lecture #bibliotheque-app .qz-familles[data-page="sortie"] .qz-bas { justify-self: center; }
+#app-lecture #bibliotheque-app .qz-familles[data-page="sortie"] .qz-ligne:not([data-place="cote"]) { inset-block-start: calc(-13 * var(--u)); }
+@media (max-width: 559px) {
+  #app-lecture #bibliotheque-app .qz-cartes[data-page="priorite"] { --cote: 26; column-gap: calc(16 * var(--u)); }
+  #app-lecture #bibliotheque-app .qz-familles[data-page="sortie"] { --col: 196; }
+}
+@media (min-aspect-ratio: 1/1) {
+  #app-lecture #bibliotheque-app .qz-cartes[data-page="priorite"] { --cote: 16; column-gap: calc(16 * var(--u)); }
+  #app-lecture #bibliotheque-app .qz-familles[data-page="sortie"] { gap: calc(20 * var(--u)) calc(56 * var(--u)); margin-block: calc(14 * var(--u)) calc(8 * var(--u)); }
+  #app-lecture #bibliotheque-app .qz-familles[data-page="sortie"] .qz-famille { flex-direction: column; justify-content: center; }
+  #app-lecture #bibliotheque-app .qz-familles[data-page="sortie"] .qz-famille > .qz-dessin { margin-inline: 0; }
+  #app-lecture #bibliotheque-app .qz-familles[data-page="sortie"] .qz-liste { flex: none; align-self: center; max-inline-size: 100%; }
+  #app-lecture #bibliotheque-app .qz-familles[data-page="sortie"] .qz-ligne:not([data-place="cote"]) { inset-block-start: calc(-10 * var(--u)); }
+  #app-lecture #bibliotheque-app .qz-familles[data-page="sortie"] .qz-ligne[data-place="cote"] { inset: 0 auto 0 calc(100% + 28 * var(--u)); }
 }
 @media (prefers-reduced-motion: reduce) {
   #app-lecture #bibliotheque-app :is(.qz-carte, .qz-rep, .qz-lien), #app-lecture #bibliotheque-app :is(.qz-carte, .qz-rep) :is(span, i, b, path), #app-lecture #bibliotheque-app .qz-rep::before { transition: none !important; }
