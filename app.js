@@ -1220,7 +1220,6 @@ async function activateLibrary(root) {
     return changed;
   }
   const folderTrail = [];
-  const libraryOrganise = find('[data-library-organise]');
   const libraryTools = find('[data-library-tools]');
   const libraryToolsMenu = find('[data-library-tools-menu]');
   const arrangeStrip = find('[data-library-arrange-strip]');
@@ -1229,6 +1228,10 @@ async function activateLibrary(root) {
   const arrangeText = find('[data-arrange-text]');
   const arrangeClear = find('[data-arrange-clear]');
   const arrangeDone = find('[data-arrange-done]');
+  const renameDialog = find('[data-rename-dialog]');
+  const renameInput = find('[data-rename-input]', renameDialog);
+  const renameError = find('[data-rename-error]', renameDialog);
+  const renameSave = find('[data-rename-save]', renameDialog);
   // 'move' : ranger des livres ; 'rename' : renommer des dossiers.
   let libraryOrganising = '';
   let librarySaving = false;
@@ -2190,7 +2193,6 @@ async function activateLibrary(root) {
     const gallery = inCoverGallery();
     root.toggleAttribute('data-library-refitted', visible);
     root.toggleAttribute('data-library-organise-toolbar', visible && !gallery);
-    libraryOrganise.hidden = !visible || gallery || libraryOrganising !== 'rename';
     find('[data-library-refit]').hidden = !visible || gallery;
     const title = find('.library-toolbar-title');
     title.hidden = !visible;
@@ -2199,7 +2201,7 @@ async function activateLibrary(root) {
       libraryToggle.hidden = true;
       return;
     }
-    title.textContent = gallery ? libraryLists[scope].title : arranging() ? 'Ranger mes livres' : libraryLists.all.title;
+    title.textContent = gallery ? libraryLists[scope].title : arranging() ? 'Ranger mes livres' : renaming() ? 'Renommer un dossier' : libraryLists.all.title;
     if (gallery) return;
     const everyKind = filterBooks(true, applied, false).filter(book => !favoritesOnly || book.coupDeCoeur);
     const mangaCount = everyKind.filter(isMangaBook).length;
@@ -2422,7 +2424,9 @@ async function activateLibrary(root) {
     const on = arranging();
     root.toggleAttribute('data-library-organising', Boolean(libraryOrganising));
     root.toggleAttribute('data-library-arranging', on);
-    arrangeBar.hidden = !on;
+    root.toggleAttribute('data-library-renaming', renaming());
+    arrangeBar.hidden = !on && !renaming();
+    arrangeBar.setAttribute('aria-label', on ? 'Ranger mes livres' : 'Renommer un dossier');
     arrangeStrip.hidden = !on;
     if (on) return;
     arranged.clear();
@@ -2440,64 +2444,77 @@ async function activateLibrary(root) {
     }
   }
 
-  function editFolderTitle(folder, trigger) {
+  // Renommer un dossier (choix de la lectrice, 28 déc.) : les noms sont soulignés, le nouveau s'écrit dans une petite fenêtre.
+  let renamedFolder; // dossier ouvert dans la petite fenêtre
+  let renamedLit; // dossier qui vient de changer de nom
+  let renamedLitTimer;
+
+  function renaming() { return libraryOrganising === 'rename' && inLibraryCatalogue(); }
+
+  function openFolderRename(folder) {
     if (librarySaving) return;
-    const form = el('form', 'library-rename-field');
-    const input = el('input', '');
-    input.type = 'text';
-    input.required = true;
-    input.maxLength = 45;
-    input.value = folder.name;
-    input.setAttribute('aria-label', 'Nom du dossier');
-    const confirm = el('button', 'library-rename-save', '✓');
-    confirm.type = 'submit';
-    confirm.setAttribute('aria-label', 'Enregistrer le nom');
-    const error = el('span', 'library-rename-error');
-    error.setAttribute('role', 'status');
-    form.append(input, confirm, error);
-    trigger.replaceWith(form);
-    input.focus({preventScroll: true});
-    input.select();
-    form.addEventListener('keydown', event => {
-      if (event.key !== 'Escape' || librarySaving) return;
-      event.stopPropagation();
-      form.replaceWith(trigger);
-      trigger.focus({preventScroll: true});
-    });
-    form.addEventListener('submit', async event => {
-      event.preventDefault();
-      if (librarySaving) return;
-      const name = input.value.trim().replace(/\s+/g, ' ');
-      const nameKey = key(name);
-      if (!nameKey) {
-        error.textContent = 'Écris un nom.';
-        input.focus();
-        return;
-      }
-      librarySaving = true;
-      input.readOnly = true;
-      confirm.disabled = true;
-      try {
-        const result = await storage.renameFolder(folder.id, name, nameKey);
-        if (result.outcome) {
-          error.textContent = result.outcome === 'duplicate' ? 'Ce nom est déjà utilisé ici.' : 'Ce dossier est indisponible.';
-          input.focus();
-          return;
-        }
-        replaceLibraryFolders(result.folders);
-        renderContent();
-        all('[data-library-rename]', folderGrid).find(item => item.dataset.libraryRename === folder.id)?.focus({preventScroll: true});
-        announce('Dossier renommé.');
-      } catch {
-        error.textContent = 'Le nom n’a pas pu être enregistré.';
-        input.focus();
-      } finally {
-        librarySaving = false;
-        input.readOnly = false;
-        confirm.disabled = false;
-      }
-    });
+    renamedFolder = folder;
+    renameInput.value = folder.name;
+    renameError.textContent = '';
+    renameDialog.showModal();
+    renameInput.focus({preventScroll: true});
+    renameInput.select();
   }
+
+  function closeFolderRename() {
+    if (librarySaving || !renameDialog.open) return;
+    renameDialog.close();
+    all('[data-library-rename]', folderGrid).find(item => item.dataset.libraryRename === renamedFolder?.id)?.focus({preventScroll: true});
+  }
+
+  async function saveFolderRename() {
+    if (librarySaving) return;
+    const name = renameInput.value.trim().replace(/\s+/g, ' ');
+    const nameKey = key(name);
+    const refuse = text => { renameError.textContent = text; renameInput.focus(); };
+    if (!nameKey) { refuse('Écris un nom.'); return; }
+    if (name === renamedFolder.name) { closeFolderRename(); return; }
+    librarySaving = true;
+    renameInput.readOnly = true;
+    renameSave.disabled = true;
+    let problem = '';
+    try {
+      const result = await storage.renameFolder(renamedFolder.id, name, nameKey);
+      if (result.outcome) problem = result.outcome === 'duplicate' ? 'Ce nom est déjà utilisé ici.' : 'Ce dossier est indisponible.';
+      else replaceLibraryFolders(result.folders);
+    } catch {
+      problem = 'Le nom n’a pas pu être enregistré.';
+    }
+    librarySaving = false;
+    renameInput.readOnly = false;
+    renameSave.disabled = false;
+    if (problem) { refuse(problem); return; }
+    clearTimeout(renamedLitTimer);
+    renamedLit = renamedFolder.id;
+    renderContent();
+    closeFolderRename();
+    announce('Dossier renommé.');
+    renamedLitTimer = setTimeout(() => {
+      renamedLit = undefined;
+      delete find('[data-lit]', folderGrid)?.dataset.lit;
+    }, 2800);
+  }
+
+  find('[data-rename-form]', renameDialog).addEventListener('submit', event => {
+    event.preventDefault();
+    void saveFolderRename();
+  });
+  find('[data-rename-cancel]', renameDialog).addEventListener('click', closeFolderRename);
+  renameDialog.addEventListener('cancel', event => {
+    event.preventDefault();
+    closeFolderRename();
+  });
+  renameDialog.addEventListener('pointerdown', event => {
+    if (event.target === renameDialog) event.preventDefault();
+  });
+  renameDialog.addEventListener('click', event => {
+    if (event.target === renameDialog) closeFolderRename();
+  });
 
   // Ranger mes livres (choix de la lectrice, 28 déc.) : les dossiers restent accrochés en haut, on coche
   // plusieurs livres, puis toucher un dossier les range tous. Sans livre coché, toucher un dossier l'ouvre.
@@ -2523,11 +2540,15 @@ async function activateLibrary(root) {
     return counts;
   }
 
-  function arrangeTargets() {
+  // Un dossier vide se propose aussi ; un dossier de mangas ne se propose pas pour les romans.
+  function foldersOfKind() {
     const kind = countByFolder(books.filter(inLibraryKind));
     const every = countByFolder(books);
-    // Un dossier vide se propose aussi ; un dossier de mangas ne se propose pas pour les romans.
-    const useful = folder => kind.has(folder.id) || !every.has(folder.id);
+    return folder => kind.has(folder.id) || !every.has(folder.id);
+  }
+
+  function arrangeTargets() {
+    const useful = foldersOfKind();
     const inside = id => childFolders(id).filter(useful);
     const here = currentFolder();
     let list = inside(folderParent());
@@ -2570,6 +2591,13 @@ async function activateLibrary(root) {
   }
 
   function updateArrangeBar() {
+    if (renaming()) {
+      root.removeAttribute('data-arrange-ready');
+      arrangeCovers.replaceChildren();
+      arrangeCovers.hidden = true;
+      arrangeClear.hidden = true;
+      arrangeText.textContent = 'Touche un dossier';
+    }
     if (!arranging()) return;
     const byId = new Map(books.map(book => [book.id, book]));
     for (const id of arranged.keys()) if (!byId.has(id)) arranged.delete(id);
@@ -2666,8 +2694,7 @@ async function activateLibrary(root) {
     updateArrangeBar();
     arrangeDone.focus({preventScroll: true});
   });
-  arrangeDone.addEventListener('click', () => libraryOrganise.click());
-  libraryOrganise.addEventListener('click', () => {
+  arrangeDone.addEventListener('click', () => {
     if (librarySaving) return;
     libraryOrganising = '';
     renderContent();
@@ -2709,15 +2736,10 @@ async function activateLibrary(root) {
     }
     libraryOrganising = choice;
     renderContent();
-    if (choice === 'rename') {
-      libraryOrganise.focus({preventScroll: true});
-      announce('Touche le nom d’un dossier pour le changer, puis Terminé.');
-      return;
-    }
     expandVisibleCatalogueSections();
     window.scrollTo({top: 0, behavior: 'instant'});
     arrangeDone.focus({preventScroll: true});
-    announce('Coche les livres à ranger, puis touche un dossier.');
+    announce(choice === 'move' ? 'Coche les livres à ranger, puis touche un dossier.' : 'Touche un dossier pour changer son nom.');
   });
 
   function moveWithinCatalogue() {
@@ -2889,24 +2911,22 @@ async function activateLibrary(root) {
 
   function folderGridItem(folder, count, open, illustrated = false) {
     const item = el('li');
-    const card = collectionTile(folder.name, illustrated ? folderMedallion(folder) : createFolderArt(folder), count, open);
-    if (illustrated && inLibraryCatalogue() && libraryOrganising === 'rename') {
-      const modeCard = el('div', card.className + ' library-edit-folder-card');
-      modeCard.dataset.folderId = folder.id;
-      const illustration = find('.genre-illustration', card);
-      const browse = button('', 'library-open-arranged-folder', open);
-      browse.setAttribute('aria-label', `Ouvrir « ${folder.name} »`);
-      browse.append(illustration);
-      const title = button(folder.name, 'genre-title library-rename-trigger', () => editFolderTitle(folder, title));
-      title.dataset.libraryRename = folder.id;
-      title.setAttribute('aria-label', `Renommer « ${folder.name} »`);
-      modeCard.append(browse, title);
-      const countLabel = find('.number-pill', card);
-      if (countLabel) modeCard.append(countLabel);
-      item.append(modeCard);
-    } else {
-      card.dataset.folderId = folder.id;
-      item.append(card);
+    const rename = illustrated && renaming();
+    const card = collectionTile(folder.name, illustrated ? folderMedallion(folder) : createFolderArt(folder), count,
+      rename ? () => openFolderRename(folder) : open);
+    card.dataset.folderId = folder.id;
+    item.append(card);
+    if (!rename) return item;
+    item.className = 'library-rename-item';
+    card.dataset.libraryRename = folder.id;
+    card.setAttribute('aria-label', `Renommer « ${folder.name} »`);
+    if (renamedLit === folder.id) card.dataset.lit = '';
+    // Comme pour ranger : la petite flèche ouvre un dossier qui en contient d'autres.
+    if (childFolders(folder.id).some(foldersOfKind())) {
+      const browse = button('', 'library-rename-open', open);
+      browse.setAttribute('aria-label', `Voir les dossiers de « ${folder.name} »`);
+      browse.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9.500 6 6 6-6 6"/></svg>';
+      item.append(browse);
     }
     return item;
   }
