@@ -1,0 +1,47 @@
+/* Ma bibliothèque : « Filtres » et « Trier par », rangés en trois parties (choix de la lectrice, 28 déc.). Base : .library-sheet (app.css). */
+#app-lecture #bibliotheque-app .library-panel {
+  --on: light-dark(#784b5b, #d4c5ee); --on-ink: light-dark(#fff1e9, #2b2130);
+  font-family: "Baskervville Formulaire", Baskervville, Georgia, serif; font-variant-numeric: lining-nums;
+}
+#app-lecture #bibliotheque-app .library-panel[data-keyboard] { inset-block-end: var(--panel-low, 0px); min-block-size: 0; max-block-size: calc(var(--panel-high, 100dvh) - 10px); }
+#app-lecture #bibliotheque-app .library-panel .library-sheet-rows { scrollbar-width: none; }
+#app-lecture #bibliotheque-app .library-panel h3 { margin: 0; padding: 18px 0 8px; text-align: center; font: italic 400 16px/1.25 "Baskervville Formulaire", Baskervville, Georgia, serif; color: var(--accent); }
+#app-lecture #bibliotheque-app .library-panel h3::before { content: '✦ ' / ''; }
+#app-lecture #bibliotheque-app .library-panel h3::after { content: ' ✦' / ''; }
+#app-lecture #bibliotheque-app .library-panel-part:first-child h3 { padding-block-start: 0; }
+#app-lecture #bibliotheque-app .library-panel button.library-panel-line {
+  display: flex; align-items: center; gap: 10px; inline-size: 100%; min-block-size: 48px; padding: 0; text-align: start;
+  border: 0; border-block-start: 1px solid var(--rule); border-radius: 0; background: transparent; color: inherit; font: inherit; font-size: 16px; cursor: pointer;
+}
+#app-lecture #bibliotheque-app .library-panel-line > span:nth-child(2) { flex: 1; min-inline-size: 0; }
+#app-lecture #bibliotheque-app .library-panel-line svg { inline-size: 19px; block-size: 19px; }
+#app-lecture #bibliotheque-app .library-panel-line .library-chevron { margin: 0; }
+#app-lecture #bibliotheque-app .library-panel-line[aria-expanded="true"] .library-chevron::after { transform: translateY(2px) rotate(225deg); }
+#app-lecture #bibliotheque-app .library-panel-badge { min-inline-size: 24px; block-size: 24px; padding-inline: 6px; box-sizing: border-box; border-radius: 999px; display: grid; place-items: center; background: var(--on); color: var(--on-ink); font-size: 14px; }
+#app-lecture #bibliotheque-app .library-panel-badge[hidden] { display: none; }
+#app-lecture #bibliotheque-app .library-panel-line[aria-pressed="true"] .library-medallion { background: var(--on); border-color: var(--on); color: var(--on-ink); }
+#app-lecture #bibliotheque-app .library-panel-line[aria-pressed="true"]::after { content: ''; flex: none; inline-size: 11px; block-size: 6px; margin-inline: 8px 5px; border: solid var(--accent); border-width: 0 0 2px 2px; transform: rotate(-45deg); }
+#app-lecture #bibliotheque-app .library-panel-choices { padding: 2px 0 14px; }
+#app-lecture #bibliotheque-app .library-panel-pills { display: flex; flex-wrap: wrap; gap: 8px; }
+#app-lecture #bibliotheque-app .library-panel-pills p { margin: 6px 0; font-size: 15px; font-style: italic; color: var(--muted); }
+#app-lecture #bibliotheque-app .library-panel button.library-panel-pill {
+  min-block-size: 40px; padding: 4px 13px; border: 1px solid var(--rule); border-radius: 20px; background: transparent; color: inherit;
+  font: inherit; font-size: 15px; line-height: 1.2; text-align: start; cursor: pointer; transition: transform 160ms cubic-bezier(.23,1,.32,1), background-color 150ms ease, color 150ms ease;
+}
+#app-lecture #bibliotheque-app .library-panel-pill small { margin-inline-start: 6px; font-size: 13px; opacity: .72; }
+#app-lecture #bibliotheque-app .library-panel button.library-panel-pill[aria-pressed="true"] { background: var(--on); border-color: var(--on); color: var(--on-ink); }
+#app-lecture #bibliotheque-app .library-panel-pill:active { transform: scale(.97); }
+#app-lecture #bibliotheque-app .library-panel input.library-panel-search {
+  inline-size: 100%; block-size: 44px; box-sizing: border-box; margin: 2px 0 10px; padding: 0 16px; border: 1px solid var(--rule); border-radius: 999px;
+  background: transparent; color: inherit; font: italic 400 16px "Baskervville Formulaire", Baskervville, Georgia, serif; outline: 0;
+}
+#app-lecture #bibliotheque-app .library-panel-search::placeholder { color: var(--muted); opacity: 1; }
+#app-lecture #bibliotheque-app .library-panel input.library-panel-search:focus { border-color: var(--accent); }
+#app-lecture #bibliotheque-app .library-panel button.library-panel-apply { background: var(--button); color: var(--button-text); border-radius: 8px; padding-inline: 17px; }
+#app-lecture #bibliotheque-app .library-panel button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+#app-lecture #bibliotheque-app .library-panel button.library-panel-line:focus-visible { outline-offset: -2px; }
+#app-lecture #bibliotheque-app[data-format="tablet"] .library-panel { padding-inline: 32px; }
+#app-lecture #bibliotheque-app[data-format="tablet"] .library-panel button.library-panel-line { min-block-size: 54px; font-size: 18px; }
+#app-lecture #bibliotheque-app[data-format="tablet"] .library-panel button.library-panel-pill { font-size: 17px; min-block-size: 44px; border-radius: 22px; }
+#app-lecture #bibliotheque-app[data-format="tablet"] .library-panel h3 { font-size: 18px; }
+@media (prefers-reduced-motion: reduce) { #app-lecture #bibliotheque-app .library-panel-pill { transition: none; } #app-lecture #bibliotheque-app .library-panel-pill:active { transform: none; } }

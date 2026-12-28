@@ -1081,6 +1081,10 @@ async function activateLibrary(root) {
   const destinations = find('.library-destinations');
   const collections = [{name: 'Mes prochaines lectures', ids: books.filter(book => book.status === 'À lire').map(book => book.id)}];
   const filterLabelOrder = ['genre', 'subgenre', 'status', 'trope', 'author'];
+  // Critères ajoutés le 28 décembre (library-panels.js) : ils n'entrent dans la signature d'un filtre que s'ils servent,
+  // pour que les filtres déjà enregistrés gardent la leur.
+  const extraFilterKinds = globalThis.ElpLibraryPanels?.EXTRA_KINDS ?? [];
+  const extraSignature = filters => extraFilterKinds.filter(kind => filters[kind]?.length).map(kind => [kind, ...[...filters[kind]].sort()]);
   const savedFilters = [{genre: ['Romantasy'], subgenre: [], trope: ['Slow burn'], status: ['À lire'], author: []}];
   // Dire au navigateur que l'app gère elle-même Clair et Nuit : sinon le mode sombre automatique
   // de Chrome ou de Samsung Internet repeint certaines zones (fond lavande de la barre…).
@@ -1101,7 +1105,7 @@ async function activateLibrary(root) {
   setTheme(preferences.theme === 'dark' ? 'dark' : 'light');
   if (Array.isArray(preferences.savedFilters)) savedFilters.splice(0, savedFilters.length, ...preferences.savedFilters);
   // Nom donné à un filtre enregistré (Réglages · Filtres enregistrés), rangé à part selon ses critères.
-  const filterSignature = filters => JSON.stringify([...filterLabelOrder, 'priority'].map(kind => [...(filters[kind] ?? [])].sort()));
+  const filterSignature = filters => JSON.stringify([...[...filterLabelOrder, 'priority'].map(kind => [...(filters[kind] ?? [])].sort()), ...extraSignature(filters)]);
   const filterNames = preferences.filterNames && typeof preferences.filterNames === 'object' ? {...preferences.filterNames} : {};
   const DEFAULT_ANNUAL_READING_GOAL = 30;
   const validReadingGoal = goal => Number.isSafeInteger(goal) && goal > 0;
@@ -1138,6 +1142,7 @@ async function activateLibrary(root) {
       activeLibraryTab,
       genreSort: sort,
       bookSort,
+      librarySorts,
       annualReadingGoal,
       ...(annualMangaGoal ? {annualMangaGoal} : {}),
       ...(Object.keys(yearGoals).length ? {yearGoals} : {}),
@@ -1147,6 +1152,8 @@ async function activateLibrary(root) {
   }
   let sort = preferences.genreSort === 'alpha' ? 'alpha' : 'custom';
   let bookSort = ['title', 'added', 'release', 'priority', 'read'].includes(preferences.bookSort) ? preferences.bookSort : 'author';
+  // Ma bibliothèque : chaque onglet (Tous, Pile, Lus ; romans, mangas) garde son propre tri.
+  let librarySorts = preferences.librarySorts && typeof preferences.librarySorts === 'object' ? {...preferences.librarySorts} : {};
   // Réglages partagés entre les appareils du compte : rythme de lecture et recherches récentes passent aussi par là.
   const sharedPreferences = {...preferences};
   let paceTimer = 0;
@@ -1181,6 +1188,7 @@ async function activateLibrary(root) {
     }
     if ((next.genreSort === 'alpha' || next.genreSort === 'custom') && next.genreSort !== sort) { sort = next.genreSort; changed = true; }
     if (['author', 'title', 'added', 'release', 'priority', 'read'].includes(next.bookSort) && next.bookSort !== bookSort) { bookSort = next.bookSort; changed = true; }
+    if (next.librarySorts && typeof next.librarySorts === 'object' && !same(next.librarySorts, librarySorts)) { librarySorts = {...next.librarySorts}; changed = true; }
     if (next.recentTags && typeof next.recentTags === 'object') {
       for (const field of Object.keys(recentTags)) {
         if (Array.isArray(next.recentTags[field]) && !same(next.recentTags[field], recentTags[field])) { recentTags[field] = next.recentTags[field]; changed = true; }
@@ -1341,7 +1349,7 @@ async function activateLibrary(root) {
     destinations.hidden = visible && !inLibraryCatalogue() && !inCoverGallery();
     favoriteCategory.trigger.hidden = !visible || scope === 'favorites';
     root.toggleAttribute('data-catalogue-open', visible);
-    const active = countFilters(applied) + Number(visible && favoritesOnly);
+    const active = countFilters(activeFilters()) + Number(visible && heartsOnly());
     organiseButton.classList.toggle('filter-active', Boolean(active));
     organiseButton.setAttribute('aria-label', active ? `Menu, ${active} ${active === 1 ? 'critère actif' : 'critères actifs'}` : 'Menu');
     updateScrollTop();
@@ -1902,11 +1910,11 @@ async function activateLibrary(root) {
   showDraft();
 
   function saveAppliedFilters() {
-    if (!countFilters(applied)) return;
-    const signature = filters => JSON.stringify([...filterLabelOrder, 'priority'].map(kind => sorted(filters[kind] ?? [])));
-    const duplicate = savedFilters.some(filters => signature(filters) === signature(applied));
+    if (!countFilters(activeFilters())) return;
+    const signature = filters => JSON.stringify([...[...filterLabelOrder, 'priority'].map(kind => sorted(filters[kind] ?? [])), ...extraSignature(filters)]);
+    const duplicate = savedFilters.some(filters => signature(filters) === signature(activeFilters()));
     if (!duplicate) {
-      savedFilters.push(copy(applied));
+      savedFilters.push(copy(activeFilters()));
       savePreferences().catch(showStorageError);
     }
     const notice = catalogueView.hidden ? filterNotice : catalogueFilterNotice;
@@ -1930,7 +1938,28 @@ async function activateLibrary(root) {
     return inLibraryCatalogue() && !currentFolder();
   }
 
-  function filterBooks(includeQuery, filters = applied, byKind = true) {
+  // Les fenêtres « Filtres » et « Trier par » de Ma bibliothèque, adaptées à l'onglet ouvert.
+  const libraryPanels = globalThis.ElpLibraryPanels?.createLibraryPanels({
+    key, sagaGroup, sagaKey, statuses, books: () => books, isManga: isMangaBook, finishedAt: accFinishedAt,
+    total: (saga, volumes) => { try { return accTotal(saga, volumes); } catch { return 0; } },
+    host: find('[data-library-dialog="filters"]').parentNode, closed: () => libraryInvoker?.focus({preventScroll: true}),
+  });
+  // Un critère absent de l'onglet ouvert (la note dans la pile…) ne le filtre pas : il attend le retour dans son onglet.
+  function activeFilters(tab = scope, kind = libraryKind) {
+    if (!libraryPanels || !inLibraryCatalogue()) return applied;
+    const offered = libraryPanels.filters(tab, kind);
+    return Object.fromEntries(Object.entries(applied).filter(([name]) => offered.includes(name)));
+  }
+  const heartsOnly = (tab = scope, kind = libraryKind) => favoritesOnly &&
+    (!libraryPanels || !inLibraryCatalogue() || libraryPanels.filters(tab, kind).includes('heart'));
+  const hasHeart = book => libraryPanels ? libraryPanels.matches(book, {heart: ['oui']}) : Boolean(book.coupDeCoeur);
+  function librarySort(tab = scope) {
+    if (!libraryPanels) return bookSort;
+    const offered = libraryPanels.sorts(tab, libraryKind);
+    return [librarySorts[libraryKind]?.[tab], bookSort].find(order => offered.includes(order)) ?? 'author';
+  }
+
+  function filterBooks(includeQuery, filters = activeFilters(), byKind = true) {
     const field = catalogues.has(scope) && !inLibraryCatalogue() ? catalogueSearch : search;
     // Les initiales se cherchent avec ou sans points et espaces : « a.j. », « A. J. » ou « aj ».
     const plain = text => key(text).replace(/(?<!\p{L})(\p{L})\.\s*/gu, '$1');
@@ -1945,7 +1974,7 @@ async function activateLibrary(root) {
       const searchable = words.length ? plain([book.title, book.author, book.saga ?? '', sagaGroup(book)].join(' ')) : '';
       return words.every(word => (starts.has(word) ? ' ' + searchable : searchable).includes(starts.has(word) ? ' ' + word : word)) &&
         match('genre', book.genres) && match('subgenre', book.subgenres) && match('trope', book.tropes) &&
-        match('status', [book.status]) && match('author', [book.author]) && match('priority', [book.readingPriority ?? '']);
+        match('status', [book.status]) && match('author', [book.author]) && match('priority', [book.readingPriority ?? '']) && (!libraryPanels || libraryPanels.matches(book, filters));
     });
   }
 
@@ -2203,29 +2232,28 @@ async function activateLibrary(root) {
     }
     title.textContent = gallery ? libraryLists[scope].title : arranging() ? 'Ranger mes livres' : renaming() ? 'Renommer un dossier' : libraryLists.all.title;
     if (gallery) return;
-    const everyKind = filterBooks(true, applied, false).filter(book => !favoritesOnly || book.coupDeCoeur);
-    const mangaCount = everyKind.filter(isMangaBook).length;
+    const seen = (tab, kind) => filterBooks(true, activeFilters(tab, kind), false).filter(book =>
+      isMangaBook(book) === (kind === 'mangas') && (!heartsOnly(tab, kind) || hasHeart(book)));
     for (const button of libraryKindButtons) {
       const kind = button.dataset.libraryKind;
       button.setAttribute('aria-pressed', String(kind === libraryKind));
-      const number = String(kind === 'mangas' ? mangaCount : everyKind.length - mangaCount);
+      const number = String(seen(scope, kind).length);
       const total = find('[data-library-kind-total]', button);
       if (total.textContent !== number) total.textContent = number;
     }
-    const matching = everyKind.filter(inLibraryKind);
     const tabLabels = {all: kindText('Tous mes livres', 'Tous mes romans', 'Tous mes mangas'), pile: 'Ma pile à lire', finished: libraryLists.finished.title};
     for (const tab of libraryTabs) {
       const tabScope = tab.dataset.libraryScope;
       tab.setAttribute('aria-pressed', String(tabScope === scope));
       const label = find('.library-tab-copy > span:first-child', tab);
       if (label.textContent !== tabLabels[tabScope]) label.textContent = tabLabels[tabScope];
-      const count = matching.filter(libraryLists[tabScope].includes).length;
+      const count = seen(tabScope, libraryKind).filter(book => !hiddenChapter(book) && libraryLists[tabScope].includes(book)).length;
       const total = find('[data-library-tab-total]', tab);
       const number = String(count);
       if (total.textContent !== number) total.textContent = number;
     }
     for (const trigger of all('.library-find-tools [data-library-open]')) {
-      if (trigger.dataset.libraryOpen !== 'sort') trigger.classList.toggle('filter-active', Boolean(countFilters(applied) || favoritesOnly));
+      if (trigger.dataset.libraryOpen !== 'sort') trigger.classList.toggle('filter-active', Boolean(countFilters(activeFilters()) || heartsOnly()));
     }
   }
 
@@ -2327,6 +2355,25 @@ async function activateLibrary(root) {
     const parent = control.closest('dialog');
     if (!parent) libraryInvoker = control;
     parent?.close();
+    if (libraryPanels && inLibraryCatalogue() && name !== 'menu') {
+      if (name === 'sort') {
+        libraryPanels.openSort({tab: scope, kind: libraryKind, current: librarySort(), onPick(order) {
+          librarySorts = {...librarySorts, [libraryKind]: {...librarySorts[libraryKind], [scope]: order}};
+          renderContent();
+          savePreferences().catch(showStorageError);
+        }});
+        return;
+      }
+      libraryPanels.openFilters({
+        tab: scope, kind: libraryKind, filters: {...applied, heart: favoritesOnly ? ['Seulement mes coups de cœur'] : []},
+        books: books.filter(book => inLibraryKind(book) && libraryLists[scope].includes(book)),
+        onApply({heart = [], ...chosen}) {
+          favoritesOnly = heart.length > 0;
+          applyFilters({...emptyFilters(), ...chosen});
+        },
+      });
+      return;
+    }
     const dialog = libraryDialogs.get(name);
     if (name === 'filters') {
       libraryDraft = {...emptyFilters(), ...copy(scope === 'decouverte' ? discoveryPage.filters : applied)};
@@ -2955,11 +3002,11 @@ async function activateLibrary(root) {
     const byId = new Map(folders.map(folder => [folder.id, folder]));
     const counts = new Map();
     const libraryList = inLibraryCatalogue() ? libraryLists[scope] : null;
-    const filterFolders = libraryList && (countFilters(applied) > 0 || favoritesOnly);
+    const filterFolders = libraryList && (countFilters(activeFilters()) > 0 || heartsOnly());
     const folderBooks = filterFolders ? filterBooks(false) : libraryList ? books.filter(inLibraryKind) : books.filter(book => !hiddenChapter(book));
     for (const book of folderBooks) {
       if (libraryList && !libraryList.includes(book)) continue;
-      if (filterFolders && favoritesOnly && !book.coupDeCoeur) continue;
+      if (filterFolders && heartsOnly() && !hasHeart(book)) continue;
       const visited = new Set();
       for (const id of book.folderIds ?? []) {
         let folder = byId.get(id);
@@ -3280,7 +3327,7 @@ async function activateLibrary(root) {
     }));
     if (!visible.length) {
       let message = books.length ? 'Aucune collection à afficher.' : 'Aucun livre dans la bibliothèque.';
-      if (books.length && countFilters(applied)) message = 'Aucune collection ne correspond aux filtres actifs.';
+      if (books.length && countFilters(activeFilters())) message = 'Aucune collection ne correspond aux filtres actifs.';
       grid.append(el('li','empty',message));
     }
   }
@@ -4069,7 +4116,11 @@ async function activateLibrary(root) {
       const name = (author ?? '').trim();
       return name.includes(',') ? name.split(',')[0] : name.split(/\s+/).at(-1);
     };
+    // Tris ajoutés le 28 décembre (note, pages, côté sombre, sagas commencées…) : un rang par livre ou saga.
+    const rank = libraryPanels?.rank(sortBy);
+    const ranks = rank && new Map(entries.map(entry => [entry, rank(entry)]));
     return entries.sort((a, b) => {
+      if (ranks && ranks.get(a) !== ranks.get(b)) return ranks.get(a) < ranks.get(b) ? -1 : 1;
       if (sortBy === 'added' || sortBy === 'release') {
         const date = book => sortBy === 'added' ? Number(book.addedAt ?? book.updatedAt ?? 0) :
           Date.parse(book.publicationDate || book.publishedDate || book.releaseDate || book.release_date || '') || 0;
@@ -4107,7 +4158,7 @@ async function activateLibrary(root) {
     panel.hidden = !noMatch;
     if (!noMatch) return;
     // Le livre cherché est peut-être de l'autre côté de l'interrupteur Romans | Mangas.
-    const elsewhere = searching && libraryKindApplies() ? filterBooks(true, applied, false).length : 0;
+    const elsewhere = searching && libraryKindApplies() ? filterBooks(true, activeFilters(), false).length : 0;
     // Une phrase par ligne : le message ne se coupe pas au milieu d'une phrase.
     const lines = filtered
       ? [searching ? 'Essaie un autre titre ou modifie les filtres.' : 'Essaie de modifier les filtres.']
@@ -4129,11 +4180,11 @@ async function activateLibrary(root) {
     const atLibraryRoot = foldersWithBooks && !currentFolder();
     const placements = atLibraryRoot ? libraryFolderIds() : null;
     const matching = filterBooks(true).filter(book => catalogueIncludes(book) &&
-      (!favoritesOnly || book.coupDeCoeur) && (!placements || !book.folderIds?.some(id => placements.has(id))));
+      (!heartsOnly() || hasHeart(book)) && (!placements || !book.folderIds?.some(id => placements.has(id))));
     const redesigned = showingCatalogueList();
     const favorites = scope === 'favorites' && redesigned;
     const emptyList = redesigned && catalogueListIsEmpty();
-    const hasFilters = countFilters(applied) > 0 || favoritesOnly;
+    const hasFilters = countFilters(activeFilters()) > 0 || heartsOnly();
     const hasVisibleFolders = foldersWithBooks && !folderGrid.hidden;
     if (foldersWithBooks) {
       collectionsPanel.hidden = !hasVisibleFolders;
@@ -4154,7 +4205,7 @@ async function activateLibrary(root) {
     catalogueCount.textContent = favorites
       ? `${matching.length} ${matching.length === 1 ? 'coup de cœur' : 'coups de cœur'}`
       : countLabel(matching.length);
-    saveCatalogueFilter.hidden = !countFilters(applied);
+    saveCatalogueFilter.hidden = !countFilters(activeFilters());
     catalogueFilterNotice.hidden = true;
     if (noResults || emptyList) {
       catalogueOutput.replaceChildren();
@@ -4166,7 +4217,7 @@ async function activateLibrary(root) {
       catalogueOutput.replaceChildren(el('p', 'catalogue-empty', empty));
       return;
     }
-    const entries = sortedCatalogueEntries(matching, catalogue.sort, !favorites);
+    const entries = sortedCatalogueEntries(matching, inLibraryCatalogue() ? librarySort() : catalogue.sort, !favorites);
     const grid = el('ul', 'elp-mosaic');
     const shared = sameTitles(matching);
     for (const {first, volumes} of entries) {
@@ -4347,7 +4398,7 @@ async function activateLibrary(root) {
   function renderResults() {
     const query = Boolean(search.value.trim());
     const list = scope === 'genre' ? libraryLists[activeLibraryTab] : libraryLists[scope];
-    const matching = filterBooks(true).filter(book => query ? (!inLibraryCatalogue() || (catalogueIncludes(book) && (!favoritesOnly || book.coupDeCoeur))) : (
+    const matching = filterBooks(true).filter(book => query ? (!inLibraryCatalogue() || (catalogueIncludes(book) && (!heartsOnly() || hasHeart(book)))) : (
       (scope !== 'genre' || book.genres.includes(selectedGenre.name)) &&
       (scope !== 'collection' || collection.ids.includes(book.id)) && (!list || list.includes(book))
     ));
@@ -4356,9 +4407,9 @@ async function activateLibrary(root) {
     const noMatch = query && !matching.length;
     results.toggleAttribute('data-library-search-results', query);
     resultsHeader.hidden = noMatch || inLibraryCatalogue();
-    renderSearchEmpty(searchEmpty, noMatch, query, countFilters(applied) > 0 || (inLibraryCatalogue() && favoritesOnly));
+    renderSearchEmpty(searchEmpty, noMatch, query, countFilters(activeFilters()) > 0 || (inLibraryCatalogue() && heartsOnly()));
     bookList.hidden = noMatch;
-    const ordered = query ? sortedCatalogueEntries(matching, bookSort).flatMap(entry => entry.volumes)
+    const ordered = query ? sortedCatalogueEntries(matching, inLibraryCatalogue() ? librarySort() : bookSort).flatMap(entry => entry.volumes)
       : sagaGroups(matching).flat();
     if (query) {
       if (noMatch) bookList.replaceChildren();
@@ -4376,7 +4427,7 @@ async function activateLibrary(root) {
       }
     } else bookList.replaceChildren(...ordered.map(bookRow));
     if (!matching.length && !query) {
-      const message = countFilters(applied) ? 'Aucun livre ne correspond.'
+      const message = countFilters(activeFilters()) ? 'Aucun livre ne correspond.'
         : (scope === 'genre' ? null : list?.empty) ?? 'Aucun livre dans cette sélection.';
       bookList.append(el('p', 'empty', message));
     }
@@ -6025,7 +6076,7 @@ async function activateLibrary(root) {
       accountInfo.since = created.toLocaleDateString('fr-FR', {day: 'numeric', month: 'long', year: 'numeric'}).replace(/^1 /, '1er ');
     }
   }).catch(() => {});
-  const filterLabel = filters => filterLabelOrder.flatMap(name => filters[name] ?? []).filter(Boolean).join(' · ');
+  const filterLabel = filters => [...filterLabelOrder, ...extraFilterKinds].flatMap(name => filters[name] ?? []).filter(Boolean).join(' · ');
   const octets = bytes => {
     if (!(bytes > 0)) return '';
     const go = bytes / 1e9;
