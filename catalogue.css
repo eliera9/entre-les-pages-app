@@ -366,11 +366,11 @@
 #bibliotheque-app .catalogue-folder-section { margin-block-start: 16px; }
 #bibliotheque-app .catalogue-books-section { margin-block-start: 19px; }
 
-#bibliotheque-app [data-catalogue-view]:has(> [data-library-discovery]:not([hidden]) > [data-library-folder-path]:not([hidden]))
+#bibliotheque-app [data-catalogue-view]:has(> [data-library-discovery]:not([hidden]) > .library-arrange-head > [data-library-folder-path]:not([hidden]))
   > [data-catalogue-panel] > .catalogue-zone-heading {
   display: none;
 }
-#bibliotheque-app [data-catalogue-view]:has(> [data-library-discovery]:not([hidden]) > [data-library-folder-path]:not([hidden]))
+#bibliotheque-app [data-catalogue-view]:has(> [data-library-discovery]:not([hidden]) > .library-arrange-head > [data-library-folder-path]:not([hidden]))
   > .catalogue-folder-section:not([hidden]) + .catalogue-books-section:not([hidden]) {
   margin-block-start: 16px;
   padding-block-start: 16px;

@@ -2912,6 +2912,7 @@ body { margin: 0; }
 #app-lecture #bibliotheque-app[data-library-arranging] .library-scroll-top,
 #app-lecture #bibliotheque-app[data-library-arranging]:has(.library-folder-path:not([hidden])) [data-catalogue-panel="books"] > .catalogue-zone-heading { display: none; }
 #app-lecture #bibliotheque-app[data-library-arranging] .toolbar .round { visibility: hidden; }
+#app-lecture #bibliotheque-app[data-library-arranging] [data-catalogue-view] > .catalogue-books-section { margin-block-start: 0; padding-block-start: 0; border-block-start: 0; }
 #app-lecture #bibliotheque-app[data-library-arranging] [data-catalogue-panel="books"] .catalogue-fold-clip { overflow: visible; }
 #app-lecture #bibliotheque-app[data-library-arranging] .library-arrange-head {
   position: sticky; inset-block-start: 0; z-index: 3; margin-block-end: 16px;
