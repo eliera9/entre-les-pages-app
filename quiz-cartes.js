@@ -1,5 +1,6 @@
-// Les pages « mood », « genre », « couple » et « décor » du quiz, choisies zone par zone le 28 décembre 2026.
+// Les pages « mood », « genre », « couple », « décor », « taille » et « saga » du quiz, choisies zone par zone le 28 décembre 2026.
 // Mood, couple et décor : des cartes au trait fin, un dessin posé sur le bord, une étoile à cocher sur le trait du bas.
+// Taille et saga : les mêmes cartes l'une sous l'autre, le dessin à gauche et les mots à côté.
 // Genre : trois familles sans cadre, un dessin chacune, une ligne et une petite étoile entre elles.
 // Une réponse cochée montre aussitôt la phrase de ta copine. Plusieurs réponses sont possibles, sauf avec « Je ne sais pas ».
 const TRACE = "M50 2Q53 45 98 50 53 55 50 98 47 55 2 50 47 45 50 2z";
@@ -19,10 +20,11 @@ export function etoile(className) {
   node.innerHTML = `<svg viewBox="0 0 100 100"><path d="${TRACE}"/></svg>`;
   return node;
 }
-function dessin(nom, echelle = 1) {
-  const node = cache(make("i", "qz-dessin"));
+function dessin(nom, reglage = 1) {
+  const node = cache(make("i", "qz-dessin")), [echelle, descend] = [reglage].flat();
   node.style.setProperty("--i", `url("./art/quiz/${nom}.webp")`);
   if (echelle !== 1) node.style.setProperty("--k", echelle);
+  if (descend) node.style.setProperty("--dy", `${descend}%`);
   return node;
 }
 // Le téléphone, la tablette debout ou la tablette couchée : les mêmes seuils que dans quiz-pages.css.
@@ -35,18 +37,24 @@ export function entete({tete, text}) {
   return node;
 }
 
-/* ---------- Mood, couple et décor : les cartes ---------- */
-// Chaque dessin est un peu agrandi ou réduit pour que tous paraissent de la même taille.
+/* ---------- Mood, couple, décor, taille et saga : les cartes ---------- */
+// Chaque dessin est un peu agrandi ou réduit (et parfois descendu) pour que tous paraissent de la même taille.
 const ECHELLE = {
   mood: {lapin: 1.04, masque: 1.02, "coeur-recousu": .95, "coeur-casse": .98, "bougie-fantome": 1.04, "livre-cadeau": .92, rose: 1.04, "livre-question": 1.04},
   couple: {"rose-dague": 1.08, papillon: 1.02, flamme: 1.04, infini: 1.12, "coeur-cadenas": .98, "coeur-casse": .96, planete: 1.06, rose: 1.04, "livre-lunettes": 1.04, "livre-question": 1.04},
   endroit: {"vague-coquillage": 1.12, "immeubles-lune": .98, maison: .94, "boussole-montagnes": 1.02, toque: 1.06, "raquette-livre": 1.03, "chateau-lune": 1.08, "livre-question": 1.04},
+  taille: {"tasse-livre": 1.06, "livres-bougie": 1.02, "pile-livres": 1.04, "livre-question": 1.04},
+  suite: {"gros-livre-coeur": .97, "livre-enveloppe": [1.04, 7], "livre-question": 1.04},
 };
+// Le dessin à gauche, les mots à côté.
+const GAUCHE = ["taille", "suite"];
 // Les mesures validées avec toutes les réponses : colonnes, hauteur d'une rangée, dessin, lettres de la réponse et de la phrase.
 const CARTES = {
   mood: {tel: [2, 210, 83, 27.7, 25.2], debout: [3, 268, 122, 30, 27], couche: [4, 246, 80, 36.5, 35.9]},
   couple: {tel: [2, 160, 76, 26.5, 26.5], debout: [2, 166, 80, 30, 30], couche: [5, 232, 110, 29, 29]},
   endroit: {tel: [2, 160, 76, 28, 27], debout: [2, 166, 80, 30, 30], couche: [5, 232, 110, 29, 29]},
+  taille: {tel: [1, 193, 150, 38, 38], debout: [1, 199, 158, 43, 43], couche: [1, 119, 96, 36, 36]},
+  suite: {tel: [1, 166, 122, 34, 34], debout: [1, 160, 140, 38, 38], couche: [2, 154, 122, 34, 34]},
 };
 // Une réponse sans livre n'est pas montrée : avec moins de cartes, elles se rangent sans laisser de trou.
 export function colonnes(max, n) {
@@ -100,6 +108,7 @@ export function pageCartes({slide, choix, cochees, change}) {
   const zone = make("div", familles ? "qz-familles" : "qz-cartes"), vues = [];
   zone.setAttribute("role", "group");
   zone.dataset.page = slide.key;
+  zone.classList.toggle("is-gauche", GAUCHE.includes(slide.key));
   let choisies = cochees.filter(id => choix.some(([autre]) => autre === id));
 
   const ajoute = (vue, lu) => { vue.lu = lu; vues.push(vue); return vue; };
@@ -156,7 +165,7 @@ export function pageCartes({slide, choix, cochees, change}) {
     const [max, ref, d, lettres, phrases] = CARTES[slide.key][format()], n = vues.length, c = colonnes(max, n), rangs = Math.ceil(n / c);
     zone.style.gridTemplateColumns = `repeat(${c}, minmax(0, 1fr))`;
     vues.forEach((vue, i) => { vue.style.gridColumn = i === n - 1 && n % c ? `span ${c - (n % c) + 1}` : ""; });
-    const libre = zone.clientHeight / u / rangs, plancher = Math.max(16, 12.5 / u);
+    const ecart = parseFloat(getComputedStyle(zone).rowGap) / u || 0, libre = (zone.clientHeight / u - ecart * (rangs - 1)) / rangs, plancher = Math.max(16, 12.5 / u);
     const tient = b => {
       const boite = b.parentElement;
       if (b.offsetHeight > boite.clientHeight + 1 || b.scrollWidth > boite.clientWidth + 1) return false;
@@ -170,13 +179,16 @@ export function pageCartes({slide, choix, cochees, change}) {
       for (let t = depart; t >= plancher; t -= .5) { pose(nom, t); if (mots.every(tient)) return t; }
       return 0;
     };
-    // Avec moins de cartes, chacune prend un peu plus de place, sans devenir énorme. Tablette couchée et toutes les colonnes : la largeur ne
-    // change pas, les lettres non plus.
-    const large = format() === "couche" && c === max ? 1.03 : 1.18;
-    for (let h = Math.min(libre, ref * 1.3), tour = 0; tour < 14; h *= 1.07, tour++) {
+    // Avec moins de cartes, chacune prend un peu plus de place, sans devenir énorme. Quand la largeur ne change pas (dessin à gauche, ou
+    // tablette couchée avec toutes ses colonnes), les lettres non plus.
+    const large = GAUCHE.includes(slide.key) || format() === "couche" && c === max ? 1.03 : 1.18;
+    // Un dessin à gauche prend sur la place des mots : il ne grandit que s'il y a moins de cartes.
+    const dessinMax = GAUCHE.includes(slide.key) && n === slide.choices.length ? 1.06 : 1.25;
+    // Jamais une carte trop basse pour le doigt : la page défile plutôt.
+    for (let h = Math.max(44 / u, Math.min(libre, ref * 1.3)), tour = 0; tour < 14; h *= 1.07, tour++) {
       const part = h / ref, grand = Math.min(large, Math.max(1, part));
       zone.style.gridTemplateRows = `repeat(${rangs}, ${(h * u).toFixed(2)}px)`;
-      pose("--d", (d * Math.min(1.25, part)).toFixed(1));
+      pose("--d", (d * Math.min(dessinMax, part)).toFixed(1));
       const t = essaie("--t", ".qz-face b", lettres * grand);
       if (t && essaie("--tz", ".qz-envers b", Math.min(phrases * grand, t + 1))) return h > libre + 1;
     }

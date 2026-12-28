@@ -1,6 +1,6 @@
 // Les questions du quiz « Ta prochaine lecture » (refait le 22 décembre 2026) : huit pour un roman, quatre pour un manga.
 // Une réponse : [id, début de la phrase, suite, dessin, ce qu'elle cherche, ce que l'app répond, morceau de « Pourquoi lui ? »].
-// Mood, genre, couple, spice et décor ont été refaites le 28 décembre 2026 : la réponse tient en une phrase, et « vue » dit comment la
+// Celles des romans ont été refaites le 28 décembre 2026 : la réponse tient en une phrase, et « vue » dit comment la
 // page la montre (« cartes » ou « familles » dans quiz-cartes.js, « curseur » dans quiz-curseur.js).
 // Ce qu'elle cherche rend 1 (il colle), 0,5 (à moitié) ou 0 ; null pour « Je ne sais pas ».
 // Les livres reçus sont des copies préparées par questionnaire.js : _suite (série déjà commencée), _premier (tome 1),
@@ -101,18 +101,18 @@ export const QUESTIONS = {
     ["voyage", "Un autre pays, ma valise est prête", "", "globe-lettre", E(AILLEURS), "Tu voyages sans quitter ton plaid.", "loin de chez toi"],
     surprise("D'accord, je t'emmène quelque part."),
   ]},
-  taille: {text: "Tu as du temps devant toi ? Tu veux un livre que tu avales en un week-end, ou un livre que tu ne veux pas quitter ?", kind: "cartes", choices: [
-    ["court", "Un court", "je veux le finir ce week-end", "temps-1-soiree", b => pages(b) > 0 && pages(b) <= 420, "Dimanche soir, tu seras fière de toi.", "tu peux le finir ce week-end"],
-    ["gros", "Un gros", "j'aime prendre mon temps avec eux", "temps-3-a-5-jours", b => pages(b) > 420 && pages(b) <= 600, "Vous allez avoir le temps de vous attacher.", "tu as le temps de t'attacher à eux"],
-    ["enorme", "Un énorme", "je ne veux jamais leur dire au revoir", "temps-1-semaine", b => pages(b) > 600, "On ne va plus te voir pendant un moment.", "tu vas rester avec eux un bon moment"],
-    choisis("libre", "", "D'accord, on ne regarde pas le nombre de pages."),
+  taille: {tete: "Côté pages", text: "Plutôt petit livre ou plutôt gros pavé ?", kind: "vue", vue: "cartes", choices: [
+    ["court", "Un petit, je veux le finir ce week-end", "", "tasse-livre", b => pages(b) > 0 && pages(b) <= 420, "Un café, un plaid, et c'est plié.", "tu peux le finir ce week-end"],
+    ["gros", "Un gros, j'aime prendre mon temps", "", "livres-bougie", b => pages(b) > 420 && pages(b) <= 600, "Un chapitre tous les soirs. Ou trois.", "tu as le temps de t'attacher à eux"],
+    ["enorme", "Un énorme, je ne veux pas les quitter", "", "pile-livres", b => pages(b) > 600, "On ne va plus te voir pendant un moment.", "tu vas rester avec eux un bon moment"],
+    surprise("D'accord, on ne regarde pas le nombre de pages."),
   ]},
-  suite: {text: "Dernière question, promis : tu veux une histoire qui se termine à la dernière page, ou une histoire qui te réclame le tome suivant ?", kind: "cartes", choices: [
-    ["fin", "Une vraie fin", "je veux dormir tranquille", "emo-sourire", b => !b.saga, "Promis, aucun tome 2 caché.", "tout se termine à la dernière page"],
-    ["nouvelle", "Une nouvelle saga", "je suis faible", "emo-emerveillee", b => b.saga && !b._suite && b._premier, "On l'est toutes.", "c'est le début d'une nouvelle saga"],
-    ["sousmain", "Une saga dont j'ai déjà la suite", "sous la main", "decor-plaid-hiver", b => b.saga && !b._suite && b._premier && b._apres, "Tu vas pouvoir enchaîner sans attendre.", "la suite est déjà dans ta pile"],
-    ["commencee", "Une saga", "que j'ai déjà commencée", "trope-second-chance", b => b._suite, "Ils se demandaient où tu étais passée.", ""],
-    choisis("libre", "", "D'accord, on verra à la dernière page."),
+  suite: {tete: "Parlons engagement", text: "Un seul livre ou toute une saga ?", kind: "vue", vue: "cartes", choices: [
+    ["fin", "Un seul, je veux dormir tranquille", "", "livre-ruban-lune", b => !b.saga, "Promis, aucun tome 2 caché.", "tout se termine à la dernière page"],
+    ["nouvelle", "Une nouvelle saga, je suis faible", "", "livre-ruban-coeur", b => b.saga && !b._suite && b._premier, "On l'est toutes.", "c'est le début d'une nouvelle saga"],
+    ["sousmain", "Une saga, et la suite est déjà chez moi", "", "gros-livre-coeur", b => b.saga && !b._suite && b._premier && b._apres, "Tu vas pouvoir enchaîner sans attendre.", "la suite est déjà dans ta pile"],
+    ["commencee", "Une saga commencée, ils m'attendent", "", "livre-enveloppe", b => b._suite, "Ils se demandaient où tu étais passée.", ""],
+    surprise("D'accord, on verra à la dernière page."),
   ]},
   // Les mangas : une carte par série. Peu de réponses et de grandes familles, pour qu'elles aillent à n'importe quelle série.
   m_suite: {text: "Tu veux retrouver des personnages que tu connais déjà, ou en rencontrer de nouveaux ?", kind: "cartes", choices: [

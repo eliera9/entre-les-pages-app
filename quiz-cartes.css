@@ -1,4 +1,4 @@
-/* ===== Mood, genre et couple : les pages du quiz choisies zone par zone le 28 décembre 2026 (quiz-cartes.js) =====
+/* ===== Mood, genre, couple, décor, taille et saga : les pages du quiz choisies zone par zone le 28 décembre 2026 (quiz-cartes.js) =====
    Même mesure --u que quiz-pages.css : 1 px sur une tablette debout de 800 px. */
 #app-lecture #bibliotheque-app .qz-question.is-petite { max-inline-size: calc(712 * var(--u)); margin-inline: auto; font-size: calc(56 * var(--u)); line-height: 1.03; letter-spacing: -.012em; text-wrap: balance; }
 #app-lecture #bibliotheque-app .qz-question.is-petite span { display: block; white-space: normal; }
@@ -16,7 +16,7 @@
 #app-lecture #bibliotheque-app .qz-dessin { display: block; inline-size: calc(var(--d) * var(--u)); block-size: calc(var(--d) * var(--u)); background: var(--q-doux); -webkit-mask: var(--i) center / contain no-repeat; mask: var(--i) center / contain no-repeat; }
 #app-lecture #bibliotheque-app .qz-case svg { display: block; inline-size: 100%; block-size: 100%; overflow: visible; }
 
-/* ---------- Mood et couple : un trait fin, le dessin posé sur le bord, l'étoile sur le trait du bas ---------- */
+/* ---------- Les cartes : un trait fin, le dessin posé sur le bord, l'étoile sur le trait du bas ---------- */
 #app-lecture #bibliotheque-app .qz-cartes { --cote: 11; --hf: .44; --bb: 15; --ta: 1; --tb: 9; --zb: 9; gap: 0 calc(16 * var(--u)); margin-block: calc(22 * var(--u)) calc(26 * var(--u)); font: 400 calc(var(--t, 28) * var(--u))/1.07 var(--q-titre); text-align: center; }
 #app-lecture #bibliotheque-app .qz-cartes[data-page="mood"] { --hf: .42; --bb: 14; --ta: 6; --tb: 2; --zb: 14; column-gap: calc(14 * var(--u)); margin-block: calc(24 * var(--u)) calc(28 * var(--u)); }
 #app-lecture #bibliotheque-app .qz-carte { --h: calc(var(--d) * var(--hf) * var(--u)); --b: calc(var(--bb) * var(--u)); --x: calc(100% - 34 * var(--u)); }
@@ -123,7 +123,20 @@
   #app-lecture #bibliotheque-app .qz-liste .qz-case { inset-inline-start: calc(8 * var(--u)); inset-block-start: calc(6 * var(--u)); }
   #app-lecture #bibliotheque-app .qz-lien { min-block-size: max(36px, 44 * var(--u)); padding-block-start: calc(4 * var(--u)); }
 }
+/* ---------- Taille et saga : les cartes l'une sous l'autre, le dessin à gauche, les mots à côté ---------- */
+#app-lecture #bibliotheque-app .qz-cartes.is-gauche { --hf: .36; --gx: 38; --tg: 8; row-gap: calc(12 * var(--u)); }
+#app-lecture #bibliotheque-app .qz-cartes.is-gauche[data-page="suite"] { --hf: .34; --tg: 5; row-gap: calc(8 * var(--u)); }
+#app-lecture #bibliotheque-app .is-gauche .qz-trait::after { -webkit-mask-position: 0 0, calc((var(--gx) - 10) * var(--u)) 0, calc(100% - 13 * var(--u)) 100%; mask-position: 0 0, calc((var(--gx) - 10) * var(--u)) 0, calc(100% - 13 * var(--u)) 100%; }
+#app-lecture #bibliotheque-app .is-gauche .qz-carte .qz-dessin { inset-inline-start: calc(var(--gx) * var(--u)); margin-inline-start: 0; transform: translateY(var(--dy, 0%)) scale(var(--k, 1)); }
+#app-lecture #bibliotheque-app .is-gauche .qz-carte .qz-mots { inset: calc(var(--h) + var(--tg) * var(--u)) calc(56 * var(--u)) calc(var(--b) + var(--tg) * var(--u)) calc((var(--gx) + var(--d) + 24) * var(--u)); place-content: center start; text-align: start; }
+@media (max-width: 559px) {
+  #app-lecture #bibliotheque-app .qz-cartes.is-gauche { --gx: 26; }
+}
+@media (min-aspect-ratio: 1/1) {
+  #app-lecture #bibliotheque-app .qz-cartes.is-gauche { --hf: .3; --gx: 60; --bb: 14; --tg: 1; row-gap: 0; margin-block: calc(8 * var(--u)) calc(6 * var(--u)); }
+  #app-lecture #bibliotheque-app .qz-cartes.is-gauche[data-page="suite"] { --hf: .34; --gx: 26; --bb: 15; --tg: 5; gap: calc(4 * var(--u)) calc(24 * var(--u)); margin-block: calc(10 * var(--u)) calc(8 * var(--u)); }
+}
 @media (prefers-reduced-motion: reduce) {
-  #app-lecture #bibliotheque-app :is(.qz-carte, .qz-rep, .qz-lien), #app-lecture #bibliotheque-app :is(.qz-carte, .qz-rep) :is(span, i, b, path), #app-lecture #bibliotheque-app .qz-rep::before { transition-duration: 1ms !important; transition-delay: 0s !important; }
+  #app-lecture #bibliotheque-app :is(.qz-carte, .qz-rep, .qz-lien), #app-lecture #bibliotheque-app :is(.qz-carte, .qz-rep) :is(span, i, b, path), #app-lecture #bibliotheque-app .qz-rep::before { transition: none !important; }
   #app-lecture #bibliotheque-app .qz-rep[aria-pressed="true"] .qz-case { transform: none; }
 }
