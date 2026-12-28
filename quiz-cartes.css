@@ -1,0 +1,129 @@
+/* ===== Mood, genre et couple : les pages du quiz choisies zone par zone le 28 décembre 2026 (quiz-cartes.js) =====
+   Même mesure --u que quiz-pages.css : 1 px sur une tablette debout de 800 px. */
+#app-lecture #bibliotheque-app .qz-question.is-petite { max-inline-size: calc(712 * var(--u)); margin-inline: auto; font-size: calc(56 * var(--u)); line-height: 1.03; letter-spacing: -.012em; text-wrap: balance; }
+#app-lecture #bibliotheque-app .qz-question.is-petite span { display: block; white-space: normal; }
+#app-lecture #bibliotheque-app .qz-aide { margin: calc(12 * var(--u)) 0 0; font: 400 max(12.5px, 21 * var(--u))/1.3 var(--q-texte); text-align: center; color: var(--q-doux); }
+#app-lecture #bibliotheque-app .qz-card[data-page="question"] .qz-screen:has(.is-petite) { padding-block-end: calc(var(--q-bas) + 40 * var(--u)); }
+#app-lecture #bibliotheque-app .qz-card[data-page="question"] .qz-screen:has(.is-petite) .qz-foot { margin-block-start: 0; }
+#app-lecture #bibliotheque-app .qz-card[data-page="question"] .qz-scroll:has(.is-longue) { overflow: hidden auto; -webkit-mask: linear-gradient(#000 calc(100% - 22px), transparent); mask: linear-gradient(#000 calc(100% - 22px), transparent); }
+#app-lecture #bibliotheque-app .qz-card[data-page="question"] .qz-pane:has(.is-longue) { block-size: auto; min-block-size: 100%; padding-block-end: 16px; }
+#app-lecture #bibliotheque-app :is(.qz-cartes, .qz-familles) { position: relative; flex: 1; min-block-size: 0; display: grid; align-content: center; inline-size: 100%; }
+#app-lecture #bibliotheque-app :is(.qz-cartes, .qz-familles).is-longue { flex: none; }
+#app-lecture #bibliotheque-app :is(.qz-cartes, .qz-familles).is-fige, #app-lecture #bibliotheque-app :is(.qz-cartes, .qz-familles).is-fige * { transition: none !important; }
+#app-lecture #bibliotheque-app :is(.qz-carte, .qz-rep) { position: relative; display: block; min-inline-size: 0; min-block-size: 0; margin: 0; padding: 0; border: 0; border-radius: calc(16 * var(--u)); background: none; color: var(--q-encre); font: inherit; letter-spacing: 0; transition: transform 160ms var(--q-ease); }
+#app-lecture #bibliotheque-app .qz-carte:active { transform: scale(.98); }
+#app-lecture #bibliotheque-app .qz-rep:active { transform: scale(.985); }
+#app-lecture #bibliotheque-app .qz-dessin { display: block; inline-size: calc(var(--d) * var(--u)); block-size: calc(var(--d) * var(--u)); background: var(--q-doux); -webkit-mask: var(--i) center / contain no-repeat; mask: var(--i) center / contain no-repeat; }
+#app-lecture #bibliotheque-app .qz-case svg { display: block; inline-size: 100%; block-size: 100%; overflow: visible; }
+
+/* ---------- Mood et couple : un trait fin, le dessin posé sur le bord, l'étoile sur le trait du bas ---------- */
+#app-lecture #bibliotheque-app .qz-cartes { --cote: 11; --hf: .44; --bb: 15; --ta: 1; --tb: 9; --zb: 9; gap: 0 calc(16 * var(--u)); margin-block: calc(22 * var(--u)) calc(26 * var(--u)); font: 400 calc(var(--t, 28) * var(--u))/1.07 var(--q-titre); text-align: center; }
+#app-lecture #bibliotheque-app .qz-cartes[data-page="mood"] { --hf: .42; --bb: 14; --ta: 6; --tb: 2; --zb: 14; column-gap: calc(14 * var(--u)); margin-block: calc(24 * var(--u)) calc(28 * var(--u)); }
+#app-lecture #bibliotheque-app .qz-carte { --h: calc(var(--d) * var(--hf) * var(--u)); --b: calc(var(--bb) * var(--u)); --x: calc(100% - 34 * var(--u)); }
+#app-lecture #bibliotheque-app :is(.qz-face, .qz-envers) { position: absolute; inset: 0; }
+#app-lecture #bibliotheque-app .qz-trait { position: absolute; inset: var(--h) 0 var(--b); }
+#app-lecture #bibliotheque-app .qz-trait::before, #app-lecture #bibliotheque-app .qz-trait::after { content: ""; position: absolute; inset: 0; border-radius: calc(22 * var(--u)); }
+/* Le trait s'arrête derrière le dessin et autour de l'étoile */
+#app-lecture #bibliotheque-app .qz-trait::after {
+  --n: calc((var(--d) + 20) * var(--u)); border: max(1px, 1.2 * var(--u)) solid var(--q-trait);
+  -webkit-mask: linear-gradient(#000 0 0), linear-gradient(#000 0 0) 50% 0 / var(--n) 6px no-repeat, linear-gradient(#000 0 0) calc(100% - 13 * var(--u)) 100% / calc(42 * var(--u)) 6px no-repeat;
+  mask: linear-gradient(#000 0 0), linear-gradient(#000 0 0) 50% 0 / var(--n) 6px no-repeat, linear-gradient(#000 0 0) calc(100% - 13 * var(--u)) 100% / calc(42 * var(--u)) 6px no-repeat;
+  -webkit-mask-origin: border-box; mask-origin: border-box; -webkit-mask-clip: border-box; mask-clip: border-box; -webkit-mask-composite: xor; mask-composite: exclude;
+}
+#app-lecture #bibliotheque-app .qz-carte .qz-dessin { position: absolute; inset-block-start: 0; inset-inline-start: 50%; margin-inline-start: calc(var(--d) * var(--u) / -2); transform: scale(var(--k, 1)); }
+#app-lecture #bibliotheque-app .qz-mots { position: absolute; inset: calc((var(--d) + var(--ta)) * var(--u)) calc(var(--cote) * var(--u)) calc(var(--b) + var(--tb) * var(--u)); display: grid; place-content: center; }
+#app-lecture #bibliotheque-app .qz-mots b { display: block; font-weight: 400; text-wrap: balance; }
+#app-lecture #bibliotheque-app .qz-carte[data-id="libre"] .qz-face { color: var(--q-doux); }
+#app-lecture #bibliotheque-app .qz-carte .qz-case { position: absolute; inset-inline-start: var(--x); inset-block-end: var(--b); inline-size: calc(27 * var(--u)); block-size: calc(27 * var(--u)); transform: translate(-50%, 50%); }
+#app-lecture #bibliotheque-app .qz-carte .qz-case path { fill: transparent; stroke: var(--q-doux); stroke-width: 5.5; transition: fill 260ms ease, stroke 260ms ease; }
+#app-lecture #bibliotheque-app .qz-encoche { position: absolute; inset-inline-start: var(--x); inset-block-end: var(--b); inline-size: calc(46 * var(--u)); block-size: calc(46 * var(--u)); border-radius: 50%; background: var(--q-fond); opacity: 0; transform: translate(-50%, 50%); transition: opacity 200ms ease 200ms; }
+/* Cochée : le voile rose part de l'étoile, et la phrase de ta copine prend la place de la réponse */
+#app-lecture #bibliotheque-app .qz-envers { --ou: var(--x) calc(100% - var(--b)); clip-path: circle(0 at var(--ou)); transition: clip-path 460ms var(--q-ease); }
+#app-lecture #bibliotheque-app .qz-envers .qz-trait::before { background: color-mix(in oklab, var(--q-mot) 17%, var(--q-fond)); }
+#app-lecture #bibliotheque-app .qz-envers .qz-trait::after { border-color: var(--q-mot); }
+#app-lecture #bibliotheque-app .qz-envers .qz-dessin { background: var(--q-mot); }
+#app-lecture #bibliotheque-app .qz-envers .qz-mots { inset-block-end: calc(var(--b) + var(--zb) * var(--u)); font-size: calc(var(--tz, 26) * var(--u)); }
+#app-lecture #bibliotheque-app .qz-carte[aria-pressed="true"] .qz-envers { clip-path: circle(150% at var(--ou)); transition: clip-path 900ms cubic-bezier(.4,0,.2,1); }
+#app-lecture #bibliotheque-app .qz-carte[aria-pressed="true"] .qz-encoche { opacity: 1; transition: opacity 60ms ease; }
+#app-lecture #bibliotheque-app .qz-carte[aria-pressed="true"] .qz-case path { fill: var(--q-mot); stroke: transparent; }
+
+/* ---------- Genre : trois familles sans cadre ---------- */
+#app-lecture #bibliotheque-app .qz-familles { --etoile: 31; gap: calc(34 * var(--u)) calc(72 * var(--u)); margin-block: calc(24 * var(--u)) calc(28 * var(--u)); font: 400 calc(var(--t, 28) * var(--u))/1.08 var(--q-titre); text-align: start; }
+#app-lecture #bibliotheque-app .qz-defs { position: absolute; }
+#app-lecture #bibliotheque-app .qz-d1 { stop-color: var(--q-mot); }
+#app-lecture #bibliotheque-app .qz-d2 { stop-color: var(--q-mot2); }
+#app-lecture #bibliotheque-app .qz-famille { position: relative; min-block-size: 0; min-inline-size: 0; display: flex; align-items: center; gap: calc(18 * var(--u)); padding: calc(12 * var(--u)) calc(4 * var(--u)); }
+#app-lecture #bibliotheque-app .qz-famille > .qz-dessin { flex: none; background: linear-gradient(160deg, var(--q-mot) 18%, var(--q-mot2) 82%); }
+#app-lecture #bibliotheque-app .qz-liste { flex: 1; align-self: stretch; min-inline-size: 0; min-block-size: 0; display: flex; flex-direction: column; justify-content: space-evenly; }
+#app-lecture #bibliotheque-app .qz-bas { position: relative; min-block-size: 0; display: grid; }
+/* Une ligne fine et une petite étoile entre deux familles */
+#app-lecture #bibliotheque-app .qz-ligne { position: absolute; inset: calc(-17 * var(--u)) calc(6 * var(--u)) auto; display: flex; align-items: center; gap: calc(14 * var(--u)); block-size: 0; pointer-events: none; }
+#app-lecture #bibliotheque-app .qz-ligne::before, #app-lecture #bibliotheque-app .qz-ligne::after { content: ""; flex: 1; block-size: 1px; background: var(--q-trait); }
+#app-lecture #bibliotheque-app .qz-ligne svg { flex: none; inline-size: calc(18 * var(--u)); block-size: calc(18 * var(--u)); fill: var(--q-trait); }
+#app-lecture #bibliotheque-app .qz-ligne[data-place=""] { display: none; }
+#app-lecture #bibliotheque-app .qz-ligne[data-place="cote"] { flex-direction: column; inset: calc(8 * var(--u)) auto calc(4 * var(--u)) calc(100% + 36 * var(--u)); inline-size: 0; block-size: auto; }
+#app-lecture #bibliotheque-app .qz-ligne[data-place="cote"]::before, #app-lecture #bibliotheque-app .qz-ligne[data-place="cote"]::after { inline-size: 1px; block-size: auto; }
+#app-lecture #bibliotheque-app .qz-rep { isolation: isolate; padding: calc(7 * var(--u)) calc(10 * var(--u)) calc(7 * var(--u)) calc(46 * var(--u)); text-align: start; }
+#app-lecture #bibliotheque-app .qz-rep .qz-case { position: absolute; inset-inline-start: calc(5 * var(--u)); inset-block-start: calc(7 * var(--u)); inline-size: calc(var(--etoile) * var(--u)); block-size: calc(var(--etoile) * var(--u)); transition: transform 420ms var(--q-ease); }
+#app-lecture #bibliotheque-app .qz-rep .qz-case path { fill: none; stroke-width: 6.5; }
+#app-lecture #bibliotheque-app .qz-rep .qz-case .qz-plein { fill: url(#qz-rose-violet); stroke: none; opacity: 0; transition: opacity 260ms ease; }
+#app-lecture #bibliotheque-app .qz-rep-mots { display: block; }
+#app-lecture #bibliotheque-app .qz-rep-texte { display: block; text-wrap: balance; }
+#app-lecture #bibliotheque-app .qz-rep[data-id="libre"]:not([aria-pressed="true"]) .qz-rep-texte { color: var(--q-doux); }
+#app-lecture #bibliotheque-app .qz-rep.is-seule { display: flex; align-items: center; justify-content: center; padding: 0 calc(14 * var(--u)); }
+#app-lecture #bibliotheque-app .qz-rep.is-seule .qz-case { position: relative; inset: auto; flex: none; margin-inline-end: calc(16 * var(--u)); }
+/* Cochée : l'étoile fait un tour, le voile du rose au violet part d'elle, puis la phrase s'écrit ligne après ligne */
+#app-lecture #bibliotheque-app .qz-rep::before { content: ""; position: absolute; z-index: -1; inset: 0; border-radius: inherit; background: linear-gradient(100deg, color-mix(in oklab, var(--q-mot) 24%, var(--q-fond)), color-mix(in oklab, var(--q-mot2) 22%, var(--q-fond))); clip-path: circle(0 at var(--ox, 20px) var(--oy, 20px)); transition: clip-path 420ms var(--q-ease); pointer-events: none; }
+#app-lecture #bibliotheque-app .qz-dite { display: grid; grid-template-rows: 0fr; font-size: .88em; line-height: 1.12; font-style: italic; opacity: 0; transition: grid-template-rows 300ms var(--q-ease), opacity 160ms ease; }
+#app-lecture #bibliotheque-app .qz-dite b { min-block-size: 0; overflow: hidden; font-weight: 400; text-wrap: balance; }
+#app-lecture #bibliotheque-app .qz-p { display: inline-block; margin-inline-end: -.14em; padding-inline-end: .14em; white-space: nowrap; color: transparent; background: linear-gradient(100deg, var(--q-mot), var(--q-mot2)) 0 0 / 0% 100% no-repeat; -webkit-background-clip: text; background-clip: text; transition: background-size 160ms ease; }
+#app-lecture #bibliotheque-app .qz-rep[aria-pressed="true"]::before { clip-path: circle(150% at var(--ox, 20px) var(--oy, 20px)); transition: clip-path 900ms cubic-bezier(.4,0,.2,1) 120ms; }
+#app-lecture #bibliotheque-app .qz-rep[aria-pressed="true"] .qz-case { transform: rotate(360deg); transition: transform 820ms cubic-bezier(.3,.9,.3,1); }
+#app-lecture #bibliotheque-app .qz-rep[aria-pressed="true"] .qz-plein { opacity: 1; transition: opacity 300ms ease 140ms; }
+#app-lecture #bibliotheque-app :is(.qz-rep[aria-pressed="true"], .is-ouvert .qz-rep) .qz-dite { grid-template-rows: 1fr; opacity: 1; transition: grid-template-rows 440ms var(--q-ease) 200ms, opacity 80ms ease 200ms; }
+#app-lecture #bibliotheque-app .qz-rep[aria-pressed="true"] .qz-p { background-size: 100% 100%; transition: background-size 720ms cubic-bezier(.4,.1,.6,.95) calc(520ms + var(--n) * 580ms); }
+
+/* ---------- « Montre-moi déjà un livre » : il arrive sous « Continuer » dès qu'une réponse est cochée ---------- */
+#app-lecture #bibliotheque-app .qz-card[data-page="question"] .qz-screen:has(.qz-lien) { padding-block-end: calc(var(--q-bas) + 16 * var(--u)); }
+#app-lecture #bibliotheque-app .qz-card[data-page="question"] .qz-foot:has(.qz-lien) { flex-direction: column; align-items: center; gap: 0; }
+#app-lecture #bibliotheque-app .qz-lien { display: flex; align-items: center; gap: calc(12 * var(--u)); min-block-size: max(38px, 56 * var(--u)); padding: calc(7 * var(--u)) calc(16 * var(--u)) 0; border: 0; background: none; color: var(--q-mot); font: italic 400 max(16px, 29 * var(--u))/1.05 var(--q-titre); letter-spacing: 0; transition: transform 160ms var(--q-ease), opacity 420ms ease 240ms; }
+#app-lecture #bibliotheque-app .qz-lien:active { transform: scale(.97); }
+#app-lecture #bibliotheque-app .qz-lien:disabled { opacity: 0; visibility: hidden; transition: opacity 200ms ease, visibility 0s 200ms; }
+#app-lecture #bibliotheque-app .qz-lien-etoile svg { display: block; inline-size: calc(21 * var(--u)); block-size: calc(21 * var(--u)); fill: currentColor; }
+
+/* ---------- Tablette debout ---------- */
+#app-lecture #bibliotheque-app .qz-familles { --etoile: 35; row-gap: calc(36 * var(--u)); }
+#app-lecture #bibliotheque-app .qz-famille { gap: calc(26 * var(--u)); padding-block: calc(4 * var(--u)); }
+#app-lecture #bibliotheque-app .qz-liste .qz-rep { padding: calc(7 * var(--u)) calc(12 * var(--u)) calc(7 * var(--u)) calc(54 * var(--u)); border-radius: calc(18 * var(--u)); }
+#app-lecture #bibliotheque-app .qz-liste .qz-case { inset-inline-start: calc(8 * var(--u)); inset-block-start: calc(8 * var(--u)); }
+#app-lecture #bibliotheque-app .qz-ligne:not([data-place="cote"]) { inset-block-start: calc(-18 * var(--u)); }
+/* ---------- Téléphone ---------- */
+@media (max-width: 559px) and (max-aspect-ratio: 1/1) {
+  #app-lecture #bibliotheque-app .qz-question.is-petite { max-inline-size: calc(580 * var(--u)); font-size: calc(52 * var(--u)); }
+  #app-lecture #bibliotheque-app .qz-card[data-page="question"] .qz-screen:has(.is-petite) { padding-block-end: calc(var(--q-bas) + 36 * var(--u)); }
+  #app-lecture #bibliotheque-app .qz-card[data-page="question"] .qz-screen:has(.qz-lien) { padding-block-end: calc(var(--q-bas) + 16 * var(--u)); }
+  #app-lecture #bibliotheque-app .qz-familles { --etoile: 31; row-gap: calc(34 * var(--u)); }
+  #app-lecture #bibliotheque-app .qz-famille { gap: calc(18 * var(--u)); padding-block: calc(12 * var(--u)); }
+  #app-lecture #bibliotheque-app .qz-liste .qz-rep { padding: calc(7 * var(--u)) calc(10 * var(--u)) calc(7 * var(--u)) calc(46 * var(--u)); border-radius: calc(16 * var(--u)); }
+  #app-lecture #bibliotheque-app .qz-liste .qz-case { inset-inline-start: calc(5 * var(--u)); inset-block-start: calc(7 * var(--u)); }
+  #app-lecture #bibliotheque-app .qz-ligne:not([data-place="cote"]) { inset-block-start: calc(-17 * var(--u)); }
+}
+/* ---------- Tablette couchée ---------- */
+@media (min-aspect-ratio: 1/1) {
+  #app-lecture #bibliotheque-app .qz-question.is-petite { max-inline-size: calc(1040 * var(--u)); font-size: calc(46 * var(--u)); }
+  #app-lecture #bibliotheque-app .qz-aide { margin-block-start: calc(6 * var(--u)); font-size: max(12.5px, 17 * var(--u)); }
+  #app-lecture #bibliotheque-app .qz-card[data-page="question"] .qz-screen:has(.is-petite) { padding-block-end: calc(var(--q-bas) + 24 * var(--u)); }
+  #app-lecture #bibliotheque-app .qz-card[data-page="question"] .qz-screen:has(.qz-lien) { padding-block-end: calc(var(--q-bas) + 9 * var(--u)); }
+  #app-lecture #bibliotheque-app .qz-cartes { margin-block: calc(14 * var(--u)) calc(11 * var(--u)); }
+  #app-lecture #bibliotheque-app .qz-cartes[data-page="mood"] { --cote: 17; --tb: 6; --bb: 12; margin-block: calc(12 * var(--u)) calc(14 * var(--u)); }
+  #app-lecture #bibliotheque-app .qz-familles { --etoile: 31; margin-block: calc(20 * var(--u)) calc(18 * var(--u)); }
+  #app-lecture #bibliotheque-app .qz-famille { gap: calc(24 * var(--u)); padding-block: 0; }
+  #app-lecture #bibliotheque-app .qz-famille.is-grande > .qz-dessin { --d: 182 !important; }
+  #app-lecture #bibliotheque-app .qz-liste .qz-rep { padding: calc(6 * var(--u)) calc(10 * var(--u)) calc(6 * var(--u)) calc(48 * var(--u)); border-radius: calc(16 * var(--u)); }
+  #app-lecture #bibliotheque-app .qz-liste .qz-case { inset-inline-start: calc(8 * var(--u)); inset-block-start: calc(6 * var(--u)); }
+  #app-lecture #bibliotheque-app .qz-lien { min-block-size: max(36px, 44 * var(--u)); padding-block-start: calc(4 * var(--u)); }
+}
+@media (prefers-reduced-motion: reduce) {
+  #app-lecture #bibliotheque-app :is(.qz-carte, .qz-rep, .qz-lien), #app-lecture #bibliotheque-app :is(.qz-carte, .qz-rep) :is(span, i, b, path), #app-lecture #bibliotheque-app .qz-rep::before { transition-duration: 1ms !important; transition-delay: 0s !important; }
+  #app-lecture #bibliotheque-app .qz-rep[aria-pressed="true"] .qz-case { transform: none; }
+}

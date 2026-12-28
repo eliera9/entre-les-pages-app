@@ -5545,7 +5545,7 @@ async function activateLibrary(root) {
   // Le dé ne bouge que lorsqu'il est à l'écran.
   if (accDice && globalThis.IntersectionObserver) new IntersectionObserver(([entry]) => accDice.toggleAttribute('data-away', !entry.isIntersecting)).observe(accDice);
   let questionnaire = null, quizCode = null;
-  const loadQuiz = () => quizCode ||= import('./questionnaire.js?v=quiz-2').catch(error => { quizCode = null; throw error; });
+  const loadQuiz = () => quizCode ||= import('./questionnaire.js?v=quiz-3').catch(error => { quizCode = null; throw error; });
   // Dès que le doigt se pose : le code et les deux polices arrivent pendant que le doigt se lève.
   accDice?.addEventListener('pointerdown', () => {
     loadQuiz().catch(() => {});
@@ -6297,7 +6297,9 @@ async function activateLibrary(root) {
   // Réglages : ce que la page montre et ce que ses boutons font (reglages.js dessine).
   // La date de la version est écrite dans la page au moment de publier (scripts/offline.mjs).
   const APP_VERSION = document.querySelector('meta[name="elp-version"]')?.content || '';
-  const APP_NEWS = [{date: '27 décembre 2026', items: [
+  const APP_NEWS = [{date: '28 décembre 2026', items: [
+    ['Le quiz', 'Trois questions refaites pour les romans : le mood, le genre et le couple. Tu coches tout ce qui te fait envie, et chaque réponse te répond.'],
+  ]}, {date: '27 décembre 2026', items: [
     ['Le quiz', 'Il s’ouvre en grand depuis « Quel sera mon prochain livre ? », avec une nouvelle première page, puis tes romans et tes mangas en couvertures pour choisir. Sur tablette et sur téléphone.'],
   ]}, {date: '26 décembre 2026', items: [
     ['Ta prochaine lecture', 'Le quiz est refait : une carte qui change avec la saison, des questions pour les romans et d’autres pour les mangas, une roue avec les titres de ta pile, puis jusqu’à cinq livres choisis pour toi.'],

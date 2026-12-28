@@ -1,5 +1,7 @@
 // Les questions du quiz « Ta prochaine lecture » (refait le 22 décembre 2026) : huit pour un roman, quatre pour un manga.
 // Une réponse : [id, début de la phrase, suite, dessin, ce qu'elle cherche, ce que l'app répond, morceau de « Pourquoi lui ? »].
+// Mood, genre et couple ont été refaites le 28 décembre 2026 (quiz-cartes.js) : la réponse tient en une phrase, et « vue » dit
+// comment la page la montre (« cartes » ou « familles »).
 // Ce qu'elle cherche rend 1 (il colle), 0,5 (à moitié) ou 0 ; null pour « Je ne sais pas ».
 // Les livres reçus sont des copies préparées par questionnaire.js : _suite (série déjà commencée), _premier (tome 1),
 // _apres (la suite est aussi dans la pile) et, pour un manga, _reste (tomes à lire), moods et univers.
@@ -14,48 +16,55 @@ const pages = b => { const n = Number(b.promesse?.pages || b.pageCount) || 0; re
 // Le niveau « Ça chauffe » de la fiche, de 0 à 5 ; -1 quand elle ne dit rien.
 const spice = b => b.promesse?.spice == null ? -1 : Number(b.promesse.spice);
 const guerit = T(/heal|hurt|redemption|second chance/);
-const monde = b => G(/fantasy|romantasy/)(b) || E(/monde imaginaire|royaume imaginaire/)(b);
-const ecroule = G(/dystop|post-apoc/);
-const vrai = b => !monde(b) && !ecroule(b);
 // Le genre principal compte en entier, un simple sous-genre compte pour moitié.
 const M = re => b => some(b.genres, re);
 const plein = (principal, partiel) => b => principal(b) ? 1 : partiel(b) ? 0.5 : 0;
-const fuir = G(/mafia|bratva|yakuza|crime romance|dark romance|stalker/);
-const POLAR = /thriller|suspens|myst|polici|enquête/;
+const MAGIE = /fantasy|romantasy|paranormal/, DARK = /dark romance|mafia|bratva|stalker/, SUSPENSE = /romantic suspense|romance à suspense/;
+const magie = plein(b => M(MAGIE)(b) || E(/monde imaginaire|royaume imaginaire/)(b), G(/fantasy|romantasy|paranormal|vampir|fantasti/));
+const ecroule = G(/dystop|post-apoc/);
+const polar = M(/thriller|polici|enquête|mystery/);
+const vrai = b => magie(b) < 1 && !ecroule(b);
 // Le mood et l'univers d'une série de manga (quiz-mangas.js).
 const mood = (...ids) => b => ids.some(id => (b.moods || []).includes(id));
 const univers = (...ids) => b => ids.some(id => (b.univers || []).includes(id));
 const choisis = (id, suite, dit) => [id, "Je ne sais pas", "choisis pour moi", "surprends-moi", null, dit, ""];
+const surprise = dit => ["libre", "Je ne sais pas, choisis pour moi", "", "livre-question", null, dit, ""];
 export const QUESTIONS = {
   genre: {text: "Plutôt roman ou plutôt manga ?", kind: "pioches", choices: [
     ["roman", "Un roman", "", "", null, "", ""],
     ["manga", "Un manga", "", "", null, "", ""],
   ]},
-  mood: {text: "Ce soir, je te cherche un livre qui finit bien, ou un de ceux qui te détruisent et dont tu parles encore des mois après ?", kind: "cartes", choices: [
-    ["bien", "Un qui finit bien", "j'ai besoin qu'il me fasse du bien", "humeur-calme", b => (noir(b) > 0 && noir(b) <= 3) || (noir(b) === 4 && !env("frissons", "sombre")(b) && env("blottir", "rire")(b)), "Promis, ce soir on protège ton cœur.", "Il va te faire du bien."],
-    ["peur", "Un qui finit bien", "mais je veux avoir peur pour eux avant", "emo-peur", b => noir(b) === 4 && env("amour")(b), "Tu vas trembler un peu, alors.", "Tu vas avoir peur pour eux."],
-    ["repare", "Fais-moi pleurer", "mais répare-moi à la fin", "humeur-coeur-lourd", b => env("pleurer")(b) && guerit(b), "Je prépare les mouchoirs, et le plaid pour après.", "Il va te faire pleurer, puis te réparer."],
-    ["lacher", "Peu importe la fin", "je veux ne plus pouvoir le lâcher", "humeur-energie", env("retournee", "frissons"), "Préviens tout le monde que tu n'es plus joignable.", "Tu ne vas plus pouvoir le lâcher."],
-    ["detruit", "Un qui me détruit", "je veux m'en souvenir", "emo-coeur-fond", b => noir(b) === 5 || (noir(b) >= 4 && env("pleurer")(b) && !guerit(b)), "Tu l'auras voulu.", "Il va te détruire, et tu vas t'en souvenir."],
-    choisis("libre", "", "D'accord, laisse-moi faire."),
+  mood: {tete: "Côté mood", text: "Un livre doudou ou un livre qui te brise le cœur ?", kind: "vue", vue: "cartes", choices: [
+    ["doux", "Un doudou, j'ai besoin de douceur", "", "lapin", plein(b => env("blottir")(b) && noir(b) <= 3 && !env("sombre", "frissons")(b), b => env("blottir")(b) && noir(b) <= 4 && !env("sombre")(b)), "Promis, ce soir on protège ton cœur.", "Il va te faire du bien."],
+    ["rire", "Fais-moi rire, surtout", "", "masque", plein(b => env("rire")(b) && !polar(b) && !env("sombre")(b), env("rire")), "Attention aux fous rires dans le bus.", "Il va te faire rire."],
+    ["repare", "Brise-moi le cœur, mais recolle-le après", "", "coeur-recousu", b => env("pleurer")(b) && guerit(b), "Je prépare les mouchoirs, et le plaid pour après.", "Il va te faire pleurer, puis te réparer."],
+    ["brise", "Brise-moi le cœur, j'assume", "", "coeur-casse", plein(b => env("pleurer")(b) && !guerit(b), env("pleurer")), "Tu l'auras voulu.", "Il va te détruire, et tu vas t'en souvenir."],
+    ["frissons", "Fais-moi peur, je laisserai la lumière allumée", "", "bougie-fantome", env("frissons"), "Tu vas trembler un peu, alors.", "Tu vas avoir peur pour eux."],
+    ["retourne", "Surprends-moi, je ne veux rien voir venir", "", "livre-cadeau", env("retournee"), "Préviens tout le monde que tu n'es plus joignable.", "Tu ne vas plus pouvoir le lâcher."],
+    ["dark", "Le plus sombre que tu as, je suis prête", "", "rose", plein(b => noir(b) === 5, b => noir(b) === 4 && env("sombre")(b)), "Toi, tu n'as peur de rien.", "Il est très sombre, tu es prévenue."],
+    surprise("D'accord, laisse-moi faire."),
   ]},
-  histoire: {text: "Tu veux une histoire qui pourrait t'arriver demain, ou une histoire que tu ne vivras jamais ?", kind: "cartes", choices: [
-    ["vie", "Une qui pourrait m'arriver", "j'aime me reconnaître dedans", "emo-moins-seule", b => !vrai(b) || G(/mafia|bratva|dark romance|stalker/)(b) || (b.genres || []).every(x => POLAR.test(low(x))) ? 0 : noir(b) === 5 || M(/dark academia/)(b) ? 0.5 : 1, "Toi, ce soir, tu veux y croire.", "une histoire qui pourrait t'arriver"],
-    ["cache", "Une qui pourrait m'arriver", "et j'espère vraiment que non", "genre-thriller", plein(b => vrai(b) && M(POLAR)(b) && !M(/romantic suspense|romance à suspense/)(b), b => vrai(b) && G(/thriller|suspens|myst|policier|crime/)(b)), "Tu vas te méfier de tout le monde.", "une histoire qui va te faire douter de tout le monde"],
-    ["fuir", "Une que je ne vivrai jamais", "avec des hommes que je devrais fuir", "genre-dark-romance", plein(b => vrai(b) && M(/mafia|bratva|dark romance|stalker/)(b), b => vrai(b) && fuir(b)), "Dans un livre, on a le droit.", "des hommes que tu devrais fuir"],
-    ["monde", "Une que je ne vivrai jamais", "dans un monde qui n'existe pas", "genre-fantasy", monde, "Fais ta valise, on part loin.", "un monde qui n'existe pas"],
-    ["ecroule", "Une que je ne vivrai jamais", "quand tout s'est écroulé", "decor-autre-monde", ecroule, "Prends un sac, on ne reviendra pas.", "un monde où tout s'est écroulé"],
-    choisis("libre", "", "D'accord, je m'en occupe."),
+  // Le genre, rangé en trois familles : l'amour, le suspense, la magie.
+  histoire: {tete: "Ce soir", text: "Tu veux de l'amour, du suspense ou de la magie ?", kind: "vue", vue: "familles", familles: [["livre-coeur", ["amour", "dark", "suspense"]], ["cle-serrure", ["thriller"]], ["dragon-couronne", ["magie", "ecroule"]]], choices: [
+    ["amour", "De l'amour", "", "", b => !vrai(b) || polar(b) || M(DARK)(b) ? 0 : G(DARK)(b) || M(SUSPENSE)(b) || M(/dark academia/)(b) || noir(b) === 5 ? 0.5 : 1, "Toi, ce soir, tu veux y croire.", "une histoire qui pourrait t'arriver"],
+    ["dark", "De l'amour, version dark", "", "", b => magie(b) === 1 && !M(/dark romantasy/)(b) ? 0 : plein(M(/dark roman|mafia|bratva|stalker/), G(DARK))(b), "Dans un livre, on a le droit.", "des hommes que tu devrais fuir"],
+    ["suspense", "De l'amour et du suspense", "", "", b => !vrai(b) || polar(b) ? 0 : plein(M(SUSPENSE), G(/romantic suspense|romance à suspense|mystery romance|crime romance/))(b), "Un œil sur lui, un œil sur la porte.", "de l'amour et du suspense"],
+    ["thriller", "Du suspense, et personne à qui faire confiance", "", "", plein(polar, b => vrai(b) && G(/thriller|suspens|myst|policier|crime/)(b)), "Tu vas te méfier de tout le monde.", "une histoire qui va te faire douter de tout le monde"],
+    ["magie", "De la magie, emmène-moi ailleurs", "", "", magie, "Fais ta valise, on part loin.", "un monde qui n'existe pas"],
+    ["ecroule", "Un monde où tout s'est écroulé", "", "", ecroule, "Prends un sac, on ne reviendra pas.", "un monde où tout s'est écroulé"],
+    surprise("D'accord, je m'en occupe."),
   ]},
-  couple: {text: "Et côté amour, tu veux un couple que tout le monde voit venir, ou un couple qui n'aurait jamais dû s'aimer ?", kind: "cartes", choices: [
-    ["haine", "Ils jurent qu'ils se détestent", "et personne ne les croit", "trope-enemies-to-lovers", T(/enem|rivals|love-hate/), "Moi non plus, je ne les crois pas.", "deux personnes qui jurent se détester"],
-    ["lent", "Ils mettent trois cents pages", "à se l'avouer", "trope-slow-burn", T(/slow burn|pining|^friends to lovers/), "Prépare-toi à crier sur ton livre.", "deux personnes qui mettent trois cents pages à se l'avouer"],
-    ["ensemble", "Ils vivent ensemble", "et font comme si de rien n'était", "trope-found-family", T(/forced proximity|only one bed|marriage|roommates|fake|captor|captive/), "Ça ne va pas durer.", "deux personnes obligées de rester ensemble"],
-    ["toujours", "Ils se connaissent", "depuis toujours", "trope-forced-proximity", T(/childhood (friend|best|sweet|crush|connection|rivals|enem)|first love|friends to lovers/), "Il était temps qu'ils ouvrent les yeux.", "deux personnes qui se connaissent depuis toujours"],
-    ["interdit", "Ils n'ont pas le droit", "de s'aimer", "trope-huis-clos", T(/forbidden|secret relationship|brother|teacher|professor|student|age gap/), "Évidemment qu'ils vont craquer.", "deux personnes qui n'ont pas le droit de s'aimer"],
-    ["finmal", "Ils se sont déjà aimés", "et ça s'est mal fini", "trope-second-chance", T(/second chance|exes|years apart|separated/), "Celui-là va faire mal.", "deux personnes qui se sont déjà aimées"],
-    ["intrigue", "Pas d'amour ce soir", "je veux surtout l'intrigue", "genre-thriller", b => !env("amour", "brule")(b), "Alors on suit l'histoire d'abord.", ""],
-    choisis("libre", "", "D'accord, je te fais la surprise."),
+  couple: {tete: "Avoue", text: "Quel début d'histoire te fait craquer ?", kind: "vue", vue: "cartes", choices: [
+    ["haine", "Ils se détestent, enfin c'est ce qu'ils disent", "", "rose-dague", T(/enemies (to|with)|dislike to|hate to|love-hate|rivals to|academic rivals|childhood enemies/), "Moi non plus, je ne les crois pas.", "deux personnes qui jurent se détester"],
+    ["amis", "Ils étaient amis, et tout change", "", "papillon", T(/friends? to (lovers|enemies)|childhood (friend|best|sweet|crush|connection)|first love|boy and girl best friends/), "Il était temps qu'ils ouvrent les yeux.", b => T(/childhood|first love/)(b) ? "deux personnes qui se connaissent depuis toujours" : "deux amis qui tombent amoureux"],
+    ["coinces", "Ils sont coincés ensemble", "", "flamme", T(/forced proximity|only one bed|roommates to|captor|captive|snowed|forced to work together/), "Ça ne va pas durer.", "deux personnes obligées de rester ensemble"],
+    ["faux", "Un faux couple ou un mariage forcé", "", "infini", T(/fake (dating|relationship|engagement|courtship)|(arranged|forced) marriage|marriage (of|before)/), "Ils vont très bien jouer le jeu.", b => T(/marriage/)(b) ? "deux personnes qui se marient sans s'aimer" : "un faux couple qui joue très bien le jeu"],
+    ["interdit", "Ils n'ont pas le droit, et ils le savent", "", "coeur-cadenas", T(/forbidden|secret relationship|brother's best friend|best friend's (brother|sister)|(teacher|professor|teaching assistant|boss) x|x (teacher|professor|employ)|stepbrother romance|age gap/), "Évidemment qu'ils vont craquer.", "deux personnes qui n'ont pas le droit de s'aimer"],
+    ["finmal", "Ils se sont déjà aimés, et ça s'est mal fini", "", "coeur-casse", T(/second chance|^exes|ex-husband|years apart|separated/), "Celui-là va faire mal.", "deux personnes qui se sont déjà aimées"],
+    ["oppose", "Ils n'ont rien en commun, et pourtant", "", "planete", T(/opposites|grumpy|class difference|x ordinary|good girl|introvert/), "Et pourtant, tu les vois déjà ensemble.", "deux personnes qui n'ont rien en commun"],
+    ["premier", "Il est déjà fou d'elle, elle n'a rien vu", "", "rose", T(/^he falls first/), "Elle est bien la seule.", "un homme qui tombe amoureux le premier"],
+    ["intrigue", "Pas d'amour ce soir, je veux l'intrigue", "", "livre-lunettes", b => !env("amour", "brule")(b), "Alors on suit l'histoire d'abord.", ""],
+    surprise("D'accord, je te fais la surprise."),
   ]},
   spice: {text: "Sois honnête, niveau spice, tu veux un livre que tu lis devant tout le monde, ou un livre que tu caches ?", kind: "cartes", choices: [
     ["sage", "Sage", "je veux surtout des papillons", "humeur-calin", b => spice(b) >= 0 && spice(b) <= 2, "C'est mignon, je prends.", "ça reste sage"],
@@ -71,7 +80,7 @@ export const QUESTIONS = {
     ["ecole", "Une école", "où il se passe des choses bizarres", "decor-campus", b => G(/academia|campus|high school/)(b) || E(/universit|campus|oxford/)(b), "Et personne ne va en cours.", "dans une école"],
     ["coulisses", "Dans les coulisses", "avec des sportifs ou des stars", "emo-emerveillee", G(/sport|celebrity|music/), "Tu as ton pass, suis-moi.", b => G(/sport/)(b) ? "dans les coulisses du sport" : G(/music/)(b) ? "dans les coulisses de la musique" : "dans les coulisses, avec une star"],
     ["travail", "Au travail", "là où ils devraient rester professionnels", "genre-romance-contemporaine", G(/workplace|billionaire|medical/), "Ils ne le resteront pas.", "au travail"],
-    ["royaume", "Un royaume", "où tout le monde complote", "decor-chateau", b => G(/royal|court intrigue|high fantasy|fae/)(b) || E(/royaume|empire|prythian|adarlan|dominions/)(b), "Ne fais confiance à personne.", "dans un royaume où tout le monde complote"],
+    ["royaume", "Un royaume", "où tout le monde complote", "decor-chateau", b => G(/royal|court intrigue|high fantasy|fae/)(b) || E(/royaume(?!-uni)|empire|prythian|adarlan|dominions/)(b), "Ne fais confiance à personne.", "dans un royaume où tout le monde complote"],
     choisis("libre", "", "D'accord, je t'emmène quelque part."),
   ]},
   taille: {text: "Tu as du temps devant toi ? Tu veux un livre que tu avales en un week-end, ou un livre que tu ne veux pas quitter ?", kind: "cartes", choices: [
@@ -148,8 +157,8 @@ export function copine(book, answers, short = false) {
   const dit = key => repond(key, book, answers);
   const genre = dit("histoire"), histoire = genre?.texte, couple = dit("couple"), endroit = dit("endroit")?.texte;
   const trouve = couple?.id === "intrigue"
-    ? `${genre?.id === "fuir" ? `une histoire avec ${histoire}` : histoire || "une histoire"}, où l'intrigue compte plus que l'amour`
-    : [histoire, couple?.texte].filter(Boolean).join(genre?.id === "fuir" ? ", et " : ", avec ");
+    ? `${genre?.id === "dark" ? `une histoire avec ${histoire}` : genre?.id === "suspense" ? "une histoire de suspense" : histoire || "une histoire"}, où l'intrigue compte plus que l'amour`
+    : [histoire, couple?.texte].filter(Boolean).join(genre?.id === "dark" ? ", et " : ", avec ");
   if (short) return trouve ? `${maj(trouve)}.` : dit("mood")?.texte || "";
   const saga = book._suite && book.saga ? `tu as déjà commencé la saga ${book.saga}` : "";
   if (!ORDRE.some(dit)) return `Tu m'as laissée choisir, alors je te donne celui-là.${saga ? ` ${maj(saga)}.` : ""}`;

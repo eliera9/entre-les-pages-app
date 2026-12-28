@@ -56,17 +56,17 @@
 #app-lecture #bibliotheque-app .qz-hasard i { inline-size: calc(32 * var(--u)); block-size: calc(32 * var(--u)); background: currentColor; -webkit-mask: url("./art/questionnaire/je-ne-sais-pas.webp") center / contain no-repeat; mask: url("./art/questionnaire/je-ne-sais-pas.webp") center / contain no-repeat; }
 
 /* ---------- Page 2 : roman ou manga ---------- */
-#app-lecture #bibliotheque-app .qz-card[data-page="genre"] .qz-screen { position: relative; padding: calc(var(--q-haut) + 104 * var(--u)) calc(44 * var(--u)) calc(var(--q-bas) + 50 * var(--u)); }
-#app-lecture #bibliotheque-app .qz-card[data-page="genre"] .qz-head { position: absolute; z-index: 5; inset: calc(var(--q-haut) + 18 * var(--u)) calc(20 * var(--u)) auto; padding: 0; justify-content: space-between; }
+#app-lecture #bibliotheque-app .qz-card[data-page="question"] .qz-screen { position: relative; padding: calc(var(--q-haut) + 104 * var(--u)) calc(44 * var(--u)) calc(var(--q-bas) + 50 * var(--u)); }
+#app-lecture #bibliotheque-app .qz-card[data-page="question"] .qz-head { position: absolute; z-index: 5; inset: calc(var(--q-haut) + 18 * var(--u)) calc(20 * var(--u)) auto; padding: 0; justify-content: space-between; }
 /* Une étoile par question : celle du moment est rose et plus grande, celles d'avant sont violettes */
-#app-lecture #bibliotheque-app .qz-card[data-page="genre"] .qz-dots { gap: 0; }
-#app-lecture #bibliotheque-app .qz-card[data-page="genre"] .qz-dot { inline-size: calc(39 * var(--u)); min-inline-size: 0; }
-#app-lecture #bibliotheque-app .qz-card[data-page="genre"] .qz-dot::before { content: none; }
+#app-lecture #bibliotheque-app .qz-card[data-page="question"] .qz-dots { gap: 0; }
+#app-lecture #bibliotheque-app .qz-card[data-page="question"] .qz-dot { inline-size: calc(39 * var(--u)); min-inline-size: 0; }
+#app-lecture #bibliotheque-app .qz-card[data-page="question"] .qz-dot::before { content: none; }
 #app-lecture #bibliotheque-app .qz-dot svg { inline-size: calc(26 * var(--u)); block-size: calc(26 * var(--u)); overflow: visible; fill: none; stroke: var(--q-doux); stroke-width: 1.5; opacity: .62; }
 #app-lecture #bibliotheque-app .qz-dot.on svg { fill: var(--q-mot2); stroke: none; opacity: 1; }
 #app-lecture #bibliotheque-app .qz-dot.now svg { fill: var(--q-mot); stroke: none; opacity: 1; transform: scale(1.5); }
-#app-lecture #bibliotheque-app .qz-card[data-page="genre"] .qz-scroll { overflow: visible; }
-#app-lecture #bibliotheque-app .qz-card[data-page="genre"] .qz-pane { display: flex; flex-direction: column; inline-size: 100%; block-size: 100%; padding: 0; }
+#app-lecture #bibliotheque-app .qz-card[data-page="question"] .qz-scroll { overflow: visible; }
+#app-lecture #bibliotheque-app .qz-card[data-page="question"] .qz-pane { display: flex; flex-direction: column; inline-size: 100%; block-size: 100%; padding: 0; }
 #app-lecture #bibliotheque-app .qz-question { position: relative; z-index: 3; margin: 0; font: italic 400 calc(73 * var(--u))/.98 var(--q-titre); letter-spacing: -.02em; text-align: center; color: var(--q-encre); }
 #app-lecture #bibliotheque-app .qz-question small { display: block; margin-block-end: calc(14 * var(--u)); font: 500 max(11.5px, 21 * var(--u))/1.5 var(--q-texte); letter-spacing: .17em; text-transform: uppercase; opacity: .9; }
 #app-lecture #bibliotheque-app .qz-question span { display: block; white-space: nowrap; }
@@ -94,9 +94,9 @@
 #app-lecture #bibliotheque-app .qz-pioche[aria-pressed="true"] .qz-comme { transform: translateY(calc(17 * var(--u))); }
 #app-lecture #bibliotheque-app .qz-pioches:not([data-choix=""]) > .qz-pioche[aria-pressed="false"] { opacity: .5; }
 /* « Continuer » : pâle tant qu'il n'y a pas de réponse */
-#app-lecture #bibliotheque-app .qz-card[data-page="genre"] .qz-foot { justify-content: center; inline-size: 100%; margin-block-start: calc(26 * var(--u)); padding: 0; border: 0; }
-#app-lecture #bibliotheque-app .qz-card[data-page="genre"] .qz-go { inline-size: calc(400 * var(--u)); min-block-size: max(46px, 80 * var(--u)); margin: 0; padding: 0; border-radius: calc(40 * var(--u)); background: var(--q-mot); color: var(--q-fond); font: 500 max(15px, 24 * var(--u))/1 var(--q-texte); font-variant: normal; letter-spacing: 0; transition: transform 160ms var(--q-ease), opacity 260ms ease; }
-#app-lecture #bibliotheque-app .qz-card[data-page="genre"] .qz-go:disabled { opacity: .24; }
+#app-lecture #bibliotheque-app .qz-card[data-page="question"] .qz-foot { justify-content: center; inline-size: 100%; margin-block-start: calc(26 * var(--u)); padding: 0; border: 0; }
+#app-lecture #bibliotheque-app .qz-card[data-page="question"] .qz-go { inline-size: calc(400 * var(--u)); min-block-size: max(46px, 80 * var(--u)); margin: 0; padding: 0; border-radius: calc(40 * var(--u)); background: var(--q-mot); color: var(--q-fond); font: 500 max(15px, 24 * var(--u))/1 var(--q-texte); font-variant: normal; letter-spacing: 0; transition: transform 160ms var(--q-ease), opacity 260ms ease; }
+#app-lecture #bibliotheque-app .qz-card[data-page="question"] .qz-go:disabled { opacity: .24; }
 
 /* ---------- Tablette couchée ---------- */
 @media (min-aspect-ratio: 1/1) {
@@ -113,7 +113,7 @@
   #app-lecture #bibliotheque-app .qz-entree-bas { inline-size: calc(560 * var(--u)); }
   #app-lecture #bibliotheque-app :is(.qz-commencer, .qz-hasard) { min-block-size: max(44px, 70 * var(--u)); }
 
-  #app-lecture #bibliotheque-app .qz-card[data-page="genre"] .qz-screen { padding: calc(var(--q-haut) + 80 * var(--u)) calc(56 * var(--u)) calc(var(--q-bas) + 24 * var(--u)); }
+  #app-lecture #bibliotheque-app .qz-card[data-page="question"] .qz-screen { padding: calc(var(--q-haut) + 80 * var(--u)) calc(56 * var(--u)) calc(var(--q-bas) + 24 * var(--u)); }
   #app-lecture #bibliotheque-app .qz-question { font-size: calc(59 * var(--u)); }
   #app-lecture #bibliotheque-app .qz-question small { margin-block-end: calc(8 * var(--u)); font-size: max(11.5px, 18 * var(--u)); }
   #app-lecture #bibliotheque-app .qz-question span { display: inline; }
@@ -126,15 +126,15 @@
   #app-lecture #bibliotheque-app .qz-comme { min-block-size: 0; margin-block-start: calc(2 * var(--u)); font-size: calc(30 * var(--u)); }
   #app-lecture #bibliotheque-app .qz-comme > span { -webkit-line-clamp: 1; }
   #app-lecture #bibliotheque-app .qz-pioche[aria-pressed="true"] .qz-comme { transform: translateY(calc(12 * var(--u))); }
-  #app-lecture #bibliotheque-app .qz-card[data-page="genre"] .qz-foot { margin-block-start: calc(16 * var(--u)); }
-  #app-lecture #bibliotheque-app .qz-card[data-page="genre"] .qz-go { inline-size: calc(330 * var(--u)); min-block-size: max(44px, 68 * var(--u)); }
+  #app-lecture #bibliotheque-app .qz-card[data-page="question"] .qz-foot { margin-block-start: calc(16 * var(--u)); }
+  #app-lecture #bibliotheque-app .qz-card[data-page="question"] .qz-go { inline-size: calc(330 * var(--u)); min-block-size: max(44px, 68 * var(--u)); }
 }
 /* ---------- Téléphone ---------- */
 @media (max-width: 559px) and (max-aspect-ratio: 1/1) {
   #app-lecture #bibliotheque-app .qz-medaillon { inline-size: calc(480 * var(--u)); block-size: calc(480 * var(--u)); }
   #app-lecture #bibliotheque-app .qz-entree-titre { font-size: calc(112 * var(--u)); }
 
-  #app-lecture #bibliotheque-app .qz-card[data-page="genre"] .qz-screen { padding: calc(var(--q-haut) + 112 * var(--u)) calc(30 * var(--u)) calc(var(--q-bas) + 44 * var(--u)); }
+  #app-lecture #bibliotheque-app .qz-card[data-page="question"] .qz-screen { padding: calc(var(--q-haut) + 112 * var(--u)) calc(30 * var(--u)) calc(var(--q-bas) + 44 * var(--u)); }
   #app-lecture #bibliotheque-app .qz-question { font-size: calc(64.4 * var(--u)); }
   #app-lecture #bibliotheque-app .qz-pioches { gap: calc(28 * var(--u)); }
   #app-lecture #bibliotheque-app .qz-pioche { inline-size: calc(276 * var(--u)); }
