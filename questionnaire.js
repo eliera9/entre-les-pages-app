@@ -1,7 +1,7 @@
 // Le dé de la pile et le quiz « Ta prochaine lecture » (refait le 22 décembre 2026).
 // Les questions sont dans quiz-questions.js, les séries de mangas dans quiz-mangas.js, la première page et l'ouverture dans
 // quiz-entree.js, « roman ou manga » dans quiz-pioche.js, les réponses des questions refaites dans quiz-cartes.js et, pour le spice,
-// dans quiz-curseur.js ; ici, l'écran et le choix du livre.
+// dans quiz-curseur.js, les livres trouvés dans quiz-livres.js (romans) et quiz-resultats.js (mangas) ; ici, l'écran et le choix du livre.
 // L'app ajoute seule ce qu'elle sait déjà : la saison, la priorité de lecture, les sagas commencées, les coups de cœur.
 import {findPromesse} from "./promesse-form.js?v=manga-1";
 import {enviesOf, saisonsOf} from "./promesse.js?v=envies-1";
@@ -14,6 +14,7 @@ import {entete, lienDeja, pageCartes} from "./quiz-cartes.js?v=quiz-6";
 import {pageCurseur} from "./quiz-curseur.js?v=quiz-6";
 import {roue} from "./quiz-roue.js?v=quiz-1";
 import {combien, pageLivres} from "./quiz-resultats.js?v=quiz-1";
+import {pageRomans} from "./quiz-livres.js?v=quiz-1";
 
 const ART = name => `./art/questionnaire/${name}.webp`;
 const DAY = 86400000;
@@ -244,7 +245,7 @@ export function mountQuestionnaire({host, books, cover, openBook, startBook, sav
   }
 
   function trapFocus(event) {
-    const zone = card.querySelector(".is-volet > .qz-volet") || card;
+    const zone = card.querySelector(".is-volet > :is(.qz-volet, .qz-fin-volet)") || card;
     const items = [...zone.querySelectorAll("button:not([disabled]), input, [tabindex='0']")].filter(item => item.offsetParent);
     if (!items.length) return;
     const first = items[0];
@@ -567,7 +568,9 @@ export function mountQuestionnaire({host, books, cover, openBook, startBook, sav
       return;
     }
     const mine = card, hasard = Boolean(state.random);
-    page = pageLivres(results.map(({book}) => ({book, phrase: phrase(book)})), {
+    // Les romans ont leur nouvelle page ; dès qu'une série de mangas est dans la sélection, la page d'avant en attendant la sienne.
+    const romans = results.every(({book}) => !book._manga);
+    const actions = {
       cover,
       commence(book) {
         // Mes succès : un livre pris au quiz (au hasard ou non) compte pour « Le hasard fait bien les choses ».
@@ -584,14 +587,26 @@ export function mountQuestionnaire({host, books, cover, openBook, startBook, sav
         if (oui) onPick?.(fiche, hasard);
       },
       refaire: () => { state = fresh({step: 0}); renderStep(1); },
-    }, {calme: reduceMotion(), moment: seasonNow().ids});
+    };
+    page = romans ? pageRomans(results, actions, {calme: reduceMotion(), croix: closeButton()})
+      : pageLivres(results.map(({book}) => ({book, phrase: phrase(book)})), actions, {calme: reduceMotion(), moment: seasonNow().ids});
     card.dataset.layout = "livres";
-    const pret = () => { if (card === mine && page) page.premier.focus({preventScroll: true}); };
+    const mienne = page;
+    const installe = () => {
+      if (romans) { card.dataset.page = "livres"; card.replaceChildren(page.vue); }
+      else card.replaceChildren(closeButton(), page.vue);
+    };
     if (arrivee && page.arrive) {
       card.append(page.vue);
-      page.arrive(arrivee.wheel, arrivee.wheel.allume(arrivee.places, (node, frames, duration, delay, easing) => node.animate(frames, {duration, delay, easing, fill: "both"}))).then(() => { arrivee.wheel.vue.remove(); pret(); });
+      page.demarre?.();
+      page.arrive(arrivee.wheel, arrivee.wheel.allume(arrivee.places, (node, frames, duration, delay, easing) => node.animate(frames, {duration, delay, easing, fill: "both"}))).then(() => {
+        if (card !== mine || page !== mienne) return;
+        installe();
+        page.premier.focus({preventScroll: true});
+      });
     } else {
-      card.replaceChildren(closeButton(), page.vue);
+      installe();
+      page.demarre?.();
       card.focus({preventScroll: true});
     }
   }
