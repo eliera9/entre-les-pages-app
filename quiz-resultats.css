@@ -1,29 +1,4 @@
-/* ===== Quiz « Ta prochaine lecture » : la roue des titres, les livres trouvés et leur volet (24 déc. 2026) ===== */
-
-/* La roue : le rose et le violet de « Ton année » */
-#app-lecture #bibliotheque-app .qz-cherche {
-  --r1: light-dark(#C2557F, #FF9CBC); --r2: light-dark(#7F5AAE, #B896F0); --d1: light-dark(#F2A3C4, #A8416F); --d2: light-dark(#BD9CF2, #6245A0);
-  --encre: light-dark(#3A1A35, #FFF3F8); --coeur: light-dark(#5A2A50, #2E1F47); --petale: light-dark(#F0A6C6, #F29AC0); --livre: light-dark(#FFF5F6, #FBE4EE);
-  --pointe: light-dark(#784B5B, #FF9CBC); --vide: light-dark(#F7EEEB, #241E25);
-  --roue: min(100vw - 14px, (100dvh - 190px) * .98, 700px); --ecrit: min(12.5vw, 76px, 13dvh);
-  position: absolute; inset: 0; overflow: hidden; pointer-events: none;
-}
-#app-lecture #bibliotheque-app .qz-roulette {
-  position: absolute; inset-block-start: calc(53% - var(--roue) / 2); inset-inline-start: calc(50% - var(--roue) / 2); inline-size: var(--roue); block-size: var(--roue);
-  animation: qz-roue-entre 420ms var(--qz-ease) both;
-}
-@keyframes qz-roue-entre { from { opacity: 0; transform: scale(.94); } }
-#app-lecture #bibliotheque-app .qz-roulette::before { content: ""; position: absolute; inset: 4%; border-radius: 50%; box-shadow: 0 14px 34px 2px light-dark(rgba(120,75,91,.18), rgba(0,0,0,.47)); }
-#app-lecture #bibliotheque-app .qz-roulette > svg { position: absolute; inset: 0; inline-size: 100%; block-size: 100%; overflow: visible; }
-#app-lecture #bibliotheque-app .qz-disque { will-change: transform; }
-#app-lecture #bibliotheque-app .qz-disque text { font-family: var(--qz-sc); }
-#app-lecture #bibliotheque-app .qz-fleche { transform-origin: 200px 9px; }
-#app-lecture #bibliotheque-app .qz-cherche-titre {
-  position: absolute; inset-inline: 0; inset-block-end: calc(47% + var(--roue) / 2 + var(--ecrit) * .5); display: flex; align-items: center; justify-content: center; gap: 15px; margin: 0;
-  color: var(--title); font: 400 var(--ecrit)/1.1 "Italianno Accueil", cursive; animation: qz-roue-titre 420ms var(--qz-ease) 80ms both;
-}
-@keyframes qz-roue-titre { from { opacity: 0; transform: translateY(10px); } }
-#app-lecture #bibliotheque-app .qz-cherche-titre > svg { inline-size: .56em; block-size: .56em; flex: none; fill: none; stroke: var(--accent); stroke-width: 1.2; stroke-linejoin: round; }
+/* ===== Quiz « Ta prochaine lecture » : les livres trouvés et leur volet (24 déc. 2026), encore pour les mangas ===== */
 
 /* Un grand livre, puis les autres : toutes les tailles suivent l'écran */
 #app-lecture #bibliotheque-app .qz-livres { position: absolute; inset: 0; overflow: hidden; }
@@ -115,6 +90,5 @@
 #app-lecture #bibliotheque-app[data-format="tablet"] .qz-volet-lien { min-block-size: 52px; font-size: 18px; }
 #app-lecture #bibliotheque-app[data-format="tablet"] .qz-volet-go { min-block-size: 58px; font-size: 22px; }
 @media (prefers-reduced-motion: reduce) {
-  #app-lecture #bibliotheque-app :is(.qz-roulette, .qz-cherche-titre) { animation: none; }
   #app-lecture #bibliotheque-app :is(.qz-volet, .qz-volet-voile, .qz-livre-couv) { transition: none; }
 }

@@ -1,0 +1,37 @@
+/* ===== La roue du quiz, « Je fouille ta pile… », choisie zone par zone les 29 et 30 décembre 2026 =====
+   Le titre du haut prend les styles et la place de celui de la page des livres (.qz-fin-titre, quiz-livres.css) : seule la phrase changera. */
+#app-lecture #bibliotheque-app .qz-cherche {
+  --r1: light-dark(#C2557F, #FF9CBC); --r2: light-dark(#7F5AAE, #B896F0); --d1: light-dark(#F2A3C4, #A8416F); --d2: light-dark(#BD9CF2, #6245A0);
+  position: absolute; inset: 0; z-index: 0; overflow: hidden; display: flex; flex-direction: column; align-items: center; text-align: center; background: var(--q-fond); color: var(--q-encre); cursor: pointer;
+  padding: calc(var(--q-haut) + 104 * var(--u)) calc(44 * var(--u)) calc(var(--q-bas) + 40 * var(--u)); -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent;
+}
+#app-lecture #bibliotheque-app .qz-cherche[data-forme="tel"] { padding: calc(var(--q-haut) + 112 * var(--u)) calc(30 * var(--u)) calc(var(--q-bas) + 36 * var(--u)); }
+#app-lecture #bibliotheque-app .qz-cherche :is(h2, p, i) { margin: 0; font-weight: 400; letter-spacing: 0; font-variant: normal; }
+#app-lecture #bibliotheque-app .qz-cherche svg { overflow: visible; }
+#app-lecture #bibliotheque-app .qz-cherche > .qz-fin-titre { animation: qz-roue-titre 420ms var(--q-ease) both; }
+@keyframes qz-roue-titre { from { opacity: 0; } }
+/* La roue prend toute la largeur, ou toute la hauteur qui reste, avec la place du losange au-dessus. */
+#app-lecture #bibliotheque-app .qz-cherche-zone { flex: 1; min-block-size: 0; align-self: stretch; margin: calc(20 * var(--u)) calc(-29 * var(--u)) 0; container-type: size; display: grid; place-items: center; }
+#app-lecture #bibliotheque-app [data-forme="tel"] > .qz-cherche-zone { margin-inline: calc(7px - 30 * var(--u)); }
+#app-lecture #bibliotheque-app .qz-roulette { position: relative; --roue: min(100cqw, 93cqh); inline-size: var(--roue); block-size: var(--roue); translate: 0 calc(var(--roue) * .012); animation: qz-roue-entre 420ms var(--q-ease) both; }
+@keyframes qz-roue-entre { from { opacity: 0; transform: scale(.94); } }
+#app-lecture #bibliotheque-app .qz-roulette > svg { position: absolute; inset: 0; inline-size: 100%; block-size: 100%; }
+#app-lecture #bibliotheque-app .qz-disque { will-change: transform; }
+#app-lecture #bibliotheque-app .qz-disque text { font-family: var(--qz-sc); fill: light-dark(#3A1A35, #FFF3F8); }
+#app-lecture #bibliotheque-app .qz-part { transition: opacity 320ms ease; }
+#app-lecture #bibliotheque-app .qz-part.is-pale { opacity: .26; }
+#app-lecture #bibliotheque-app .qz-bord { fill: none; stroke: url(#qz-or); stroke-width: 2.4; stroke-linejoin: round; opacity: 0; transition: opacity 260ms ease; }
+#app-lecture #bibliotheque-app .qz-bord.is-trouve { opacity: 1; }
+#app-lecture #bibliotheque-app .qz-fleche { transform-origin: 200px 9px; }
+/* La tasse de la première page, au milieu */
+#app-lecture #bibliotheque-app .qz-roue-tasse { position: absolute; inset: 35.5% 36% 36.5%; background: linear-gradient(135deg, var(--q-mot) 2.5%, var(--q-mot2) 92.5%); -webkit-mask: url("./art/questionnaire/tasse-roue.svg") center / contain no-repeat; mask: url("./art/questionnaire/tasse-roue.svg") center / contain no-repeat; }
+/* Tablette couchée : la phrase à gauche, la roue sur toute la hauteur à droite */
+#app-lecture #bibliotheque-app .qz-cherche[data-forme="couche"] { --roue: min(.935 * var(--q-h), 58.5vw); --cote: calc(100vw - var(--roue) - 62 * var(--u)); padding: 0; }
+#app-lecture #bibliotheque-app [data-forme="couche"] > .qz-cherche-zone { position: absolute; inset: calc(var(--q-haut) + (var(--q-h) - var(--roue)) * .7) calc(38 * var(--u)) auto auto; margin: 0; inline-size: var(--roue); block-size: var(--roue); container-type: normal; }
+#app-lecture #bibliotheque-app [data-forme="couche"] .qz-roulette { --roue: 100%; translate: none; }
+#app-lecture #bibliotheque-app .qz-cherche[data-forme="couche"] > .qz-fin-titre { --t: 70; position: absolute; inset-block-start: calc(var(--q-haut) + var(--q-h) / 2); inset-inline-start: calc(var(--cote) / 2); translate: -50% -50%; font-size: min(70 * var(--u), var(--cote) / 6.7); }
+#app-lecture #bibliotheque-app .qz-cherche[data-forme="couche"] > .qz-fin-titre > .qz-fin-cap { margin-block-end: calc(16 * var(--u)); font-size: max(11.5px, 19 * var(--u)); }
+#app-lecture #bibliotheque-app .qz-cherche[data-forme="couche"] > .qz-fin-titre > .qz-fin-trait { inline-size: 4.9em; margin: .28em auto 0; }
+/* Le passage : la roue reste au-dessus, sans fond, pendant que les couvertures sortent de leurs parts */
+#app-lecture #bibliotheque-app .qz-cherche.is-passe { z-index: 10; background: none; pointer-events: none; }
+@media (prefers-reduced-motion: reduce) { #app-lecture #bibliotheque-app .qz-cherche :is(.qz-roulette, .qz-fin-titre, .qz-part, .qz-bord) { animation: none; transition: none; } }

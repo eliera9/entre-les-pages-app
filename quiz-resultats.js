@@ -3,7 +3,6 @@
 // Toucher une couverture ouvre le volet du bas : la petite fiche, la phrase de la copine et le résumé.
 import {SPICE, saisonsOf} from "./promesse.js?v=envies-1";
 import {seriesData} from "./manga-serie.js?v=lot-4";
-import {LIVRE} from "./quiz-roue.js?v=quiz-1";
 
 const maj = text => text.charAt(0).toUpperCase() + text.slice(1);
 function make(tag, className, text) {
@@ -92,6 +91,9 @@ export function resume(texte) {
   return {accroche: accroche ? typo(accroche) : "", reste: reste.map(typo)};
 }
 
+const astre = (x, y, r) => `M${x} ${y - r}Q${x + r * .13} ${y - r * .13} ${x + r} ${y}Q${x + r * .13} ${y + r * .13} ${x} ${y + r}Q${x - r * .13} ${y + r * .13} ${x - r} ${y}Q${x - r * .13} ${y - r * .13} ${x} ${y - r}z`;
+// Le livre ouvert et ses trois étoiles, au dos des livres. Centré sur (0, 0).
+const LIVRE = `<g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M0 19C-7 12.5-17 11-26 13V-10C-17-12-7-10.500 0-4C7-10.500 17-12 26-10V13C17 11 7 12.500 0 19zM0-4V19"/><path d="M-20.500-4C-15-4.800-9.500-3.600-5-.5M-20.500 2C-15 1.200-9.500 2.400-5 5.500M20.500-4C15-4.800 9.500-3.600 5-.5M20.500 2C15 1.200 9.500 2.400 5 5.500" stroke-width="1.1" stroke-opacity=".75"/></g><path d="${astre(0, -21.5, 6.5)}${astre(-11, -17, 2.6)}${astre(11, -17, 2.6)}" fill="currentColor"/>`;
 const DOS = `<svg viewBox="0 0 100 150"><rect x="6" y="6" width="88" height="138" rx="3" fill="none" stroke="currentColor" stroke-width=".9" opacity=".75"/><g transform="translate(50 75) scale(.95)">${LIVRE}</g></svg>`;
 const SORT = "cubic-bezier(.23,1,.32,1)", GLISSE = "cubic-bezier(.65,0,.15,1)";
 
@@ -205,14 +207,14 @@ export function pageLivres(items, actions, {calme = false, moment = []} = {}) {
 
   // Les livres sortent de leur part de roue, cachés, vont à leur place, puis se retournent : le meilleur en dernier.
   function arrive(roue, angles) {
-    const cadre = roue.vue.querySelector(".qz-roulette").getBoundingClientRect(), G = cadre.width, cx = cadre.left + G / 2, cy = cadre.top + G / 2;
+    const cadre = roue.roulette.getBoundingClientRect(), G = cadre.width, cx = cadre.left + G / 2, cy = cadre.top + G / 2;
     const depart = livres.map(({couv}, i) => {
       const q = couv.getBoundingClientRect(), a = angles[i] * Math.PI / 180;
       return `translate(${(cx + Math.sin(a) * G * .28 - q.left - q.width / 2).toFixed(1)}px,${(cy - Math.cos(a) * G * .28 - q.top - q.height / 2).toFixed(1)}px) rotate(${(((angles[i] + 540) % 360 - 180) * .3).toFixed(1)}deg) scale(${(G * .1 / q.width).toFixed(4)})`;
     });
     const monte = (node, delay) => anime(node, [{opacity: 0, transform: "translateY(10px)"}, {opacity: 1, transform: "none"}], 420, delay);
-    anime(roue.vue.querySelector(".qz-cherche-titre"), [{opacity: 1}, {opacity: 0}], 240, 640, "ease");
-    anime(roue.vue.querySelector(".qz-roulette"), [{opacity: 1, transform: "none"}, {opacity: 0, transform: "scale(.93)"}], 460, 640, "ease");
+    anime(roue.titre, [{opacity: 1}, {opacity: 0}], 240, 640, "ease");
+    anime(roue.roulette, [{opacity: 1, transform: "none"}, {opacity: 0, transform: "scale(.93)"}], 460, 640, "ease");
     monte(titre, 1150);
     const debut = 1760, fin = debut + (n - 1) * 190 + 1200, plis = [];
     livres.forEach(({couv, nom}, i) => {

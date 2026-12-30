@@ -1,7 +1,7 @@
 // Le volet d'un livre, à la fin du quiz (choisi zone par zone le 29 décembre 2026) : la couverture touchée glisse dedans pendant que la
 // page derrière recule, l'étoile fait un tour et le trait s'ouvre de chaque côté. Il s'agrandit pour lire le résumé.
 import {NOIRCEUR} from "./promesse.js?v=envies-1";
-import {lieu, resume} from "./quiz-resultats.js?v=quiz-1";
+import {lieu, resume} from "./quiz-resultats.js?v=quiz-2";
 
 const ASTRE = "M50 2Q53 45 98 50 53 55 50 98 47 55 2 50 47 45 50 2z";
 export const etoile = className => {

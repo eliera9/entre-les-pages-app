@@ -1,12 +1,16 @@
 // La fin du quiz pour un roman (choisie zone par zone les 28 et 29 décembre 2026) : un grand livre posé sur sa carte, une ligne
-// et une étoile, puis les autres. Les couvertures sortent d'une pile. Toucher une couverture ouvre le volet (quiz-volet.js).
+// et une étoile, puis les autres. Les couvertures sortent de la roue, se rejoignent en pile, puis se rangent. Toucher une couverture ouvre le volet (quiz-volet.js).
 // Les mangas gardent la page d'avant (quiz-resultats.js) en attendant leur tour.
-import {lieu} from "./quiz-resultats.js?v=quiz-1";
-import {bouton, creeVolet, etoile, forme, make, net} from "./quiz-volet.js?v=quiz-1";
+import {lieu} from "./quiz-resultats.js?v=quiz-2";
+import {bouton, creeVolet, etoile, forme, make, net} from "./quiz-volet.js?v=quiz-2";
 
 const TITRES = {1: "Celui-là est pour toi", 2: "Ces deux-là sont pour toi", 3: "Ces trois-là sont pour toi", 4: "Ces quatre-là sont pour toi", 5: "Ces cinq-là sont pour toi"};
 const SORT = "cubic-bezier(.23,1,.32,1)", GLISSE = "cubic-bezier(.65,0,.15,1)";
 const PENCHE = [-4, 3.4, -2, 2.4];
+// Les vols sont en courbe, pour qu'une couverture et le titre ne passent jamais l'un sur l'autre : 25 images, tirées d'un départ
+// et d'une arrivée en douceur.
+const entre = (a, b, k) => a + (b - a) * k, doux = x => x < .5 ? 4 * x * x * x : 1 - (2 - 2 * x) ** 3 / 2;
+const courbe = image => Array.from({length: 25}, (_, i) => ({transform: image(doux(i / 24))}));
 
 // items : [{book}], le meilleur d'abord. actions : cover(book), commence(book), fiche(book), enTete(book, oui), refaire().
 // croix : le bouton qui ferme le quiz ; il recule avec la page quand le volet s'ouvre.
@@ -66,41 +70,75 @@ export function pageRomans(items, actions, {calme = false, croix} = {}) {
   }
   const veille = new ResizeObserver(() => { if (vue.isConnected) ajuste(false); else veille.disconnect(); });
 
-  /* L'arrivée : la page se pose sur la roue, puis les couvertures sortent de la pile, celle de droite d'abord. */
+  /* L'arrivée : le haut de la page ne bouge pas, seule la phrase change ; chaque couverture naît sur sa part de la roue, elles se
+     rejoignent en pile, puis sortent de la pile, celle de droite d'abord. */
   function arrive(roue) {
-    const faites = [], un = parseFloat(getComputedStyle(encore).borderTopLeftRadius) / 40 || 1;
-    const anime = (node, frames, duration, delay = 0, easing = SORT) => { const a = node.animate(frames, {duration, delay, easing, fill: "both"}); faites.push(a); return a; };
+    const faites = [], un = parseFloat(getComputedStyle(encore).borderTopLeftRadius) / 40 || 1, couche = vue.dataset.forme === "couche";
+    const anime = (node, frames, duration, delay = 0, easing = SORT, fill = "both") => { const a = node.animate(frames, {duration, delay, easing, fill}); faites.push(a); return a; };
     const monte = (node, delay, duration = 520, y = 12) => anime(node, [{opacity: 0, transform: `translateY(${y * un}px)`}, {opacity: 1, transform: "none"}], duration, delay);
-    const T = 980, grand = livres[0], petits = livres.slice(1), carte = grand.carte.querySelector(".qz-fin-carte"), astre = grand.carte.querySelector(".qz-fin-astre");
+    const fond = (node, de, a, duration, delay) => anime(node, [{opacity: de}, {opacity: a}], duration, delay, "ease");
+    const T = 420, grand = livres[0], petits = livres.slice(1), k = petits.length, carte = grand.carte.querySelector(".qz-fin-carte"), astre = grand.carte.querySelector(".qz-fin-astre");
+    // Le haut
+    const fixes = haut => [haut.querySelector(".qz-fin-cap"), haut.querySelector(".qz-fin-trait")], avant = roue.nom.getBoundingClientRect(), apres = h2.getBoundingClientRect();
+    if (couche) { // tablette couchée : la phrase est à gauche de la roue, elle monte à sa place
+      const z = roue.nom.offsetHeight / h2.offsetHeight, H = titre.getBoundingClientRect(), cx = apres.left + apres.width / 2, cy = apres.top + apres.height / 2;
+      const x = avant.left + avant.width / 2 - cx, y = avant.top + avant.height / 2 - cy, haut = e => 1 - (1 - e) ** 2.2, vol = [780, T + 120, "linear"];
+      titre.style.transformOrigin = `${cx - H.left}px ${cy - H.top}px`;
+      anime(titre, courbe(e => `translate(${entre(x, 0, e).toFixed(2)}px,${entre(y, 0, haut(e)).toFixed(2)}px) scale(${entre(z, 1, e).toFixed(4)})`), ...vol);
+      anime(roue.titre, courbe(e => `translate(${entre(0, -x, e).toFixed(2)}px,${entre(0, -y, haut(e)).toFixed(2)}px) scale(${entre(1, 1 / z, e).toFixed(4)})`), ...vol);
+      fixes(titre).forEach((node, i) => {
+        const de = fixes(roue.titre)[i], s = (i ? de.offsetWidth / node.offsetWidth : de.offsetHeight / node.offsetHeight) / z;
+        node.style.transformOrigin = i ? "50% 50%" : "50% 100%";
+        anime(node, courbe(e => `scale(${entre(s, 1, e).toFixed(4)})`), ...vol);
+      });
+    }
+    for (const node of fixes(titre)) fond(node, 0, 1, 1, T);
+    for (const node of fixes(roue.titre)) fond(node, 1, 0, 1, T);
+    fond(roue.nom, 1, 0, 300, T);
+    fond(h2, 0, 1, 420, T + (couche ? 400 : 220));
+    // De la roue à la pile
+    const t0 = T + 60, attend = couche ? 480 : 470, angles = roue.angles(), O = roue.roulette.getBoundingClientRect(), U = O.width / 400, G = grand.couv.getBoundingClientRect();
+    fond(roue.roulette, 1, 0, 460, T + 260);
+    const nait = (couv, r, i, x1, y1, a1, z1) => {
+      const angle = (angles[i] + 180) % 360 - 180, a = angle * Math.PI / 180, penche = Math.abs(angle) > 90 ? angle - Math.sign(angle) * 180 : angle, z = 44 * U / r.width, tombe = couche && !i;
+      const x = O.left + O.width / 2 + Math.sin(a) * 134 * U - r.left - r.width / 2, y = O.top + O.height / 2 - Math.cos(a) * 134 * U - r.top - r.height / 2;
+      const pose = (x, y, a, z) => `translate(${x.toFixed(2)}px,${y.toFixed(2)}px) rotate(${a.toFixed(2)}deg) scale(${z.toFixed(4)})`;
+      fond(couv, 0, 1, 220, t0 + i * 50);
+      anime(couv, [{transform: pose(x, y, penche, z * .8)}, {transform: pose(x, y, penche, z)}], 320, t0 + i * 50);
+      // Couchée, le meilleur livre descend d'abord : le titre arrive juste au-dessus de lui.
+      anime(couv, courbe(e => pose(entre(x, x1, tombe ? Math.max(0, (e - .22) / .78) ** 1.6 : e), entre(y, y1, 1 - (1 - e) ** (tombe ? 2.4 : 1.9)), entre(penche, a1, e), entre(z, z1, e ** 1.25))), 760, t0 + attend + (couche ? i ? 90 + i * 50 : -80 : i ? i * 50 : 200), "linear", "forwards");
+    };
     vue.classList.add("is-pile");
-    anime(vue, [{opacity: 0}, {opacity: 1}], 460, 620, "ease");
-    for (const node of [titre, aide]) monte(node, T, 480, 8);
-    const G = grand.couv.getBoundingClientRect(), k = petits.length;
-    anime(grand.couv, [{opacity: 0, transform: "scale(.95)"}, {opacity: 1, transform: "none"}], 420, T + 120);
+    const tas = petits.map(({couv}, i) => { const r = couv.getBoundingClientRect(); return {r, x: G.left + G.width / 2 - r.left - r.width / 2, y: G.top + G.height / 2 - r.top - r.height / 2, a: PENCHE[i], z: G.width / r.width * .985}; });
+    tas.forEach(({r, x, y, a, z}, i) => nait(petits[i].couv, r, i + 1, x, y, a, z));
+    nait(grand.couv, G, 0, 0, 0, 0, 1);
+    // La pile s'ouvre
+    const debut = t0 + attend + (couche ? 1080 : 1050);
+    monte(aide, debut - (couche ? 20 : 160), 480, 8);
     petits.forEach(({couv, mots}, i) => {
-      const r = couv.getBoundingClientRect(), t = T + 760 + (k - 1 - i) * 170;
-      const pile = `translate(${G.left + G.width / 2 - r.left - r.width / 2}px,${G.top + G.height / 2 - r.top - r.height / 2}px) rotate(${PENCHE[i]}deg) scale(${(G.width / r.width * .985).toFixed(3)})`;
-      anime(couv, [{opacity: 0}, {opacity: 1}], 380, T + 200, "ease");
-      anime(couv, [{transform: pile}, {transform: "none"}], 820, t, GLISSE);
-      monte(mots, t + 600, 420, 8);
+      const quand = debut + (k - 1 - i) * 170, {x, y, a, z} = tas[i];
+      anime(couv, [{transform: `translate(${x}px,${y}px) rotate(${a}deg) scale(${z.toFixed(4)})`}, {transform: "none"}], 820, quand, GLISSE, "forwards");
+      monte(mots, quand + 600, 420, 8);
     });
-    const t = T + (k ? 760 + (k - 1) * 170 + 430 : 420), w = carte.offsetWidth - 37 * un;
+    const t = debut + (k ? (k - 1) * 170 + 430 : 0), w = carte.offsetWidth - 37 * un;
     monte(grand.mots, t);
     // Le trait de la carte part de son étoile, qui fait un tour.
     anime(astre, [{opacity: 0, transform: "rotate(-180deg) scale(.4)"}, {opacity: 1, offset: .4}, {opacity: 1, transform: "none"}], 760, t + 60);
     anime(carte, [{clipPath: `circle(0px at ${w}px 100%)`}, {clipPath: `circle(${Math.hypot(w, carte.offsetHeight) + 4}px at ${w}px 100%)`}], 980, t + 200, "cubic-bezier(.4,0,.2,1)");
     if (k) {
-      const sens = vue.dataset.forme === "couche" ? "Y" : "X", [a, b] = ligne.querySelectorAll("i");
+      const sens = couche ? "Y" : "X", [a, b] = ligne.querySelectorAll("i");
       anime(ligne.querySelector("svg"), [{opacity: 0, transform: "scale(.4) rotate(-90deg)"}, {opacity: 1, transform: "none"}], 420, t - 60);
       for (const bout of [a, b]) anime(bout, [{transform: `scale${sens}(0)`}, {transform: `scale${sens}(1)`}], 620, t + 30);
     }
-    anime(encore, [{opacity: 0}, {opacity: 1}], 400, t + 900, "ease");
+    fond(encore, 0, 1, 400, t + 900);
+    roue.vue.classList.add("is-passe");
     // Toucher l'écran pendant l'arrivée met tout en place tout de suite (la croix, elle, ferme toujours le quiz).
     const passe = event => { if (croix?.contains(event.target)) return; event.preventDefault(); event.stopPropagation(); for (const a of faites) a.finish(); };
     vue.addEventListener("click", passe, {capture: true});
     return Promise.all(faites.map(a => a.finished)).catch(() => {}).then(() => {
       vue.removeEventListener("click", passe, {capture: true});
       for (const a of faites) a.cancel();
+      for (const node of [titre, ...fixes(titre)]) node.style.transformOrigin = "";
       vue.classList.remove("is-pile");
     });
   }

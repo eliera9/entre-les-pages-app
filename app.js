@@ -5545,7 +5545,7 @@ async function activateLibrary(root) {
   // Le dé ne bouge que lorsqu'il est à l'écran.
   if (accDice && globalThis.IntersectionObserver) new IntersectionObserver(([entry]) => accDice.toggleAttribute('data-away', !entry.isIntersecting)).observe(accDice);
   let questionnaire = null, quizCode = null;
-  const loadQuiz = () => quizCode ||= import('./questionnaire.js?v=quiz-7').catch(error => { quizCode = null; throw error; });
+  const loadQuiz = () => quizCode ||= import('./questionnaire.js?v=quiz-8').catch(error => { quizCode = null; throw error; });
   // Dès que le doigt se pose : le code et les deux polices arrivent pendant que le doigt se lève.
   accDice?.addEventListener('pointerdown', () => {
     loadQuiz().catch(() => {});
@@ -6297,7 +6297,9 @@ async function activateLibrary(root) {
   // Réglages : ce que la page montre et ce que ses boutons font (reglages.js dessine).
   // La date de la version est écrite dans la page au moment de publier (scripts/offline.mjs).
   const APP_VERSION = document.querySelector('meta[name="elp-version"]')?.content || '';
-  const APP_NEWS = [{date: '29 décembre 2026', items: [
+  const APP_NEWS = [{date: '30 décembre 2026', items: [
+    ['Le quiz', 'La roue « Je fouille ta pile… » est refaite : elle s’arrête sur chacun des livres trouvés, le meilleur en dernier, puis chaque couverture sort de sa part. Si tu touches l’écran, tes livres s’affichent tout de suite.'],
+  ]}, {date: '29 décembre 2026', items: [
     ['Le quiz', 'Les romans choisis pour toi ont une nouvelle page : les couvertures sortent d’une pile, et celle que tu touches glisse dans un volet avec sa fiche et son résumé.'],
   ]}, {date: '28 décembre 2026', items: [
     ['Le quiz', 'Toutes les questions pour les romans sont refaites, du mood à la saga, et il y en a deux nouvelles : ta priorité de lecture et la date de sortie. Pour le spice, tu fais glisser une étoile et la flamme grandit avec elle. Pour les autres, tu coches tout ce qui te fait envie.'],

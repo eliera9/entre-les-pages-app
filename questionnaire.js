@@ -12,9 +12,9 @@ import {ouverture, pageEntree} from "./quiz-entree.js?v=quiz-2";
 import {pioche, tirage} from "./quiz-pioche.js?v=quiz-2";
 import {entete, lienDeja, pageCartes} from "./quiz-cartes.js?v=quiz-6";
 import {pageCurseur} from "./quiz-curseur.js?v=quiz-6";
-import {roue} from "./quiz-roue.js?v=quiz-1";
-import {combien, pageLivres} from "./quiz-resultats.js?v=quiz-1";
-import {pageRomans} from "./quiz-livres.js?v=quiz-1";
+import {roue} from "./quiz-roue.js?v=quiz-2";
+import {combien, pageLivres} from "./quiz-resultats.js?v=quiz-2";
+import {pageRomans} from "./quiz-livres.js?v=quiz-2";
 
 const ART = name => `./art/questionnaire/${name}.webp`;
 const DAY = 86400000;
@@ -525,7 +525,7 @@ export function mountQuestionnaire({host, books, cover, openBook, startBook, sav
     sync(pane, slide);
   }
 
-  /* ---------- « Je fouille ta pile… » : la roue des titres tourne, puis les livres choisis arrivent ---------- */
+  /* ---------- « Je fouille ta pile… » : la roue des titres tourne, s'arrête sur chaque livre trouvé, puis ils se rangent ---------- */
   const phrase = book => (book._manga ? copineManga : copine)(book, state.random ? {} : state.answers);
   // Les titres de la roue : ceux de la pile, dans le désordre (une série de mangas compte une fois).
   function titresPile() {
@@ -541,8 +541,11 @@ export function mountQuestionnaire({host, books, cover, openBook, startBook, sav
     const wheel = roue(titres, calme);
     tourne?.stop();
     tourne = wheel;
-    delete card.dataset.page;
+    card.dataset.page = "roue";
     card.replaceChildren(closeButton(), wheel.vue);
+    // Toucher l'écran range les livres tout de suite. Pas au tout début : ce serait le deuxième coup d'un « Continuer » touché deux fois.
+    const des = performance.now() + 700;
+    wheel.vue.addEventListener("click", () => { if (performance.now() > des) wheel.passe(); });
     card.focus({preventScroll: true});
     wheel.demarre();
     const pause = new Promise(resolve => setTimeout(resolve, calme ? 300 : 0));
@@ -552,16 +555,18 @@ export function mountQuestionnaire({host, books, cover, openBook, startBook, sav
     const ranked = rank();
     results = ranked.slice(0, combien(ranked.map(item => item.ecart), {manga: isManga(), hasard: Boolean(state.random)}));
     if (!results.length) { renderEnd(); return; }
-    const places = await wheel.vise(results.map(item => item.book.title));
+    const entiere = await wheel.vise(results.map(item => item.book.title));
     if (card !== mine || tourne !== wheel) return;
-    renderEnd({wheel, places});
+    wheel.stop();
+    renderEnd(entiere ? wheel : null);
   }
 
-  function renderEnd(arrivee) {
+  // wheel : la roue qui vient de s'arrêter, d'où sortent les livres. Sans elle, ils sont déjà rangés.
+  function renderEnd(wheel) {
     if (!card) return;
     page = null;
-    delete card.dataset.page;
     if (!results.length) {
+      delete card.dataset.page;
       const empty = make("div", "qz-end");
       empty.append(title("Ta pile est vide"), make("p", "qz-low", "Ajoute un livre « à lire » pour que je puisse fouiller."));
       card.replaceChildren(closeButton(), empty);
@@ -594,12 +599,18 @@ export function mountQuestionnaire({host, books, cover, openBook, startBook, sav
     const mienne = page;
     const installe = () => {
       if (romans) { card.dataset.page = "livres"; card.replaceChildren(page.vue); }
-      else card.replaceChildren(closeButton(), page.vue);
+      else {
+        // La page des mangas garde son ancien fond en attendant son tour : on y passe en douceur.
+        const avant = getComputedStyle(card).backgroundColor;
+        delete card.dataset.page;
+        card.replaceChildren(closeButton(), page.vue);
+        if (wheel && !reduceMotion()) card.animate([{backgroundColor: avant}, {}], {duration: 400, easing: "ease"});
+      }
     };
-    if (arrivee && page.arrive) {
+    if (wheel && page.arrive) {
       card.append(page.vue);
       page.demarre?.();
-      page.arrive(arrivee.wheel, arrivee.wheel.allume(arrivee.places, (node, frames, duration, delay, easing) => node.animate(frames, {duration, delay, easing, fill: "both"}))).then(() => {
+      page.arrive(wheel, wheel.angles()).then(() => {
         if (card !== mine || page !== mienne) return;
         installe();
         page.premier.focus({preventScroll: true});
