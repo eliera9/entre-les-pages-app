@@ -1410,7 +1410,7 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
       const label = info?.chapters[0]?.displayLabel || info?.label || pages.chapterTitles?.[position] || 'Page '+(position+1);
       const breaks = info?.pageBreaks || [];
       const chapter = pages.outline?.find(item => position >= item.position);
-      const opening = info?.kind === 'body' && !info.cover && info.chapters?.[0];
+      const opening = info?.kind === 'body' && !info.cover && !info.chapters?.[0]?.continued && info.chapters?.[0];
       if (opening) chapterOrder++;
       const chapterCaption = opening && 'Chapitre '+(opening.printedNumber || chapterOrder);
       return (breaks.length ? breaks : [{}]).map(entry => ({
@@ -2153,7 +2153,7 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
     if (!readyToRead) return;
     const node = target && content.querySelector('[data-epub-id="'+CSS.escape(target)+'"]');
     if (node) {
-      const left = node.getClientRects()[0]?.left ?? viewport.getBoundingClientRect().left;
+      const left = (node.closest('.reader-entete') || node).getClientRects()[0]?.left ?? viewport.getBoundingClientRect().left;
       const number = Math.floor((left-viewport.getBoundingClientRect().left+viewport.scrollLeft+1)/(viewport.clientWidth+32));
       pager.show(number);
     } else pager.show(0);
@@ -2166,7 +2166,7 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
     for (const chapter of section.sectionInfo[current].chapters) {
       const element = chapter.anchor ? markerIn(fragment,chapter.anchor) :
         fragment.querySelector('[data-chapter-heading]') || fragment.querySelector('.edition-sheet');
-      if (element) visibleChapters.push({chapter,element});
+      if (element) visibleChapters.push({chapter,element:element.closest('.reader-entete') || element});
     }
   }
   async function drawPage(record=false,position={},direction=0) {
@@ -2198,6 +2198,11 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
         await Promise.allSettled([readingFonts,...images.map(image => image.decode())]);
         if (version !== renderSequence) return;
         const opening = section.sectionInfo[current];
+        // Un émoji ou un petit signe écrit au milieu d'une phrase reste dans sa ligne.
+        for (const image of images) if (image.naturalWidth <= 130 && image.naturalHeight <= 64 && !image.closest('.reader-entete') && image.closest('p')?.textContent.trim()) image.dataset.readerSigne = '';
+        await Promise.allSettled(images.filter(image => image.matches('.reader-entete [data-reader-dessin]') ||
+          opening?.kind === 'body' && image.naturalWidth <= 420 && image.naturalHeight <= 160).map(image => adaptEpubDrawing(image)));
+        if (version !== renderSequence) return;
         if (opening?.titlePage) {
           await adaptEpubPublisherMarks(result,viewport.clientWidth);
           if (version !== renderSequence) return;

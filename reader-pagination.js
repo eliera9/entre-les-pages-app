@@ -47,6 +47,8 @@ function createReaderPagination(viewport, content, annotations) {
     stride = width + gap;
     textLength = annotations.textLength();
     viewport.style.setProperty('--leaf-width',width + 'px');
+    // Une largeur entière : une fraction de pixel par page finissait par décaler le texte dans les très longs chapitres.
+    if (content.style) content.style.width = kind === 'chapter' ? width+'px' : '';
     const sheet = content.querySelector?.('[data-edition-center]');
     if (sheet) {
       sheet.style.removeProperty('--edition-inset');
