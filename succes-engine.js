@@ -364,7 +364,7 @@ export function computeSuccesses(allBooks = [], {now = new Date(), prefs = {}, i
     push(single({id: 'tresor-oublie', family: 'facon', name: 'Trésor oublié', glyph: 'gem', rule: 'Finir un livre resté plus de 6 mois dans ta pile'}, forgotten[0], null, idsOf(forgotten)));
     const picks = Array.isArray(prefs.quizPicks) ? prefs.quizPicks.filter(p => p && typeof p === 'object' && p.id) : [];
     const fromQuiz = F.filter(item => picks.some(p => p.id === item.book.id && toTime(item.date) >= (p.at || 0) - 86400000));
-    push(single({id: 'quiz', family: 'facon', name: 'Le quiz avait raison', glyph: 'dice', rule: 'Finir le livre proposé par Ta prochaine lecture'}, fromQuiz[0], null, idsOf(fromQuiz)));
+    push(single({id: 'quiz', family: 'facon', name: 'Le quiz avait raison', glyph: 'dice', rule: 'Finir un livre proposé par le quiz'}, fromQuiz[0], null, idsOf(fromQuiz)));
 
     // ── Défis romans
     {

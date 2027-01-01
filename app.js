@@ -5545,7 +5545,7 @@ async function activateLibrary(root) {
       return result;
     };
   }
-  import('./succes.js?v=lot-5').then(module => {
+  import('./succes.js?v=lot-6').then(module => {
     succesApi = module.createSucces({
       root, books: () => withoutChapters(books), cover: catalogueCover, prefs: globalThis.ElpSharedPreferences,
       // Un livre ouvert depuis Mes succès revient à Mes succès, comme depuis les bilans.
