@@ -6344,7 +6344,11 @@ async function activateLibrary(root) {
   // Réglages : ce que la page montre et ce que ses boutons font (reglages.js dessine).
   // La date de la version est écrite dans la page au moment de publier (scripts/offline.mjs).
   const APP_VERSION = document.querySelector('meta[name="elp-version"]')?.content || '';
-  const APP_NEWS = [{date: '1er janvier 2027', items: [
+  const APP_NEWS = [{date: '2 janvier 2027', items: [
+    ['Livres audio', 'Tu peux noter un livre que tu écoutes dans une autre appli : en l’ajoutant sans fichier, ou dans le menu « Statut » de sa fiche. Le crayon de sa carte te demande où tu en es, avec deux roulettes.'],
+    ['Bibliothèque', 'Un petit casque sur les couvertures de tes livres audio, et un filtre « Lire ou écouter » pour les retrouver.'],
+    ['Bilans', 'Tes heures d’écoute dans le mois et dans l’année, et une rangée de dix badges, « Ce que j’écoute ».'],
+  ]}, {date: '1er janvier 2027', items: [
     ['Le quiz', 'Les questions des mangas sont refaites, et il y en a deux nouvelles : leur genre, avec le sceau de ta fiche, et leur place dans ta pile. Les séries choisies ont la même page que tes romans, avec leur monde, leur ambiance et le tome où tu reprends.'],
   ]}, {date: '30 décembre 2026', items: [
     ['Le quiz', 'La roue « Je fouille ta pile… » est refaite : elle s’arrête sur chacun des livres trouvés, le meilleur en dernier, puis chaque couverture sort de sa part. Si tu touches l’écran, tes livres s’affichent tout de suite.'],
