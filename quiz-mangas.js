@@ -1,7 +1,7 @@
 // Les mangas du quiz « Ta prochaine lecture » : une carte par série, avec le prochain tome à lire.
 // Le mood et l'univers d'une série sont rangés avec elle (mangaSeries). Quand ils manquent, l'app les demande
 // une fois à la fonction « mangas » (genres et mots-clés de MangaUpdates).
-import {chapterOf, isManga, isScanChapter, isSoloWebtoon, mangaContext, saveSeries, seriesData, seriesKey, seriesName} from "./manga-serie.js?v=lot-4";
+import {chapterOf, isManga, isScanChapter, isSoloWebtoon, mangaContext, saveSeries, sealOf, seriesData, seriesKey, seriesName} from "./manga-serie.js?v=lot-4";
 
 const list = value => Array.isArray(value) ? value : value ? [value] : [];
 const isRead = book => book.status === "Terminé" || book.status === "Lu";
@@ -21,6 +21,10 @@ function card(book, ctx) {
     _chapitre: isScanChapter(book) ? chapterOf(book) : 0,
     _suite: Boolean(ctx && (read || ctx.chapters.some(isRead))),
     _reste: ctx?.numbered.length ? Math.max(ctx.total - read, owned) : 0,
+    // Une série qu'elle lit seulement en chapitres : ceux qu'il reste.
+    _chapitres: ctx && !ctx.numbered.length ? ctx.chapters.filter(chapter => !isRead(chapter)).length : 0,
+    // Shōnen, shōjo, seinen… : [son nom, le sceau de sa fiche].
+    _sceau: ctx ? ctx.seal : [...list(book.genres), ...list(book.subgenres)].map(sealOf).find(Boolean) || null,
   };
 }
 

@@ -1,10 +1,9 @@
-// Les questions du quiz « Ta prochaine lecture » (refait le 22 décembre 2026) : neuf pour un roman, quatre pour un manga.
-// Une réponse : [id, début de la phrase, suite, dessin, ce qu'elle cherche, ce que l'app répond, morceau de « Pourquoi lui ? »].
-// Celles des romans ont été refaites le 28 décembre 2026 : la réponse tient en une phrase, et « vue » dit comment la
-// page la montre (« cartes » ou « familles » dans quiz-cartes.js, « curseur » dans quiz-curseur.js).
+// Les questions du quiz « Ta prochaine lecture » (refait le 22 décembre 2026) : neuf pour un roman, six pour un manga.
+// Une réponse : [id, la réponse en une phrase, "", dessin (ou sceau), ce qu'elle cherche, ce que ta copine répond, morceau de « Pourquoi lui ? »
+// pour un roman]. « vue » dit comment la page la montre (« cartes » ou « familles » dans quiz-cartes.js, « curseur » dans quiz-curseur.js).
 // Ce qu'elle cherche rend 1 (il colle), 0,5 (à moitié) ou 0 ; null pour « Je ne sais pas ».
 // Les livres reçus sont des copies préparées par questionnaire.js : _suite (série déjà commencée), _premier (tome 1),
-// _apres (la suite est aussi dans la pile) et, pour un manga, _reste (tomes à lire), moods et univers.
+// _apres (la suite est aussi dans la pile) et, pour un manga, _reste (tomes à lire), _sceau (shōnen, shōjo…), moods et univers.
 const low = v => String(v || "").trim().toLowerCase().replaceAll("’", "'");
 const some = (list, re) => (list || []).some(x => re.test(low(x)));
 const G = re => b => some([...(b.genres || []), ...(b.subgenres || [])], re);
@@ -49,7 +48,8 @@ const sorti = b => { const date = String(b.publicationDate || ""); return /^\d{4
 // Le mood et l'univers d'une série de manga (quiz-mangas.js).
 const mood = (...ids) => b => ids.some(id => (b.moods || []).includes(id));
 const univers = (...ids) => b => ids.some(id => (b.univers || []).includes(id));
-const choisis = (id, suite, dit) => [id, "Je ne sais pas", "choisis pour moi", "surprends-moi", null, dit, ""];
+const sceau = signe => b => b._sceau?.[1] === signe;
+const pasIdee = (dit = "", dessin = "livre-question") => ["libre", "Je ne sais pas", "", dessin, null, dit];
 const surprise = dit => ["libre", "Je ne sais pas, choisis pour moi", "", "livre-question", null, dit, ""];
 export const QUESTIONS = {
   genre: {text: "Plutôt roman ou plutôt manga ?", kind: "pioches", choices: [
@@ -132,37 +132,58 @@ export const QUESTIONS = {
     ["ancien", "Je rattrape mon retard", "", "", b => sorti(b) !== "" && sorti(b) < ilYa(24), "Il n'est jamais trop tard.", "il est sorti depuis un moment"],
     surprise("D'accord, on ne regarde pas la date."),
   ]},
-  // Les mangas : une carte par série. Peu de réponses et de grandes familles, pour qu'elles aillent à n'importe quelle série.
-  m_suite: {text: "Tu veux retrouver des personnages que tu connais déjà, ou en rencontrer de nouveaux ?", kind: "cartes", choices: [
-    ["suite", "La suite", "ils me manquent", "trope-second-chance", b => b._suite, "Toi aussi, tu leur manquais.", ""],
-    ["nouveau", "Du nouveau", "présente-moi quelqu'un", "emo-moins-seule", b => !b._suite, "Installe-toi, je fais les présentations.", ""],
-    choisis("libre", "", "D'accord, je regarde qui t'attend."),
+  // Les mangas (refaits du 30 décembre 2026 au 1er janvier 2027) : une carte par série. Peu de réponses et de grandes familles, pour qu'elles
+  // aillent à n'importe quelle série. Sans phrase de la copine, une réponse cochée garde ses mots.
+  m_suite: {tete: "Je ne juge pas", text: "Tu finis ce que tu as commencé ou tu craques pour une nouvelle ?", kind: "vue", vue: "cartes", choices: [
+    ["suite", "Je finis, promis", "", "tasse-livre", b => b._suite, "J'attends de voir."],
+    ["nouveau", "Je craque, ma volonté m'a\u00a0quittée", "", "livre-cadeau", b => !b._suite, "On ne va pas la rappeler."],
+    surprise("Quelle confiance. J'en profite."),
   ]},
-  m_mood: {text: "Tu veux un manga qui te change les idées, ou un manga qui te reste en tête ?", kind: "cartes", choices: [
-    ["bouge", "Un qui bouge", "je ne veux pas m'ennuyer une seconde", "humeur-secoue-moi", mood("combats", "aventure", "sport"), "Accroche-toi à ton plaid.", "qui bouge"],
-    ["touche", "Un qui me touche", "je veux m'attacher à eux", "emo-coeur-fond", mood("amour", "amitie", "famille", "pleurer"), "Tu vas avoir du mal à les quitter.", "qui va te toucher"],
-    ["bien", "Un qui me fait du bien", "je veux me détendre", "humeur-calme", mood("rire", "doux", "quotidien"), "Respire, je m'occupe du reste.", "qui va te faire du bien"],
-    ["frissons", "Un qui me fait frissonner", "j'aime quand c'est sombre", "emo-peur", mood("sombre", "mystere", "horreur"), "Laisse une lumière allumée, on ne sait jamais.", "qui va te faire frissonner"],
-    choisis("libre", "", "D'accord, fais-moi confiance."),
+  m_mood: {tete: "Ton cœur, ce soir", text: "On le câline,\u00a0on\u00a0le\u00a0secoue ou\u00a0on\u00a0le\u00a0terrifie ?", kind: "vue", vue: "cartes", choices: [
+    ["bien", "Câline-le, il ne supportera rien d'autre", "", "lapin", mood("doux", "rire", "quotidien"), "On va y aller doucement, alors."],
+    ["bouge", "Secoue-le, je veux de l'action", "", "rose-dague", mood("combats", "aventure", "sport"), "Ça va voler dans tous les sens."],
+    ["fond", "Fais-le fondre, je veux m'attacher", "", "tasse-coeur", mood("amour", "amitie", "famille"), "Trop tard, tu\u00a0les\u00a0aimes\u00a0déjà."],
+    ["brise", "Brise-le, j'ai déjà sorti les mouchoirs", "", "coeur-casse", mood("pleurer"), "Tu aimes souffrir, je respecte."],
+    ["frissons", "Terrifie-le, je veux du sombre", "", "bougie-fantome", mood("sombre", "mystere", "horreur"), "Laisse une lumière allumée, on\u00a0ne\u00a0sait\u00a0jamais."],
+    pasIdee("D'accord, fais-moi confiance."),
   ]},
-  m_univers: {text: "Et côté univers, tu veux un monde qui ressemble au tien, ou un monde où tu ne connais rien ?", kind: "cartes", choices: [
-    ["notre", "Notre monde", "comme je le connais", "genre-fiction-contemporaine", univers("lycee", "quotidien"), "Alors on ne part pas loin.", "dans notre monde"],
-    ["cloche", "Notre monde", "mais avec un truc qui cloche", "trope-huis-clos", univers("monstres"), "Vérifie sous ton lit, au cas où.", "dans notre monde, avec un truc qui cloche"],
-    ["autre", "Un autre monde", "je veux tout découvrir", "decor-autre-monde", univers("royaume", "ninjas", "immense"), "Je prends la carte, tu prends le plaid.", "dans un autre monde"],
-    ["epoque", "Une autre époque", "je veux remonter le temps", "decor-chateau", univers("royaume", "manoir", "autrefois"), "Range ton téléphone, il ne capte pas là-bas.", "à une autre époque"],
-    choisis("libre", "", "D'accord, je t'emmène avec moi."),
+  m_univers: {tete: "Plan d'évasion", text: "On change de rue, de\u00a0monde ou\u00a0de\u00a0siècle ?", kind: "vue", vue: "cartes", choices: [
+    ["notre", "Ici, je reste dans notre\u00a0monde", "", "maison", univers("lycee", "quotidien"), "Alors on ne part pas loin."],
+    ["cloche", "Ici, mais prévois des\u00a0monstres", "", "porte-entrouverte", univers("monstres"), "Vérifie sous ton lit, au\u00a0cas\u00a0où."],
+    ["autre", "Ailleurs, je veux tout découvrir", "", "carte-boussole", univers("royaume", "ninjas", "immense"), "Je\u00a0prends\u00a0la\u00a0carte, tu\u00a0prends\u00a0le\u00a0plaid."],
+    ["epoque", "Autrefois, je veux remonter le\u00a0temps", "", "montre-gousset", univers("royaume", "manoir", "autrefois"), "Ne change\u00a0rien, on\u00a0a\u00a0besoin du\u00a0présent."],
+    pasIdee("D'accord, je t'emmène avec\u00a0moi."),
   ]},
-  m_longueur: {text: "Dernière question, promis : tu veux une série que tu finis vite, ou une série qui t'accompagne longtemps ?", kind: "cartes", choices: [
-    ["courte", "Une courte", "je n'ai pas envie de m'engager", "temps-1-soiree", b => b._reste > 0 && b._reste <= 10, "Promis, rien de sérieux entre vous.", ""],
-    ["longue", "Une longue", "je veux m'attacher pour de bon", "temps-3-a-5-jours", b => b._reste > 10 && b._reste <= 30, "Ils vont faire partie de la famille.", ""],
-    ["infinie", "Une très longue", "je ne veux jamais qu'elle s'arrête", "temps-1-semaine", b => b._reste > 30, "On se revoit dans quelques mois.", ""],
-    choisis("libre", "", "D'accord, on ne compte pas les tomes."),
+  m_longueur: {tete: "Sois réaliste", text: "Une série que tu\u00a0finis ou\u00a0une\u00a0série\u00a0qui\u00a0te\u00a0finit ?", kind: "vue", vue: "cartes", choices: [
+    ["courte", "Une que je\u00a0finis, dix tomes au\u00a0maximum", "", "livre-ruban", b => b._reste > 0 && b._reste <= 10, "Promis, rien\u00a0de\u00a0sérieux entre\u00a0vous."],
+    ["longue", "Entre les\u00a0deux, je reste raisonnable", "", "livres-bougie", b => b._reste > 10 && b._reste <= 30, "Raisonnable,\u00a0toi\u00a0? D'accord."],
+    ["infinie", "Une qui me\u00a0finit, je veux des\u00a0dizaines de\u00a0tomes", "", "pile-livres", b => b._reste > 30, "Dis au\u00a0revoir à\u00a0tes\u00a0week-ends."],
+    pasIdee("Je\u00a0compte, tu\u00a0lis."),
+  ]},
+  // Le genre, au sceau de la fiche manga.
+  m_type: {tete: "Choisis ton camp", text: "Shōnen, shōjo, seinen\u00a0ou\u00a0manhwa ?", kind: "vue", vue: "cartes", sceaux: true, choices: [
+    ["shonen", "Shōnen, des combats et\u00a0des\u00a0copains", "", "少年", sceau("少年"), "Et un héros qui mange pour\u00a0dix."],
+    ["shojo", "Shōjo, je veux rougir à\u00a0chaque\u00a0page", "", "少女", sceau("少女"), "Tu vas crier « embrasse-la » toute\u00a0seule."],
+    ["seinen", "Seinen, du plus adulte", "", "青年", sceau("青年"), "Personne n'en sort indemne, toi\u00a0non\u00a0plus."],
+    ["manhwa", "Manhwa, direction la\u00a0Corée", "", "만화", sceau("만화"), ""],
+    ["josei", "Josei, des histoires de\u00a0femmes\u00a0adultes", "", "女性", sceau("女性"), ""],
+    ["manhua", "Manhua, direction la\u00a0Chine", "", "漫画", sceau("漫画"), ""],
+    ["bl", "Boys' love, deux garçons qui\u00a0s'aiment", "", "BL", sceau("BL"), ""],
+    ["yuri", "Yuri, deux filles qui\u00a0s'aiment", "", "百合", sceau("百合"), ""],
+    ["kodomo", "Kodomo, tout mignon", "", "子供", sceau("子供"), ""],
+    pasIdee("", "?"),
+  ]},
+  m_priorite: {tete: "Dans ta pile", text: "La chouchoute ou\u00a0celle que\u00a0tu ignores depuis\u00a0des\u00a0mois ?", kind: "vue", vue: "cartes", choices: [
+    ["premier", "La\u00a0chouchoute, elle passe devant", "", "gros-livre-coeur", priorite("En premier"), ""],
+    ["bientot", "Celle à\u00a0qui je\u00a0dis « bientôt » depuis\u00a0trop\u00a0longtemps", "", "sablier", priorite("Bientôt"), ""],
+    ["tard", "Celle que\u00a0j'ignore, je\u00a0lui\u00a0dois des\u00a0excuses", "", "livre-enveloppe", priorite("Plus tard"), ""],
+    pasIdee(),
   ]},
 };
 // Jamais un « : » ou un « ? » seul en début de ligne.
 for (const question of Object.values(QUESTIONS)) question.text = question.text.replace(/ ([:?])/g, "\u00a0$1");
 export const ORDRE = ["mood", "histoire", "couple", "spice", "endroit", "taille", "suite", "priorite", "sortie"];
-export const ORDRE_MANGA = ["m_suite", "m_mood", "m_univers", "m_longueur"];
+export const ORDRE_MANGA = ["m_suite", "m_mood", "m_univers", "m_longueur", "m_type", "m_priorite"];
 // Ce que tes réponses valent pour un livre : 1 il colle, 0,5 à moitié, 0 non. Quand sa fiche ne dit rien, on ne le punit presque pas.
 export function valeur(key, ids, book) {
   const tests = QUESTIONS[key].choices.filter(c => ids.includes(c[0])).map(c => c[4]);
@@ -201,21 +222,4 @@ export function copine(book, answers, short = false) {
   const details = [saga, dit("spice")?.texte, dit("taille")?.texte, dit("suite")?.texte, dit("priorite")?.texte, dit("sortie")?.texte].filter(Boolean);
   const suite = [endroit ? `ça se passe ${endroit}` : "", ...details].filter(Boolean).slice(0, 2).join(", et ");
   return [trouve ? `Je t'ai trouvé ${trouve}.` : "", suite ? `${maj(suite)}.` : "", dit("mood")?.texte].filter(Boolean).join(" ");
-}
-
-// La même copine pour un manga : la série, ce qu'il te fait et où, puis les tomes qui restent.
-export function copineManga(serie, answers, short = false) {
-  const dit = key => repond(key, serie, answers), n = serie._reste, tomes = n > 1 ? `${n} tomes` : "un seul tome", ou = serie._chapitre ? `au chapitre ${serie._chapitre}` : `au tome ${serie.volume}`;
-  const effet = dit("m_mood")?.texte, lieu = dit("m_univers")?.texte, longueur = dit("m_longueur")?.id;
-  const manga = [effet, lieu].filter(Boolean).join(effet && lieu ? ", " : "");
-  if (short) return manga ? `${effet ? "Un manga " : ""}${effet ? manga : maj(manga)}.` : n ? `${maj(tomes)} à lire.` : "";
-  const libre = !ORDRE_MANGA.some(dit);
-  const debut = serie._suite
-    ? libre ? `Tu m'as laissée choisir, alors tu retrouves ${serie.title} ${ou}.` : `${serie.title} t'attend ${ou}.`
-    : `${libre ? "Tu m'as laissée choisir, alors je" : "Je"} te présente ${serie.title}.`;
-  const fin = !n ? "" : longueur === "courte" ? (serie._suite ? `Il te reste ${tomes}, rien de sérieux entre vous.` : `Il y a ${tomes}, rien de sérieux entre vous.`)
-    : longueur === "longue" ? `Tu as ${tomes} pour t'attacher à eux.`
-    : longueur === "infinie" ? `Avec ${tomes}, tu n'es pas près de leur dire au revoir.`
-    : serie._suite ? `Il te reste ${tomes}.` : `Il y a ${tomes} à lire.`;
-  return [debut, effet ? `C'est un manga ${manga}.` : lieu ? `Ça se passe ${lieu}.` : "", fin].filter(Boolean).join(" ");
 }

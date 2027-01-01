@@ -1,22 +1,21 @@
 // Le dé de la pile et le quiz « Ta prochaine lecture » (refait le 22 décembre 2026).
 // Les questions sont dans quiz-questions.js, les séries de mangas dans quiz-mangas.js, la première page et l'ouverture dans
 // quiz-entree.js, « roman ou manga » dans quiz-pioche.js, les réponses des questions refaites dans quiz-cartes.js et, pour le spice,
-// dans quiz-curseur.js, les livres trouvés dans quiz-livres.js (romans) et quiz-resultats.js (mangas) ; ici, l'écran et le choix du livre.
+// dans quiz-curseur.js, les livres trouvés dans quiz-livres.js ; ici, l'écran et le choix du livre.
 // L'app ajoute seule ce qu'elle sait déjà : la saison, la priorité de lecture, les sagas commencées, les coups de cœur.
 import {findPromesse} from "./promesse-form.js?v=manga-1";
 import {enviesOf, saisonsOf} from "./promesse.js?v=envies-1";
 import {isMangaBook as isMangaTome} from "./annee-lecture.js?v=lot-5";
-import {QUESTIONS, copine, copineManga, nextQuestion, valeur} from "./quiz-questions.js?v=quiz-6";
-import {fillMoods, mangaCards, pileCompte} from "./quiz-mangas.js?v=quiz-2";
+import {QUESTIONS, nextQuestion, valeur} from "./quiz-questions.js?v=quiz-7";
+import {fillMoods, mangaCards, pileCompte} from "./quiz-mangas.js?v=quiz-3";
 import {ouverture, pageEntree} from "./quiz-entree.js?v=quiz-2";
 import {pioche, tirage} from "./quiz-pioche.js?v=quiz-2";
-import {entete, lienDeja, pageCartes} from "./quiz-cartes.js?v=quiz-6";
-import {pageCurseur} from "./quiz-curseur.js?v=quiz-6";
-import {roue} from "./quiz-roue.js?v=quiz-2";
-import {combien, pageLivres} from "./quiz-resultats.js?v=quiz-2";
-import {pageRomans} from "./quiz-livres.js?v=quiz-2";
+import {entete, lienDeja, pageCartes} from "./quiz-cartes.js?v=quiz-7";
+import {pageCurseur} from "./quiz-curseur.js?v=quiz-7";
+import {roue} from "./quiz-roue.js?v=quiz-3";
+import {combien, justes} from "./quiz-resultats.js?v=quiz-3";
+import {pageFin} from "./quiz-livres.js?v=quiz-3";
 
-const ART = name => `./art/questionnaire/${name}.webp`;
 const DAY = 86400000;
 
 // La période du moment : ce que l'app sait seule, sans rien te demander.
@@ -33,7 +32,6 @@ export function seasonNow(date = new Date()) {
   return {ids: ["automne"], label: "L'automne"};
 }
 
-const CHECK = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const CLOSE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>';
 const ETOILE = '<svg viewBox="0 0 100 100" aria-hidden="true"><path d="M50 2Q53 45 98 50 53 55 50 98 47 55 2 50 47 45 50 2z" vector-effect="non-scaling-stroke"/></svg>';
 const BACK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
@@ -42,19 +40,6 @@ function make(tag, className, text) {
   const node = document.createElement(tag);
   if (className) node.className = className;
   if (text !== undefined) node.textContent = text;
-  return node;
-}
-const art = (name, extra = "") => {
-  const node = make("span", `qz-art ${extra}`.trim());
-  node.style.setProperty("--art", `url("${ART(name)}")`);
-  node.setAttribute("aria-hidden", "true");
-  return node;
-};
-// Le dessin rond des cartes : les mêmes que dans tes fiches et dans l'ancien quiz.
-function roundArt(name) {
-  const node = make("span", "reading-mood-art");
-  node.style.setProperty("--mood-art", `url("${name.includes("/") ? `./art/reading-${name}.webp` : ART(name)}")`);
-  node.setAttribute("aria-hidden", "true");
   return node;
 }
 const reduceMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -203,7 +188,8 @@ export function mountQuestionnaire({host, books, cover, openBook, startBook, sav
       // Au hasard : le dé décide seul, tous les livres possibles ont la même chance.
       const ecart = state.random ? 0 : manques(book, state.path);
       const score = state.random ? 0 : -ecart * 100 + matched.length * 2 + (season ? 3 : 0) + (PRIORITE[book.readingPriority] || 0) + (suite ? 3 : 0) + (author ? 5 : like ? 2 : 0);
-      return {book, ecart, score, tie: Math.random()};
+      const rate = state.path.some(key => key !== "genre" && state.answers[key]?.length && !valeur(key, state.answers[key], book));
+      return {book, ecart, rate, score, tie: Math.random()};
     }).sort((a, b) => b.score - a.score || a.tie - b.tie);
   }
 
@@ -245,7 +231,7 @@ export function mountQuestionnaire({host, books, cover, openBook, startBook, sav
   }
 
   function trapFocus(event) {
-    const zone = card.querySelector(".is-volet > :is(.qz-volet, .qz-fin-volet)") || card;
+    const zone = card.querySelector(".is-volet > .qz-fin-volet") || card;
     const items = [...zone.querySelectorAll("button:not([disabled]), input, [tabindex='0']")].filter(item => item.offsetParent);
     if (!items.length) return;
     const first = items[0];
@@ -311,11 +297,8 @@ export function mountQuestionnaire({host, books, cover, openBook, startBook, sav
     const key = state.path[index];
     const slide = {key, ...QUESTIONS[key]};
     state.visited.add(index);
-    // Les pages déjà refaites ont leur propre fond ; les autres gardent l'ancien en attendant.
-    const refaite = key === "genre" || Boolean(slide.vue);
-    if (refaite) card.dataset.page = "question";
-    else delete card.dataset.page;
-    const list = Array.from({length: Math.max(isManga() ? 5 : 10, index + 1)});
+    card.dataset.page = "question";
+    const list = Array.from({length: Math.max(isManga() ? 7 : 10, index + 1)});
 
     const head = make("header", "qz-head");
     const back = make("button", "qz-back cursor-interaction");
@@ -335,7 +318,7 @@ export function mountQuestionnaire({host, books, cover, openBook, startBook, sav
       dot.setAttribute("aria-label", `Question ${i + 1}`);
       if (i === index) { dot.classList.add("now"); dot.setAttribute("aria-current", "step"); }
       else if (state.visited.has(i) && i < state.path.length) dot.classList.add("on");
-      if (refaite) dot.innerHTML = ETOILE;
+      dot.innerHTML = ETOILE;
       dot.disabled = i !== index && !(state.visited.has(i) && i < state.path.length);
       dot.addEventListener("click", () => { if (i !== index) { state.step = i; renderStep(i > index ? 1 : -1); } });
       dots.append(dot);
@@ -347,10 +330,7 @@ export function mountQuestionnaire({host, books, cover, openBook, startBook, sav
     cartes = null;
     const pane = make("div", "qz-pane");
     pane.dataset.question = slide.key;
-    // Ce que ton amie répond à ta réponse d'avant. Sur les pages refaites, elle l'a déjà dit sous la réponse.
-    const said = index && !refaite && !QUESTIONS[state.path[index - 1]].vue ? chosen(state.path[index - 1]).at(-1)?.[5] : "";
-    if (said) { pane.append(make("p", "qz-limit-note qz-said", said)); }
-    pane.append(slide.key === "genre" ? titreGenre() : slide.vue ? entete(slide) : title(slide.text));
+    pane.append(slide.key === "genre" ? titreGenre() : entete(slide));
     const foot = make("footer", "qz-foot");
     const go = make("button", "qz-go cursor-interaction", "Continuer");
     go.type = "button";
@@ -365,8 +345,7 @@ export function mountQuestionnaire({host, books, cover, openBook, startBook, sav
     };
     go.addEventListener("click", next);
     foot.append(go);
-    const deja = isManga() ? "Montre-moi déjà un manga" : "Montre-moi déjà un livre";
-    const lien = slide.vue && index > 2 ? lienDeja(deja, () => searchThenEnd()) : null;
+    const lien = index > 2 ? lienDeja("Montre-moi déjà un livre", () => searchThenEnd()) : null;
     if (lien) foot.append(lien);
     const refresh = () => {
       const value = state.answers[slide.key];
@@ -374,16 +353,8 @@ export function mountQuestionnaire({host, books, cover, openBook, startBook, sav
       if (lien) lien.disabled = go.disabled;
     };
     if (slide.key === "genre") pioches(slide, pane, refresh);
-    else if (slide.vue) reponses(slide, pane, refresh);
-    else if (slide.kind === "cartes") envies(slide, pane, refresh);
-    else frise(slide, pane, refresh);
+    else reponses(slide, pane, refresh);
     refresh();
-    if (index > 2 && !lien) {
-      const now = make("button", "qz-again qz-already cursor-interaction", deja);
-      now.type = "button";
-      now.addEventListener("click", () => searchThenEnd());
-      pane.append(now);
-    }
 
     const scroller = make("div", "qz-scroll");
     scroller.append(pane);
@@ -406,7 +377,7 @@ export function mountQuestionnaire({host, books, cover, openBook, startBook, sav
     for (const button of pane.querySelectorAll("[data-id]")) button.setAttribute("aria-pressed", String(pressed(slide, button.dataset.id)));
   }
 
-  // Les pages refaites : une réponse qui ne mène à aucun livre n'est pas montrée.
+  // Une réponse qui ne mène à aucun livre n'est pas montrée.
   function reponses(slide, pane, refresh) {
     const curseur = slide.vue === "curseur";
     pane.append(make("p", "qz-aide", curseur ? "Fais glisser l'étoile" : "Touche tout ce qui te fait envie"));
@@ -418,38 +389,6 @@ export function mountQuestionnaire({host, books, cover, openBook, startBook, sav
       change(ids) { state.answers[slide.key] = ids; refresh(); },
     });
     pane.append(cartes.vue);
-  }
-
-  // « Ce soir, tu as envie de… » : plusieurs envies possibles.
-  function envies(slide, pane, refresh) {
-    const look = "cartes";
-    pane.dataset.look = look;
-    pane.append(make("p", "qz-limit-note", "Touche tout ce qui te fait envie."));
-    const list = make("div", "qz-envies");
-    const before = poolAfter(state.path.slice(0, state.step));
-    for (const [id, label, detail, drawing, test] of slide.choices) {
-      if (test && !before.some(test)) continue; // une réponse qui ne mène à aucun livre n'est pas montrée
-      const button = make("button", "qz-envie cursor-interaction");
-      button.type = "button";
-      button.dataset.id = id;
-      button.append(roundArt(drawing));
-      const text = make("span", "qz-envie-text");
-      text.append(make("b", "", label));
-      text.append(make("small", "", detail));
-      const tick = make("i", "qz-tick");
-      tick.innerHTML = CHECK;
-      button.append(text, tick);
-      button.addEventListener("click", () => {
-        const picked = new Set(state.answers[slide.key] || []);
-        picked.has(id) ? picked.delete(id) : picked.add(id);
-        state.answers[slide.key] = [...picked];
-        sync(pane, slide);
-        refresh();
-      });
-      list.append(button);
-    }
-    pane.append(list);
-    sync(pane, slide);
   }
 
   // « Plutôt roman ou plutôt manga ? » : deux pioches de couvertures, chacune est une réponse.
@@ -487,46 +426,7 @@ export function mountQuestionnaire({host, books, cover, openBook, startBook, sav
     sync(pane, slide);
   }
 
-  // « Ce livre, tu le lis en… » : une seule durée, ou « Peu importe ».
-  function frise(slide, pane, refresh) {
-    const line = make("div", "qz-frise");
-    line.append(make("span", "qz-thread"));
-    const choose = id => {
-      state.answers[slide.key] = pressed(slide, id) ? [] : [id];
-      sync(pane, slide);
-      refresh();
-    };
-    const before = poolAfter(state.path.slice(0, state.step));
-    for (const [id, label, sub, image, test] of slide.choices) {
-      if (test && !before.some(test)) continue;
-      const button = make("button", "qz-choice qz-step cursor-interaction");
-      button.type = "button";
-      button.dataset.id = id;
-      button.append(art(image));
-      const text = make("span", "qz-choice-text");
-      text.append(make("b", "", label), make("small", "", sub));
-      const tick = make("i", "qz-tick");
-      tick.innerHTML = CHECK;
-      button.append(text, tick);
-      button.addEventListener("click", () => choose(id));
-      line.append(button);
-    }
-    if (line.querySelectorAll(".qz-step").length === 2) line.classList.add("is-two");
-    pane.append(line);
-    const tail = make("div", "qz-grid qz-tail");
-    const any = make("button", "qz-choice is-dashed cursor-interaction");
-    any.type = "button";
-    any.dataset.id = "__vide";
-    any.append(art("surprends-moi"), make("span", "qz-choice-text"));
-    any.lastChild.append(make("b", "", "Je te laisse choisir"));
-    any.addEventListener("click", () => choose("__vide"));
-    tail.append(any);
-    pane.append(tail);
-    sync(pane, slide);
-  }
-
   /* ---------- « Je fouille ta pile… » : la roue des titres tourne, s'arrête sur chaque livre trouvé, puis ils se rangent ---------- */
-  const phrase = book => (book._manga ? copineManga : copine)(book, state.random ? {} : state.answers);
   // Les titres de la roue : ceux de la pile, dans le désordre (une série de mangas compte une fois).
   function titresPile() {
     const titres = [...new Set(eligible().map(book => book.title).filter(Boolean))];
@@ -552,8 +452,8 @@ export function mountQuestionnaire({host, books, cover, openBook, startBook, sav
     const ready = state.random ? null : Promise.race([isManga() ? moodsDone : enrichDone, new Promise(resolve => setTimeout(resolve, 8000))]);
     await Promise.all([pause, ready]);
     if (card !== mine || tourne !== wheel) return;
-    const ranked = rank();
-    results = ranked.slice(0, combien(ranked.map(item => item.ecart), {manga: isManga(), hasard: Boolean(state.random)}));
+    const ranked = isManga() && !state.random ? justes(rank()) : rank();
+    results = ranked.slice(0, combien(ranked.map(item => item.ecart), Boolean(state.random)));
     if (!results.length) { renderEnd(); return; }
     const entiere = await wheel.vise(results.map(item => item.book.title));
     if (card !== mine || tourne !== wheel) return;
@@ -573,8 +473,6 @@ export function mountQuestionnaire({host, books, cover, openBook, startBook, sav
       return;
     }
     const mine = card, hasard = Boolean(state.random);
-    // Les romans ont leur nouvelle page ; dès qu'une série de mangas est dans la sélection, la page d'avant en attendant la sienne.
-    const romans = results.every(({book}) => !book._manga);
     const actions = {
       cover,
       commence(book) {
@@ -593,23 +491,13 @@ export function mountQuestionnaire({host, books, cover, openBook, startBook, sav
       },
       refaire: () => { state = fresh({step: 0}); renderStep(1); },
     };
-    page = romans ? pageRomans(results, actions, {calme: reduceMotion(), croix: closeButton()})
-      : pageLivres(results.map(({book}) => ({book, phrase: phrase(book)})), actions, {calme: reduceMotion(), moment: seasonNow().ids});
+    page = pageFin(results, actions, {calme: reduceMotion(), croix: closeButton()});
     card.dataset.layout = "livres";
     const mienne = page;
-    const installe = () => {
-      if (romans) { card.dataset.page = "livres"; card.replaceChildren(page.vue); }
-      else {
-        // La page des mangas garde son ancien fond en attendant son tour : on y passe en douceur.
-        const avant = getComputedStyle(card).backgroundColor;
-        delete card.dataset.page;
-        card.replaceChildren(closeButton(), page.vue);
-        if (wheel && !reduceMotion()) card.animate([{backgroundColor: avant}, {}], {duration: 400, easing: "ease"});
-      }
-    };
+    const installe = () => { card.dataset.page = "livres"; card.replaceChildren(page.vue); };
     if (wheel && page.arrive) {
       card.append(page.vue);
-      page.demarre?.();
+      page.demarre();
       page.arrive(wheel, wheel.angles()).then(() => {
         if (card !== mine || page !== mienne) return;
         installe();
@@ -617,7 +505,7 @@ export function mountQuestionnaire({host, books, cover, openBook, startBook, sav
       });
     } else {
       installe();
-      page.demarre?.();
+      page.demarre();
       card.focus({preventScroll: true});
     }
   }

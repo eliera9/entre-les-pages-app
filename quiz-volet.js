@@ -1,7 +1,7 @@
 // Le volet d'un livre, à la fin du quiz (choisi zone par zone le 29 décembre 2026) : la couverture touchée glisse dedans pendant que la
 // page derrière recule, l'étoile fait un tour et le trait s'ouvre de chaque côté. Il s'agrandit pour lire le résumé.
 import {NOIRCEUR} from "./promesse.js?v=envies-1";
-import {lieu, resume} from "./quiz-resultats.js?v=quiz-2";
+import {lieu, mangaFiche, resume} from "./quiz-resultats.js?v=quiz-3";
 
 const ASTRE = "M50 2Q53 45 98 50 53 55 50 98 47 55 2 50 47 45 50 2z";
 export const etoile = className => {
@@ -57,11 +57,12 @@ export function creeVolet({vue, page, actions, calme}) {
 
   /* ---------- Ce qu'il contient ---------- */
   function remplit() {
-    const {book} = livre, fiche = book._livre, texte = resume(book.summary), couche = forme() === "couche", dits = infos(book);
-    const duo = make("div", "qz-fin-duo"), image = make("span", "qz-fin-vc"), mots = make("div", "qz-fin-fiche"), suite = saga(book);
+    const {book} = livre, fiche = book._livre, texte = resume(book.summary), couche = forme() === "couche", manga = book._manga ? mangaFiche(book) : null, dits = manga?.infos || infos(book), genre = manga?.genre || book.genres?.[0];
+    const duo = make("div", "qz-fin-duo"), image = make("span", "qz-fin-vc"), mots = make("div", "qz-fin-fiche"), suite = manga ? "" : saga(book);
     volet.setAttribute("aria-label", book.title);
+    volet.classList.toggle("is-manga", Boolean(manga));
     image.append(actions.cover(fiche));
-    if (book.genres?.[0]) mots.append(make("em", "qz-fin-lieu", net(book.genres[0])));
+    if (genre) mots.append(make("em", "qz-fin-lieu", net(genre)));
     mots.append(make("h3", "", net(book.title)));
     if (suite) mots.append(make("i", "qz-fin-saga", net(suite)));
     if (book.author) mots.append(make("small", "", net(book.author)));
@@ -92,7 +93,7 @@ export function creeVolet({vue, page, actions, calme}) {
       roule.append(corps);
       lit.append(haut, ...(accroche ? [accroche] : []), ...(lire ? [roule, lire] : []));
     }
-    const pied = make("div", "qz-fin-pied"), go = bouton("qz-fin-go", "Je le commence", () => { go.disabled = true; actions.commence(book); });
+    const pied = make("div", "qz-fin-pied"), go = bouton("qz-fin-go", manga?.bouton || "Je le commence", () => { go.disabled = true; actions.commence(book); });
     let tete = fiche.readingPriority === "En premier", occupe = false;
     const top = bouton("qz-fin-lien", "", async () => {
       if (occupe) return;
@@ -121,9 +122,32 @@ export function creeVolet({vue, page, actions, calme}) {
     const f = vue.dataset.forme, b = q(".qz-fin-vc").offsetWidth / {couche: 122, debout: 120, tel: 106}[f], H = vue.clientHeight;
     volet.style.maxBlockSize = `${Math.round(Math.min(H - 44, Math.max(H * (H < 500 ? .88 : .75), (f === "couche" ? 290 : 600) * b)))}px`;
     for (const point of volet.querySelectorAll(".qz-fin-point")) point.style.visibility = point.nextElementSibling.offsetTop > point.previousElementSibling.offsetTop + 4 ? "hidden" : "";
+    // « Je reprends au chapitre 120 » est plus long que « Je le commence » : ses lettres se réduisent s'il le faut.
+    const go = q(".qz-fin-go"), mots = document.createRange();
+    go.style.fontSize = "";
+    mots.selectNodeContents(go);
+    const trop = mots.getBoundingClientRect().width / (go.clientWidth - 20);
+    if (trop > 1) go.style.fontSize = `${Math.max(11, parseFloat(getComputedStyle(go).fontSize) / trop).toFixed(2)}px`;
     // Une fiche très bavarde : on montre un peu moins du résumé, puis des lettres un rien plus petites, pour que « Lire le résumé » se voie.
     const lit = q(".qz-fin-lit"), deborde = () => f === "couche" ? volet.scrollHeight > volet.clientHeight + 2 : lit.scrollHeight > lit.clientHeight + 2;
-    for (const serre of ["1", "2", "3"]) { if (!deborde()) break; volet.dataset.serre = serre; }
+    if (livre.book._manga && f !== "couche" && q(".qz-fin-roule")) debut(lit, 56 * b);
+    else for (const serre of ["1", "2", "3"]) { if (!deborde()) break; volet.dataset.serre = serre; }
+  }
+
+  // Un manga a trois infos entre ses filets, souvent sur deux lignes : le début du résumé prend juste la place qui reste. En dessous d'une
+  // ligne et demie, les lettres rapetissent d'abord, puis il disparaît.
+  function debut(lit, entier) {
+    const roule = q(".qz-fin-roule");
+    roule.style.transition = "none";
+    for (const serre of ["", "2", "3"]) {
+      if (serre) volet.dataset.serre = serre;
+      volet.style.setProperty("--dh", `${entier}px`);
+      const place = entier - Math.max(0, lit.scrollHeight - lit.clientHeight);
+      volet.style.setProperty("--dh", `${place < entier * .55 ? 0 : Math.floor(place)}px`);
+      if (place >= entier * .55) break;
+    }
+    void roule.offsetHeight;
+    roule.style.transition = "";
   }
 
   /* ---------- Ouvrir, fermer ---------- */

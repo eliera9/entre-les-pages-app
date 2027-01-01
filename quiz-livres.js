@@ -1,8 +1,8 @@
-// La fin du quiz pour un roman (choisie zone par zone les 28 et 29 décembre 2026) : un grand livre posé sur sa carte, une ligne
-// et une étoile, puis les autres. Les couvertures sortent de la roue, se rejoignent en pile, puis se rangent. Toucher une couverture ouvre le volet (quiz-volet.js).
-// Les mangas gardent la page d'avant (quiz-resultats.js) en attendant leur tour.
-import {lieu} from "./quiz-resultats.js?v=quiz-2";
-import {bouton, creeVolet, etoile, forme, make, net} from "./quiz-volet.js?v=quiz-2";
+// La fin du quiz (choisie zone par zone les 28 et 29 décembre 2026 pour les romans, le 1er janvier 2027 pour les mangas) : un grand livre
+// posé sur sa carte, une ligne et une étoile, puis les autres. Les couvertures sortent de la roue, se rejoignent en pile, puis se rangent. Toucher une couverture ouvre le volet (quiz-volet.js).
+// Au-dessus du grand titre : le lieu de l'histoire pour un roman, le genre et les tomes pour un manga.
+import {lieu, mangaFiche} from "./quiz-resultats.js?v=quiz-3";
+import {bouton, creeVolet, etoile, forme, make, net} from "./quiz-volet.js?v=quiz-3";
 
 const TITRES = {1: "Celui-là est pour toi", 2: "Ces deux-là sont pour toi", 3: "Ces trois-là sont pour toi", 4: "Ces quatre-là sont pour toi", 5: "Ces cinq-là sont pour toi"};
 const SORT = "cubic-bezier(.23,1,.32,1)", GLISSE = "cubic-bezier(.65,0,.15,1)";
@@ -14,16 +14,16 @@ const courbe = image => Array.from({length: 25}, (_, i) => ({transform: image(do
 
 // items : [{book}], le meilleur d'abord. actions : cover(book), commence(book), fiche(book), enTete(book, oui), refaire().
 // croix : le bouton qui ferme le quiz ; il recule avec la page quand le volet s'ouvre.
-export function pageRomans(items, actions, {calme = false, croix} = {}) {
-  const n = items.length, vue = make("div", "qz-fin"), page = make("div", "qz-fin-page"), trait = () => { const node = make("i", "qz-fin-trait"); node.append(etoile("")); return node; };
+export function pageFin(items, actions, {calme = false, croix} = {}) {
+  const n = items.length, mangas = items.some(({book}) => book._manga), vue = make("div", "qz-fin"), page = make("div", "qz-fin-page"), trait = () => { const node = make("i", "qz-fin-trait"); node.append(etoile("")); return node; };
   const livres = items.map(({book}, i) => {
-    const carte = make("div", i ? "qz-fin-livre" : "qz-fin-livre is-grand"), ou = i ? null : lieu(book.epoque, book.title);
+    const carte = make("div", i ? "qz-fin-livre" : "qz-fin-livre is-grand"), ou = i ? "" : book._manga ? mangaFiche(book).ligne : lieu(book.epoque, book.title)?.long;
     const couv = bouton("qz-fin-couv", undefined, () => volet.ouvre(livres[i]));
     couv.setAttribute("aria-label", [book.title, book.author].filter(Boolean).join(", "));
     couv.setAttribute("aria-haspopup", "dialog");
     couv.append(actions.cover(book._livre));
     const mots = make("div", "qz-fin-mots");
-    if (ou) mots.append(make("em", "qz-fin-lieu", net(ou.long)), trait());
+    if (ou) mots.append(make("em", "qz-fin-lieu", net(ou)), trait());
     mots.append(make(i ? "b" : "h3", "", net(book.title)));
     if (book.author) mots.append(make("small", "", net(book.author)));
     if (!i) carte.append(make("i", "qz-fin-carte"));
@@ -38,6 +38,8 @@ export function pageRomans(items, actions, {calme = false, croix} = {}) {
   ligne.append(make("i"), etoile(""), make("i"));
   rang.append(...livres.slice(1).map(livre => livre.carte));
   dedans.dataset.n = n;
+  vue.classList.toggle("is-mangas", mangas);
+  zone.dataset.n = n;
   dedans.append(livres[0].carte, ...(n > 1 ? [ligne, rang] : []));
   zone.append(dedans);
   const encore = bouton("qz-fin-refaire", "Refaire le quiz", actions.refaire);
@@ -57,7 +59,7 @@ export function pageRomans(items, actions, {calme = false, croix} = {}) {
     vue.classList.add("is-fige");
     page.classList.remove("is-longue");
     const mots = [...dedans.querySelectorAll(".qz-fin-mots, .qz-fin-mots > :is(em, h3, b, small)")];
-    let s = 1.1, tient = false;
+    let s = mangas && n < 4 ? 1.2 : 1.1, tient = false;
     for (; s > .56 && !tient; s -= .02) {
       zone.style.setProperty("--s", s.toFixed(2));
       tient = dedans.offsetHeight <= zone.clientHeight + 1 && dedans.scrollWidth <= zone.clientWidth + 1 && mots.every(large);

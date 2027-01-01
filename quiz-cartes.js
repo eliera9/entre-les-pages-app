@@ -2,11 +2,12 @@
 // Mood, couple, décor et priorité : des cartes au trait fin, un dessin posé sur le bord, une étoile à cocher sur le trait du bas.
 // Taille et saga : les mêmes cartes l'une sous l'autre, le dessin à gauche et les mots à côté.
 // Genre : trois familles sans cadre, un dessin chacune, une ligne et une petite étoile entre elles. Sortie : pareil, une réponse par dessin.
-// Une réponse cochée montre aussitôt la phrase de ta copine. Plusieurs réponses sont possibles, sauf avec « Je ne sais pas ».
+// Mangas (du 31 décembre 2026 au 1er janvier 2027) : les mêmes cartes, « Je ne sais pas » au milieu en bas, et le genre au sceau de la fiche.
+// Une réponse cochée montre aussitôt la phrase de ta copine (sans phrase, elle garde ses mots). Plusieurs réponses sont possibles, sauf avec « Je ne sais pas ».
 const TRACE = "M50 2Q53 45 98 50 53 55 50 98 47 55 2 50 47 45 50 2z";
 export const LIBRE = "libre";
 // Jamais un « ? » seul en début de ligne, ni un mot coupé à son trait d'union.
-const net = text => String(text).replace(/-/g, "-\u2060").replace(/ ([»?!:;])/g, "\u00a0$1");
+const net = text => String(text).replace(/-/g, "-\u2060").replace(/« /g, "«\u00a0").replace(/ ([»?!:;])/g, "\u00a0$1");
 
 export function make(tag, className, text) {
   const node = document.createElement(tag);
@@ -47,9 +48,14 @@ const ECHELLE = {
   suite: {"gros-livre-coeur": .97, "livre-enveloppe": [1.04, 7], "livre-question": 1.04},
   priorite: {"livre-question": 1.04},
   sortie: {"avion-papier": 1.03},
+  m_suite: {"tasse-livre": 1.06, "livre-cadeau": .95},
+  m_mood: {lapin: 1.02, "rose-dague": 1.1, "tasse-coeur": 1.1, "coeur-casse": .94, "bougie-fantome": 1.02, "livre-question": 1.02},
+  m_univers: {maison: .88, "carte-boussole": 1.16, "montre-gousset": 1.02, "livre-question": 1.02},
+  m_longueur: {"pile-livres": 1.14},
+  m_priorite: {"gros-livre-coeur": 1.04, sablier: 1.1, "livre-enveloppe": [1.1, -10]},
 };
 // Le dessin à gauche, les mots à côté.
-const GAUCHE = ["taille", "suite"];
+const GAUCHE = ["taille", "suite", "m_priorite"];
 // Les mesures validées avec toutes les réponses : colonnes, hauteur d'une rangée, dessin, lettres de la réponse et de la phrase.
 const CARTES = {
   mood: {tel: [2, 210, 83, 27.7, 25.2], debout: [3, 268, 122, 30, 27], couche: [4, 246, 80, 36.5, 35.9]},
@@ -58,6 +64,20 @@ const CARTES = {
   taille: {tel: [1, 193, 150, 38, 38], debout: [1, 199, 158, 43, 43], couche: [1, 119, 96, 36, 36]},
   suite: {tel: [1, 166, 122, 34, 34], debout: [1, 160, 140, 38, 38], couche: [2, 154, 122, 34, 34]},
   priorite: {tel: [2, 398, 164, 36, 36], debout: [2, 381, 186, 43, 43], couche: [4, 404, 172, 37, 37]},
+  m_suite: {tel: [2, 470, 208, 40, 40], debout: [2, 436, 236, 45, 45], couche: [3, 430, 196, 45, 45]},
+  m_mood: {tel: [2, 272, 124, 34, 34], debout: [2, 260, 134, 34, 34], couche: [3, 238, 114, 35.3, 33]},
+  m_univers: {tel: [2, 282, 126, 32, 32], debout: [2, 271, 134, 34, 34], couche: [5, 410, 150, 37, 37]},
+  m_longueur: {tel: [2, 398, 168, 36, 36], debout: [2, 381, 182, 44, 44], couche: [4, 410, 174, 36, 36]},
+  m_type: {tel: [2, 282, 126, 34, 34], debout: [2, 271, 134, 37, 37], couche: [5, 410, 146, 37, 37]},
+  m_type_serre: {tel: [2, 157, 62, 31, 31], debout: [2, 162, 70, 36, 36], couche: [5, 228, 100, 32, 32]},
+  m_priorite: {tel: [1, 198, 146, 37.5, 37.5], debout: [1, 189, 150, 46, 46], couche: [2, 227, 160, 39.5, 39.5]},
+};
+// Les mangas. À la première virgule d'une réponse : on va à la ligne, ou le début s'écrit en grand.
+const VIRGULE = {m_suite: "ligne", m_mood: "ligne", m_univers: "grand", m_longueur: "grand", m_type: "grand"};
+// « Je ne sais pas » seul sur la dernière rangée : la hauteur de sa carte et la taille de son dessin, à côté des autres.
+const SEULE = {
+  m_suite: {tel: [.757, .8], debout: [.807, .805]}, m_univers: {tel: [.8, .937], debout: [.8, .88]},
+  m_type: {tel: [.8, .937], debout: [.8, .88]}, m_priorite: {couche: [1, 1]},
 };
 // Une réponse sans livre n'est pas montrée : avec moins de cartes, elles se rangent sans laisser de trou.
 export function colonnes(max, n) {
@@ -67,17 +87,31 @@ export function colonnes(max, n) {
   return Math.min(max, n === 4 ? 4 : Math.ceil(n / 2));
 }
 
-function carte([id, texte, , image, , phrase], page) {
+// Le sceau de la fiche manga, à l'encre un peu usée.
+function sceau(signe) {
+  const node = cache(make("i", "qz-sceau")), encre = make("span", "", signe);
+  if (/^[A-Z?]/.test(signe)) encre.className = signe === "?" ? "is-latin is-point" : "is-latin";
+  node.append(encre);
+  return node;
+}
+function reponseMots(texte, page) {
+  const b = make("b"), [debut, suite] = VIRGULE[page] ? net(texte).split(/, (.+)/s) : [];
+  if (!suite) { b.textContent = net(texte); return b; }
+  if (VIRGULE[page] === "ligne") b.append(`${debut},`, document.createElement("br"), suite);
+  else b.append(make("span", "qz-gros", `${debut},`), " ", make("span", "qz-petit", suite));
+  return b;
+}
+function carte([id, texte, , image, , phrase], {key: page, sceaux}) {
   const vue = make("button", "qz-carte cursor-interaction");
   vue.type = "button";
   vue.dataset.id = id;
-  const cote = (className, mots) => {
-    const node = cache(make("span", className)), boite = make("span", "qz-mots");
-    boite.append(make("b", "", mots));
-    node.append(make("i", "qz-trait"), dessin(image, ECHELLE[page]?.[image]), boite);
+  const cote = (className, mots, memes) => {
+    const node = cache(make("span", className)), boite = make("span", memes ? "qz-mots is-memes" : "qz-mots");
+    boite.append(mots);
+    node.append(make("i", "qz-trait"), sceaux ? sceau(image) : dessin(image, ECHELLE[page]?.[image]), boite);
     return node;
   };
-  vue.append(cote("qz-face", texte), cote("qz-envers", phrase), cache(make("i", "qz-encoche")), etoile("qz-case"));
+  vue.append(cote("qz-face", reponseMots(texte, page)), cote("qz-envers", phrase ? make("b", "", phrase) : reponseMots(texte, page), !phrase), cache(make("i", "qz-encoche")), etoile("qz-case"));
   return vue;
 }
 
@@ -115,11 +149,12 @@ function reponse([id, texte, , , , phrase]) {
 /* ---------- La page ---------- */
 // slide : la question ; choix : les réponses qui mènent à un livre ; cochees : celles déjà choisies ; change(ids) : à chaque toucher.
 export function pageCartes({slide, choix, cochees, change}) {
-  const familles = slide.vue === "familles";
+  const familles = slide.vue === "familles", manga = slide.key.startsWith("m_");
   const zone = make("div", familles ? "qz-familles" : "qz-cartes"), vues = [];
   zone.setAttribute("role", "group");
   zone.dataset.page = slide.key;
   zone.classList.toggle("is-gauche", GAUCHE.includes(slide.key));
+  zone.classList.toggle("is-manga", manga);
   let choisies = cochees.filter(id => choix.some(([autre]) => autre === id));
 
   const ajoute = (vue, lu) => { vue.lu = lu; vues.push(vue); return vue; };
@@ -149,7 +184,7 @@ export function pageCartes({slide, choix, cochees, change}) {
       zone.append(bas);
     }
   } else {
-    for (const c of choix) zone.append(ajoute(carte(c, slide.key), c));
+    for (const c of choix) zone.append(ajoute(carte(c, slide), c));
   }
 
   const montre = () => {
@@ -157,7 +192,7 @@ export function pageCartes({slide, choix, cochees, change}) {
       const oui = choisies.includes(vue.dataset.id);
       vue.setAttribute("aria-pressed", String(oui));
       // Le lecteur d'écran entend la réponse, puis la phrase quand elle est cochée.
-      vue.setAttribute("aria-label", oui ? `${vue.lu[1]}. ${vue.lu[5]}` : vue.lu[1]);
+      vue.setAttribute("aria-label", oui && vue.lu[5] ? `${vue.lu[1]}. ${vue.lu[5]}` : vue.lu[1]);
     }
   };
   for (const vue of vues) vue.addEventListener("click", () => {
@@ -173,17 +208,33 @@ export function pageCartes({slide, choix, cochees, change}) {
   const pose = (nom, valeur) => zone.style.setProperty(nom, valeur);
 
   function ajusteCartes(u) {
-    const [max, ref, d, lettres, phrases] = CARTES[slide.key][format()], n = vues.length, c = colonnes(max, n), rangs = Math.ceil(n / c);
+    const f = format(), n = vues.length, colonnesMax = CARTES[slide.key][f][0], c = manga && n <= colonnesMax ? n : colonnes(colonnesMax, n), rangs = Math.ceil(n / c);
+    // Le genre d'un manga, quand ses séries vont dans beaucoup de sceaux : des cartes plus basses et des mots plus serrés.
+    const serre = slide.key === "m_type" && rangs > (f === "couche" ? 1 : 3), [max, ref, d, lettres, phrases] = CARTES[serre ? "m_type_serre" : slide.key][f];
+    zone.classList.toggle("is-serre", serre);
     zone.style.gridTemplateColumns = `repeat(${c}, minmax(0, 1fr))`;
-    vues.forEach((vue, i) => { vue.style.gridColumn = i === n - 1 && n % c ? `span ${c - (n % c) + 1}` : ""; });
-    const ecart = parseFloat(getComputedStyle(zone).rowGap) / u || 0, libre = (zone.clientHeight / u - ecart * (rangs - 1)) / rangs, plancher = Math.max(16, 12.5 / u);
+    // Mangas : « Je ne sais pas » reste au milieu quand il est seul sur sa rangée, au lieu de s'étirer.
+    const seule = manga && c > 1 && n % c === 1 ? SEULE[slide.key]?.[f] || [.8, .9] : null, [bas, reduit] = seule || [1, 1];
+    vues.forEach((vue, i) => {
+      const der = i === n - 1;
+      vue.style.gridColumn = der && n % c ? `span ${c - (n % c) + 1}` : "";
+      vue.classList.toggle("is-seule", Boolean(der && seule));
+    });
+    const ecart = parseFloat(getComputedStyle(zone).rowGap) / u || 0, libre = (zone.clientHeight / u - ecart * (rangs - 1)) / (rangs - 1 + bas), plancher = Math.max(16, 12.5 / u);
     const tient = b => {
       const boite = b.parentElement;
       if (b.offsetHeight > boite.clientHeight + 1 || b.scrollWidth > boite.clientWidth + 1) return false;
       const star = b.closest(".qz-carte").querySelector(".qz-case").getBoundingClientRect(), x = star.left + star.width / 2, y = star.top + star.height / 2;
-      const loin = (boite.parentElement.classList.contains("qz-envers") ? 27 : 18) * u, range = document.createRange();
+      const loin = (boite.parentElement.classList.contains("qz-envers") || b.closest(".qz-carte").querySelector(".is-memes") ? 27 : 18) * u, range = document.createRange();
       range.selectNodeContents(b);
       return [...range.getClientRects()].every(r => Math.hypot(Math.max(r.left - x, 0, x - r.right), Math.max(r.top + r.height * .12 - y, 0, y - (r.bottom - r.height * .2))) > loin);
+    };
+    // Mangas : les mots ont été choisis sur une page d'une certaine largeur ; sur une page plus étroite, leurs lettres suivent, pour garder
+    // les mêmes lignes.
+    const etroit = () => {
+      if (!manga) return 1;
+      const vue = vues[0], marge = (vue.offsetWidth - vue.querySelector(".qz-mots").clientWidth) / u, entre = parseFloat(getComputedStyle(zone).columnGap) / u || 0;
+      return Math.min(1, (vue.offsetWidth / u - marge) / (({tel: 580, debout: 712, couche: 1168}[f] - entre * (c - 1)) / c - marge));
     };
     const essaie = (nom, select, depart) => {
       const mots = [...zone.querySelectorAll(select)];
@@ -192,16 +243,19 @@ export function pageCartes({slide, choix, cochees, change}) {
     };
     // Avec moins de cartes, chacune prend un peu plus de place, sans devenir énorme. Quand la largeur ne change pas (dessin à gauche, ou
     // tablette couchée avec toutes ses colonnes), les lettres non plus.
-    const tout = n === slide.choices.length, large = GAUCHE.includes(slide.key) || tout && slide.key === "priorite" || format() === "couche" && c === max ? 1.03 : 1.18;
+    const tout = n === slide.choices.length || slide.key === "m_type", large = manga && tout ? 1 : GAUCHE.includes(slide.key) || tout && slide.key === "priorite" || f === "couche" && c === max ? 1.03 : 1.18;
     // Un dessin à gauche prend sur la place des mots : il ne grandit que s'il y a moins de cartes.
-    const dessinMax = tout && (GAUCHE.includes(slide.key) || slide.key === "priorite") ? 1.06 : 1.25;
+    const dessinMax = manga && tout && GAUCHE.includes(slide.key) ? 1 : tout && (manga && !serre || GAUCHE.includes(slide.key) || slide.key === "priorite") ? 1.06 : 1.25;
+    // Tablette couchée : des cartes côte à côte ne s'étirent pas.
+    const haut = f !== "couche" ? 1.3 : manga && rangs === 1 ? 1 : slide.key === "priorite" ? 1.03 : 1.3;
     // Jamais une carte trop basse pour le doigt : la page défile plutôt.
-    for (let h = Math.max(44 / u, Math.min(libre, ref * (slide.key === "priorite" && format() === "couche" ? 1.03 : 1.3))), tour = 0; tour < 14; h *= 1.07, tour++) {
-      const part = h / ref, grand = Math.min(large, Math.max(1, part));
-      zone.style.gridTemplateRows = `repeat(${rangs}, ${(h * u).toFixed(2)}px)`;
+    for (let h = Math.max(44 / u, Math.min(libre, ref * haut)), tour = 0; tour < 14; h *= 1.07, tour++) {
+      const part = h / ref;
+      zone.style.gridTemplateRows = seule ? `repeat(${rangs - 1}, ${(h * u).toFixed(2)}px) ${(h * bas * u).toFixed(2)}px` : `repeat(${rangs}, ${(h * u).toFixed(2)}px)`;
       pose("--d", (d * Math.min(dessinMax, part)).toFixed(1));
-      const t = essaie("--t", ".qz-face b", lettres * grand);
-      if (t && essaie("--tz", ".qz-envers b", Math.min(phrases * grand, t + 1))) return h > libre + 1;
+      if (seule) pose("--ds", (d * reduit * Math.min(dessinMax, part)).toFixed(1));
+      const grand = Math.min(large, Math.max(1, part)) * etroit(), t = essaie("--t", ".qz-face b", lettres * grand);
+      if (t && essaie("--tz", ".qz-envers > .qz-mots:not(.is-memes) b", Math.min(phrases * grand, manga ? t : t + 1))) return h > libre + 1;
     }
     return true;
   }

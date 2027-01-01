@@ -1,4 +1,4 @@
-/* ===== Mood, genre, couple, décor, taille, saga, priorité et sortie : les pages du quiz choisies zone par zone le 28 décembre 2026 (quiz-cartes.js) =====
+/* ===== Mood, genre, couple, décor, taille, saga, priorité et sortie, puis les six questions des mangas : choisies zone par zone à partir du 28 décembre 2026 (quiz-cartes.js) =====
    Même mesure --u que quiz-pages.css : 1 px sur une tablette debout de 800 px. */
 #app-lecture #bibliotheque-app .qz-question.is-petite { max-inline-size: calc(712 * var(--u)); margin-inline: auto; font-size: calc(56 * var(--u)); line-height: 1.03; letter-spacing: -.012em; text-wrap: balance; }
 #app-lecture #bibliotheque-app .qz-question.is-petite span { display: block; white-space: normal; }
@@ -160,6 +160,64 @@
   #app-lecture #bibliotheque-app .qz-familles[data-page="sortie"] .qz-liste { flex: none; align-self: center; max-inline-size: 100%; }
   #app-lecture #bibliotheque-app .qz-familles[data-page="sortie"] .qz-ligne:not([data-place="cote"]) { inset-block-start: calc(-10 * var(--u)); }
   #app-lecture #bibliotheque-app .qz-familles[data-page="sortie"] .qz-ligne[data-place="cote"] { inset: 0 auto 0 calc(100% + 28 * var(--u)); }
+}
+/* ---------- Mangas : des mots plus grands, « Je ne sais pas » au milieu en bas (du 31 décembre 2026 au 1er janvier 2027) ---------- */
+#app-lecture #bibliotheque-app .qz-cartes.is-manga { --cote: 16; --ta: 4; --tb: 10; --zb: 10; gap: calc(14 * var(--u)) calc(16 * var(--u)); margin-block: calc(22 * var(--u)) calc(24 * var(--u)); }
+#app-lecture #bibliotheque-app .is-manga .qz-carte[data-id="libre"] .qz-face { color: var(--q-encre); }
+#app-lecture #bibliotheque-app .is-manga .qz-carte.is-seule { --d: var(--ds); justify-self: center; inline-size: calc(50% + 40 * var(--u)); }
+#app-lecture #bibliotheque-app .qz-cartes.is-manga[data-page="m_suite"] { row-gap: calc(16 * var(--u)); margin-block: calc(24 * var(--u)) calc(28 * var(--u)); }
+#app-lecture #bibliotheque-app .qz-cartes.is-manga[data-page="m_mood"] { row-gap: calc(12 * var(--u)); margin-block: calc(24 * var(--u)) calc(28 * var(--u)); }
+#app-lecture #bibliotheque-app .qz-cartes.is-manga:is([data-page="m_univers"], [data-page="m_type"]) { row-gap: calc(10 * var(--u)); }
+/* Le début en grand, la suite en petit dessous */
+#app-lecture #bibliotheque-app :is(.qz-gros, .qz-petit) { display: block; text-wrap: balance; }
+#app-lecture #bibliotheque-app .qz-gros { --gr: 1.5; font-size: calc(var(--gr) * 1em); line-height: 1.02; white-space: nowrap; }
+#app-lecture #bibliotheque-app .qz-petit { margin-block-start: .1em; font-size: .86em; line-height: 1.08; color: var(--q-doux); }
+#app-lecture #bibliotheque-app [data-page="m_univers"] .qz-gros { line-height: 1; }
+#app-lecture #bibliotheque-app [data-page="m_univers"] .qz-petit { margin-block-start: .12em; line-height: 1.1; }
+#app-lecture #bibliotheque-app [data-page="m_longueur"] .qz-gros { --gr: 1.24; }
+#app-lecture #bibliotheque-app [data-page="m_longueur"] .qz-petit { margin-block-start: .16em; font-size: .84em; line-height: 1.1; }
+/* Sans phrase de la copine, la carte rose garde ses mots */
+#app-lecture #bibliotheque-app .qz-envers > .qz-mots.is-memes { font-size: inherit; }
+#app-lecture #bibliotheque-app .qz-envers .qz-petit { color: inherit; }
+/* Le genre : le sceau à l'encre, sur un fond de la couleur de la page pour que le trait ne passe pas au travers */
+@font-face { font-family: "Quiz Sceau"; src: url("./fonts/sceaux-jp.woff2") format("woff2"); font-display: swap; }
+@font-face { font-family: "Quiz Sceau"; src: url("./fonts/sceau-point.woff2") format("woff2"); unicode-range: U+3F; font-display: swap; }
+#app-lecture #bibliotheque-app [data-page="m_type"] .qz-trait::after { --n: calc((var(--d) + 6) * var(--u)); }
+#app-lecture #bibliotheque-app .qz-sceau { --z: calc(var(--d) * .86); position: absolute; inset-block-start: calc(var(--d) * .06 * var(--u)); inset-inline-start: 50%; inline-size: calc(var(--z) * var(--u)); block-size: calc(var(--z) * var(--u)); margin-inline-start: calc(var(--z) * var(--u) / -2); transform: rotate(-6deg); border-radius: calc(var(--z) * .1 * var(--u)); background: linear-gradient(var(--q-fond) 0 0) center / calc(100% - 2px) calc(100% - 2px) no-repeat; font-style: normal; }
+#app-lecture #bibliotheque-app .qz-sceau > span {
+  box-sizing: border-box; position: absolute; inset: 0; display: grid; place-items: center; white-space: nowrap; border: calc(var(--z) * .05 * var(--u)) solid var(--q-doux); border-radius: inherit; background: var(--q-doux); color: var(--q-fond); box-shadow: inset 0 0 0 calc(var(--z) * .028 * var(--u)) var(--q-fond); opacity: .5;
+  font: 700 calc(var(--z) * .39 * var(--u))/1.02 "Quiz Sceau", "Noto Serif JP", serif; letter-spacing: 0; writing-mode: vertical-rl; text-orientation: upright; -webkit-mask: url("./art/quiz/usure-sceau.webp") 0 0 / 100% 100%; mask: url("./art/quiz/usure-sceau.webp") 0 0 / 100% 100%;
+}
+#app-lecture #bibliotheque-app .qz-sceau > .is-latin { writing-mode: horizontal-tb; font-size: calc(var(--z) * .46 * var(--u)); }
+#app-lecture #bibliotheque-app .qz-sceau > .is-point { font-size: calc(var(--z) * .66 * var(--u)); }
+#app-lecture #bibliotheque-app .qz-envers .qz-sceau > span { border-color: var(--q-mot); background: var(--q-mot); opacity: 1; }
+#app-lecture #bibliotheque-app .qz-cartes.is-manga.is-serre { --ta: 1; --tb: 5; --zb: 5; row-gap: calc(6 * var(--u)); }
+#app-lecture #bibliotheque-app .is-serre .qz-gros { --gr: 1.2; line-height: .98; }
+#app-lecture #bibliotheque-app .is-serre .qz-petit { margin-block-start: 0; font-size: .84em; }
+/* La priorité : l'une sous l'autre, le dessin à gauche posé sur le bord du haut */
+#app-lecture #bibliotheque-app .qz-cartes.is-manga.is-gauche { --hf: .27; --gx: 56; --tg: 4; row-gap: calc(8 * var(--u)); }
+#app-lecture #bibliotheque-app .is-manga.is-gauche .qz-carte .qz-mots { inset-inline: calc((var(--gx) + var(--d) + 26) * var(--u)) calc(30 * var(--u)); }
+@media (min-width: 560px), (min-aspect-ratio: 1/1) {
+  #app-lecture #bibliotheque-app .qz-cartes.is-manga { column-gap: calc(26 * var(--u)); }
+  #app-lecture #bibliotheque-app .qz-cartes.is-manga:is([data-page="m_mood"], [data-page="m_univers"], [data-page="m_type"]) { --cote: 20; }
+}
+@media (max-width: 559px) and (max-aspect-ratio: 1/1) {
+  #app-lecture #bibliotheque-app .qz-cartes.is-manga.is-gauche { --gx: 34; }
+  #app-lecture #bibliotheque-app [data-page="m_type"] .qz-petit { white-space: nowrap; }
+  #app-lecture #bibliotheque-app .is-serre .qz-envers > .qz-mots:not(.is-memes) { align-content: start; padding-block-start: calc(5 * var(--u)); }
+}
+@media (min-width: 560px) and (max-aspect-ratio: 1/1) {
+  #app-lecture #bibliotheque-app [data-page="m_type"] .qz-petit { white-space: nowrap; }
+  #app-lecture #bibliotheque-app .is-serre .qz-envers > .qz-mots:not(.is-memes) { align-content: start; padding-block-start: calc(5 * var(--u)); }
+}
+@media (min-aspect-ratio: 1/1) {
+  #app-lecture #bibliotheque-app .qz-cartes.is-manga { margin-block: calc(12 * var(--u)) calc(11 * var(--u)); }
+  #app-lecture #bibliotheque-app .qz-cartes.is-manga:is([data-page="m_suite"], [data-page="m_mood"]) { margin-block: calc(14 * var(--u)) calc(18 * var(--u)); }
+  #app-lecture #bibliotheque-app .qz-cartes.is-manga[data-page="m_mood"] { --cote: 16; row-gap: calc(8 * var(--u)); }
+  #app-lecture #bibliotheque-app .qz-cartes.is-manga:is([data-page="m_univers"], [data-page="m_type"]) { --cote: 12; column-gap: calc(20 * var(--u)); }
+  #app-lecture #bibliotheque-app .qz-cartes.is-manga[data-page="m_longueur"] { column-gap: calc(24 * var(--u)); }
+  #app-lecture #bibliotheque-app .qz-cartes.is-manga.is-serre { row-gap: calc(8 * var(--u)); }
+  #app-lecture #bibliotheque-app .qz-cartes.is-manga.is-gauche { --hf: .27; --gx: 34; --bb: 15; --tg: 4; gap: calc(12 * var(--u)) calc(26 * var(--u)); margin-block: calc(12 * var(--u)) calc(11 * var(--u)); }
 }
 @media (prefers-reduced-motion: reduce) {
   #app-lecture #bibliotheque-app :is(.qz-carte, .qz-rep, .qz-lien), #app-lecture #bibliotheque-app :is(.qz-carte, .qz-rep) :is(span, i, b, path), #app-lecture #bibliotheque-app .qz-rep::before { transition: none !important; }

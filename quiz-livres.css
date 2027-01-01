@@ -1,4 +1,4 @@
-/* ===== La fin du quiz pour un roman : la page des livres et leur volet, choisis zone par zone les 28 et 29 décembre 2026 =====
+/* ===== La fin du quiz : la page des livres et leur volet, choisis zone par zone les 28 et 29 décembre 2026 (romans) et le 1er janvier 2027 (mangas) =====
    --u (quiz-pages.css) mesure la page, --f la page réduite pour que tout tienne, --b le volet : 1 px sur un téléphone, un peu plus sur tablette. */
 #app-lecture #bibliotheque-app .qz-fin {
   position: absolute; inset: 0; z-index: 9; overflow: hidden; background: color-mix(in oklab, light-dark(#e2cadc, #170d19) 94%, var(--q-encre)); color: var(--q-encre); font: 400 16px/1.3 var(--q-texte);
@@ -96,6 +96,19 @@
 #app-lecture #bibliotheque-app .qz-fin-refaire:active { transform: scale(.97); }
 #app-lecture #bibliotheque-app [data-forme="couche"] .qz-fin-refaire { min-block-size: max(44px, 50 * var(--u)); font-size: max(14px, 17 * var(--u)); }
 
+/* ---------- Les mangas (1er janvier 2027) : de un à cinq ; leurs noms sont plus longs, les autres couvertures ont un peu plus de place ---------- */
+#app-lecture #bibliotheque-app .is-mangas .qz-fin-livres[data-n="2"] { --k: 1.42; }
+#app-lecture #bibliotheque-app .is-mangas .qz-fin-livres[data-n="1"] { --g: 290; }
+#app-lecture #bibliotheque-app .is-mangas .qz-fin-livres:not([data-n="5"]) .qz-fin-rang > .qz-fin-livre { inline-size: max(var(--c) * var(--f), 150 * var(--u)); }
+#app-lecture #bibliotheque-app .is-mangas .qz-fin-livres:not([data-n="5"]) .qz-fin-rang .qz-fin-mots { inline-size: 100%; margin-inline: 0; }
+#app-lecture #bibliotheque-app .is-mangas[data-forme="couche"] .qz-fin-zone:is([data-n="1"], [data-n="2"], [data-n="3"]) { margin-block-end: calc(26 * var(--u)); }
+#app-lecture #bibliotheque-app .is-mangas .qz-fin-zone[data-n="1"] { margin-block-end: calc(28 * var(--u)); }
+/* Tablette couchée, un seul manga : il prend la largeur, les mots à côté de la couverture */
+#app-lecture #bibliotheque-app .is-mangas[data-forme="couche"] .qz-fin-livres[data-n="1"] { --g: 300; --p: .27; grid-template-columns: auto; }
+#app-lecture #bibliotheque-app .is-mangas[data-forme="couche"] [data-n="1"] > .qz-fin-livre.is-grand { grid-template-columns: auto minmax(0, 1fr); align-items: end; justify-items: stretch; gap: 0; inline-size: calc(860 * var(--f)); padding: 0 calc(50 * var(--u)) calc(30 * var(--u)) calc(46 * var(--u)); }
+#app-lecture #bibliotheque-app .is-mangas[data-forme="couche"] [data-n="1"] > .is-grand > .qz-fin-mots { align-self: end; block-size: calc(var(--g) * 1.5 * (1 - var(--p)) * var(--f)); display: grid; align-content: center; justify-items: center; padding-inline-start: calc(40 * var(--u)); font-size: 1.3em; }
+#app-lecture #bibliotheque-app .is-mangas[data-forme="couche"] [data-n="1"] > .is-grand > .qz-fin-carte { -webkit-mask-position: 0 0, calc(46 * var(--u) - 13 * var(--f)) 0, calc(100% - 13 * var(--u)) 100%; mask-position: 0 0, calc(46 * var(--u) - 13 * var(--f)) 0, calc(100% - 13 * var(--u)) 100%; }
+
 /* ---------- Le volet : coins ronds, un trait fin qui s'ouvre au milieu sur son étoile ---------- */
 #app-lecture #bibliotheque-app .qz-fin-voile { position: absolute; inset: 0; background: color-mix(in oklab, var(--q-mur) 50%, transparent); opacity: 0; pointer-events: none; transition: opacity var(--dt) ease; }
 #app-lecture #bibliotheque-app .is-volet > .qz-fin-voile { opacity: 1; pointer-events: auto; }
@@ -155,6 +168,7 @@
 #app-lecture #bibliotheque-app .qz-fin-volet:is([data-serre="2"], [data-serre="3"]):not(.is-long) .qz-fin-roule { block-size: 0; }
 #app-lecture #bibliotheque-app .qz-fin-volet[data-serre="3"] { --cw: 92; }
 #app-lecture #bibliotheque-app .qz-fin-volet[data-serre="3"] .qz-fin-fiche { font-size: calc(15 * var(--b)); }
+#app-lecture #bibliotheque-app .qz-fin-volet.is-manga:not(.is-long) .qz-fin-roule { block-size: var(--dh, calc(56 * var(--b))); }
 
 /* Tablette couchée : tout sur une rangée, le résumé s'ouvre dessous en deux colonnes */
 #app-lecture #bibliotheque-app [data-forme="couche"] > .qz-fin-volet { grid-template: auto auto minmax(0, 1fr) / calc(392 * var(--b)) minmax(0, 1fr) calc(212 * var(--b)); column-gap: calc(40 * var(--b)); padding: 0 calc(var(--bo) * var(--b)) calc(var(--q-bas) + 20 * var(--b)); }
@@ -180,6 +194,7 @@
 @media (min-aspect-ratio: 1/1) and (max-width: 940px) {
   #app-lecture #bibliotheque-app .qz-fin[data-forme="couche"] { --bo: 28; }
   #app-lecture #bibliotheque-app [data-forme="couche"] > .qz-fin-volet { grid-template-columns: calc(318 * var(--b)) minmax(0, 1fr) calc(178 * var(--b)); column-gap: calc(26 * var(--b)); }
+  #app-lecture #bibliotheque-app [data-forme="couche"] > .qz-fin-volet.is-manga { grid-template-columns: calc(318 * var(--b)) minmax(0, 1fr) calc(208 * var(--b)); }
 }
 /* Téléphone couché : le résumé ouvert prend toute la place */
 @media (min-aspect-ratio: 1/1) and (max-height: 500px) {

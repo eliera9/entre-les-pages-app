@@ -1,7 +1,7 @@
 // La roue du quiz, choisie zone par zone les 29 et 30 décembre 2026 : « Je fouille ta pile… », les titres tournent pendant la
 // recherche, puis la roue s'arrête sur chaque livre trouvé et l'allume, le meilleur en dernier. Ensuite, chaque couverture
 // sort de sa part (quiz-livres.js).
-import {etoile, forme, make} from "./quiz-volet.js?v=quiz-2";
+import {etoile, forme, make} from "./quiz-volet.js?v=quiz-3";
 
 const D = Math.PI / 180;
 const pt = (r, a) => `${(200 + Math.sin(a * D) * r).toFixed(2)} ${(200 - Math.cos(a * D) * r).toFixed(2)}`;
