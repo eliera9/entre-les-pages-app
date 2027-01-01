@@ -951,7 +951,7 @@ function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, e
     promesseForm.setVisible(pile);
     if (pile && currentBook) pendingPromesse=promesseForm.prefill(currentBook,prepareMetadata(currentBook));
   }
-  const analysisModule=import("./promesse-form.js?v=manga-1");
+  const analysisModule=import("./promesse-form.js?v=ecoutes-1");
   // Vocabulaire de l'analyse : ses propres étiquettes (les plus utilisées d'abord), puis celles de l'app, sans doublons.
   {
     const id=value=>normTag(value).replace(/\s+(?:x|\/|&)\s+/g," x ");
@@ -1057,6 +1057,25 @@ function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, e
       genreFrame.remove();
     }
   }
+  // « Je l'écoute dans une autre appli » (choix de la lectrice, 1er janvier 2027) : sa propre carte, sous les genres et les tropes,
+  // pour un roman ajouté sans fichier. Une autre fiche repart toujours d'un interrupteur éteint.
+  let heardBook=null,heardMinutes=0;
+  const heardLine=globalThis.ElpEcouteAilleurs?.toggleRow('ec-line','Je l’écoute dans une autre appli',false);
+  heardLine?.addEventListener('click',()=>{
+    heardBook=heardBook===currentBook ? null : currentBook;
+    heardMinutes=0;
+    heardLine.setAttribute('aria-checked',String(heardBook===currentBook));
+    // Déjà lu : sa fiche n'aura plus de crayon, l'app demande donc tout de suite combien de temps il dure.
+    if (heardBook && selectedStatus==='finished' && globalThis.ElpVolet) globalThis.ElpEcouteAilleurs.openNote({sheet:globalThis.ElpVolet,book:{},
+      askLength:listening=>{if (listening) heardMinutes=listening.minutes;heardLine.focus({preventScroll:true});}});
+  });
+  function syncHeardLine(shown,finished){
+    if (!heardLine) return;
+    if (genreFrame.isConnected && genreFrame.nextElementSibling!==heardLine) genreFrame.after(heardLine);
+    heardLine.hidden=!shown || !genreFrame.isConnected;
+    heardLine.querySelector('span').textContent=finished ? 'Je l’ai écouté ailleurs' : 'Je l’écoute dans une autre appli';
+    heardLine.setAttribute('aria-checked',String(Boolean(currentBook) && heardBook===currentBook));
+  }
   const summaryFrame=get('.ep-pal-summary');
   const summaryToggle=get('#ep-pal-summary-toggle');
   const summaryCopy=get('#ep-pal-summary-copy');
@@ -1157,6 +1176,7 @@ function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, e
       }
     }
     groupGenres(stage.hasAttribute('data-crayon'));
+    syncHeardLine(useBookHeader && !initialBook && lastStep==='paper' && !isMangaBook(currentBook),finished);
     edition.sync();
     palTitle.textContent=editing?'Modifier ma fiche':inProgress?'Ma lecture en cours':finished?'Fin de lecture':'Ajouter dans ma PAL';
     const caption=addButton.querySelector('.collection-submit');
@@ -2450,6 +2470,7 @@ function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, e
     }
     if (selectedStatus==='finished' && tomeRecap) reading.tomeRecap=tomeRecap;
     if(selectedStatus==='reading'){const values=journal.values();if(!values)return;Object.assign(reading,values);}
+    if (heardBook===book && !heardLine.hidden) reading.listening={elsewhere:true,...(heardMinutes ? {minutes:heardMinutes} : {})};
     const pile=selectedStatus==="to-read";
     const collection=initialBook && !folderPicker.changed() ? undefined : folderPicker.id();
     addButton.disabled=true;

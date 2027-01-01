@@ -143,10 +143,11 @@ function createTagUi(root) {
   }
   function closeSheet(then) {
     if (!sheet.open) { then?.(); return; }
-    const done = () => { sheet.close(); delete sheet.dataset.open; const next = afterClose; afterClose = null; next?.(); then?.(); };
+    const done = () => { sheet.close(); sheet.style.transform = ''; delete sheet.dataset.open; const next = afterClose; afterClose = null; next?.(); then?.(); };
     if (reduced()) { done(); return; }
     // La sortie garde sa dernière image jusqu'à la fermeture, puis s'efface : la prochaine ouverture repart de zéro.
-    const leave = sheet.animate([{transform: 'none'}, {transform: 'translateY(100%)'}], {duration: 220, easing: 'cubic-bezier(.32,.72,0,1)', fill: 'forwards'});
+    // Tiré du doigt, il repart de là où elle l'a lâché.
+    const leave = sheet.animate([{transform: sheet.style.transform || 'none'}, {transform: 'translateY(100%)'}], {duration: 220, easing: 'cubic-bezier(.32,.72,0,1)', fill: 'forwards'});
     const end = () => { done(); leave.cancel(); };
     leave.finished.then(end, end);
   }

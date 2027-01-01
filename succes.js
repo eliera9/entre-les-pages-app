@@ -1,5 +1,5 @@
 // Page Succès : badges, défis, fiches, petite fête et accès (déc. 2026).
-import {computeSuccesses, dateLabel, familyLabel, nextOf} from './succes-engine.js?v=lot-6';
+import {computeSuccesses, dateLabel, familyLabel, nextOf} from './succes-engine.js?v=ecoutes-1';
 
 // Petits dessins au trait en attendant les dessins de la lectrice (viewBox 24).
 const G = {
@@ -39,6 +39,14 @@ const G = {
   volumes: '<rect x="4.5" y="4" width="4" height="16" rx=".8"/><rect x="9.5" y="4" width="4" height="16" rx=".8"/><path d="m15.2 5.3 3.6-1 3.8 14.6-3.6 1z"/><path d="M4.5 7.5h4M9.5 7.5h4"/>',
   seal: '<circle cx="12" cy="12" r="8"/><rect x="8.6" y="8.6" width="6.8" height="6.8" rx="1"/><path d="M12 8.6v6.8M8.6 12h3.4"/>',
   two: '<rect x="3.5" y="5" width="7.5" height="14" rx="1"/><path d="M3.5 8.5h7.5"/><path d="m13 6.6 5.4-1.3 3.1 13.1-5.4 1.3z"/>',
+  // Ce que j'écoute.
+  casque: '<path d="M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a9 9 0 0 1 18 0v7a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3"/>',
+  oreille: '<path d="M6.5 9a6 6 0 0 1 12 0c0 5.2-5.2 5.6-5.2 9.2a3.3 3.3 0 0 1-6.5.8"/><path d="M15 9.2a2.5 2.5 0 0 0-5 0v.9a1.9 1.9 0 1 1 0 3.8"/>',
+  bulle: '<path d="M20.5 11.5a8 7.3 0 0 1-11.6 6.5L4 19.5l1.6-4A8 7.3 0 1 1 20.5 11.5z"/><path d="M9 10.3v2.4M12.5 8.5v6M16 10.3v2.4"/>',
+  oeil: '<path d="M2.5 12S6 5.8 12 5.8 21.5 12 21.5 12 18 18.2 12 18.2 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/>',
+  tete: '<circle cx="12" cy="13" r="6.8"/><path d="M4 12.5a8 8 0 0 1 16 0"/><rect x="2.7" y="11.5" width="3" height="5" rx="1.3"/><rect x="18.3" y="11.5" width="3" height="5" rx="1.3"/><path d="M9.7 15.3a3.2 3.2 0 0 0 4.6 0M9.8 12v.1M14.2 12v.1"/>',
+  voiture: '<path d="M3.5 16.5v-4l2-5.2a1.8 1.8 0 0 1 1.7-1.1h9.6a1.8 1.8 0 0 1 1.7 1.1l2 5.2v4a1 1 0 0 1-1 1h-15a1 1 0 0 1-1-1zM3.8 12h16.4M6 17.5v1.7M18 17.5v1.7M7 14.7h1.5M15.5 14.7H17"/>',
+  micro: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3M9 21h6"/>',
   brush: '<path d="M19.5 4.5 11 13"/><path d="M11 13c-2.2-.3-4 1.2-4 3.4 0 1.4-.9 2.4-2.5 3.1 3.6.8 7.6-.4 7.9-3.7.1-1-.4-2-1.4-2.8z"/>',
 };
 const SPARK = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round" aria-hidden="true">${G.spark}</svg>`;
@@ -106,6 +114,8 @@ export function createSucces({root, books, cover, openBook, prefs, openPage, qui
     const v = b.value;
     switch (b.id) {
       case 'tourne-pages': return `${plural(v, 'livre lu', 'livres lus')}`;
+      case 'tout-ouie': return plural(v, 'heure d’écoute', 'heures d’écoute');
+      case 'raconte-encore': return plural(v, 'livre écouté', 'livres écoutés');
       case 'm-tomes': return plural(v, 'tome lu', 'tomes lus');
       case 'm-series': return v ? `${plural(v, 'série bouclée', 'séries bouclées')} : ${esc(b.names.join(', '))}` : 'Aucune série bouclée pour l’instant';
       case 'm-premiers': return plural(v, 'série commencée', 'séries commencées');
@@ -132,7 +142,7 @@ export function createSucces({root, books, cover, openBook, prefs, openPage, qui
   function remaining(b, have, need) {
     const left = need - have;
     if (b.id === 'pile') return `Encore ${plural(left, 'page', 'pages')}`;
-    const unit = {sagas: ['saga', 'sagas'], genres: ['genre', 'genres'], mois: ['mois', 'mois'], notes: ['note', 'notes'], tomes: ['tome', 'tomes'], 'séries': ['série', 'séries'], sceaux: ['sceau', 'sceaux'], avis: ['avis', 'avis']}[b.unit] || (['artichaut'].includes(b.id) ? ['coup de cœur', 'coups de cœur'] : ['plume'].includes(b.id) ? ['avis', 'avis'] : ['precedemment'].includes(b.id) ? ['petit livre', 'petits livres'] : ['livre', 'livres']);
+    const unit = {sagas: ['saga', 'sagas'], genres: ['genre', 'genres'], mois: ['mois', 'mois'], notes: ['note', 'notes'], tomes: ['tome', 'tomes'], 'séries': ['série', 'séries'], sceaux: ['sceau', 'sceaux'], avis: ['avis', 'avis'], heures: ['heure', 'heures'], 'écoutés': ['livre', 'livres']}[b.unit] || (['artichaut'].includes(b.id) ? ['coup de cœur', 'coups de cœur'] : ['plume'].includes(b.id) ? ['avis', 'avis'] : ['precedemment'].includes(b.id) ? ['petit livre', 'petits livres'] : ['livre', 'livres']);
     return `Encore ${plural(left, unit[0], unit[1])}`;
   }
   function progressText(b) {
@@ -192,8 +202,9 @@ export function createSucces({root, books, cover, openBook, prefs, openPage, qui
     }
     wrap.append(tabs);
     if (page.tab === 'badges') {
-      for (const fam of ['lis', 'facon']) {
+      for (const fam of ['lis', 'ecoute', 'facon']) {
         const list = r.badges.filter(b => b.family === fam);
+        if (!list.length) continue;
         const label = familyLabel(fam, r.side);
         wrap.append(rowSection(label, `${list.filter(b => b.won).length} sur ${list.length}`, sortWonFirst(list).map(b => tile(b)), () => openFamily(fam)));
       }

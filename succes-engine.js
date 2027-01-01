@@ -34,7 +34,9 @@ function endOf(book) {
 }
 
 // Les familles : « defis » porte le nom du côté choisi (Défis romans, Défis mangas).
-export const FAMILIES = [['lis', 'Ce que je lis'], ['facon', 'Ma façon de lire'], ['defis', 'Défis à relever'], ['global', 'Défis globaux']];
+import './ecoutes.js';
+const audio = globalThis.ElpEcoutes;
+export const FAMILIES = [['lis', 'Ce que je lis'], ['ecoute', 'Ce que j’écoute'], ['facon', 'Ma façon de lire'], ['defis', 'Défis à relever'], ['global', 'Défis globaux']];
 export const familyLabel = (family, kind) => family === 'defis' ? (kind === 'mangas' ? 'Défis mangas' : 'Défis romans') : (FAMILIES.find(([id]) => id === family)?.[1] || '');
 const NOIRCEUR = ['Doux', 'Tendre', 'Nuancé', 'Sombre', 'Dark'];
 const SPICE = ['Pas de spice', 'Une étincelle', 'Tiède', 'Ça chauffe', 'Brûlant', 'Incendie'];
@@ -213,7 +215,7 @@ export function computeSuccesses(allBooks = [], {now = new Date(), prefs = {}, i
     {
       const cm = value => value >= 100 ? `${(value / 100).toLocaleString('fr-FR', {maximumFractionDigits: 2})} m` : `${Math.round(value)} cm`;
       const b = tiered({id: 'pile', family: 'lis', name: 'La pile qui monte', glyph: 'stack', rule: 'Tes pages lues, empilées'},
-        F.map(item => ({item, add: pagesOf(item.book)})), [2000, 10000, 20000, height * 200, 50000], ['10 cm', '50 cm', '1 m', cm(height), '2,50 m'], idsOf(F));
+        F.map(item => ({item, add: Math.max(0, ...audio.readings(item.book).filter(audio.endOf).map(reading => audio.pagesRead(reading, pagesOf(item.book))))})), [2000, 10000, 20000, height * 200, 50000], ['10 cm', '50 cm', '1 m', cm(height), '2,50 m'], idsOf(F));
       b.unit = 'pages'; b.display = pages => cm(pages / 200);
       push(b);
     }
@@ -240,6 +242,46 @@ export function computeSuccesses(allBooks = [], {now = new Date(), prefs = {}, i
       if (manual ?? auto) finishedSagas.push({name: saga.name, item: saga.items[saga.items.length - 1]});
     }
     finishedSagas.sort((a, b) => keyOf(a.item.date) - keyOf(b.item.date));
+    // ── Ce que j'écoute (dix badges gardés par la lectrice le 1er janvier 2027)
+    {
+      // Chaque livre une fois, à sa première lecture écoutée (il a pu être lu avant, ou relu depuis).
+      const once = new Set();
+      const all = F.flatMap(({book, i}) => audio.readings(book).filter(reading => audio.endOf(reading) && audio.listened(reading))
+        .map(reading => ({book, date: audio.endOf(reading), at: Number(reading.finishedAt) || 0, i, reading}))).sort(byDate).filter(item => !once.has(item.book) && once.add(item.book));
+      const part = item => audio.share(item.reading), whole = all.filter(item => part(item) >= .9), most = all.filter(item => part(item) >= .5);
+      push(single({id: 'premiere-ecoute', family: 'ecoute', name: 'Première écoute', glyph: 'casque', rule: 'Écouter un livre jusqu’au bout'}, whole[0], null, idsOf(whole)));
+      // Les heures s'ajoutent jour après jour, même quand le livre n'est pas fini.
+      const sessions = books.flatMap((book, i) => audio.readings(book).flatMap(audio.sessions).map(s => ({...s, item: {book, date: s.date, at: 0, i}}))).sort((a, b) => byDate(a.item, b.item));
+      const hours = tiered({id: 'tout-ouie', family: 'ecoute', name: 'Tout ouïe', glyph: 'oreille', rule: 'Tes heures d’écoute'},
+        sessions.map(s => ({item: s.item, add: s.minutes / 60})), [10, 50, 100, 250], ['10 heures', '50 heures', '100 heures', '250 heures'], idsOf(all));
+      hours.value = Math.floor(hours.value + 1e-6); hours.unit = 'heures';
+      push(hours);
+      push(Object.assign(tiered({id: 'raconte-encore', family: 'ecoute', name: 'Raconte encore', glyph: 'bulle', rule: 'Des livres écoutés'},
+        most.map(item => ({item, add: 1})), [5, 10, 25, 50], ['5 livres', '10 livres', '25 livres', '50 livres'], idsOf(most)), {unit: 'écoutés'}));
+      const both = all.filter(item => part(item) < .9);
+      push(single({id: 'yeux-oreilles', family: 'ecoute', name: 'Les yeux et les oreilles', glyph: 'oeil', rule: 'Finir un livre que tu as lu et écouté'}, both[0], null, idsOf(both)));
+      const long = whole.filter(item => audio.duration(item.reading) > 1200);
+      push(single({id: 'vingt-heures', family: 'ecoute', name: 'Vingt heures plus tard', glyph: 'hourglass', rule: 'Finir un livre audio de plus de 20 heures'}, long[0], null, idsOf(long)));
+      // Ce que l'app mesure elle-même : la minuterie, une journée d'écoute, le mode voiture.
+      const heard = books.flatMap(audio.readings), listening = reading => objectOf(reading.listening) || {};
+      const evenings = [...new Set(heard.flatMap(reading => listOf(listening(reading).timer)))].filter(audio.dayOf).sort();
+      const onDay = key => key ? {book: sessions.find(s => s.key === key)?.item.book || {id: '', title: ''}, date: audio.dayOf(key)} : null;
+      push(single({id: 'marchand-de-sable', family: 'ecoute', name: 'Marchand de sable', glyph: 'moon', rule: 'Dix soirs avec la minuterie'}, onDay(evenings[9]), {have: Math.min(evenings.length, 10), need: 10}));
+      const bestDay = entries => { const days = new Map(); for (const [key, minutes] of entries) days.set(key, (days.get(key) || 0) + minutes); return [...days].sort((a, b) => a[0] < b[0] ? -1 : 1); };
+      const full = bestDay(sessions.filter(s => s.inApp).map(s => [s.key, s.minutes]));
+      const top = days => Math.max(0, ...days.map(([, minutes]) => minutes));
+      push(single({id: 'casque-visse', family: 'ecoute', name: 'Le casque vissé sur la tête', glyph: 'tete', rule: 'Cinq heures d’écoute dans la même journée'}, onDay(full.find(([, minutes]) => minutes >= 300)?.[0]), {have: Math.min(5, Math.floor(top(full) / 60)), need: 5}));
+      const road = bestDay(heard.flatMap(reading => Object.entries(objectOf(listening(reading).car) || {}).filter(([key, value]) => audio.dayOf(key) && Number(value) > 0).map(([key, value]) => [key, Number(value)])));
+      push(single({id: 'grand-detour', family: 'ecoute', name: 'Le grand détour', glyph: 'voiture', rule: 'Deux heures en mode voiture dans la même journée'}, onDay(road.find(([, minutes]) => minutes >= 120)?.[0]), {have: Math.min(2, Math.floor(top(road) / 60)), need: 2}));
+      {
+        const voices = new Map();
+        let won = null, best = 0;
+        for (const item of most) for (const voice of new Set(listOf(listening(item.reading).voices).map(norm))) { const n = (voices.get(voice) || 0) + 1; voices.set(voice, n); best = Math.max(best, n); if (n === 3 && !won) won = item; }
+        push(single({id: 'voix-preferee', family: 'ecoute', name: 'Voix préférée', glyph: 'micro', rule: 'Trois livres lus par la même voix'}, won, {have: Math.min(best, 3), need: 3}));
+      }
+      const sagasHeard = finishedSagas.filter(saga => { const items = sagas.get(norm(saga.name)).items; return items.length > 1 && items.every(item => whole.some(other => other.book === item.book)); });
+      push(single({id: 'saga-oreille', family: 'ecoute', name: 'Une saga dans l’oreille', glyph: 'volumes', rule: 'Écouter tous les tomes d’une saga'}, sagasHeard[0]?.item, null, sagasHeard.map(saga => saga.item.book.id)));
+    }
     {
       const b = tiered({id: 'mot-de-la-fin', family: 'lis', name: 'Le mot de la fin', glyph: 'ribbon', rule: 'Finir une saga entière'},
         finishedSagas.map(saga => ({item: saga.item, add: 1})), [1, 3, 5, 10], ['1 saga', '3 sagas', '5 sagas', '10 sagas'], finishedSagas.map(saga => saga.item.book.id).reverse());

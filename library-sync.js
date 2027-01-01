@@ -214,7 +214,12 @@ function createReadingStorage(excludedBooks) {
   function schedule(delay = 160) {
     if (suspended) return;
     clearTimeout(timer);
-    timer = setTimeout(() => { void synchronize(); }, delay);
+    timer = setTimeout(() => {
+      // Une synchro se termine : ce changement, arrivé trop tard pour elle, part juste après (sinon il attendait le suivant).
+      if (syncing) void syncing.finally(() => { if (!timer) schedule(0); });
+      else void synchronize();
+      timer = undefined;
+    }, delay);
   }
 
   // Une fois par jour, toute la bibliothèque est comparée à celle du serveur (empreintes seulement).

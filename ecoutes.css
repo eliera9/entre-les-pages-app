@@ -1,0 +1,83 @@
+/* Les livres audio (1er janvier 2027). Un livre écouté dans une autre appli : la ligne de la page d'ajout, l'interrupteur du menu
+   « Statut », la carte avec son crayon, le volet et ses roulettes. Et le petit casque de la bibliothèque. */
+#app-lecture #bibliotheque-app .ec-switch {position:relative; flex:none; inline-size:48px; block-size:28px; border-radius:99px; background:color-mix(in srgb,light-dark(#6e5258,#b9a6bf) 42%,transparent); transition:background-color 180ms ease-out}
+#app-lecture #bibliotheque-app .ec-switch::after {content:""; position:absolute; inset-block-start:3px; inset-inline-start:3px; inline-size:22px; block-size:22px; border-radius:50%; background:light-dark(#fff,#efe4ef); box-shadow:0 1px 3px rgb(0 0 0/.25); transition:transform 200ms cubic-bezier(.23,1,.32,1),background-color 180ms ease-out}
+#app-lecture #bibliotheque-app [aria-checked="true"] > .ec-switch {background:light-dark(#784b5b,#c8b9cc)}
+#app-lecture #bibliotheque-app [aria-checked="true"] > .ec-switch::after {transform:translateX(20px); background:light-dark(#fff,#231c22)}
+
+/* La ligne de la page d'ajout, dans sa propre carte, sous les genres et les tropes. */
+#app-lecture #bibliotheque-app #elp-add-book .ec-line {display:flex; align-items:center; gap:12px; grid-column:1/-1; box-sizing:border-box; inline-size:100%; min-block-size:50px; margin:2px 0 12px; padding:11px 14px 11px 12px; border:0; border-radius:10px; background:light-dark(#f0e4e4,#382e37); color:light-dark(#452c35,#e9dcec); font:400 17px/1.3 'Baskervville Formulaire','Baskervville',Georgia,serif; text-align:start; cursor:pointer; touch-action:manipulation; -webkit-tap-highlight-color:transparent}
+#app-lecture #bibliotheque-app #elp-add-book .ec-line[hidden] {display:none}
+#app-lecture #bibliotheque-app #elp-add-book .ec-line > svg {flex:none; inline-size:21px; block-size:21px; color:light-dark(#784b5b,#c8b9cc)}
+#app-lecture #bibliotheque-app #elp-add-book .ec-line > span {flex:1}
+#app-lecture #bibliotheque-app #elp-add-book .ec-line:focus-visible {outline:2px solid light-dark(#784b5b,#c8b9cc); outline-offset:2px}
+#app-lecture #bibliotheque-app[data-format="tablet"] #elp-add-book .ec-line {min-block-size:58px; gap:14px; font-size:20px}
+#app-lecture #bibliotheque-app[data-format="tablet"] #elp-add-book .ec-line > svg {inline-size:25px; block-size:25px}
+
+/* Dans le menu « Statut », après un trait. */
+#app-lecture #bibliotheque-app .pal-detail-status-menu .ec-rule {display:block; block-size:1px; margin:4px 10px; background:light-dark(#d6c0bd,#57445d)}
+#app-lecture #bibliotheque-app .pal-detail-status-menu .ec-row > svg {flex:none; inline-size:16px; block-size:16px}
+#app-lecture #bibliotheque-app[data-format="tablet"] .pal-detail-status-menu .ec-row > svg {inline-size:20px; block-size:20px}
+#app-lecture #bibliotheque-app .pal-detail-status-menu .ec-row .ec-switch {inline-size:40px; block-size:24px; margin-inline-start:16px}
+#app-lecture #bibliotheque-app .pal-detail-status-menu .ec-row .ec-switch::after {inline-size:18px; block-size:18px}
+#app-lecture #bibliotheque-app .pal-detail-status-menu .ec-row[aria-checked="true"] .ec-switch::after {transform:translateX(16px)}
+
+/* La carte de la fiche. */
+#bibliotheque-app #elp-saved-book .ec-box[hidden] {display:none}
+#bibliotheque-app #elp-saved-book .ec-card {box-sizing:border-box; cursor:pointer; -webkit-tap-highlight-color:transparent}
+#bibliotheque-app #elp-saved-book .ec-card[data-mode="finished"] {cursor:default}
+#bibliotheque-app #elp-saved-book .ec-card[data-mode="finished"]:active, #bibliotheque-app #elp-saved-book .ec-card:has(.ep-resume-play:active) {transform:none}
+#bibliotheque-app #elp-saved-book .ec-card .ep-resume-left {white-space:nowrap}
+#bibliotheque-app #elp-saved-book .ec-card .ep-resume-bar i {transition:width 520ms cubic-bezier(.23,1,.32,1)}
+#bibliotheque-app #elp-saved-book .ec-card button.ep-resume-play {position:relative; margin:0; padding:0; border:0; cursor:pointer; touch-action:manipulation; transition:transform 140ms cubic-bezier(.23,1,.32,1)}
+#bibliotheque-app #elp-saved-book .ec-card button.ep-resume-play:active {transform:scale(.94)}
+#bibliotheque-app #elp-saved-book .ec-card button.ep-resume-play:focus-visible {outline:2px solid var(--resume-accent); outline-offset:2px}
+#bibliotheque-app #elp-saved-book .ec-card button.ep-resume-play > svg {inline-size:20px; block-size:20px; margin:0}
+#bibliotheque-app[data-format="tablet"] #elp-saved-book .ec-card button.ep-resume-play > svg {inline-size:25px; block-size:25px}
+#bibliotheque-app #elp-saved-book .ec-pair {--ec-round:39px; display:flex; align-items:center; gap:5px}
+#bibliotheque-app #elp-saved-book .ec-card .ec-pair > button.ep-resume-play {inline-size:var(--ec-round); block-size:var(--ec-round)}
+#bibliotheque-app #elp-saved-book .ec-pair > button.ep-resume-play::before {content:""; position:absolute; inset:-8px -3px}
+#bibliotheque-app #elp-saved-book .ec-star {inline-size:9px; block-size:9px; fill:var(--resume-accent)}
+#bibliotheque-app[data-format="tablet"] #elp-saved-book .ec-pair {--ec-round:52px; gap:9px}
+#bibliotheque-app[data-format="tablet"] #elp-saved-book .ec-star {inline-size:12px; block-size:12px}
+
+/* Le volet : « Écouté » ou « Il reste », les deux roulettes, la durée. */
+#app-lecture #bibliotheque-app .et-sheet.ec-sheet {--ec-ink:light-dark(#452c35,#e9dcec); --ec-quiet:light-dark(#6e5258,#b9a6bf); --ec-accent:light-dark(#784b5b,#c8b9cc); --ec-tint:light-dark(#ead9d8,#43344a); --ec-serif:'Baskervville Formulaire','Baskervville',Georgia,serif; max-block-size:max(75dvh,min(470px,97dvh))}
+#app-lecture #bibliotheque-app .ec-pull {position:absolute; z-index:1; inset:0 64px auto 0; block-size:50px; touch-action:none; cursor:grab}
+#app-lecture #bibliotheque-app .ec-sheet .et-x {z-index:2}
+#app-lecture #bibliotheque-app .ec-sense {display:flex; gap:2px; inline-size:max-content; margin:2px auto 0; padding:3px; border:1px solid color-mix(in srgb,var(--ec-ink) 22%,transparent); border-radius:99px}
+#app-lecture #bibliotheque-app .ec-sense button {min-block-size:40px; margin:0; padding:0 18px; border:0; border-radius:99px; background:none; color:var(--ec-ink); opacity:.75; font:400 16px/1 var(--ec-serif); cursor:pointer; touch-action:manipulation; -webkit-tap-highlight-color:transparent; transition:background-color 160ms ease,opacity 160ms ease}
+#app-lecture #bibliotheque-app .ec-sense button[aria-pressed="true"] {opacity:1; background:var(--ec-tint); box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--ec-accent) 45%,transparent)}
+#app-lecture #bibliotheque-app[data-format="tablet"] .ec-sense button {min-block-size:44px; padding:0 24px; font-size:18px}
+#app-lecture #bibliotheque-app .ec-zone {display:grid; align-items:center; padding:8px 0 12px; color:var(--ec-ink)}
+#app-lecture #bibliotheque-app .et-text + .ec-zone {padding-block-start:0}
+#app-lecture #bibliotheque-app .ec-wheels {--ec-high:44px; --ec-wide:102px; position:relative; display:grid; grid-template-columns:var(--ec-wide) var(--ec-wide); justify-content:center; gap:10px}
+#app-lecture #bibliotheque-app[data-format="tablet"] .ec-wheels {--ec-high:52px; --ec-wide:126px}
+#app-lecture #bibliotheque-app .ec-wheels::before {content:""; position:absolute; inset-inline-start:50%; inset-block-start:50%; inline-size:calc(var(--ec-wide)*2 + 26px); block-size:calc(var(--ec-high) + 2px); border-radius:14px; background:var(--ec-tint); transform:translate(-50%,-50%)}
+#app-lecture #bibliotheque-app .ec-wheel-box {position:relative}
+#app-lecture #bibliotheque-app .ec-wheel {position:relative; block-size:calc(var(--ec-high)*3); overflow:hidden auto; overscroll-behavior:contain; scroll-snap-type:y mandatory; scrollbar-width:none; touch-action:pan-y; cursor:grab; -webkit-mask-image:linear-gradient(transparent 2%,#000 34%,#000 66%,transparent 98%); mask-image:linear-gradient(transparent 2%,#000 34%,#000 66%,transparent 98%)}
+#app-lecture #bibliotheque-app .ec-wheel::-webkit-scrollbar {display:none}
+#app-lecture #bibliotheque-app .ec-wheel:focus-visible {outline:2px solid var(--ec-accent); outline-offset:-2px; border-radius:12px}
+#app-lecture #bibliotheque-app .ec-wheel ul {margin:0; padding:var(--ec-high) 0; list-style:none}
+#app-lecture #bibliotheque-app .ec-wheel li {display:block; box-sizing:border-box; block-size:var(--ec-high); margin:0; padding:0 calc(50% - 6px) 0 0; scroll-snap-align:center; color:var(--ec-ink); font:400 29px/var(--ec-high) var(--ec-serif); text-align:right; transform:scale(.75); transform-origin:calc(50% + 2px) 50%; opacity:.58}
+#app-lecture #bibliotheque-app[data-format="tablet"] .ec-wheel li {font-size:35px}
+#app-lecture #bibliotheque-app .ec-unit {position:absolute; inset-inline-start:calc(50% + 13px); inset-block-start:50%; margin-block-start:-5px; color:var(--ec-quiet); font:400 17px/1 var(--ec-serif); pointer-events:none}
+#app-lecture #bibliotheque-app .ec-lasts {display:flex; justify-content:center; align-items:baseline; gap:9px; margin:0 0 10px; color:var(--ec-quiet); font:italic 400 16.5px/1.3 var(--ec-serif)}
+#app-lecture #bibliotheque-app .ec-lasts button {position:relative; margin:0; padding:0; border:0; border-block-end:1px solid color-mix(in srgb,var(--ec-accent) 60%,transparent); background:none; color:var(--ec-ink); font:inherit; cursor:pointer}
+#app-lecture #bibliotheque-app .ec-lasts button::before {content:""; position:absolute; inset:-12px -14px}
+#app-lecture #bibliotheque-app[data-format="tablet"] .ec-lasts {font-size:19px}
+
+/* « Ajouter le fichier », dans le menu « … » d'un livre écouté ailleurs. */
+.pal-book-actions [data-action-art="cloud"] {--action-shape:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 18h10a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.2 9.2 4.4 4.4 0 0 0 7 18zM12 10.5v5M9.5 13h5'/%3E%3C/svg%3E")}
+
+/* La bibliothèque : le petit casque, en bas à droite de la couverture, comme dans son Drive. */
+#app-lecture #bibliotheque-app .elp-book-main:has(> .ec-badge) > .elp-cover {grid-area:1/1}
+/* Il dépasse un peu : la dernière colonne ne le coupe pas. */
+#app-lecture #bibliotheque-app .catalogue-fold-clip:has(.ec-badge) {margin-inline:-9px; padding-inline:9px}
+#app-lecture #bibliotheque-app .ec-badge {--ec-size:24px; position:relative; z-index:3; grid-area:1/1; place-self:end; margin:0 -6px -4px 0; display:grid; place-items:center; inline-size:var(--ec-size); block-size:var(--ec-size); border-radius:50%; background:light-dark(#f7eeeb,#211d20); color:light-dark(#784b5b,#c8b9cc); box-shadow:0 0 0 1px light-dark(#d6c0bd,#57445d),0 2px 6px rgb(0 0 0/.18); pointer-events:none}
+#app-lecture #bibliotheque-app .ec-badge svg {inline-size:15px; block-size:15px}
+#app-lecture #bibliotheque-app[data-format="tablet"] .ec-badge {--ec-size:28px}
+#app-lecture #bibliotheque-app[data-format="tablet"] .ec-badge svg {inline-size:17px; block-size:17px}
+@media (prefers-reduced-motion:reduce) {
+  #app-lecture #bibliotheque-app :is(.ec-switch,.ec-switch::after,.ec-card .ep-resume-bar i) {transition-duration:1ms}
+}

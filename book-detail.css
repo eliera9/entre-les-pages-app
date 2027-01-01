@@ -1036,6 +1036,8 @@
   font:14px/1.2 "Baskervville Formulaire",Georgia,serif;
   cursor:pointer;
 }
+/* La ligne choisie ne dépasse plus du menu. */
+#bibliotheque-app #elp-saved-book .pal-detail-status-menu button { box-sizing:border-box; }
 #bibliotheque-app .pal-detail-status-menu svg { color:var(--accent); }
 #bibliotheque-app .pal-detail-status-menu button:is(:hover,[aria-pressed="true"]) {
   background:light-dark(#eadcde,#40313f);

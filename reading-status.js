@@ -13,6 +13,8 @@ function readingStatusChange(book, status, now = new Date(), {keepReading = true
     const completed = {readingStart:book.readingStart, readingEnd:book.readingEnd,
       finishedAt:book.finishedAt || (book.finishDateUnknown ? null : book.updatedAt),
       rating:book.rating, readingPosition:book.readingPosition};
+    // Un livre écouté : l'écoute reste avec la lecture finie, la nouvelle lecture repart de zéro (voir ecoutes.js).
+    if (book.listening && typeof ElpEcoutes === 'object') {completed.listening = book.listening; changes.listening = ElpEcoutes.restart(book);}
     Object.assign(changes,{readingHistory:keepReading ? [...(book.readingHistory || []),completed] : [...(book.readingHistory || [])],
       finishedAt:null, readingEnd:null, finishDateUnknown:false, readingStart:null,
       readingPosition:null, progress:0, chapter:null});

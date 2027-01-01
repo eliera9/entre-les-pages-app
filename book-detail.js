@@ -14,7 +14,7 @@ function hasTomeRecap(recap) {
 // La fiche (promesse-form.js) se charge une seule fois, dès le départ : chaque fiche s'affiche ensuite d'un coup,
 // sans page intermédiaire où l'on ne verrait que la carte de lecture et « Du même auteur ».
 let palDetailModule = null;
-const palDetailReady = import('./promesse-form.js?v=manga-1').then(module => (palDetailModule = module));
+const palDetailReady = import('./promesse-form.js?v=ecoutes-1').then(module => (palDetailModule = module));
 // Fiche d'une série de manga (manga-serie.js) : tous les tomes sur une seule fiche.
 let mangaModule = null;
 const mangaReady = import('./manga-serie.js?v=lot-4').then(module => (globalThis.ElpMangaSerie = mangaModule = module)).catch(() => null);
@@ -120,6 +120,42 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
     + '<span class="ep-resume-play" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></span></button>';
   access.after(addFile);
   on(addFile.querySelector('[data-add-file]'), 'click', () => relations.addFile?.(book));
+  // Livre écouté dans une autre appli (choix de la lectrice, 1er janvier 2027) : sa carte a un crayon pour noter son temps
+  // (ecoute-ailleurs.js). Elle prend la place de « Lire », et « Ajouter le fichier » passe dans le menu « … ».
+  const ecoute = globalThis.ElpEcouteAilleurs, ecoutes = globalThis.ElpEcoutes;
+  const heardBox = access.cloneNode(false);
+  heardBox.removeAttribute('data-reader-access');
+  heardBox.classList.add('ec-box');
+  heardBox.hidden = true;
+  addFile.after(heardBox);
+  const heardHere = () => Boolean(ecoute) && !manga && !mangaModule?.isSoloWebtoon?.(book) && ecoute.hasCard(book);
+  let heardPercent = null;
+  function showHeardCard() {
+    heardBox.replaceChildren(ecoute.card(resumeCard, book, {note: noteListening, read: () => read.click(), from: heardPercent}));
+    heardPercent = ecoutes.percent(book);
+  }
+  function noteListening() {
+    const sheet = globalThis.ElpVolet;
+    if (!sheet) return;
+    ecoute.openNote({sheet, book, async onSave(listening, {reading = false} = {}) {
+      const changes = {listening};
+      // Noter un temps : le livre est « En cours ». Sans fichier, son pourcentage est celui de l'écoute.
+      if (reading && book.status !== 'En cours') Object.assign(changes, readingStatusChange(book, 'En cours'));
+      if (!ecoutes.hasFile(book) && (reading || book.status === 'En cours')) changes.progress = ecoutes.percent({...book, listening});
+      if (!await save(changes)) return;
+      render();
+      focus(heardBox.querySelector('[data-ec-note]'));
+    }, async onFinish() {
+      if (await save({...readingStatusChange({...book, status: 'En cours'}, 'Terminé'), listening: ecoutes.finish(book)})) editPal({finishing: true});
+    }});
+  }
+  // « Lu » dans le menu « Statut » : sans la durée, l'app ne peut pas compter ses heures. Elle la demande, sans l'imposer.
+  const askLength = changes => new Promise(resolve => {
+    const sheet = globalThis.ElpVolet;
+    const asked = changes?.status === 'Terminé' && book.status !== 'Terminé' && sheet && heardHere() && !ecoutes.hasFile(book) && !ecoutes.duration(book);
+    if (!asked) { resolve(changes); return; }
+    ecoute.openNote({sheet, book, askLength: listening => resolve(listening ? {...changes, listening} : changes)});
+  });
   // La même carte pour les trois statuts : en cours (pourcentage et barre), lu (✓ et la date de fin),
   // à lire (✦ et la priorité). Les autres statuts gardent le bouton simple.
   const months = ['janvier','février','mars','avril','mai','juin','juillet','août','septembre','octobre','novembre','décembre'];
@@ -779,6 +815,9 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
     addFile.querySelector('[data-add-file-label]').textContent = manga ? 'Ajouter les fichiers' : 'Ajouter le fichier';
     addFile.querySelector('[data-add-file-title]').textContent = manga ? manga.name : book.title;
     addFile.querySelector('[data-add-file]').setAttribute('aria-label', (manga ? 'Ajouter les fichiers des tomes de ' + manga.name : 'Ajouter le fichier de ' + book.title) + ', depuis ton Drive ou ton appareil');
+    const heardShown = viewing && heardHere();
+    heardBox.hidden = !heardShown;
+    if (heardShown) access.hidden = addFile.hidden = true;
     renderRelatedBooks(viewing);
     note.hidden = !readingNote;
     reader.hidden = mode !== 'reader';
@@ -836,6 +875,7 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
     carnet.hidden = !viewing || !ongoing || access.hidden;
     setText('[data-reader-label]', ongoing ? 'Reprendre ma lecture' : ['Terminé', 'Lu'].includes(book.status) ? 'Relire le livre' : 'Lire le livre');
     showReadingProgress();
+    if (heardShown) showHeardCard(); else heardBox.replaceChildren();
     const pal = viewing && (ongoing || finishedBook || book.status === 'À lire');
     labelSheetLink();
     if (!finishedBook && favorite.parentElement !== favoriteHome) favoriteHome.append(favorite);
@@ -862,7 +902,7 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
         nextTome.remove();
         const palSave = async (changes,{focusStatus=false}={}) => {
           // La question « Tu avais lu… ? » rend les changements une fois la réponse donnée (rien si elle garde « Terminé »).
-          changes = await changes;
+          changes = await askLength(await changes);
           if (!changes) return;
           const wasFinished = book.status === 'Terminé';
           if (!await save(changes)) return;
@@ -884,10 +924,20 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
           recapLink.hidden = true;
           return;
         }
-        module.renderPalDetail(detail,book,palSave,askingStatusChange,finishedBook ? favorite : null,finishedBook ? sheetLink : null,{fillPromesse: () => editPal({slide: 'promesse'}), fillBrief: () => editPal({slide: 'edition'}), fillProgress: () => editPal({slide: 'progression'})});
+        module.renderPalDetail(detail,book,palSave,askingStatusChange,finishedBook ? favorite : null,finishedBook ? sheetLink : null,{fillPromesse: () => editPal({slide: 'promesse'}), fillBrief: () => editPal({slide: 'edition'}), fillProgress: () => editPal({slide: 'progression'}),
+          listening: ecoute && {on: ecoutes.elsewhere(book), async change(on) {
+            // Éteindre garde le temps déjà noté.
+            const saved = await save({listening: {...book.listening, elsewhere: on}});
+            setTimeout(() => {
+              if (scope.signal.aborted) return;
+              render();
+              if (saved) focus(detail.querySelector('[data-pal-status-trigger]'));
+            }, 420);
+          }}});
         // « Lire le livre » sous l'en-tête ; « Tome 1 » et « Tome 3 » restent en bas de la fiche.
         detail.querySelector('.pal-detail-hero')?.after(access);
         access.after(addFile);
+        addFile.after(heardBox);
         showDetailParts();
         sagaReading.hidden = !adjacentVolumes.some(Boolean);
         const previous = previousRecap();
@@ -1031,7 +1081,7 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
     const button = document.createElement('button');
     button.type = 'button';
     button.textContent = label;
-    const art = {'Suivre l’auteur':'feather','Ne plus suivre l’auteur':'feather','Changer la couverture':'image','Gérer les dossiers':'folder','Supprimer':'trash-2'}[label];
+    const art = {'Suivre l’auteur':'feather','Ne plus suivre l’auteur':'feather','Changer la couverture':'image','Gérer les dossiers':'folder','Ajouter le fichier':'cloud','Supprimer':'trash-2'}[label];
     if(art) button.dataset.actionArt=art;
     button.onclick = handler;
     actions.append(button);
@@ -1074,6 +1124,7 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
         button.setAttribute('aria-pressed', String(book.folderIds?.includes(folder.id) || false));
       }
     });
+    if (!heardBox.hidden && !canOpenBookReader(book) && relations.addFile) action('Ajouter le fichier', () => { actions.hidePopover(); relations.addFile(book); });
     action('Supprimer', () => { actions.hidePopover(); setDelete(true,true); });
     const box = trash.getBoundingClientRect();
     actions.style.top = (box.bottom+6)+'px';
@@ -2051,7 +2102,7 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
     readerPositionSaves.set(book,pending);
   }
   const firstReading = () => Object.fromEntries(['status','readingHistory','readingStart','readingEnd','finishedAt','finishDateUnknown',
-    'readingPosition','progress','chapter'].map(name => [name,structuredClone(book[name] ?? null)]));
+    'readingPosition','progress','chapter','listening'].map(name => [name,structuredClone(book[name] ?? null)]));
   // Ouvert juste pour retrouver un passage : « Annuler » rend le livre lu, comme avant.
   function offerRereadUndo(before) {
     if (mode !== 'reader') return;

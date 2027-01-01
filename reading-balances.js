@@ -1,6 +1,12 @@
 /* Reading balances use the library's stored completion dates and history. */
 function mountReadingBalances(host, {books, goal, saveGoal, onBook, onSaga, saveSagaFinished, sagaInfo, onViewChange, state = {}, cover, discoveries = () => [], succes = () => null, now = new Date(),
   kind = () => 'romans', setKind = null, isManga = () => false, mangaGoal = () => 0, saveMangaGoal = null}) {
+  // Les livres écoutés : leurs heures, et le petit casque sur leur couverture (choix de la lectrice, 1er janvier 2027). Voir ecoutes.js.
+  const audio = globalThis.ElpEcoutes || null;
+  // La lecture d'une ligne : celle de la fiche, ou une d'avant (records, voir entries).
+  const readingOf = (book, records) => records.includes(-1) ? book : audio.readings({...book, readingHistory: [book.readingHistory?.[records[0]]]})[1] || book;
+  const heard = (book, records) => Boolean(audio?.listened(readingOf(book, records)));
+  const CASQUE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a9 9 0 0 1 18 0v7a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3"/></svg>';
   const goalValue = () => Number(typeof goal === 'function' ? goal() : goal);
   let editingGoal = false;
   const monthNames = Array.from({length: 12}, (_, i) =>
@@ -105,7 +111,9 @@ function mountReadingBalances(host, {books, goal, saveGoal, onBook, onSaga, save
   const noteFormat = new Intl.NumberFormat('fr', {maximumFractionDigits: 1});
   // Pages lues (chaque lecture compte) et note moyenne des lectures notées.
   function stats(list) {
-    const pages = list.reduce((sum, entry) => sum + (Number(entry.book.pageCount) > 0 ? Number(entry.book.pageCount) : 0), 0);
+    // Un livre écouté compte ses heures, pas ses pages.
+    const pagesOf = ({book, records}) => { const n = Number(book.pageCount) > 0 ? Number(book.pageCount) : 0; return audio ? audio.pagesRead(readingOf(book, records), n) : n; };
+    const pages = list.reduce((sum, entry) => sum + pagesOf(entry), 0);
     const notes = list.map(entry => Number(String(entry.rating ?? '').replace(',', '.'))).filter(value => value > 0);
     const average = notes.length ? noteFormat.format(Math.round(notes.reduce((a, b) => a + b, 0) / notes.length * 10) / 10) : '';
     return {pages: pages ? pagesFormat.format(pages) : '', average, hearts: uniqueBooks(list.filter(entry => entry.favorite)).length};
@@ -166,6 +174,13 @@ function mountReadingBalances(host, {books, goal, saveGoal, onBook, onSaga, save
         node(dates,'span','rb-date-end',endLabel);
         const coverBox = node(row,'span','rb-cover-button');
         coverBox.append(cover(book));
+        if (heard(book, item.records)) {
+          coverBox.classList.add('rb-heard');
+          const casque = node(coverBox,'span','rb-casque');
+          casque.innerHTML = CASQUE;
+          casque.setAttribute('role','img');
+          casque.setAttribute('aria-label','Livre écouté');
+        }
         const meta = node(row,'div','rb-meta');
         node(meta,'strong','',book.title);
         if (book.author) node(meta,'span','',book.author);
@@ -363,6 +378,19 @@ function mountReadingBalances(host, {books, goal, saveGoal, onBook, onSaga, save
     });
     return wrap;
   }
+  // Les chiffres en colonnes, séparés par un trait : [[« 31 h », « d'écoute »], …]. Une étoile à la fin d'un chiffre reste petite.
+  function columns(parent, cells, className = '') {
+    const box = node(parent, 'dl', `rb-cols ${className}`.trim());
+    if (parent.matches('.rb-objective-copy')) parent.classList.add('rb-copy-wide');
+    for (const [value, label] of cells) {
+      const cell = node(box, 'div');
+      node(cell, 'dt', '', label);
+      const figure = node(cell, 'dd', '', value.replace(/★$/, ''));
+      if (value.endsWith('★')) node(figure, 'span', 'rb-summary-star', '★');
+    }
+    return box;
+  }
+  const minutesOf = (y, m = null) => audio && !mangaView() ? audio.minutesIn(pool, y, m) : 0;
   // Carte objectif : cercle complet (partie lue en couleur), objectif de l'année en cours modifiable sur place.
   const svgNS = 'http://www.w3.org/2000/svg';
   function ring(parent, total, target, label) {
@@ -404,7 +432,10 @@ function mountReadingBalances(host, {books, goal, saveGoal, onBook, onSaga, save
     const {pages, average} = stats(all.filter(item => item.end.getFullYear() === year));
     if (!withGoal) {
       // Le nombre est déjà dans le cercle : la carte dit les pages et la note.
-      node(summary, 'h3', '', pages ? `${pages} pages lues` : mangas ? count(total, 'tome terminé', 'tomes terminés') : count(total, 'livre terminé', 'livres terminés'));
+      // Une année avec des écoutes : deux colonnes, les pages et les heures (choix de la lectrice, 1er janvier 2027).
+      const minutes = minutesOf(year);
+      if (minutes) columns(summary, [...(pages ? [[pages, 'pages lues']] : []), [audio.label(minutes), 'd’écoute']], 'rb-cols-big');
+      else node(summary, 'h3', '', pages ? `${pages} pages lues` : mangas ? count(total, 'tome terminé', 'tomes terminés') : count(total, 'livre terminé', 'livres terminés'));
       if (average) node(summary, 'p', '', `note moyenne ${average} ★`);
       // Pas encore d'objectif pour les mangas : un lien pour le fixer.
       if (current && mangas && saveMangaGoal) {
@@ -418,7 +449,10 @@ function mountReadingBalances(host, {books, goal, saveGoal, onBook, onSaga, save
     node(summary, 'h3', '', remaining > 0 ? `Encore ${unit(remaining)}` : 'Objectif atteint');
     node(summary, 'p', '', remaining > 0 ? 'pour atteindre ton objectif'
       : remaining < 0 ? `${unit(-remaining)} de plus que prévu` : `${unit(target)} sur ${target}`);
-    if (pages || average) {
+    // Pendant l'année, avec des écoutes : trois colonnes, les pages, les heures et la moyenne (choix de la lectrice, 1er janvier 2027).
+    const minutes = minutesOf(year);
+    if (minutes) columns(summary, [...(pages ? [[pages, 'pages']] : []), [audio.label(minutes), 'd’écoute'], ...(average ? [[`${average}★`, 'moyenne']] : [])], 'rb-cols-line');
+    else if (pages || average) {
       const line = node(summary, 'p', 'rb-stats');
       [pages ? `${pages} pages` : '', average ? `moyenne ${average} ★` : ''].filter(Boolean).forEach((part, i) => {
         if (i) node(line, 'i', '', ' · ');
@@ -492,6 +526,16 @@ function mountReadingBalances(host, {books, goal, saveGoal, onBook, onSaga, save
       bubble.remove();
       try { await undo(); render(); } catch {}
     }, 'rg-undo-button cursor-interaction');
+  }
+  // Un mois avec des écoutes : trois colonnes, puis ses coups de cœur (choix de la lectrice, 1er janvier 2027).
+  // Un mois sans écoute garde ses trois chiffres.
+  function heardMonth({pages, average, hearts, minutes}) {
+    const box = node(container,'div','rb-month-heard');
+    columns(box, [...(pages ? [[pages, 'pages']] : []), [audio.label(minutes), 'd’écoute'], ...(average ? [[`${average}★`, 'moyenne']] : [])]);
+    if (!hearts) return;
+    const line = node(box,'p');
+    node(line,'b','','♥').setAttribute('aria-hidden','true');
+    line.append(count(hearts,'coup de cœur','coups de cœur'));
   }
   function emptyMonth(monthCounts) {
     const box = node(container,'div','rb-month-empty');
@@ -606,8 +650,14 @@ function mountReadingBalances(host, {books, goal, saveGoal, onBook, onSaga, save
     }
     if (view === 'month') {
       const inThisMonth = annual.filter(entry => inMonth(entry, month));
-      if (!inThisMonth.length) { emptyMonth(monthCounts); return; }
+      const minutes = minutesOf(year, month);
+      if (!inThisMonth.length) {
+        // Rien de fini, mais des heures d'écoute : elles se voient quand même.
+        if (minutes) columns(node(container,'div','rb-month-heard'), [[audio.label(minutes), 'd’écoute']], 'rb-cols-big');
+        emptyMonth(monthCounts); return;
+      }
       const {pages, average, hearts} = stats(inThisMonth);
+      if (minutes) { heardMonth({pages, average, hearts, minutes}); chronology(container,inThisMonth,false,month); return; }
       const summary = node(container,'dl','rb-month-summary');
       // Vue Mangas : tomes, séries, coups de cœur.
       const tomes = inThisMonth.length, seriesCount = new Set(inThisMonth.map(entry => seriesKey(entry.book))).size;

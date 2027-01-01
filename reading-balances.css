@@ -312,5 +312,23 @@ button.rb-month-col:active .rb-bar{background:var(--rb-ink)}
    Tout le contenu des zones est 45 % plus grand (texte 14 → 20 px, anneau 132 → 191 px, couvertures 44 × 64 → 64 × 93 px,
    graphique 135 → 196 px) ; les zones gardent toute la largeur. Le haut de page (période, flèches) ne change pas, comme les
    onglets et l'interrupteur Romans | Mangas qui sont ceux de Ma bibliothèque. Coups de cœur et Sagas passent l'un sous l'autre. */
-#app-lecture [data-format="tablet"] .reading-balances > :is(.rb-objective,.rb-chart,.rb-recap,.rb-genres,.rb-access,.rb-month-summary,.rb-month,.rb-month-empty,.rb-empty){zoom:1.45}
+#app-lecture [data-format="tablet"] .reading-balances > :is(.rb-objective,.rb-chart,.rb-recap,.rb-genres,.rb-access,.rb-month-summary,.rb-month-heard,.rb-month,.rb-month-empty,.rb-empty){zoom:1.45}
+/* Les écoutes (1er janvier 2027) : chiffres en colonnes dans la grande carte et dans le mois, petit casque sur la couverture. */
+#app-lecture #bibliotheque-app .reading-balances .rb-cols{display:grid;gap:0;grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);justify-self:stretch;margin:2px 0 4px}
+#app-lecture #bibliotheque-app .reading-balances .rb-cols>div{display:flex;flex-direction:column-reverse;justify-content:flex-end;align-items:center;gap:4px;padding:2px 6px;min-inline-size:0;text-align:center}
+#app-lecture #bibliotheque-app .reading-balances .rb-cols>div+div{border-inline-start:1px solid color-mix(in srgb,var(--rb-line) 80%,transparent)}
+#app-lecture #bibliotheque-app .reading-balances .rb-cols dd{margin:0;font:400 27px/1 var(--rb-title);color:var(--rb-ink);white-space:nowrap}
+#app-lecture #bibliotheque-app .reading-balances .rb-cols dt{font:12.5px/1.2 var(--rb-serif);font-variant:small-caps;letter-spacing:.05em;color:var(--rb-muted);white-space:nowrap}
+#app-lecture #bibliotheque-app .reading-balances .rb-cols-big{inline-size:min(100%,300px);margin-inline:auto;justify-self:center}
+#app-lecture #bibliotheque-app .reading-balances .rb-cols-big dd{font-size:31px}
+#app-lecture .reading-balances .rb-objective-ring .rb-copy-wide{inline-size:100%}
+#app-lecture #bibliotheque-app .reading-balances .rb-cols-line{inline-size:min(100%,320px);justify-self:center;margin:10px auto 4px;padding-top:12px;border-top:1px solid color-mix(in srgb,var(--rb-line) 70%,transparent)}
+#app-lecture #bibliotheque-app .reading-balances .rb-cols-line dd{font-size:23px}
+#app-lecture .reading-balances .rb-cols .rb-summary-star{margin-inline-start:4px;color:var(--rb-accent);font-size:.62em;vertical-align:.16em}
+#app-lecture .reading-balances .rb-month-heard{margin:6px 0 10px;padding:13px 10px 11px;border:1px solid var(--rb-line);border-radius:12px;text-align:center}
+#app-lecture #bibliotheque-app .reading-balances .rb-month-heard p{margin:11px 0 0;padding-top:9px;border-top:1px solid color-mix(in srgb,var(--rb-line) 70%,transparent);color:var(--rb-muted);font:italic 400 16px/1.3 var(--rb-title)}
+#app-lecture .reading-balances .rb-month-heard p b{margin-inline-end:6px;color:light-dark(#9a4563,#e8a9c4);font-weight:400;font-style:normal}
+#app-lecture .reading-balances .rb-cover-button.rb-heard{position:relative;overflow:visible}
+#app-lecture .reading-balances .rb-casque{position:absolute;inset-inline-end:-6px;inset-block-end:-5px;display:grid;place-items:center;inline-size:21px;block-size:21px;border-radius:50%;background:var(--paper);color:var(--accent);box-shadow:0 0 0 1px var(--rule,light-dark(#d6c0bd,#57445d)),0 2px 6px rgb(0 0 0/.18)}
+#app-lecture .reading-balances .rb-casque svg{inline-size:13px;block-size:13px}
 #app-lecture [data-format="tablet"] .reading-balances .rb-recap:not(.rb-recap-single){grid-template-columns:minmax(0,1fr)}

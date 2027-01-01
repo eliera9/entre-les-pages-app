@@ -1,7 +1,7 @@
 // Fiche d'une série de manga : tous les tomes sur une seule fiche (validée avec la lectrice le 15 décembre).
 // Les tomes restent des livres de la bibliothèque ; ce qui concerne toute la série (résumé, sceau, nombre de tomes,
 // arcs, avis, tomes marquants) est rangé dans les réglages partagés, sous « mangaSeries ».
-import {detailStatuses} from './promesse-form.js?v=manga-1';
+import {detailStatuses} from './promesse-form.js?v=ecoutes-1';
 
 const make = (tag, className, text) => {
   const node = document.createElement(tag);

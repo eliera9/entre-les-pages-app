@@ -649,6 +649,20 @@ export function renderPalDetail(root,book,save,statusChange,favorite,sheetLink,a
     };
     statusMenu.append(option);
   }
+  // « Je l'écoute ailleurs » (choix de la lectrice, 1er janvier 2027) : en plus du statut, après un trait.
+  const away = actions.listening && globalThis.ElpEcouteAilleurs;
+  if (away) {
+    const {on,change} = actions.listening;
+    if (on) trigger.firstElementChild.outerHTML = away.CASQUE;
+    const row = away.toggleRow('ec-row','Je l’écoute ailleurs',on);
+    row.onclick = async () => {
+      if (row.getAttribute('aria-busy')) return;
+      row.setAttribute('aria-busy','true');
+      row.setAttribute('aria-checked',String(!on));
+      await change(!on);
+    };
+    statusMenu.append(node('i','ec-rule'),row);
+  }
   disclosure.append(trigger,statusMenu);
   disclosure.addEventListener('focusout',event => {
     if (event.relatedTarget && !disclosure.contains(event.relatedTarget)) disclosure.open = false;

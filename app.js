@@ -4008,7 +4008,8 @@ async function activateLibrary(root) {
     return book => seen.get(key(book.title || '')) > 1;
   }
 
-  function catalogueBookTile(book, {showSaga = true, showVolume = false, linkId, volumeOnly = false, action, pickable = false} = {}) {
+  // sagaLine : « Unfair · Tome 1 » sur une seule ligne, pour les livres audio montrés un par un.
+  function catalogueBookTile(book, {showSaga = true, showVolume = false, linkId, volumeOnly = false, action, pickable = false, sagaLine: oneLine = false} = {}) {
     const tile = el('li', 'elp-tile');
     tile.dataset.tileKey = `book:${book.id}`;
     // Le livre d'origine d'un spin-off, montré seul, garde sa tuile de livre unique.
@@ -4022,8 +4023,11 @@ async function activateLibrary(root) {
     if (saga) {
       // Le nom de la saga sur une ligne, le tome dessous : « Tome » ne se sépare jamais de son numéro.
       const meta = el('span', 'elp-book-meta');
-      if (shownSaga) meta.append(el('span', 'elp-book-saga', shownSaga));
-      if (volume) meta.append(el('span', 'elp-book-volume', volume));
+      if (oneLine && shownSaga && volume) meta.append(el('span', 'elp-book-volume', `${shownSaga} · ${volume.replace(/ /g, '\u00a0')}`));
+      else {
+        if (shownSaga) meta.append(el('span', 'elp-book-saga', shownSaga));
+        if (volume) meta.append(el('span', 'elp-book-volume', volume));
+      }
       copy.append(meta);
     }
     if (action && book.readingOrderNote) copy.append(el('span', 'elp-book-meta', book.readingOrderNote));
@@ -4062,6 +4066,14 @@ async function activateLibrary(root) {
       badge.className = `elp-status-badge is-${status}`;
       if (status === 'reading') badge.innerHTML = `<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-opacity=".25" stroke-width="3"/><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-dasharray="${(50.27 * Math.max(progress, 4) / 100).toFixed(1)} 99" transform="rotate(-90 12 12)"/></svg>`;
       link.append(badge);
+    }
+    // Un livre qui s'écoute : le petit casque, en bas à droite de la couverture (choix de la lectrice, 1er janvier 2027).
+    if (globalThis.ElpEcouteAilleurs && globalThis.ElpEcoutes.hasAudio(book)) {
+      const casque = el('span', 'ec-badge');
+      casque.setAttribute('role', 'img');
+      casque.setAttribute('aria-label', 'Livre audio');
+      casque.innerHTML = globalThis.ElpEcouteAilleurs.CASQUE;
+      link.append(casque);
     }
     if (linkId) link.id = linkId;
     tile.append(link);
@@ -4431,6 +4443,8 @@ async function activateLibrary(root) {
     const entries = sortedCatalogueEntries(matching, inLibraryCatalogue() ? librarySort() : catalogue.sort, !favorites);
     const grid = el('ul', 'elp-mosaic');
     const shared = sameTitles(matching);
+    // Filtre « Livres audio » : les livres un par un, sans la carte de leur saga (choix de la lectrice, 1er janvier 2027).
+    const audioOnly = inLibraryCatalogue() && activeFilters().audio?.length > 0;
     const letters = railLetters(entries);
     const starts = new Map(letters.map(letter => [letter, entries.find(entry => entry.letter === letter)]));
     const draw = entry => {
@@ -4442,6 +4456,7 @@ async function activateLibrary(root) {
       if (libraryOrganising === 'move' && inLibraryCatalogue()) {
         return volumes.map(book => catalogueBookTile(book, {pickable: true, showSaga: false}));
       }
+      if (audioOnly) return volumes.map(book => catalogueBookTile(book, {sagaLine: true}));
       if (favorites || searching) {
         return volumes.map(book => catalogueBookTile(book, {showSaga: false, showVolume: shared(book)}));
       }
@@ -4778,8 +4793,11 @@ async function activateLibrary(root) {
     }
   }
   // Livres en cours, le dernier ouvert d'abord (appui long sur le rond Lecture).
+  // Un livre écouté dans une autre appli n'est jamais dans la barre de l'accueil (choix de la lectrice, 1er janvier 2027),
+  // sauf si elle le lit aussi ici.
+  const heardAway = book => Boolean(globalThis.ElpEcoutes?.elsewhere(book)) && !(canOpenBookReader(book) && book.lastReadingAt);
   function readingBooks() {
-    return books.filter(book => book.status === 'En cours')
+    return books.filter(book => book.status === 'En cours' && !heardAway(book))
       .sort((a, b) => ((b.lastReadingAt || 0) - (a.lastReadingAt || 0)) || ((b.updatedAt || 0) - (a.updatedAt || 0)));
   }
 
@@ -5083,6 +5101,8 @@ async function activateLibrary(root) {
       imported.readingSheet = typeof existing.readingSheet === 'string' ? readingFields.readingOpinion
         : {...existing.readingSheet,text:readingFields.readingOpinion};
     }
+    // « Je l'écoute dans une autre appli » : s'ajoute à ce que la fiche savait déjà de son écoute.
+    if (reading.listening) imported.listening = {...existing?.listening, ...reading.listening};
     imported.series = imported.saga;
     if (imported.status === 'À lire' && !imported.readingPriority) imported.readingPriority = 'Bientôt';
     if (imported.status === 'Terminé' && !imported.finishedAt && !imported.finishDateUnknown) imported.finishedAt = Date.now();
@@ -5105,6 +5125,8 @@ async function activateLibrary(root) {
     if (isCurrent()) {
       returnFromSecondary();
       if (!catalogues.has(scope)) renderContent();
+      // Un livre écouté ailleurs : sa fiche s'ouvre, pour y noter sa durée et où elle en est.
+      if (reading.listening) openSecondary('book', existing || book, null, {fromLibrary: true});
     } else if (other.hidden) {
       renderContent();
     }
@@ -5268,7 +5290,7 @@ async function activateLibrary(root) {
   }
 
   function importedReading() {
-    return books.filter(book => book.status === 'En cours')
+    return books.filter(book => book.status === 'En cours' && !heardAway(book))
       .reduce((current, book) => {
         if (!current) return book;
         const recent = (book.lastReadingAt || 0) - (current.lastReadingAt || 0);
@@ -5545,7 +5567,7 @@ async function activateLibrary(root) {
       return result;
     };
   }
-  import('./succes.js?v=lot-6').then(module => {
+  import('./succes.js?v=ecoutes-1').then(module => {
     succesApi = module.createSucces({
       root, books: () => withoutChapters(books), cover: catalogueCover, prefs: globalThis.ElpSharedPreferences,
       // Un livre ouvert depuis Mes succès revient à Mes succès, comme depuis les bilans.

@@ -26,12 +26,15 @@ const ICONS = {
   plus: 'M4 12a8 8 0 1 0 16 0a8 8 0 1 0-16 0M12 8.5v7M8.5 12h7',
   hourglass: 'M7 3h10M7 21h10M8 3c0 5 8 6 8 9s-8 4-8 9M16 3c0 5-8 6-8 9s8 4 8 9',
   done: 'M5 4h14v16H5zM8.5 12l2.5 2.5 4.5-5',
+  headphones: 'M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a9 9 0 0 1 18 0v7a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3',
   dice: 'M5 5h14v14H5zM9 9v.1M15 15v.1M12 12v.1M15 9v.1M9 15v.1',
   shrink: 'M4 7h16M4 12h10M4 17h5',
   grow: 'M4 7h5M4 12h10M4 17h16',
 };
 // [critère, nom, dessin, partie, onglets des romans, onglets des mangas] : 1 = Tous, 2 = Pile, 4 = Lus.
 const FILTERS = [
+  // Une seule pastille, « Livres audio » (choix de la lectrice, 1er janvier 2027).
+  ['audio', 'Lire ou écouter', 'headphones', 0, 7, 0],
   ['genre', 'Genre', 'genre', 0, 7, 7],
   ['subgenre', 'Sous-genre', 'subgenre', 0, 7, 0],
   ['trope', 'Tropes', 'trope', 0, 7, 0],
@@ -77,7 +80,8 @@ const FORMS = ['Une saga', 'Un livre seul'];
 const PROGRESS = {'À lire': 'Pas commencée', 'En cours': 'Commencée', 'Terminé': 'Finie'};
 const COMPLETE = ['Série complète', 'Il manque des tomes'];
 const LABELS = {status: {'Terminé': 'Lu'}, priority: {'En premier': 'En priorité'}};
-const EMPTY = {heart: 'Aucun coup de cœur ici pour l’instant.', rating: 'Aucune note ici pour l’instant.', type: 'Aucun type indiqué pour l’instant. Il se choisit dans la fiche de la série.'};
+const AUDIO = 'Livres audio';
+const EMPTY = {audio: 'Aucun livre audio ici pour l’instant.', heart: 'Aucun coup de cœur ici pour l’instant.', rating: 'Aucune note ici pour l’instant.', type: 'Aucun type indiqué pour l’instant. Il se choisit dans la fiche de la série.'};
 const words = list => list.map(row => row[1]);
 const level = value => value === null || value === undefined || value === '' ? NaN : Number(value);
 
@@ -117,6 +121,7 @@ export function createLibraryPanels(tools) {
     author: book => [book.author], status: book => [book.status], priority: book => [book.readingPriority],
     heart: book => book.coupDeCoeur || tools.isManga(book) && series(book)?.heart ? [HEART] : [],
     type: book => [series(book)?.seal],
+    audio: book => globalThis.ElpEcoutes?.hasAudio(book) ? [AUDIO] : [],
     form: book => [FORMS[tools.sagaGroup(book) ? 0 : 1]],
     complete: book => { const found = series(book); return found?.total ? [COMPLETE[found.owned >= found.total ? 0 : 1]] : []; },
     progress: book => [PROGRESS[series(book)?.status]],
@@ -334,5 +339,5 @@ export function createLibraryPanels(tools) {
   };
 }
 // Critères ajoutés à ceux de l'app, pour le nom et l'enregistrement d'un filtre.
-export const EXTRA_KINDS = ['type', 'form', 'complete', 'length', 'dark', 'spice', 'mood', 'season', 'progress', 'rating', 'year'];
+export const EXTRA_KINDS = ['audio', 'type', 'form', 'complete', 'length', 'dark', 'spice', 'mood', 'season', 'progress', 'rating', 'year'];
 globalThis.ElpLibraryPanels = {createLibraryPanels, EXTRA_KINDS};
