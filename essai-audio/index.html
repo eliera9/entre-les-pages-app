@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#F7EEEB" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#211D20" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Essai audio">
+<title>Essai audio</title>
+<link rel="manifest" href="./essai.webmanifest">
+<link rel="apple-touch-icon" href="./apple-touch-icon.png">
+<link rel="icon" href="./app-192.png">
+<link rel="stylesheet" href="./essai.css">
+</head>
+<body>
+<main>
+  <header>
+    <h1>Essai d’écoute</h1>
+    <p>Une page à part de ton app, pour vérifier que ton livre audio continue quand l’écran est éteint.</p>
+  </header>
+
+  <section id="poser" hidden>
+    <h2>D’abord, mets l’essai sur ton écran d’accueil</h2>
+    <p>Ton app s’ouvre de cette façon : il faut que l’essai soit pareil.</p>
+    <ol>
+      <li>Ouvre cette page dans <b>Safari</b>.</li>
+      <li>Touche le bouton Partager <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3m0 0L8 7m4-4 4 4M8 10H6a1 1 0 0 0-1 1v9a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-9a1 1 0 0 0-1-1h-2"/></svg>, en bas de l’écran. Si tu ne le vois pas, touche d’abord les trois points <b>•••</b>.</li>
+      <li>Fais défiler, puis touche <b>Sur l’écran d’accueil</b>. Si tu ne le vois pas, touche <b>En voir plus</b>.</li>
+      <li>Touche <b>Ajouter</b>, en haut à droite.</li>
+      <li>Ferme Safari et ouvre la nouvelle icône <b>Essai audio</b>.</li>
+    </ol>
+    <button type="button" class="lien" id="ici">Continuer ici quand même</button>
+  </section>
+
+  <div id="essai" hidden>
+    <section id="livre">
+      <img id="couverture" alt="" hidden>
+      <div>
+        <p id="titre">Aucun livre pour l’instant</p>
+        <p id="infos">Le fichier reste sur ton appareil, il n’est envoyé nulle part.</p>
+        <div class="lecteur" hidden>
+          <input id="barre" type="range" min="0" max="1000" value="0" aria-label="Place dans le fichier">
+          <p id="temps"><span>0:00</span><span>0:00</span></p>
+          <div class="touches">
+            <button type="button" id="recule" aria-label="Reculer de 15 secondes">− 15 s</button>
+            <button type="button" id="lecture">Écouter</button>
+            <button type="button" id="avance" aria-label="Avancer de 30 secondes">+ 30 s</button>
+          </div>
+        </div>
+      </div>
+      <input id="fichiers" type="file" multiple hidden>
+    </section>
+
+    <ol id="etapes"></ol>
+
+    <section id="fin">
+      <h2>Quand tu as fini</h2>
+      <p>Copie ton résultat et colle-le-moi dans la conversation. Il contient le nom du livre et de ses fichiers, ton type d’appareil, les heures et ce qui a marché.</p>
+      <button type="button" id="copier">Copier mon résultat</button>
+      <textarea id="resultat" readonly hidden aria-label="Résultat de l’essai"></textarea>
+      <button type="button" class="lien" id="recommencer">Recommencer l’essai depuis le début</button>
+    </section>
+  </div>
+</main>
+<script src="./audio-infos.js"></script>
+<script src="./audio-zip.js"></script>
+<script src="./essai.js"></script>
+</body>
+</html>

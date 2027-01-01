@@ -1,0 +1,68 @@
+@font-face { font-family: Baskervville; src: url(./fonts/baskervville.woff2) format('woff2'); font-display: swap; }
+@font-face { font-family: 'Source Sans 3'; src: url(./fonts/source-sans.woff2) format('woff2'); font-weight: 400; font-display: swap; }
+:root {
+  color-scheme: light dark;
+  --paper: light-dark(#F7EEEB, #211D20); --card: light-dark(#F2E6E2, #2D2630); --rule: light-dark(#D6C0BD, #57445D);
+  --title: light-dark(#452C35, #D5BEDC); --text: light-dark(#493A3B, #C8B9CC); --muted: light-dark(#6E5258, #B19BB8);
+  --button: light-dark(#784B5B, #634469); --button-text: light-dark(#F7ECEE, #F5EAF7); --ink: light-dark(#784B5B, #C5ADC9);
+}
+* { box-sizing: border-box; }
+html { background: var(--paper); -webkit-text-size-adjust: 100%; }
+body { margin: 0; color: var(--text); font: 17px/1.5 'Source Sans 3', system-ui, sans-serif; -webkit-tap-highlight-color: transparent; }
+main { max-width: 560px; margin: 0 auto; padding: calc(env(safe-area-inset-top) + 28px) calc(env(safe-area-inset-right) + 20px) calc(env(safe-area-inset-bottom) + 40px) calc(env(safe-area-inset-left) + 20px); }
+h1, h2, h3, #titre { font-family: Baskervville, Georgia, serif; font-weight: 400; color: var(--title); text-wrap: balance; }
+h1 { margin: 0; font-size: 34px; line-height: 1.15; }
+h2 { margin: 0 0 8px; font-size: 23px; line-height: 1.25; }
+p { margin: 0; text-wrap: pretty; }
+header p { margin-top: 10px; color: var(--muted); }
+b { font-weight: 600; color: var(--title); }
+button { min-height: 48px; padding: 0 20px; border: 1px solid var(--rule); border-radius: 999px; background: transparent; color: var(--ink); font: inherit; font-weight: 600; cursor: pointer; touch-action: manipulation; transition: transform 160ms cubic-bezier(.23, 1, .32, 1); }
+button:active { transform: scale(.97); }
+button:focus-visible, input:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
+button.plein, #lecture, #copier { border-color: transparent; background: var(--button); color: var(--button-text); }
+button.lien { padding: 0; border: 0; text-decoration: underline; text-underline-offset: 4px; font-weight: 400; }
+#poser, #livre, #fin { margin-top: 28px; }
+#poser p { color: var(--muted); }
+#poser ol { margin: 18px 0 10px; padding: 0; list-style: none; counter-reset: pose; }
+#poser li { counter-increment: pose; position: relative; padding: 12px 0 12px 40px; border-top: 1px solid var(--rule); }
+#poser li::before { content: counter(pose); position: absolute; left: 6px; top: 8px; color: var(--ink); font: 24px/1.3 Baskervville, Georgia, serif; }
+#poser svg { width: 22px; height: 22px; margin: 0 2px; vertical-align: -5px; fill: none; stroke: var(--ink); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+#livre { display: grid; grid-template-columns: auto 1fr; gap: 16px; padding: 18px; border-radius: 18px; background: var(--card); }
+#livre > div { grid-column: 2; min-width: 0; }
+#couverture { width: 84px; max-height: 126px; border-radius: 6px; object-fit: cover; align-self: start; }
+#couverture[hidden] + div { grid-column: 1 / -1; }
+#titre { font-size: 21px; line-height: 1.25; overflow-wrap: anywhere; }
+#infos { margin-top: 4px; color: var(--muted); font-size: 15.5px; line-height: 1.45; overflow-wrap: anywhere; }
+.lecteur { margin-top: 12px; }
+#barre { width: 100%; height: 32px; margin: 0; accent-color: var(--button); }
+#temps { display: flex; justify-content: space-between; color: var(--muted); font-size: 14.5px; font-variant-numeric: tabular-nums; }
+.touches { display: flex; gap: 8px; margin-top: 8px; }
+.touches button { padding: 0 10px; white-space: nowrap; }
+#lecture { flex: 1; }
+#etapes { margin: 26px 0 0; padding: 0; list-style: none; }
+#etapes > li { position: relative; padding: 18px 0 20px 50px; border-top: 1px solid var(--rule); }
+.marque { position: absolute; left: 0; top: 17px; display: grid; place-items: center; width: 34px; height: 34px; border: 1px solid var(--rule); border-radius: 50%; color: var(--ink); font: 18px/1 Baskervville, Georgia, serif; }
+.marque svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+[data-etat=oui] .marque { border-color: transparent; background: var(--button); color: var(--button-text); }
+[data-etat=non] .marque { border: 1.5px solid var(--ink); }
+#etapes h3 { margin: 2px 0 6px; font-size: 20px; line-height: 1.3; }
+#etapes p + p { margin-top: 6px; }
+.constat { color: var(--title); font-weight: 600; }
+.gestes { display: flex; flex-wrap: wrap; gap: 4px 20px; margin-top: 10px; align-items: center; }
+#fin { padding-top: 24px; border-top: 1px solid var(--rule); }
+#fin p { margin-bottom: 14px; color: var(--muted); }
+#fin button { display: block; }
+#copier { width: 100%; }
+#resultat { display: block; width: 100%; height: 220px; margin-top: 12px; padding: 12px; border: 1px solid var(--rule); border-radius: 12px; background: var(--card); color: var(--text); font: 15px/1.45 'Source Sans 3', sans-serif; }
+#resultat[hidden], [hidden] { display: none !important; }
+#recommencer { margin-top: 12px; }
+@media (min-width: 880px) {
+  main { max-width: 1120px; padding-inline: max(40px, env(safe-area-inset-left)); }
+  #essai { display: grid; grid-template-columns: minmax(340px, 5fr) 7fr; grid-template-rows: auto 1fr; column-gap: 48px; align-items: start; }
+  #livre { grid-column: 1; margin-top: 28px; }
+  #etapes { grid-column: 2; grid-row: 1 / span 2; margin-top: 10px; }
+  #fin { grid-column: 1; }
+  #poser { max-width: 640px; }
+}
+@media (max-width: 350px) { .touches { flex-wrap: wrap; } #lecture { order: -1; flex-basis: 100%; } .touches button { flex: 1; } }
+@media (prefers-reduced-motion: reduce) { button { transition: none; } }
