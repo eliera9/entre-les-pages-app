@@ -1,4 +1,4 @@
-function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, engine, veille, folderOptions, initialFolder, saveBook, close, home, openSidebar, bookTagOptions, refreshIcons, findTwin=null, openTwin=null, replaceTwinFile=null, libraryBooks=null, saveTomes=null, replaceChapters=null, linkFile=null, fileGone=null, linkTo=null, linkStart=null, patchTomes=null}) {
+function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, engine, veille, folderOptions, initialFolder, saveBook, close, home, openSidebar, bookTagOptions, refreshIcons, findTwin=null, linkAudio=null, openTwin=null, replaceTwinFile=null, libraryBooks=null, saveTomes=null, replaceChapters=null, linkFile=null, fileGone=null, linkTo=null, linkStart=null, patchTomes=null}) {
   // linkTo : « Ajouter le fichier » depuis la fiche d'un livre sans fichier ; le fichier choisi est relié à cette fiche.
   if (linkTo) findTwin=()=>({book:linkTo,sameFile:false});
   const root=stage;
@@ -630,7 +630,7 @@ function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, e
   // Une fois le livre choisi, la question laisse place à « Voici ton livre ».
   const pageQuestion=get(".ep-question");
   const askedQuestion=pageQuestion.textContent;
-  let linkQuestion="";
+  let linkQuestion="",audioQuestion="";
   // Fiche déjà là, sans fichier (maquettes F2 et page 6, choix C du 18 déc.) : on voit la fiche à relier, pas le fichier.
   const twinFiche=document.createElement("div");
   twinFiche.className="ep-twin-fiche";
@@ -647,7 +647,7 @@ function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, e
     twinFiche.querySelector(".ep-twin-chip").textContent=status+" · sans fichier";
   }
   function drawTwin() {
-    pageQuestion.textContent=digitalBook ? "Voici ton livre" : linkQuestion || manga?.question() || askedQuestion;
+    pageQuestion.textContent=digitalBook ? "Voici ton livre" : audioQuestion || linkQuestion || manga?.question() || askedQuestion;
     const twin=digitalBook && twins.get(digitalBook);
     twinNote.hidden=!twin;
     startStatuses.hidden=Boolean(twin);
@@ -951,7 +951,7 @@ function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, e
     promesseForm.setVisible(pile);
     if (pile && currentBook) pendingPromesse=promesseForm.prefill(currentBook,prepareMetadata(currentBook));
   }
-  const analysisModule=import("./promesse-form.js?v=ecoutes-1");
+  const analysisModule=import("./promesse-form.js?v=voix-1");
   // Vocabulaire de l'analyse : ses propres étiquettes (les plus utilisées d'abord), puis celles de l'app, sans doublons.
   {
     const id=value=>normTag(value).replace(/\s+(?:x|\/|&)\s+/g," x ");
@@ -1072,7 +1072,7 @@ function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, e
   function syncHeardLine(shown,finished){
     if (!heardLine) return;
     if (genreFrame.isConnected && genreFrame.nextElementSibling!==heardLine) genreFrame.after(heardLine);
-    heardLine.hidden=!shown || !genreFrame.isConnected;
+    heardLine.hidden=!shown || !genreFrame.isConnected || Boolean(currentBook?.audio);
     heardLine.querySelector('span').textContent=finished ? 'Je l’ai écouté ailleurs' : 'Je l’écoute dans une autre appli';
     heardLine.setAttribute('aria-checked',String(Boolean(currentBook) && heardBook===currentBook));
   }
@@ -1926,6 +1926,11 @@ function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, e
 
   async function importDocument(file) {
     if (!file) return;
+    // Un livre audio pèse souvent plus d'1 Go : il se lit depuis son Drive, jamais depuis une copie dans l'app.
+    if (globalThis.ElpAudioLivre?.isAudioFile(file.name) || /\.zip$/i.test(file.name || "")) {
+      showDropError("Un livre audio s’ajoute depuis ton Drive : mets ce fichier dans « Ma bibliothèque », puis touche « Choisir dans mon Drive ».");
+      return;
+    }
     const version=++documentVersion;
     documentLookup?.abort();
     documentLookup=new AbortController();
@@ -2083,6 +2088,60 @@ function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, e
         showDropError("Ce fichier est illisible. Choisis un autre EPUB, PDF, CBZ ou CBR.");
       }
     }
+  }
+
+  // Livre audio (ajout-audio.js) : « C'est bien ce livre ? », puis l'audio se relie à sa fiche.
+  // Pas encore dans la bibliothèque : une fiche complète, comme avec un EPUB (choix de la lectrice, 1er janvier 2027).
+  if (linkAudio) globalThis.ElpAjoutAudio?.mount(stage,{books:libraryBooks,link:linkAudio,create:found=>void importAudio(found),
+    ask(question){audioQuestion=question;stage.toggleAttribute("data-au-step",Boolean(question));drawTwin();}});
+  async function importAudio(found) {
+    const version=++documentVersion;
+    documentLookup?.abort();
+    const controller=documentLookup=new AbortController();
+    const activeSignal=controller.signal;
+    signal.addEventListener("abort",()=>controller.abort(),{once:true});
+    ++coverVersion;
+    releasePdf();
+    sourceCanvas=trimmedCanvas=null;
+    coverTools.open=false;
+    pages.replaceChildren();
+    recovery.hidden=coverModes.hidden=pages.hidden=pagesLabel.hidden=true;
+    const info=globalThis.ElpAjoutAudio.describe(found);
+    const imported=digitalDraft(info,undefined,info.title,"Audio");
+    imported.audio=found.audio;
+    imported.voices=globalThis.ElpAjoutAudio.voices(found);
+    // « C'est un autre livre » est déjà dit : elle vient de chercher dans sa bibliothèque.
+    imported.distinct=true;
+    digitalBook=imported;
+    const initial={info,fileName:info.title,fields:{...imported}};
+    importLookupPending=true;
+    manualTitle.value=imported.title;
+    titleField.hidden=Boolean(imported.title);
+    message(lookupMessage);
+    const matching=matchDocument(info,info.title,activeSignal).then(matched=>{
+      if (!matched || activeSignal.aborted) return null;
+      applyDocumentMatch(imported,initial,matched);
+      return matched;
+    }).catch(()=>null);
+    const started=Promise.all([analyseImport(info,{...info,format:"Audio"},activeSignal),matching]).then(([result])=>result).catch(()=>null);
+    analysisModule.then(module=>module.reuseAnalysis(imported,started)).catch(()=>{});
+    const ready=prepareMetadata(imported,started,activeSignal);
+    drawDigital();
+    // Sa vraie couverture si le catalogue la connaît, sinon l'image rangée dans l'audio.
+    const matched=await matching;
+    if (!current(version)) return;
+    const art=matched?.coverData || found.infos.cover;
+    if (!imported.coverData && art) {
+      const canvas=await (typeof art==="string" ? loadedCover(art,activeSignal,true).then(image=>{const c=document.createElement("canvas");c.width=image.naturalWidth;c.height=image.naturalHeight;c.getContext("2d").drawImage(image,0,0);return c;}) : engine.imageCanvas(art)).catch(()=>null)
+        || (found.infos.cover ? await engine.imageCanvas(found.infos.cover).catch(()=>null) : null);
+      if (current(version) && canvas && !sourceCanvas) setCover(canvas);
+    }
+    await ready.catch(()=>{});
+    if (!current(version)) return;
+    importLookupPending=false;
+    message();
+    if (!imported.coverData || !imported.title) recovery.hidden=false;
+    drawDigital();
   }
 
   fileInput.addEventListener("click",()=>{fileInput.value="";});
@@ -2470,7 +2529,8 @@ function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, e
     }
     if (selectedStatus==='finished' && tomeRecap) reading.tomeRecap=tomeRecap;
     if(selectedStatus==='reading'){const values=journal.values();if(!values)return;Object.assign(reading,values);}
-    if (heardBook===book && !heardLine.hidden) reading.listening={elsewhere:true,...(heardMinutes ? {minutes:heardMinutes} : {})};
+    if (book.audio) reading.listening={minutes:Math.round(book.audio.seconds/60),...(book.voices?.length ? {voices:book.voices} : {})};
+    else if (heardBook===book && !heardLine.hidden) reading.listening={elsewhere:true,...(heardMinutes ? {minutes:heardMinutes} : {})};
     const pile=selectedStatus==="to-read";
     const collection=initialBook && !folderPicker.changed() ? undefined : folderPicker.id();
     addButton.disabled=true;

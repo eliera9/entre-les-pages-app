@@ -33,7 +33,7 @@
   };
   const plural = (n, one, many) => `${n} ${n > 1 ? many : one}`;
   const isRead = book => book?.status === 'Terminé' || book?.status === 'Lu';
-  const seriesModule = () => globalThis.ElpMangaSerie ? Promise.resolve(globalThis.ElpMangaSerie) : import('./manga-serie.js?v=lot-4');
+  const seriesModule = () => globalThis.ElpMangaSerie ? Promise.resolve(globalThis.ElpMangaSerie) : import('./manga-serie.js?v=voix-1');
 
   // « Tokyo Revengers - Hors-série » : le nom de la série devant la marque du hors-série.
   function horsSerie(name) {
@@ -122,7 +122,10 @@
       for (const button of seg.querySelectorAll('button')) button.setAttribute('aria-pressed', String(button.dataset.kind === kindName()));
       const drive = stage.hasAttribute('data-drive');
       if (frameTitle) frameTitle.textContent = on ? (drive ? 'Choisir des tomes dans mon Drive' : 'Choisir des tomes') : (drive ? 'Choisir dans mon Drive' : 'Choisir un fichier');
-      if (frameDetail) frameDetail.textContent = on ? 'CBZ, CBR ou PDF · autant de tomes que tu veux' : 'EPUB ou PDF';
+      // Depuis le Drive, un roman se lit ou s'écoute (choix de la lectrice, 1er janvier 2027).
+      const both = !on && drive && Boolean(globalThis.ElpAjoutAudio);
+      if (frameDetail) frameDetail.textContent = on ? 'CBZ, CBR ou PDF · autant de tomes que tu veux' : both ? 'à lire ou à écouter' : 'EPUB ou PDF';
+      frameDetail?.classList.toggle('au-phrase', both);
       if (frameDrag) frameDrag.textContent = on ? 'Glisser des tomes CBZ, CBR ou PDF ici' : 'Glisser un EPUB ou un PDF ici';
       if (fileLimit) fileLimit.textContent = !drive ? limitText : on ? 'Les tomes restent dans ton Drive : l’app les relie, sans copie ni limite de taille.'
         : 'Le livre reste dans ton Drive : l’app le relie, sans copie.';

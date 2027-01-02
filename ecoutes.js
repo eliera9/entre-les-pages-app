@@ -7,7 +7,9 @@
 //     timer: ['2026-12-20'],              soirs où la minuterie a arrêté la voix
 //     car:   {'2026-12-20': 40},          minutes en mode voiture, jour par jour
 //     voices: ['…'],                      qui lit
+//     place: {t, s, at}                   la piste, la seconde, et quand (lecteur-audio.js)
 //   }
+// Son fichier audio, lui, est décrit dans book.audio (audio-livre.js).
 // Une relecture range l'écoute d'avant avec la lecture d'avant (readingHistory, voir reading-status.js).
 // Script simple : chargé par la page, et importé par succes-engine.js.
 (() => {
@@ -19,8 +21,8 @@
   const of = reading => objectOf(reading?.listening);
   const elsewhere = book => of(book).elsewhere === true;
   // Un livre qui s'écoute : le petit casque et le filtre « Livres audio » de la bibliothèque.
-  const hasAudio = book => elsewhere(book);
-  const hasFile = book => book?.format !== 'Papier' || Boolean(book.fileFingerprint || book.hasDocument);
+  const hasAudio = book => elsewhere(book) || Boolean(book?.audio);
+  const hasFile = book => !['Papier', 'Audio'].includes(book?.format) || Boolean(book.fileFingerprint || book.hasDocument);
   const duration = reading => amount(of(reading).minutes);
 
   // Toutes les lectures d'un livre : celle de sa fiche, puis celles d'avant une relecture.

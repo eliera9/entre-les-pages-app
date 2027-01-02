@@ -393,6 +393,23 @@ function createSupabaseLibrary() {
     void file.warm(Math.max(0, size - 64 * 1024), size).catch(() => {});
     return {file, version};
   }
+  // Livre audio : les petites lectures (la table du ZIP, le début d'une piste) par blocs, une piste entière d'une traite.
+  // Un très gros morceau arrive par parts de 8 Mo : une coupure n'oblige pas à tout reprendre.
+  function driveSound(archive) {
+    const size = Number(archive.taille);
+    const fetchRange = async (start, end) => {
+      const blob = await (await driveFetch(archive.id, `bytes=${start}-${end - 1}`)).blob();
+      if (blob.size !== end - start) throw Error('Une partie du fichier est incomplète.');
+      return blob;
+    };
+    const small = rangedFile(size, '', fetchRange);
+    return {size, readBytes: (start, end) => small.readBytes(Math.max(0, start), Math.min(size, end)), async readBlob(start, end, onProgress) {
+      const parts = [], piece = 8 * 1024 * 1024, stop = Math.min(size, end);
+      if (stop - start <= 4 * piece) return fetchRange(start, stop);
+      for (let at = start; at < stop; at += piece) { parts.push(await fetchRange(at, Math.min(stop, at + piece))); onProgress?.(Math.min(stop, at + piece) - start, stop - start); }
+      return new Blob(parts);
+    }};
+  }
   // Un téléchargement d'avance qui coupe garde ce qu'il a déjà reçu : la suite reprend là où il s'est arrêté.
   let reading = 0, ahead = null;
   async function aheadFile(id, size, type) {
@@ -432,7 +449,8 @@ function createSupabaseLibrary() {
     const kinds = ['application/vnd.google-apps.folder', 'application/epub+zip', 'application/pdf', 'application/zip', 'application/x-cbz',
       'application/vnd.comicbook+zip', 'application/x-zip-compressed', 'application/octet-stream',
       'application/x-cbr', 'application/vnd.comicbook-rar', 'application/x-rar-compressed', 'application/vnd.rar', 'application/x-rar'];
-    const q = `trashed=false and 'me' in owners and (${kinds.map(kind => `mimeType='${kind}'`).join(' or ')})`;
+    // Livres audio : un ZIP de pistes, ou un seul fichier (MP3, M4B, M4A) ; le nom du fichier décide ensuite (drive-ajout.js).
+    const q = `trashed=false and 'me' in owners and (${kinds.map(kind => `mimeType='${kind}'`).join(' or ')} or mimeType contains 'audio/' or mimeType='video/mp4')`;
     const fields = 'nextPageToken,files(id,name,mimeType,parents,size,createdTime,sha256Checksum,md5Checksum)';
     const [root, files] = await Promise.all([driveJson(`${driveApi}/root?fields=id`), (async () => {
       const all = [];
@@ -506,7 +524,7 @@ function createSupabaseLibrary() {
   async function revision() {
     return rpc('elp_revision');
   }
-  return {snapshot,changes,submit,documentFile,driveReady:driveToken,driveRelink,driveFile,driveList,driveGone,driveUpload,driveCopies,driveSaveCopy,driveTrashCopy,tidy,coverBlob,revision};
+  return {snapshot,changes,submit,documentFile,driveReady:driveToken,driveRelink,driveFile,driveSound,driveList,driveGone,driveUpload,driveCopies,driveSaveCopy,driveTrashCopy,tidy,coverBlob,revision};
 }
 
 // Photo du profil (barre latérale) : rangée dans le stockage sous un nom tiré de l'image ;

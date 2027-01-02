@@ -64,7 +64,9 @@ const ElpFusion = globalThis.ElpFusion ||= (() => {
     return result;
   }
   // Ces champs se lisent d'un bloc : une date ou une page ne se compose pas d'un jour d'ici et d'un mois de là-bas.
-  const whole = new Set(['readingPosition', 'readingStart', 'readingEnd', 'readingHistory', 'readingJournal', 'range']);
+  const whole = new Set(['readingPosition', 'readingStart', 'readingEnd', 'readingHistory', 'readingJournal', 'range',
+    // Livre audio : ses pistes, et l'endroit de la voix (une piste d'ici et une seconde de là-bas ne vont pas ensemble).
+    'audio', 'place']);
   function mergeField(name, base, mine, theirs, mineWins = true) {
     if (!whole.has(name)) return merge(base, mine, theirs, mineWins);
     return same(theirs, base) ? mine : same(mine, base) ? theirs : mineWins ? mine : theirs;

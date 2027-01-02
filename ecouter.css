@@ -1,0 +1,194 @@
+/* Livres audio dans l'app (validés le 1er janvier 2027) : 1. la barre de l'accueil et le petit rond, 2. la fiche, 3. la liseuse, 4. l'ajout.
+   La page d'écoute a son propre style : page-ecoute.css. */
+
+/* ---------- 1. La barre du livre en cours quand il a sa voix, et le petit rond des autres pages ---------- */
+#app-lecture .el-pill {
+  --h:70px; --p:58px; --co:36px; --rd:40px; --i:21px; --edge:max(12px, calc((100vw - var(--width)) / 2 + 12px)); --w:min(calc(100vw - 24px), calc(var(--width) - 24px));
+  --t:light-dark(#452c35,#d5bedc); --m:light-dark(#6e5258,#b19bb8); --a:light-dark(#784b5b,#c8b9cc); --l:light-dark(#d6c0bd,#57445d);
+  --dg:linear-gradient(116deg,light-dark(#d9b5c2,#7c5470),light-dark(#efdcd6,#5f4661) 46%,light-dark(#cdbce0,#65557c)); --bd:light-dark(#c6a8b2,#8d7292); --ic:light-dark(#5d3649,#f3e7f6);
+  position:fixed; z-index:30; inset-inline-end:var(--edge); inset-block-end:calc(var(--dock-clear, 77px) + env(safe-area-inset-bottom)); box-sizing:border-box; inline-size:var(--w); block-size:var(--h);
+  overflow:hidden; border:1px solid var(--l); border-radius:calc(var(--h)/2); background:light-dark(rgb(242 230 226/.9),rgb(45 38 48/.92)); -webkit-backdrop-filter:blur(14px) saturate(1.3); backdrop-filter:blur(14px) saturate(1.3);
+  box-shadow:0 10px 28px -10px rgb(69 44 53/.45); color:var(--t); text-align:start; -webkit-tap-highlight-color:transparent; user-select:none; -webkit-user-select:none;
+  transition:inline-size 340ms cubic-bezier(.32,.72,0,1), block-size 340ms cubic-bezier(.32,.72,0,1), inset-inline-end 340ms cubic-bezier(.32,.72,0,1), border-radius 340ms cubic-bezier(.32,.72,0,1), opacity 220ms ease, transform 260ms cubic-bezier(.23,1,.32,1), visibility 0s;
+}
+#app-lecture .el-pill[hidden], #app-lecture .el-pill [hidden] { display:none; }
+#app-lecture [data-format="tablet"] .el-pill { --h:84px; --p:70px; --co:44px; --rd:52px; --i:27px; --edge:calc((100vw - min(100vw, 1060px)) / 2 + clamp(12px, 3vw, 30px)); --w:calc(min(100vw, 1060px) - 2 * clamp(12px, 3vw, 30px)); }
+#app-lecture .el-pill.mini { inline-size:var(--p); block-size:var(--p); border-radius:calc(var(--p)/2); }
+/* Dans la bibliothèque, le rond laisse voir les lettres de l'alphabet. */
+#app-lecture [data-format="phone"] .el-pill.mini.el-aside { inset-inline-end:36px; }
+#app-lecture .el-pill.el-gone { opacity:0; transform:scale(.95); visibility:hidden; transition:opacity 260ms ease, transform 260ms cubic-bezier(.23,1,.32,1), visibility 0s 260ms; }
+#app-lecture .el-pill.el-still { transition:none; }
+#app-lecture .el-full { position:absolute; inset:0 0 0 auto; inline-size:calc(var(--w) - 2px); transition:opacity 180ms ease 60ms, visibility 0s; }
+#app-lecture .mini .el-full { opacity:0; visibility:hidden; transition:opacity 140ms ease, visibility 0s 140ms; }
+#app-lecture .el-pill button { position:absolute; margin:0; padding:0; border:0; background:none; color:inherit; font:inherit; text-align:start; cursor:pointer; touch-action:manipulation; }
+#app-lecture .el-pill button:focus-visible { outline:2px solid var(--a); outline-offset:-3px; }
+#app-lecture .el-pill .el-book { inset:0 calc(var(--rd) + 62px) 0 0; display:flex; align-items:center; gap:12px; padding-inline-start:27px; border-radius:calc(var(--h)/2); }
+#app-lecture [data-format="tablet"] .el-pill .el-book { inset-inline-end:calc(var(--rd) + 86px); gap:16px; padding-inline-start:49px; }
+#app-lecture .el-cover { flex:none; inline-size:var(--co); block-size:calc(var(--co)*1.5); transition:transform 160ms cubic-bezier(.23,1,.32,1); }
+#app-lecture .el-cover > * { display:flex; align-items:center; justify-content:center; inline-size:100%; block-size:100%; border-radius:4px; object-fit:cover; background:var(--tint); }
+#app-lecture .el-book:active .el-cover { transform:scale(.96); }
+#app-lecture .el-text { min-inline-size:0; }
+#app-lecture .el-text b { display:block; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; font:400 16px/1.2 var(--heading); }
+#app-lecture .el-text small { display:block; overflow:hidden; margin-block-start:1px; color:var(--m); white-space:nowrap; text-overflow:ellipsis; font:400 12.5px/1.35 var(--body); font-variant-numeric:tabular-nums; }
+#app-lecture [data-format="tablet"] .el-text b { font-size:20px; }
+#app-lecture [data-format="tablet"] .el-text small { font-size:15px; }
+#app-lecture .el-line { position:absolute; inset:auto 107px 7px 75px; block-size:3px; overflow:hidden; border-radius:2px; background:light-dark(rgb(120 75 91/.16),rgb(200 185 204/.15)); pointer-events:none; }
+#app-lecture [data-format="tablet"] .el-line { inset:auto 138px 9px 109px; }
+#app-lecture .el-line i { display:block; inline-size:100%; block-size:100%; border-radius:2px; background:var(--a); transform:scaleX(0); transform-origin:0 50%; }
+#app-lecture .el-pill :is(.el-main,.el-side) { inset-block-start:50%; display:grid; place-items:center; border-radius:50%; transition:transform 160ms cubic-bezier(.23,1,.32,1); }
+#app-lecture .el-pill .el-main { inset-inline-end:12px; inline-size:var(--rd); block-size:var(--rd); margin-block-start:calc(var(--rd)/-2); background:var(--dg); box-shadow:0 0 0 1px var(--bd); color:var(--ic); }
+#app-lecture .el-pill .el-main::after { content:""; position:absolute; inset:-8px -8px -8px -3px; }
+#app-lecture .el-pill .el-side { inset-inline-end:calc(17px + var(--rd)); inline-size:44px; block-size:44px; margin-block-start:-22px; color:var(--a); }
+#app-lecture [data-format="tablet"] .el-pill .el-main { inset-inline-end:16px; }
+#app-lecture [data-format="tablet"] .el-pill .el-side { inset-inline-end:calc(25px + var(--rd)); inline-size:54px; block-size:54px; margin-block-start:-27px; }
+#app-lecture .el-pill :is(.el-main,.el-side,.el-mini):active { transform:scale(.95); }
+#app-lecture .el-i { grid-area:1/1; display:grid; place-items:center; opacity:0; transform:scale(.9); filter:blur(2px); transition:opacity 180ms ease, transform 180ms cubic-bezier(.23,1,.32,1), filter 180ms ease; }
+#app-lecture .el-i.on { opacity:1; transform:none; filter:none; }
+#app-lecture .el-i svg { display:block; inline-size:var(--i); block-size:var(--i); fill:none; stroke:currentColor; stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round; }
+#app-lecture .el-i .el-solid { fill:currentColor; stroke:none; }
+#app-lecture .el-side .el-i svg { inline-size:calc(var(--i) + 4px); block-size:calc(var(--i) + 4px); stroke-width:1.45; }
+#app-lecture .el-side .el-i .el-15 { inline-size:calc(var(--i) + 10px); block-size:calc(var(--i) + 10px); stroke-width:1.3; }
+#app-lecture .el-i text { fill:currentColor; stroke:none; font:600 6.8px var(--body); text-anchor:middle; }
+#app-lecture .el-pill .el-mini { inset:auto -1px -1px auto; display:grid; place-items:center; inline-size:var(--p); block-size:var(--p); border-radius:50%; color:var(--a); opacity:0; visibility:hidden; transition:opacity 120ms ease, visibility 0s 120ms, transform 160ms cubic-bezier(.23,1,.32,1); }
+#app-lecture .el-pill.mini .el-mini { opacity:1; visibility:visible; transition:opacity 200ms ease 120ms, visibility 0s, transform 160ms cubic-bezier(.23,1,.32,1); }
+#app-lecture .el-ring { position:absolute; inset:4px; inline-size:calc(100% - 8px) !important; block-size:calc(100% - 8px) !important; fill:none; stroke:currentColor; stroke-width:2.4; stroke-linecap:round; transform:rotate(-90deg); }
+#app-lecture [data-voix-barre] .acc-pill { display:none; }
+
+/* ---------- 2. La fiche : la carte, « En bref », le menu « … » ---------- */
+#bibliotheque-app #elp-saved-book .el-card[data-mode="finished"] { cursor:pointer; }
+#bibliotheque-app #elp-saved-book .el-card .ep-resume-left { overflow:hidden; text-overflow:ellipsis; }
+#bibliotheque-app #elp-saved-book .el-card .ep-resume-copy { min-inline-size:0; }
+#bibliotheque-app #elp-saved-book .el-card[data-mode="finished"] .ep-resume-left { white-space:normal; text-wrap:balance; }
+/* Tablette debout, livre déjà lu : les deux ronds prennent la place des trois repères, la note passe à gauche comme sur téléphone. */
+@media (orientation: portrait) {
+  #bibliotheque-app[data-format="tablet"] #elp-saved-book .el-card[data-mode="finished"] { grid-template-columns:auto minmax(0,1fr) auto !important; }
+  #bibliotheque-app[data-format="tablet"] #elp-saved-book .el-card[data-mode="finished"] :is(.ep-resume-facts,.ep-resume-tablet) { display:none !important; }
+  #bibliotheque-app[data-format="tablet"] #elp-saved-book .el-card[data-mode="finished"] :is(.ep-resume-score,.ep-resume-left .ep-resume-phone) { display:inline !important; }
+  #bibliotheque-app[data-format="tablet"] #elp-saved-book .el-card[data-mode="finished"] .ep-resume-stars.ep-resume-phone { display:inline-flex !important; font-size:14px; }
+  #bibliotheque-app[data-format="tablet"] #elp-saved-book .el-card[data-mode="finished"] .ep-resume-heart.ep-resume-phone { display:inline-grid !important; }
+  #bibliotheque-app[data-format="tablet"] #elp-saved-book .el-card[data-mode="finished"][data-scored] .ep-resume-percent > :is(.ep-resume-big,.ep-resume-small) { display:none !important; }
+  #bibliotheque-app[data-format="tablet"] #elp-saved-book .el-card[data-mode="finished"] .ep-resume-score { font-size:38px; }
+}
+#bibliotheque-app #elp-saved-book .el-tile { justify-items:center; gap:8px; text-align:center; }
+#bibliotheque-app #elp-saved-book .el-tile .pal-brief-text { line-height:1.35; }
+#bibliotheque-app #elp-saved-book .el-tile .pal-brief-hint { color:inherit; line-height:1.4; }
+.pal-book-actions .el-rule { display:block; block-size:1px; margin:5px 14px; background:var(--rule,light-dark(#d6c0bd,#57445d)); }
+.pal-book-actions [data-action-art="casque"] { --action-shape:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a9 9 0 0 1 18 0v7a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3'/%3E%3C/svg%3E"); }
+.pal-book-actions [data-action-art="casque-barre"] { --action-shape:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a9 9 0 0 1 18 0v7a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3M3 3l18 18'/%3E%3C/svg%3E"); }
+
+/* ---------- 3. La liseuse : le casque, le petit lecteur, le texte qui s'éclaire ---------- */
+#bibliotheque-app .reading-edp .livre { --el-bar:78px; }
+@media (min-width:600px) and (min-height:500px) { #bibliotheque-app .reading-edp .livre { --el-bar:88px; } }
+/* La place du petit lecteur est gardée tout le temps : sinon le texte se redécoupe quand il arrive. */
+#bibliotheque-app .reading-edp[data-audio] .livre { --reserve-pied:calc(var(--el-bar) + 6px); }
+#bibliotheque-app .reading-edp .livre .commandes-lecture .pastille.el-casque > span { background:linear-gradient(116deg,light-dark(#d9b5c2,#7c5470),light-dark(#efdcd6,#5f4661) 46%,light-dark(#cdbce0,#65557c)); box-shadow:0 0 0 1px light-dark(#c6a8b2,#8d7292); color:light-dark(#5d3649,#f3e7f6); }
+#bibliotheque-app .reading-edp .livre .el-casque svg { fill:none; stroke:currentColor; stroke-width:1.45; stroke-linecap:round; stroke-linejoin:round; }
+#bibliotheque-app .reading-edp:is([data-explorer],[data-finished]) .livre :is(.el-casque,.el-player) { display:none; }
+#bibliotheque-app .reading-edp .livre .reading [data-voix] { color:light-dark(#8a3f5c,#eec3e3); }
+#bibliotheque-app .reading-edp .livre .reading :is(p,li,blockquote) { transition:color 360ms ease; }
+#bibliotheque-app .reading-edp .livre .pied { transition:opacity 200ms ease, transform 260ms cubic-bezier(.23,1,.32,1); }
+#bibliotheque-app .reading-edp[data-voice] .livre .pied { opacity:0; transform:translateY(8px); pointer-events:none; }
+#bibliotheque-app .reading-edp .livre .el-player {
+  --t:light-dark(#452c35,#d5bedc); --a:light-dark(#784b5b,#c8b9cc); --l:light-dark(#d6c0bd,#57445d); position:absolute; z-index:12; inset:auto 0 0; display:flex; align-items:center; gap:13px; box-sizing:border-box;
+  block-size:calc(var(--el-bar) + env(safe-area-inset-bottom,0px)*.7); padding:0 18px calc(4px + env(safe-area-inset-bottom,0px)*.7); border-radius:22px 22px 0 0; background:light-dark(#f2e6e2,#2d2630);
+  box-shadow:0 0 0 1px var(--l),0 -10px 26px rgb(0 0 0/.16); color:var(--t); text-align:left; transform:translateY(108%); visibility:hidden; transition:transform 300ms cubic-bezier(.32,.72,0,1), visibility 0s 300ms;
+}
+#bibliotheque-app .reading-edp[data-voice] .livre .el-player { transform:none; visibility:visible; transition:transform 420ms cubic-bezier(.32,.72,0,1), visibility 0s; }
+#bibliotheque-app .el-player .el-run { position:absolute; inset:0 22px auto; block-size:3px; border-radius:0 0 9px 9px; background:linear-gradient(90deg,var(--a) var(--run,0%),color-mix(in srgb,var(--a) 20%,transparent) 0); }
+#bibliotheque-app .el-player button { position:relative; display:grid; place-items:center; flex:none; margin:0; padding:0; border:0; border-radius:50%; background:none; color:var(--a); cursor:pointer; touch-action:manipulation; transition:transform 160ms cubic-bezier(.23,1,.32,1); }
+#bibliotheque-app .el-player button:active { transform:scale(.95); }
+#bibliotheque-app .el-player button:focus-visible { outline:2px solid var(--a); outline-offset:3px; }
+#bibliotheque-app .el-player button:not(.el-open)::after { content:""; position:absolute; inset:-7px; }
+#bibliotheque-app .el-player .el-open { flex:1; min-inline-size:0; display:flex; align-items:center; justify-content:flex-start; gap:inherit; border-radius:9px; color:inherit; font:inherit; text-align:left; }
+#bibliotheque-app .el-player .el-open:active { transform:none; }
+#bibliotheque-app .el-player { gap:13px; }
+#bibliotheque-app .el-player .el-open { gap:13px; }
+#bibliotheque-app .el-player img { flex:none; inline-size:48px; block-size:48px; border-radius:9px; object-fit:cover; object-position:50% 40%; }
+#bibliotheque-app .el-player .el-open > span { min-inline-size:0; }
+#bibliotheque-app .el-player b, #bibliotheque-app .el-player small { display:block; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+#bibliotheque-app .el-player b { font:400 17px/1.25 "Baskervville Formulaire",Georgia,serif; }
+#bibliotheque-app .el-player small { margin-block-start:3px; color:light-dark(#6e5258,#c6b2cc); font:400 15.5px/1.3 "Source Sans 3 Formulaire",sans-serif; }
+#bibliotheque-app .el-player .el-back { inline-size:34px; block-size:34px; }
+#bibliotheque-app .el-player .el-back svg { inline-size:32px; block-size:32px; fill:none; stroke:currentColor; stroke-width:1.3; stroke-linecap:round; stroke-linejoin:round; }
+#bibliotheque-app .el-player .el-back text { fill:currentColor; stroke:none; font:600 6.8px "Source Sans 3 Formulaire",sans-serif; text-anchor:middle; }
+#bibliotheque-app .el-player .el-go { inline-size:50px; block-size:50px; background:linear-gradient(116deg,light-dark(#d9b5c2,#7c5470),light-dark(#efdcd6,#5f4661) 46%,light-dark(#cdbce0,#65557c)); box-shadow:0 0 0 1px light-dark(#c6a8b2,#8d7292); color:light-dark(#5d3649,#f3e7f6); }
+#bibliotheque-app .el-player .el-go svg { inline-size:26px; block-size:26px; fill:currentColor; }
+#bibliotheque-app .reading-edp .livre .el-near {
+  position:absolute; z-index:13; inset:auto 12px calc(var(--el-bar) - 6px + env(safe-area-inset-bottom,0px)*.7); display:flex; align-items:center; box-sizing:border-box; min-block-size:56px; margin:0; padding:8px 18px;
+  border:1px solid light-dark(#d6c0bd,#57445d); border-radius:16px; background:light-dark(#f2e6e2,#2d2630); box-shadow:0 10px 28px rgb(0 0 0/.24); color:light-dark(#452c35,#d5bedc); font:400 17px/1.3 "Baskervville Formulaire",Georgia,serif;
+  opacity:0; visibility:hidden; transform:translateY(14px); transition:opacity 220ms ease, transform 220ms cubic-bezier(.23,1,.32,1), visibility 0s 220ms;
+}
+#bibliotheque-app .reading-edp .livre .el-near.on { opacity:1; visibility:visible; transform:none; transition:opacity 320ms ease, transform 320ms cubic-bezier(.23,1,.32,1), visibility 0s; }
+@media (min-width:600px) and (min-height:500px) {
+  #bibliotheque-app .reading-edp .livre .el-player { gap:20px; padding-inline:44px; }
+  #bibliotheque-app .el-player img { inline-size:57px; block-size:57px; }
+  #bibliotheque-app .el-player .el-open { gap:20px; }
+  #bibliotheque-app .el-player b { font-size:20px; }
+  #bibliotheque-app .el-player small { font-size:18px; }
+  #bibliotheque-app .el-player .el-go { inline-size:60px; block-size:60px; }
+  #bibliotheque-app .el-player .el-go svg { inline-size:31px; block-size:31px; }
+  #bibliotheque-app .reading-edp .livre .el-near { inset-inline:auto; left:50%; inline-size:420px; margin-left:-210px; justify-content:center; min-block-size:64px; font-size:20px; }
+}
+
+/* ---------- 4. Ajouter un livre audio ---------- */
+#bibliotheque-app #elp-add-book .au-clouds { display:flex; align-items:center; justify-content:center; gap:12px; }
+#bibliotheque-app #elp-add-book .au-star { inline-size:10px; block-size:10px; fill:var(--ep-accent); }
+#bibliotheque-app #elp-add-book[data-manga-mode] .au-clouds :is(.au-star,.drv-cloud ~ .drv-cloud) { display:none; }
+#bibliotheque-app #elp-add-book .ep-drop[data-drive] .ep-drop-detail.au-phrase { color:var(--ep-muted); font:italic 400 clamp(17px,2.1vw,20px)/1.3 PalCormorant,"Cormorant Garamond",Georgia,serif; }
+#bibliotheque-app #elp-add-book .drv-counts { display:flex; flex-wrap:wrap; justify-content:center; gap:8px; }
+#bibliotheque-app #elp-add-book .drv-counts:not(:has(.drv-count:not([hidden]))) { display:none; }
+#bibliotheque-app #elp-add-book .drv-count[hidden] { display:none; }
+#bibliotheque-app #elp-add-book .drv-count svg { inline-size:17px; block-size:17px; fill:none; stroke:currentColor; stroke-width:1.5; }
+#bibliotheque-app #elp-add-book .au-square { position:relative; display:block; flex:none; inline-size:50px; block-size:50px; }
+#bibliotheque-app #elp-add-book .au-square > img { display:block; inline-size:100%; block-size:100%; border-radius:5px; object-fit:cover; object-position:50% 40%; }
+#bibliotheque-app #elp-add-book .au-square svg { fill:none; stroke:var(--ep-accent); stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round; }
+#bibliotheque-app #elp-add-book .au-square > b { position:absolute; inset:auto -7px -5px auto; display:grid; place-items:center; box-sizing:border-box; inline-size:23px; block-size:23px; border:1px solid var(--ep-line); border-radius:50%; background:var(--ep-panel); }
+#bibliotheque-app #elp-add-book .au-square > b svg { inline-size:13px; block-size:13px; }
+#bibliotheque-app #elp-add-book .au-bare { display:grid; place-items:center; box-sizing:border-box; border:1px solid var(--ep-line); border-radius:5px; background:var(--ep-card); color:var(--ep-accent); }
+#bibliotheque-app #elp-add-book .au-bare > svg { inline-size:24px; block-size:24px; }
+#bibliotheque-app #elp-add-book .au-bare > i { color:inherit; font-style:normal; font-size:10px; letter-spacing:.06em; }
+#bibliotheque-app #elp-add-book .drv-day-next { margin-block-start:22px; }
+#bibliotheque-app #elp-add-book[data-au-step] .sf-switches, #bibliotheque-app #elp-add-book[data-au-step] .drv-device-line { display:none; }
+#bibliotheque-app #elp-add-book .au-panel { --k:1; display:grid; justify-items:center; gap:calc(18px*var(--k)); padding-block-start:6px; }
+#bibliotheque-app[data-format="tablet"] #elp-add-book .au-panel { --k:1.45; }
+@media (min-width:1000px) and (max-height:860px) { #bibliotheque-app[data-format="tablet"] #elp-add-book .au-panel { --k:1.02; } }
+#bibliotheque-app #elp-add-book .au-big { inline-size:calc(190px*var(--k)); block-size:calc(190px*var(--k)); }
+#bibliotheque-app #elp-add-book .au-big, #bibliotheque-app #elp-add-book .au-big > img { border-radius:10px; }
+#bibliotheque-app #elp-add-book .au-big > b { inset:auto -12px -12px auto; inline-size:44px; block-size:44px; }
+#bibliotheque-app #elp-add-book .au-big > b svg { inline-size:23px; block-size:23px; stroke-width:1.4; }
+#bibliotheque-app #elp-add-book .au-big.au-bare > svg { inline-size:calc(70px*var(--k)); block-size:calc(70px*var(--k)); stroke-width:1; }
+#bibliotheque-app #elp-add-book .au-who { display:grid; justify-items:center; gap:3px; text-align:center; text-wrap:balance; }
+#bibliotheque-app #elp-add-book .au-panel p { margin:0; }
+#bibliotheque-app #elp-add-book .au-title { color:var(--ep-title); font:500 calc(25px*var(--k))/1.12 PalCormorant,"Cormorant Garamond",Georgia,serif; }
+#bibliotheque-app #elp-add-book .au-line { color:var(--ep-muted); font:italic 400 calc(16.5px*var(--k))/1.35 PalCormorant,"Cormorant Garamond",Georgia,serif; }
+#bibliotheque-app #elp-add-book .au-chip { display:inline-block; margin-block-start:5px; padding:2px 11px; border:1px solid var(--ep-line); border-radius:999px; color:var(--ep-title); font:13px/1.45 "Baskervville SC Formulaire","Baskervville Formulaire",Georgia,serif; font-variant:small-caps; letter-spacing:.06em; }
+#bibliotheque-app #elp-add-book .au-facts { display:flex; justify-content:center; inline-size:100%; max-inline-size:560px; }
+#bibliotheque-app #elp-add-book .au-facts > span { flex:1; display:grid; justify-items:center; gap:2px; padding:2px 8px; color:var(--ep-muted); font:400 14px/1.3 "Source Sans 3 Formulaire",Arial,sans-serif; text-align:center; }
+#bibliotheque-app #elp-add-book .au-facts > span + span { border-inline-start:1px solid var(--ep-line); }
+#bibliotheque-app #elp-add-book .au-facts b { color:var(--ep-title); font:400 calc(21px*var(--k))/1.2 PalCormorant,"Cormorant Garamond",Georgia,serif; }
+#bibliotheque-app #elp-add-book .au-buttons { display:grid; gap:10px; inline-size:100%; max-inline-size:380px; }
+#bibliotheque-app[data-format="tablet"] #elp-add-book .au-buttons { grid-template-columns:1fr 1fr; gap:14px; max-inline-size:640px; }
+#bibliotheque-app #elp-add-book .au-ask { margin:2px 18px 8px; color:var(--ep-title); font:400 19px/1.3 PalCormorant,"Cormorant Garamond",Georgia,serif; text-align:center; }
+#bibliotheque-app #elp-add-book .au-section { margin:16px 18px 9px; color:var(--ep-title); font:400 19px/1.2 PalCormorant,"Cormorant Garamond",Georgia,serif; }
+#bibliotheque-app #elp-add-book .au-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:16px 12px; margin:0 18px; }
+#bibliotheque-app #elp-add-book .au-found { margin-block-start:14px; }
+#bibliotheque-app[data-format="tablet"] #elp-add-book .au-grid { grid-template-columns:repeat(6,minmax(0,1fr)); gap:20px 16px; }
+@media (min-width:1000px) { #bibliotheque-app[data-format="tablet"] #elp-add-book .au-grid { grid-template-columns:repeat(8,minmax(0,1fr)); } }
+#bibliotheque-app #elp-add-book .au-book { display:block; min-inline-size:0; margin:0; padding:0; border:0; background:none; color:inherit; text-align:center; cursor:pointer; touch-action:manipulation; transition:transform 160ms cubic-bezier(.23,1,.32,1); }
+#bibliotheque-app #elp-add-book .au-book:active { transform:scale(.97); }
+#bibliotheque-app #elp-add-book .au-book:focus-visible { outline:2px solid var(--ep-accent); outline-offset:4px; border-radius:5px; }
+#bibliotheque-app #elp-add-book .au-book :is(img,.au-blank) { display:block; inline-size:100%; aspect-ratio:2/3; border-radius:5px; object-fit:cover; background:var(--ep-pressed); }
+#bibliotheque-app #elp-add-book .au-book b { display:-webkit-box; overflow:hidden; margin-block-start:7px; color:var(--ep-title); font:400 15.5px/1.2 PalCormorant,"Cormorant Garamond",Georgia,serif; -webkit-box-orient:vertical; -webkit-line-clamp:2; }
+#bibliotheque-app #elp-add-book .au-book i { display:-webkit-box; overflow:hidden; margin-block-start:1px; color:var(--ep-muted); font:italic 400 13px/1.25 PalCormorant,"Cormorant Garamond",Georgia,serif; text-wrap:balance; -webkit-box-orient:vertical; -webkit-line-clamp:2; }
+#bibliotheque-app #elp-add-book .au-none { display:flex; flex-direction:column; align-items:center; gap:14px; padding:44px 24px 60px; text-align:center; }
+#bibliotheque-app #elp-add-book .au-none .au-star { inline-size:24px; block-size:24px; }
+#bibliotheque-app #elp-add-book .au-none p { margin:0; color:var(--ep-title); font:400 19px/1.3 PalCormorant,"Cormorant Garamond",Georgia,serif; text-wrap:balance; }
+#bibliotheque-app #elp-add-book .au-none button { min-inline-size:200px; }
+#bibliotheque-app[data-format="tablet"] #elp-add-book :is(.au-ask,.au-section) { font-size:23px; }
+#bibliotheque-app[data-format="tablet"] #elp-add-book .au-book b { font-size:16.5px; }
+#bibliotheque-app[data-format="tablet"] #elp-add-book .au-book i { font-size:14px; }
+#bibliotheque-app #elp-add-book.drv-alone { display:contents; }
+#bibliotheque-app #elp-add-book.drv-alone .drv-seg { display:none; }
+@media (prefers-reduced-motion: reduce) {
+  #app-lecture .el-pill, #app-lecture .el-pill *, #bibliotheque-app .el-player, #bibliotheque-app .el-near, #bibliotheque-app .au-book { transition-duration:1ms !important; transition-delay:0s !important; }
+}

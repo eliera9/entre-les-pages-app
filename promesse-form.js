@@ -832,6 +832,8 @@ export function renderPalDetail(root,book,save,statusChange,favorite,sheetLink,a
       tile('Ça chauffe',art,node('span','pal-brief-text',spice[1]),dots);
     }
     else if(emptyBrief)emptyTile('Ça chauffe',ICONS.piment,'pal-brief-piment');
+    // Un livre qui a son audio : une grande case, juste au-dessus de l'univers (ecouter-fiche.js).
+    if(actions.audio)tiles.append(actions.audio);
     const epoque=String(book.epoque||'').trim(),ambiance=String(book.ambiance||'').trim();
     if(epoque||ambiance){
       const wide=tile(epoque?'✦ '+epoque+' ✦':'✦ L’univers ✦');

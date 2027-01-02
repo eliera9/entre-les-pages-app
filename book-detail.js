@@ -1,7 +1,8 @@
 const readerPositionSaves = new WeakMap();
 
 function canOpenBookReader(book) {
-  return book.format !== 'Papier' || Boolean(book.fileFingerprint || book.hasDocument);
+  // Un livre seulement en audio s'écoute : il n'a pas de texte à ouvrir.
+  return !['Papier', 'Audio'].includes(book.format) || Boolean(book.fileFingerprint || book.hasDocument);
 }
 
 const alreadyRead = book => book?.status === 'Terminé' || book?.status === 'Lu';
@@ -14,10 +15,10 @@ function hasTomeRecap(recap) {
 // La fiche (promesse-form.js) se charge une seule fois, dès le départ : chaque fiche s'affiche ensuite d'un coup,
 // sans page intermédiaire où l'on ne verrait que la carte de lecture et « Du même auteur ».
 let palDetailModule = null;
-const palDetailReady = import('./promesse-form.js?v=ecoutes-1').then(module => (palDetailModule = module));
+const palDetailReady = import('./promesse-form.js?v=voix-1').then(module => (palDetailModule = module));
 // Fiche d'une série de manga (manga-serie.js) : tous les tomes sur une seule fiche.
 let mangaModule = null;
-const mangaReady = import('./manga-serie.js?v=lot-4').then(module => (globalThis.ElpMangaSerie = mangaModule = module)).catch(() => null);
+const mangaReady = import('./manga-serie.js?v=voix-1').then(module => (globalThis.ElpMangaSerie = mangaModule = module)).catch(() => null);
 
 function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folderChoices, root, host, book, storage, engine, setReaderTheme, bookTagOptions, refreshIcons, home, startInReader, returnToLibrary, openSidebar, onSave, onRemove, onError, chapterIntro = false, fromStart = false}) {
   const readingPace = createReadingPace();
@@ -120,6 +121,8 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
     + '<span class="ep-resume-play" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></span></button>';
   access.after(addFile);
   on(addFile.querySelector('[data-add-file]'), 'click', () => relations.addFile?.(book));
+  // La voix avance, ou ses pistes viennent d'être reliées aux chapitres : la carte suit.
+  on(document, 'elp:audio', event => { if (event.detail?.id === book.id && mode === 'book') render(); });
   // Livre écouté dans une autre appli (choix de la lectrice, 1er janvier 2027) : sa carte a un crayon pour noter son temps
   // (ecoute-ailleurs.js). Elle prend la place de « Lire », et « Ajouter le fichier » passe dans le menu « … ».
   const ecoute = globalThis.ElpEcouteAilleurs, ecoutes = globalThis.ElpEcoutes;
@@ -128,9 +131,13 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
   heardBox.classList.add('ec-box');
   heardBox.hidden = true;
   addFile.after(heardBox);
-  const heardHere = () => Boolean(ecoute) && !manga && !mangaModule?.isSoloWebtoon?.(book) && ecoute.hasCard(book);
+  const voiceCard = globalThis.ElpEcouterFiche, voiced = () => Boolean(voiceCard?.hasCard(book));
+  const heardHere = () => Boolean(ecoute) && !manga && !mangaModule?.isSoloWebtoon?.(book) && (ecoute.hasCard(book) || voiced());
   let heardPercent = null;
+  // Son audio est dans l'app : « Lire ou écouter », deux ronds reliés par l'étoile (ecouter-fiche.js).
+  const listenHere = () => globalThis.ElpEcouter.listen(book, {closed: quickly => { if (!scope.signal.aborted && mode === 'book') { render(); if (!quickly) focus(heardBox.querySelector('.ep-resume-play:last-of-type') || heardBox); } }});
   function showHeardCard() {
+    if (voiced()) { heardBox.replaceChildren(voiceCard.card(resumeCard, book, {canRead: canOpenBookReader(book), read: () => read.click(), listen: listenHere})); return; }
     heardBox.replaceChildren(ecoute.card(resumeCard, book, {note: noteListening, read: () => read.click(), from: heardPercent}));
     heardPercent = ecoutes.percent(book);
   }
@@ -924,7 +931,7 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
           recapLink.hidden = true;
           return;
         }
-        module.renderPalDetail(detail,book,palSave,askingStatusChange,finishedBook ? favorite : null,finishedBook ? sheetLink : null,{fillPromesse: () => editPal({slide: 'promesse'}), fillBrief: () => editPal({slide: 'edition'}), fillProgress: () => editPal({slide: 'progression'}),
+        module.renderPalDetail(detail,book,palSave,askingStatusChange,finishedBook ? favorite : null,finishedBook ? sheetLink : null,{fillPromesse: () => editPal({slide: 'promesse'}), fillBrief: () => editPal({slide: 'edition'}), audio: voiceCard?.brief(book) || null, fillProgress: () => editPal({slide: 'progression'}),
           listening: ecoute && {on: ecoutes.elsewhere(book), async change(on) {
             // Éteindre garde le temps déjà noté.
             const saved = await save({listening: {...book.listening, elsewhere: on}});
@@ -977,8 +984,11 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
     bubble.style.setProperty('--delete-top', Math.round(button.bottom - frame.top + 8) + 'px');
     bubble.style.setProperty('--delete-right', Math.round(frame.right - button.right) + 'px');
   }
-  function setDelete(open, moveFocus = false) {
+  // what : la même bulle demande aussi avant de retirer l'audio du livre.
+  let deleting = 'book';
+  function setDelete(open, moveFocus = false, what = 'book') {
     bubble.hidden = !open;
+    if (open) { deleting = what; setText('[data-delete]', what === 'audio' ? 'Retirer' : 'Supprimer'); }
     trash.setAttribute('aria-expanded', String(open));
     if (open) {
       anchorDelete();
@@ -988,6 +998,10 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
       setText('#book-delete-title', name ? 'Supprimer ' + name + ' ?' : 'Supprimer le livre ?');
       setText('[data-delete-copy]', name ? 'Seul ' + name + ' de «\u00a0' + manga.name + '\u00a0» sera retiré de ta bibliothèque, avec ses dates de lecture. Le reste de la série ne bouge pas.'
         : '«\u00a0' + book.title + '\u00a0» sera retiré de ta bibliothèque.');
+      if (what === 'audio') {
+        setText('#book-delete-title', 'Retirer l’audio ?');
+        setText('[data-delete-copy]', 'Ton fichier reste dans ton Drive, et «\u00a0' + book.title + '\u00a0» dans ta bibliothèque.');
+      }
     }
     if (moveFocus) focus(open ? q('[data-cancel]') : trash);
   }
@@ -1081,7 +1095,7 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
     const button = document.createElement('button');
     button.type = 'button';
     button.textContent = label;
-    const art = {'Suivre l’auteur':'feather','Ne plus suivre l’auteur':'feather','Changer la couverture':'image','Gérer les dossiers':'folder','Ajouter le fichier':'cloud','Supprimer':'trash-2'}[label];
+    const art = {'Suivre l’auteur':'feather','Ne plus suivre l’auteur':'feather','Changer la couverture':'image','Gérer les dossiers':'folder','Ajouter le fichier':'cloud','Changer l’audio':'casque','Retirer l’audio':'casque-barre','Supprimer':'trash-2'}[label];
     if(art) button.dataset.actionArt=art;
     button.onclick = handler;
     actions.append(button);
@@ -1125,6 +1139,13 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
       }
     });
     if (!heardBox.hidden && !canOpenBookReader(book) && relations.addFile) action('Ajouter le fichier', () => { actions.hidePopover(); relations.addFile(book); });
+    if (book.audio && relations.changeAudio) {
+      const line = () => actions.append(Object.assign(document.createElement('span'), {className: 'el-rule'}));
+      line();
+      action('Changer l’audio', () => { actions.hidePopover(); relations.changeAudio(book, () => { if (!scope.signal.aborted && mode === 'book') render(); }); });
+      action('Retirer l’audio', () => { actions.hidePopover(); setDelete(true, true, 'audio'); });
+      line();
+    }
     action('Supprimer', () => { actions.hidePopover(); setDelete(true,true); });
     const box = trash.getBoundingClientRect();
     actions.style.top = (box.bottom+6)+'px';
@@ -1134,6 +1155,11 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
   on(q('[data-cancel]'), 'click', () => setDelete(false, true));
   on(q('[data-delete]'), 'click', async () => {
     const button = q('[data-delete]');
+    if (deleting === 'audio') {
+      button.disabled = true;
+      try { await relations.removeAudio(book, () => { if (!scope.signal.aborted && mode === 'book') render(); }); setDelete(false); render(); } catch { onError(); } finally { button.disabled = false; }
+      return;
+    }
     button.disabled = true;
     try { await storage.removeBook(book.id); onRemove(); }
     catch { button.disabled = false; onError(); }
@@ -1332,6 +1358,7 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
   });
 
   function stopReader() {
+    spoken?.left();
     dropOpening();
     endVisit();
     closeTomeReminder(false);
@@ -1977,6 +2004,26 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
     if (explorerMode) {closeExplorer();focus(webtoon?.element || viewport);}
     else closeReader();
   });
+  // La voix dans la liseuse : le casque, le petit lecteur, le texte qui s'éclaire (ecouter-liseuse.js).
+  const spoken = globalThis.ElpEcouterLiseuse?.mount({reader, surface: q('[data-reader-surface]'), content, book, on, signal: scope.signal,
+    state() {
+      if (mode !== 'reader' || !pages || !readyToRead || explorerMode || finished || webtoon) return null;
+      const at = pager.anchor(), whole = annotations.textLength?.() || 0;
+      return {index, unit: unit(), part: at.part || 0, percent: shownPlace?.percent, start: at.offset || 0, end: pager.number + 1 >= pager.count ? Infinity : pager.done * whole};
+    },
+    async go(section, place) {
+      if (!pages || !(section >= 0 && section < pages.count)) return;
+      if (explorerMode) closeExplorer();
+      if (visit) endVisit();
+      if (section === index && readyToRead) { pager.measure(unit(), place); recordPosition(false); return; }
+      index = section;
+      await drawPage(false, place);
+    },
+    show(offset) {
+      const before = pager.number;
+      pager.measure(unit(), {offset});
+      if (pager.number !== before) { recordPosition(false); slide(pager.number > before ? 1 : -1); }
+    }}) || null;
   const initializingAnnotations = annotations.initialize();
   refreshIcons();
 
@@ -2078,6 +2125,8 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
     chrome.hidden = false;
     shownPlace = {value:index+1, percent};
     if (!record || !trackReading || !moved || visit?.held) return;
+    // Pendant que la voix parle, c'est elle qui garde sa place (lecteur-audio.js).
+    if (spoken?.speaking()) return;
     const readingPosition = {unit:unit(),value:index+1,...latestAnchor,percent,page:numbered ? Number(leaf.number) : unit()==='page' ? index+1 : null,chapter:chapterNumber};
     const now = new Date();
     knownReading = now.getTime();
@@ -2144,6 +2193,7 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
     }
     if (!readyToRead) return;
     trackReading = moved = turnedHere = true;
+    spoken?.turned();
     // Un deuxième toucher sur la dernière page laisse l'écran de fin finir d'arriver.
     if (finished) {if (delta < 0) {motion?.cancel();showLastLeaf();}return;}
     motion?.cancel();
@@ -2301,6 +2351,7 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
       pager.measure(unit(),position);
       readyToRead = true;
       recordPosition(record,false,direction === 1);
+      spoken?.drawn();
       slide(direction);
       // Manga : la page d'après se prépare une fois celle-ci à l'écran.
       if (section.prepare) setTimeout(() => {if (pages === section && index === current) section.prepare(current + (direction < 0 ? -1 : 1));},120);
@@ -2756,11 +2807,13 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
       knownReading = Number(book.lastReadingAt) || 0;
       // La relecture vient d'être commencée sur l'autre appareil : la liseuse va à sa page.
       if (rereading && book.status !== 'Terminé') rereading = startOver = false;
-      const place = startOver ? {index:0} : openingPlace();
+      const voicePlace = forReading && spoken?.opening(), heard = Boolean(book.readingPosition?.voice) && !startOver && !voicePlace;
+      const place = voicePlace || (startOver ? {index:0} : openingPlace());
       index = Math.max(0, Math.min(section.count - 1, Math.floor(place.index) || 0));
       await drawPage(forReading,place.at || {});
       if (current() && readyToRead) startOver = false;
       if (current()) screen.open();
+      if (forReading && current() && readyToRead) spoken?.opened({heard: heard && !place.said && book.status === 'En cours'});
       if (place.said && forReading && current() && readyToRead) showFlag(place.said);
       if (forReading && current() && readyToRead && (rarOf(book)?.entries || []).at(-1)?.[0] === '#incomplet') showFlag('Il manque la fin de ce fichier', 4000);
       if (forReading && current() && readyToRead) showPreviousTome();
@@ -2827,6 +2880,7 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
   // Aucune page tournée ici depuis : la liseuse va à cette page. Sinon, elle demande.
   function followOtherDevice() {
     const at = Number(book.lastReadingAt) || 0, place = book.readingPosition;
+    if (globalThis.ElpLecteur?.id === book.id && (ElpLecteur.wanted || at === ElpLecteur.saved)) { knownReading = at; return; }
     if (mode !== 'reader' || !pages || !readyToRead || !trackReading || finished || visit || at === knownReading || ownReadings.has(at)) return;
     knownReading = at;
     const value = Number(place?.value);

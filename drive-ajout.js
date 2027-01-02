@@ -1,9 +1,11 @@
 // « Ajouter un livre » : choisir le fichier dans Google Drive.
 // Ne touche qu'à la zone « Choisir un fichier » : le fichier choisi suit ensuite le même chemin qu'un fichier
 // de l'appareil (« Voici ton livre », statut, fiche). La fiche est reliée au fichier du Drive, sans copie.
+// Livres audio (validé le 1er janvier 2027) : un ZIP de pistes, un dossier de pistes ou un seul fichier ; la suite est dans ajout-audio.js.
 (() => {
   const MiB = 1024 * 1024;
   const BOOK = /\.(epub|pdf|cbz|cbr)$/i;
+  const SOUND = /\.(zip|mp3|m4b|m4a|aac|ogg|opus|flac)$/i;
   const SORTS = [['recent', 'Récents'], ['folder', 'Par dossier'], ['az', 'A à Z']];
   const SORT_KEY = 'entre-les-pages-drive-rangement';
   const LIST_AGE = 5 * 60 * 1000;
@@ -27,6 +29,7 @@
   function mo(bytes) {
     const value = bytes / MiB;
     if (value < 0.1) return '0,1 Mo';
+    if (value >= 1000) return decimal.format(value / 1024) + ' Go';
     return decimal.format(value < 10 ? Math.round(value * 10) / 10 : Math.round(value)) + ' Mo';
   }
   const dayShort = new Intl.DateTimeFormat('fr-FR', {weekday: 'long', day: 'numeric', month: 'long'});
@@ -55,7 +58,7 @@
   }
 
   // Dossiers et livres du Drive, avec ceux déjà dans la bibliothèque.
-  // PDF : seulement ceux du dossier « Ma bibliothèque ».
+  // PDF : seulement ceux du dossier « Ma bibliothèque ». Audio : là aussi, ou dans un dossier qui parle d'audio (pas sa musique).
   function horsSerie(name) {
     const stem = String(name || '').replace(BOOK, '').replace(/@\S+.*$/, '').replace(/_+/g, ' ');
     const match = /^(.*\p{L}.*?)[\s\-–—.]*\b(?:hs|hors[\s.-]?s[ée]rie)\b/iu.exec(stem);
@@ -65,10 +68,11 @@
   function build(data, books, kind = 'roman') {
     const root = data.root;
     const folders = new Map();
-    const files = [];
+    const files = [], sounds = new Map();
     for (const file of data.files || []) {
       if (file.mimeType === 'application/vnd.google-apps.folder') folders.set(file.id, {id: file.id, name: file.name || 'Dossier', parent: file.parents?.[0]});
       else if (BOOK.test(file.name || '')) files.push(file);
+      else if (kind !== 'manga' && SOUND.test(file.name || '')) { const key = file.parents?.[0] || ''; sounds.set(key, [...(sounds.get(key) || []), file]); }
     }
     const library = [...folders.values()].find(folder => folder.parent === root && norm(folder.name) === 'ma bibliotheque');
     const chains = new Map();
@@ -84,6 +88,20 @@
       chains.set(id, result);
       return result;
     }
+    // Plusieurs pistes dans un dossier : le dossier est le livre.
+    const audio = [];
+    for (const [folder, list] of sounds) {
+      const path = chain(folder);
+      if (!path || !(library && path.some(item => item.id === library.id) || path.some(item => /\b(?:audio|audiobooks?|ecoute)\b/.test(norm(item.name))))) {
+        audio.push(...list.filter(file => path && /\.m4b$/i.test(file.name)));
+        continue;
+      }
+      const loose = list.filter(file => !/\.(?:zip|m4b)$/i.test(file.name));
+      audio.push(...list.filter(file => !loose.includes(file) || loose.length === 1));
+      if (loose.length > 1) audio.push({id: folder, name: folders.get(folder)?.name || 'Livre audio', parents: [folders.get(folder)?.parent], size: loose.reduce((sum, file) => sum + (Number(file.size) || 0), 0),
+        createdTime: loose.map(file => file.createdTime || '').sort().at(-1), parts: loose.sort((a, b) => order.compare(a.name, b.name)).map(file => ({id: file.id, name: file.name, size: Number(file.size) || 0}))});
+    }
+    const heard = new Map((books || []).filter(book => book?.audio?.archive?.id).map(book => [book.audio.archive.id, book]));
     const byDrive = new Map();
     const byPrint = new Map();
     const present = new Set(files.map(file => file.id));
@@ -123,10 +141,29 @@
         counts.set(part.id, count);
       }
     }
-    return {root, folders, items, counts, waiting: items.filter(item => !item.book).length};
+    for (const file of audio) {
+      const folder = file.parents?.[0], path = chain(folder);
+      if (!path) continue;
+      const book = heard.get(file.id) || null, guess = book || globalThis.ElpAjoutAudio?.match({name: file.name}, books), label = file.name.replace(SOUND, '').trim();
+      const hint = bookDocument.identify(label + '.epub');
+      const item = {
+        id: file.id, name: file.name, label: guess?.title || label, format: 'AUDIO', audio: true, parts: file.parts, guess, size: Number(file.size) || 0,
+        created: Date.parse(file.createdTime) || 0, folder, path, book, sha: '', md5: '', where: path.at(-1)?.name || 'Mon Drive',
+        series: guess ? guess.saga || guess.series || '' : hint.series && hint.volume ? hint.series : '', volume: Number(String(guess?.volume ?? hint.volume ?? '').replace(',', '.')) || 0, chapter: 0, hs: false,
+      };
+      item.text = norm([item.label, label, guess?.author, ...path.map(part => part.name)].join(' '));
+      items.push(item);
+      for (const part of path) {
+        const count = counts.get(part.id) || {total: 0, waiting: 0};
+        count.total++;
+        if (!book) count.waiting++;
+        counts.set(part.id, count);
+      }
+    }
+    return {root, folders, items, counts, waiting: items.filter(item => !item.book).length, sounds: items.filter(item => item.audio && !item.book).length};
   }
 
-  function attach(stage, {drive, books}) {
+  function attach(stage, {drive, books, audioOnly = false, onAudio = null, onClose = null}) {
     if (!drive?.ready || !stage || stage.dataset.drive != null) return;
     const choice = stage.querySelector('[data-ep-file-choice]');
     const frame = choice?.querySelector('.ep-drop');
@@ -143,10 +180,14 @@
     (art || title || input).after(cloud);
     if (art) art.hidden = true;
     if (title) title.textContent = 'Choisir dans mon Drive';
-    const count = document.createElement('span');
-    count.className = 'drv-count';
-    count.hidden = true;
-    (title || cloud).after(count);
+    // « À lire ou à écouter » : deux nuages reliés par l'étoile, et deux compteurs (choix de la lectrice, 1er janvier 2027).
+    globalThis.ElpAjoutAudio?.dressButton(cloud);
+    const pills = document.createElement('span'), count = document.createElement('span'), heardCount = document.createElement('span');
+    pills.className = 'drv-counts';
+    count.className = heardCount.className = 'drv-count';
+    count.hidden = heardCount.hidden = true;
+    pills.append(count, heardCount);
+    (title || cloud).after(pills);
     frame.dataset.drive = '';
     frame.setAttribute('role', 'button');
     frame.tabIndex = 0;
@@ -183,9 +224,11 @@
 
     const kind = () => stage.hasAttribute('data-manga-mode') ? 'manga' : 'roman';
     function showCount(model) {
-      const n = model?.waiting || 0;
-      count.textContent = n ? `✦ ${kind() === 'manga' ? plural(n, 'tome pas encore ajouté', 'tomes pas encore ajoutés') : plural(n, 'livre pas encore ajouté', 'livres pas encore ajoutés')}` : '';
+      const sounds = model?.sounds || 0, n = (model?.waiting || 0) - sounds;
+      count.textContent = n ? `✦ ${kind() === 'manga' ? plural(n, 'tome pas encore ajouté', 'tomes pas encore ajoutés') : sounds ? plural(n, 'livre à ajouter', 'livres à ajouter') : plural(n, 'livre pas encore ajouté', 'livres pas encore ajoutés')}` : '';
       count.hidden = !n;
+      heardCount.hidden = !sounds;
+      if (sounds) { heardCount.innerHTML = globalThis.ElpEcouteAilleurs?.CASQUE || ''; heardCount.append(plural(sounds, 'livre audio', 'livres audio')); }
     }
     const refreshCount = () => fetchListing(drive).then(data => { if (stage.isConnected) showCount(build(data, books(), kind())); }).catch(() => {});
     refreshCount();
@@ -214,6 +257,7 @@
       state.query = '';
       state.picked = new Map();
       state.pickKey = '';
+      if (audioOnly) state.tab = 1;
       layer = document.createElement('div');
       layer.className = 'drv-layer';
       layer.innerHTML = `<div class="drv-shade" data-close></div>
@@ -271,6 +315,7 @@
       leaving.style.pointerEvents = 'none';
       setTimeout(() => leaving.remove(), reduce() ? 0 : 400);
       if (focus) frame.focus({preventScroll: true});
+      onClose?.();
     }
 
     function dragToClose(handle, sheet) {
@@ -379,17 +424,19 @@
         <span class="drv-text"><b>${esc(item.label)}</b><i>${showWhere ? esc(item.where) + ' · ' : ''}${mo(item.size)}</i></span>
         <span class="drv-pick" aria-hidden="true">✓</span></button>`;
       }
-      return `<button type="button" class="drv-row" data-file="${esc(item.id)}" aria-label="Ajouter ${esc(item.label)}">
-        <span class="drv-prog" aria-hidden="true"></span><span class="drv-tile" aria-hidden="true">${item.format}</span>
-        <span class="drv-text"><b>${esc(item.label)}</b><i data-sub>${showWhere ? esc(item.where) + ' · ' : ''}${mo(item.size)}</i></span>
+      return `<button type="button" class="drv-row" data-file="${esc(item.id)}" aria-label="Ajouter ${esc(item.label)}${item.audio ? ', livre audio' : ''}">
+        <span class="drv-prog" aria-hidden="true"></span>${tile(item)}
+        <span class="drv-text"><b>${esc(item.label)}</b><i data-sub>${item.audio ? 'Livre audio · ' : showWhere ? esc(item.where) + ' · ' : ''}${mo(item.size)}</i></span>
         <span class="drv-tag" aria-hidden="true">＋</span></button>`;
     }
+    // La couverture en carré : celle du livre reconnu pour un audio (avec le petit casque), celle du fichier pour un EPUB.
+    const tile = item => globalThis.ElpAjoutAudio?.tile(item, drive) || `<span class="drv-tile" aria-hidden="true">${item.format}</span>`;
     function doneRow(item) {
       const book = item.book;
       const cover = typeof book.coverData === 'string' && /^(data:image\/|blob:|https?:)/.test(book.coverData)
         ? `<img src="${esc(book.coverData)}" alt="" loading="lazy" decoding="async">` : '';
       return `<div class="drv-row drv-in"><span class="drv-thumb" aria-hidden="true">${cover}</span>
-        <span class="drv-text"><b>${esc(book.title || item.label)}</b><i>${esc(book.author || item.where)}</i></span>
+        <span class="drv-text"><b>${esc(book.title || item.label)}</b><i>${item.audio ? 'Livre audio · ' : ''}${esc(book.author || item.where)}</i></span>
         <span class="drv-tag">✓ Déjà là</span></div>`;
     }
 
@@ -434,7 +481,8 @@
 
     // Zone 4 : l'onglet « Pas encore ajoutés », avec la recherche et le menu Trier.
     function waitingView() {
-      if (!model.waiting) return '<p class="drv-empty">Tous les livres de ton Drive sont déjà dans ta bibliothèque.</p>';
+      if (audioOnly ? !model.sounds : !model.waiting) return audioOnly ? '<p class="drv-empty">Aucun autre livre audio dans ton Drive. Range-les dans « Ma bibliothèque », puis reviens ici.</p>'
+        : '<p class="drv-empty">Tous les livres de ton Drive sont déjà dans ta bibliothèque.</p>';
       const label = SORTS.find(([key]) => key === state.sort)[1];
       return `<div class="drv-srow">
           <label class="drv-search"><span aria-hidden="true">⌕</span><input type="search" data-query placeholder="Rechercher" value="${esc(state.query)}" aria-label="Rechercher dans ton Drive" autocomplete="off"></label>
@@ -443,9 +491,15 @@
     }
     function waitingList() {
       const wanted = norm(state.query);
-      const list = model.items.filter(item => !item.book && (!wanted || item.text.includes(wanted)));
+      const list = model.items.filter(item => !item.book && (!audioOnly || item.audio) && (!wanted || item.text.includes(wanted)));
       if (!list.length) return '<p class="drv-empty">Aucun fichier ne correspond.</p>';
-      const seriesKey = item => item.series ? norm(item.series) + '|' + item.folder : '';
+      // « À écouter, puis à lire » (choix de la lectrice, 1er janvier 2027) : l'audio en premier, le reste ensuite, rangés pareil.
+      const sounds = list.filter(item => item.audio), texts = list.filter(item => !item.audio);
+      if (!sounds.length) return groupedList(texts);
+      return `<p class="drv-day">À écouter</p>${groupedList(sounds, true)}` + (texts.length ? `<p class="drv-day drv-day-next">À lire</p>${groupedList(texts, true)}` : '');
+    }
+    function groupedList(list, split = false) {
+      const seriesKey = item => item.series ? norm(item.series) + '|' + item.folder + (item.audio ? '|audio' : '') : '';
       const sizes = new Map();
       for (const item of list) if (seriesKey(item)) sizes.set(seriesKey(item), (sizes.get(seriesKey(item)) || 0) + 1);
       const grouped = item => sizes.get(seriesKey(item)) > 1;
@@ -468,7 +522,7 @@
         let day = '';
         for (const unit of units([...list].sort((a, b) => b.created - a.created))) {
           const label = dayLabel(unit.item.created);
-          if (label !== day) { html += `<p class="drv-day">${esc(label)}</p>`; day = label; }
+          if (label !== day && !split) { html += `<p class="drv-day">${esc(label)}</p>`; day = label; }
           html += unitHtml(unit);
         }
       } else if (state.sort === 'folder') {
@@ -497,8 +551,8 @@
       const open = state.series === unit.key;
       const formats = [...new Set(unit.tomes.map(item => item.format))].join(' ');
       const row = `<button type="button" class="drv-row" data-series="${esc(unit.key)}" aria-expanded="${open}">
-          <span class="drv-tile" aria-hidden="true">${formats}</span>
-          <span class="drv-text"><b>${esc(unit.item.series)}</b><i>${showWhere ? esc(unit.item.where) + ' · ' : ''}${countText(unit.tomes, ' · ')}</i></span>
+          ${kind() === 'manga' ? `<span class="drv-tile" aria-hidden="true">${formats}</span>` : tile(unit.tomes[0])}
+          <span class="drv-text"><b>${esc(unit.item.series)}</b><i>${unit.item.audio ? 'Livre audio · ' : showWhere ? esc(unit.item.where) + ' · ' : ''}${countText(unit.tomes, ' · ')}</i></span>
           <span class="drv-tag" aria-hidden="true">${open ? '⌃' : '⌄'}</span></button>`;
       // Mode Manga : « Tout choisir » à côté de la série (choix de la lectrice, coches).
       const all = unit.tomes.every(item => state.picked.has(item.id));
@@ -611,6 +665,7 @@
         const item = model.items.find(entry => entry.id === target.dataset.file);
         if (!item || item.book) return;
         if (kind() === 'manga') return toggle(item, target);
+        if (item.audio) return pickSound(item, target);
         pick(item, target);
       }
     }
@@ -712,6 +767,40 @@
       if (!closeMenu()) close();
     }
 
+    // Un livre audio : l'app lit la liste des pistes et le début de la première, jamais le livre entier.
+    async function pickSound(item, row) {
+      const mine = session, say = showRow(row, item);
+      busy = true;
+      layer.dataset.busy = '';
+      say('Je lis le début du fichier…', 0);
+      try {
+        const found = await globalThis.ElpAjoutAudio.examine(item, drive, (done, total) => { if (session === mine) say('', done / total); });
+        if (session !== mine) return;
+        say('', 1);
+        await new Promise(resolve => setTimeout(resolve, reduce() ? 0 : 260));
+        if (session !== mine) return;
+        close({focus: false});
+        fromDrive = true;
+        if (onAudio) onAudio(found);
+        else frame.dispatchEvent(new CustomEvent('elp-audio', {detail: found}));
+      } catch (error) {
+        if (session !== mine || !layer) return;
+        busy = false;
+        delete layer.dataset.busy;
+        say(error?.said || (error?.status === 404 ? 'Ce fichier n’est plus dans ton Google Drive.' : troubled(error)), 0, true);
+      }
+    }
+    // Ce que dit la ligne touchée, et la part déjà lue.
+    function showRow(row, item) {
+      const sub = row.querySelector('[data-sub]'), tag = row.querySelector('.drv-tag'), fill = row.querySelector('.drv-prog');
+      return (text, part, failed = false) => {
+        if (text) { sub.textContent = text; row.setAttribute('aria-label', `${item.label} : ${text}${failed ? ' Réessayer' : ''}`); }
+        fill.style.transform = `scaleX(${part})`;
+        tag.textContent = failed ? 'Réessayer' : Math.floor(part * 100) + ' %';
+        if (failed) { delete row.dataset.active; row.dataset.failed = ''; } else { row.dataset.active = ''; row.removeAttribute('data-failed'); }
+      };
+    }
+
     // Zone 5 : la ligne touchée se remplit pendant que l'app lit le fichier, puis la feuille descend.
     async function pick(item, row) {
       const mine = session;
@@ -779,5 +868,16 @@
     }
   }
 
-  globalThis.ElpDriveAjout = {attach};
+  // « Changer l'audio » : le même volet par-dessus la fiche, avec seulement les livres audio.
+  function audioSheet(root, {drive, books, onAudio}) {
+    const box = document.createElement('div');
+    box.id = 'elp-add-book';
+    box.className = 'ep-stage drv-alone';
+    box.innerHTML = '<div data-ep-file-choice hidden><div class="ep-drop"><input type="file" data-ep-document></div></div>';
+    root.append(box);
+    attach(box, {drive, books, audioOnly: true, onAudio, onClose: () => setTimeout(() => box.remove(), 420)});
+    box.querySelector('.ep-drop').click();
+  }
+
+  globalThis.ElpDriveAjout = {attach, audioSheet};
 })();

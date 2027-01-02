@@ -864,6 +864,7 @@ function createReadingStorage(excludedBooks) {
       gone: id => backend.driveGone(id),
       relink: () => backend.driveRelink(),
       file: (archive, options) => backend.driveFile(archive, options),
+      sound: archive => backend.driveSound(archive),
     },
     // Outils de la liseuse (épinglés, dernières couleurs) : partagés comme les autres réglages.
     async getReaderProfile() {

@@ -73,7 +73,8 @@ function createReaderPagination(viewport, content, annotations) {
     }
     show(target);
   }
-  function anchor() { return format === 'chapter' ? {offset:start,leaf:number} : {}; }
+  // part : la même place en part de la section, pour que la voix reprenne au bon endroit (audio-livre.js).
+  function anchor() { return format === 'chapter' ? {offset:start,leaf:number,part:textLength ? Math.round(start/textLength*1e4)/1e4 : 0} : {}; }
   return {measure,show,anchor,get number(){return number;},get count(){return count;},
     get done(){return Number.isFinite(end) && textLength ? end/textLength : (number+1)/count;}};
 }

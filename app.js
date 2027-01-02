@@ -1397,6 +1397,7 @@ async function activateLibrary(root) {
     organiseButton.classList.toggle('filter-active', Boolean(active));
     organiseButton.setAttribute('aria-label', active ? `Menu, ${active} ${active === 1 ? 'critère actif' : 'critères actifs'}` : 'Menu');
     requestAnimationFrame(updateScrollTop);
+    globalThis.ElpEcouter?.refresh();
   }
   let gesture = null;
 
@@ -5153,7 +5154,7 @@ async function activateLibrary(root) {
     const chapters = ids.map(id => books.find(book => book.id === id)).filter(book => Number(book?.scanChapter) > 0)
       .sort((a, b) => Number(a.scanChapter) - Number(b.scanChapter));
     if (!chapters.length) return true;
-    const {chapterResume} = globalThis.ElpMangaSerie || await import('./manga-serie.js?v=lot-4');
+    const {chapterResume} = globalThis.ElpMangaSerie || await import('./manga-serie.js?v=voix-1');
     const tome = books.find(book => !(Number(book.scanChapter) > 0) && canOpenBookReader(book) && key(book.saga || book.series) === key(seriesName)
       && Number(String(book.volume ?? '').replace(',', '.')) === Number(tomeNumber));
     if (!tome) return false;
@@ -5197,6 +5198,31 @@ async function activateLibrary(root) {
       createFolder: createLibraryFolder,
       folderHome: scope === 'favorites' ? 'list:all' : folderTrail[0]?.folder.parent ?? folderParent(),
     };
+  }
+
+  // ---------- Livres audio (1er et 2 janvier 2027) ----------
+  // Le fichier reste dans son Drive ; la fiche garde la liste des pistes (audio-livre.js) et où en est la voix (listening.place).
+  async function linkAudio(book, found) {
+    const voices = globalThis.ElpAjoutAudio.voices(found), same = book.audio?.archive?.id === found.archive.id;
+    const listening = {...book.listening, minutes: Math.round(found.audio.seconds / 60), ...(voices.length ? {voices} : {}), ...(same ? {} : {place: null})};
+    // Il s'écoute maintenant ici : le crayon pour noter une autre appli s'en va, le temps déjà noté reste.
+    if (listening.elsewhere && book.status !== 'Terminé') listening.elsewhere = false;
+    Object.assign(book, await storage.patchBook(book.id, {audio: found.audio, listening, updatedAt: Date.now()}));
+    globalThis.ElpLecteur.refresh(book);
+    void globalThis.ElpEcouter.nameChapters(book);
+  }
+  function changeAudio(book, done) {
+    globalThis.ElpDriveAjout.audioSheet(root, {drive: storage.drive, books: () => books, async onAudio(found) {
+      try { await linkAudio(book, found); done(); globalThis.ElpToast?.('L’audio est changé'); } catch (error) { showStorageError(error); }
+    }});
+  }
+  async function removeAudio(book, done) {
+    const before = {audio: structuredClone(book.audio), listening: structuredClone(book.listening ?? null)};
+    Object.assign(book, await storage.patchBook(book.id, {audio: null, listening: {...book.listening, place: null}, updatedAt: Date.now()}));
+    globalThis.ElpLecteur.refresh(book);
+    tagUi.toastIn(null)('L’audio est retiré', async () => {
+      try { Object.assign(book, await storage.patchBook(book.id, {...before, updatedAt: Date.now()})); done(); } catch (error) { showStorageError(error); }
+    });
   }
 
   // linkTo : « Ajouter le fichier » d'un livre ajouté sans fichier (choix de la lectrice, 18 déc.) : le fichier choisi se relie à sa fiche.
@@ -5272,6 +5298,12 @@ async function activateLibrary(root) {
         return true;
       } : null,
       openTwin: existing ? null : book => openSecondary('book', book, undefined, {fromLibrary: true}),
+      // Livre audio : relié à sa fiche, qui s'ouvre avec un petit mot.
+      linkAudio: existing ? null : async (book, found) => {
+        await linkAudio(book, found);
+        openSecondary('book', book, null, {fromLibrary: true});
+        globalThis.ElpToast?.('L’audio est relié à ta fiche');
+      },
       replaceTwinFile: existing ? null : async (book, file, format) => {
         await replaceTwinFile(book, file, format);
         openSecondary('book', book, undefined, {fromLibrary: true});
@@ -5562,7 +5594,7 @@ async function activateLibrary(root) {
     storage[method] = async (...args) => {
       const result = await stored(...args);
       // Une page tournée ne change aucun badge.
-      const pageOnly = method === 'patchBook' && Object.keys(args[1] || {}).every(name => ['readingPosition', 'lastReadingAt', 'progress', 'chapter'].includes(name));
+      const pageOnly = method === 'patchBook' && Object.keys(args[1] || {}).every(name => ['readingPosition', 'lastReadingAt', 'progress', 'chapter', 'audio'].includes(name));
       if (!pageOnly) setTimeout(succesChanged, 0);
       return result;
     };
@@ -5592,7 +5624,7 @@ async function activateLibrary(root) {
   // Le dé ne bouge que lorsqu'il est à l'écran.
   if (accDice && globalThis.IntersectionObserver) new IntersectionObserver(([entry]) => accDice.toggleAttribute('data-away', !entry.isIntersecting)).observe(accDice);
   let questionnaire = null, quizCode = null;
-  const loadQuiz = () => quizCode ||= import('./questionnaire.js?v=quiz-9').catch(error => { quizCode = null; throw error; });
+  const loadQuiz = () => quizCode ||= import('./questionnaire.js?v=voix-1').catch(error => { quizCode = null; throw error; });
   // Dès que le doigt se pose : le code et les deux polices arrivent pendant que le doigt se lève.
   accDice?.addEventListener('pointerdown', () => {
     loadQuiz().catch(() => {});
@@ -5984,7 +6016,7 @@ async function activateLibrary(root) {
       })();
       const [story, manga] = await Promise.all([
         import(`./annee-histoire.js?v=${ANNEE_V}`),
-        import('./manga-serie.js?v=lot-4').catch(() => null),
+        import('./manga-serie.js?v=voix-1').catch(() => null),
         waitSagas,
       ]);
       // Le sceau d'une série de manga : celui de sa fiche manga d'abord, sinon ses genres
@@ -6072,6 +6104,7 @@ async function activateLibrary(root) {
   function renderPill(show) {
     const book = show ? importedReading() : null;
     accPill.hidden = !book;
+    globalThis.ElpEcouter?.refresh();
     if (!book) return;
     const cover = find('[data-acc-pill-cover]', accPill);
     cover.replaceChildren(catalogueCover(book));
@@ -6096,6 +6129,31 @@ async function activateLibrary(root) {
     accPillMini = mini;
     accPill.classList.toggle('mini', accPillMini);
   }, {passive: true});
+  // La voix : la barre de l'accueil quand le livre a son audio, le petit rond ailleurs, la page d'écoute (ecouter.js).
+  globalThis.ElpEcouter?.mount({
+    root, cover: catalogueCover, current: () => importedReading(), canRead: canOpenBookReader,
+    atHome: () => scope === 'home' && other.hidden && !search.value.trim() && books.length > 0,
+    // Sous la liseuse, la page d'ajout ou la page d'écoute, rien ne suit : elles ont leurs propres boutons.
+    covered: () => root.hasAttribute('data-book-reading') || root.hasAttribute('data-adding-book') || globalThis.ElpPageEcoute.shown,
+    native: hidden => root.toggleAttribute('data-voix-barre', hidden),
+    find: id => books.find(book => book.id === id),
+    async patch(book, changes) { Object.assign(book, await storage.patchBook(book.id, changes)); return book; },
+    sound: archive => storage.drive.sound(archive), relink: () => storage.drive.relink(), document: book => storage.getDocument(book.id),
+    begin: (book, now) => readingStatusChange(book, 'En cours', now),
+    read: book => openSecondary('book', book, null, {fromLibrary: true, read: true}),
+    async finish(book) {
+      if (book.status === 'Terminé') return false;
+      Object.assign(book, await storage.patchBook(book.id, readingStatusChange(book, 'Terminé')));
+      return true;
+    },
+    openFinish(book) { if (book && !root.hasAttribute('data-adding-book')) openSecondary('add', book, null, {fromLibrary: true, finishing: true}); },
+    // La fiche et l'accueil suivent, sans redessiner la page qu'elle regarde ailleurs.
+    saved(book) {
+      if (!book) return;
+      document.dispatchEvent(new CustomEvent('elp:audio', {detail: {id: book.id}}));
+      refreshNavReading();
+    },
+  });
   const resumeReading = find('[data-acc-resume]', accPill);
   resumeReading.addEventListener('click', () => resumeCurrentBook(resumeReading));
 
@@ -6345,6 +6403,10 @@ async function activateLibrary(root) {
   // La date de la version est écrite dans la page au moment de publier (scripts/offline.mjs).
   const APP_VERSION = document.querySelector('meta[name="elp-version"]')?.content || '';
   const APP_NEWS = [{date: '2 janvier 2027', items: [
+    ['Écouter', 'Tes livres audio s’écoutent dans l’app, même écran éteint. Tu les ajoutes depuis ton Drive, et ils se rangent sur la fiche du livre, avec le nom des chapitres si tu as aussi l’EPUB.'],
+    ['Lire ou écouter', 'Un même livre se lit et s’écoute : sa fiche a deux ronds, et tu reprends là où tu en étais. Dans la liseuse, le petit casque lance la voix, le passage s’éclaire et la page suit.'],
+    ['La page d’écoute', 'Les chapitres, la vitesse, une minuterie pour t’endormir et un mode voiture avec de gros boutons.'],
+    ['L’accueil', 'La barre de ton livre en cours a son bouton pour écouter. Sur les autres pages, un petit rond suit la voix et la met en pause.'],
     ['Livres audio', 'Tu peux noter un livre que tu écoutes dans une autre appli : en l’ajoutant sans fichier, ou dans le menu « Statut » de sa fiche. Le crayon de sa carte te demande où tu en es, avec deux roulettes.'],
     ['Bibliothèque', 'Un petit casque sur les couvertures de tes livres audio, et un filtre « Lire ou écouter » pour les retrouver.'],
     ['Bilans', 'Tes heures d’écoute dans le mois et dans l’année, et une rangée de dix badges, « Ce que j’écoute ».'],
@@ -6781,6 +6843,7 @@ async function activateLibrary(root) {
         relations: {
           books, key, cover: catalogueCover, askFinishedReading,
           addFile: target => askFileSource(target),
+          changeAudio: storage.drive?.ready ? changeAudio : null, removeAudio,
           discover: releaseWatch.discoveries, openDiscovery: discoveryPage.openBook,
           openSaved(nextBook) {
             const libraryReturn = libraryBookReturn;

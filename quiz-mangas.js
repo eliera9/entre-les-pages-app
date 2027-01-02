@@ -1,7 +1,7 @@
 // Les mangas du quiz « Ta prochaine lecture » : une carte par série, avec le prochain tome à lire.
 // Le mood et l'univers d'une série sont rangés avec elle (mangaSeries). Quand ils manquent, l'app les demande
 // une fois à la fonction « mangas » (genres et mots-clés de MangaUpdates).
-import {chapterOf, isManga, isScanChapter, isSoloWebtoon, mangaContext, saveSeries, sealOf, seriesData, seriesKey, seriesName} from "./manga-serie.js?v=lot-4";
+import {chapterOf, isManga, isScanChapter, isSoloWebtoon, mangaContext, saveSeries, sealOf, seriesData, seriesKey, seriesName} from "./manga-serie.js?v=voix-1";
 
 const list = value => Array.isArray(value) ? value : value ? [value] : [];
 const isRead = book => book.status === "Terminé" || book.status === "Lu";
