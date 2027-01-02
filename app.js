@@ -5154,7 +5154,7 @@ async function activateLibrary(root) {
     const chapters = ids.map(id => books.find(book => book.id === id)).filter(book => Number(book?.scanChapter) > 0)
       .sort((a, b) => Number(a.scanChapter) - Number(b.scanChapter));
     if (!chapters.length) return true;
-    const {chapterResume} = globalThis.ElpMangaSerie || await import('./manga-serie.js?v=voix-1');
+    const {chapterResume} = globalThis.ElpMangaSerie || await import('./manga-serie.js?v=voix-2');
     const tome = books.find(book => !(Number(book.scanChapter) > 0) && canOpenBookReader(book) && key(book.saga || book.series) === key(seriesName)
       && Number(String(book.volume ?? '').replace(',', '.')) === Number(tomeNumber));
     if (!tome) return false;
@@ -5215,6 +5215,15 @@ async function activateLibrary(root) {
     globalThis.ElpDriveAjout.audioSheet(root, {drive: storage.drive, books: () => books, async onAudio(found) {
       try { await linkAudio(book, found); done(); globalThis.ElpToast?.('L’audio est changé'); } catch (error) { showStorageError(error); }
     }});
+  }
+  // Elle supprime le fichier de son Drive une fois le livre écouté : la fiche oublie le fichier, et garde « Écouté », les dates et les heures.
+  async function forgetAudio(book, done) {
+    const id = book.audio?.archive?.id;
+    if (!id || book.status !== 'Terminé' || !navigator.onLine || !storage.drive?.ready || globalThis.ElpLecteur?.wanted) return;
+    if (!await storage.drive.gone(id) || book.audio?.archive?.id !== id || book.status !== 'Terminé') return;
+    Object.assign(book, await storage.patchBook(book.id, {audio: null, listening: {...book.listening, place: null}, updatedAt: Date.now()}));
+    globalThis.ElpLecteur?.refresh(book);
+    done();
   }
   async function removeAudio(book, done) {
     const before = {audio: structuredClone(book.audio), listening: structuredClone(book.listening ?? null)};
@@ -5624,7 +5633,7 @@ async function activateLibrary(root) {
   // Le dé ne bouge que lorsqu'il est à l'écran.
   if (accDice && globalThis.IntersectionObserver) new IntersectionObserver(([entry]) => accDice.toggleAttribute('data-away', !entry.isIntersecting)).observe(accDice);
   let questionnaire = null, quizCode = null;
-  const loadQuiz = () => quizCode ||= import('./questionnaire.js?v=voix-1').catch(error => { quizCode = null; throw error; });
+  const loadQuiz = () => quizCode ||= import('./questionnaire.js?v=voix-2').catch(error => { quizCode = null; throw error; });
   // Dès que le doigt se pose : le code et les deux polices arrivent pendant que le doigt se lève.
   accDice?.addEventListener('pointerdown', () => {
     loadQuiz().catch(() => {});
@@ -6016,7 +6025,7 @@ async function activateLibrary(root) {
       })();
       const [story, manga] = await Promise.all([
         import(`./annee-histoire.js?v=${ANNEE_V}`),
-        import('./manga-serie.js?v=voix-1').catch(() => null),
+        import('./manga-serie.js?v=voix-2').catch(() => null),
         waitSagas,
       ]);
       // Le sceau d'une série de manga : celui de sa fiche manga d'abord, sinon ses genres
@@ -6403,6 +6412,7 @@ async function activateLibrary(root) {
   // La date de la version est écrite dans la page au moment de publier (scripts/offline.mjs).
   const APP_VERSION = document.querySelector('meta[name="elp-version"]')?.content || '';
   const APP_NEWS = [{date: '2 janvier 2027', items: [
+    ['Le statut « Écouté »', 'Juste sous « Lu », pour un livre que tu as fini en audio, ici ou dans une autre appli. Ses heures comptent dans tes bilans, même si tu as aussi l’EPUB. Tu peux ensuite supprimer le fichier audio de ton Drive : la fiche garde tout le reste.'],
     ['Écouter', 'Tes livres audio s’écoutent dans l’app, même écran éteint. Tu les ajoutes depuis ton Drive, et ils se rangent sur la fiche du livre, avec le nom des chapitres si tu as aussi l’EPUB.'],
     ['Lire ou écouter', 'Un même livre se lit et s’écoute : sa fiche a deux ronds, et tu reprends là où tu en étais. Dans la liseuse, le petit casque lance la voix, le passage s’éclaire et la page suit.'],
     ['La page d’écoute', 'Les chapitres, la vitesse, une minuterie pour t’endormir et un mode voiture avec de gros boutons.'],
@@ -6843,7 +6853,7 @@ async function activateLibrary(root) {
         relations: {
           books, key, cover: catalogueCover, askFinishedReading,
           addFile: target => askFileSource(target),
-          changeAudio: storage.drive?.ready ? changeAudio : null, removeAudio,
+          changeAudio: storage.drive?.ready ? changeAudio : null, removeAudio, forgetAudio,
           discover: releaseWatch.discoveries, openDiscovery: discoveryPage.openBook,
           openSaved(nextBook) {
             const libraryReturn = libraryBookReturn;

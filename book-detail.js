@@ -15,10 +15,10 @@ function hasTomeRecap(recap) {
 // La fiche (promesse-form.js) se charge une seule fois, dès le départ : chaque fiche s'affiche ensuite d'un coup,
 // sans page intermédiaire où l'on ne verrait que la carte de lecture et « Du même auteur ».
 let palDetailModule = null;
-const palDetailReady = import('./promesse-form.js?v=voix-1').then(module => (palDetailModule = module));
+const palDetailReady = import('./promesse-form.js?v=voix-2').then(module => (palDetailModule = module));
 // Fiche d'une série de manga (manga-serie.js) : tous les tomes sur une seule fiche.
 let mangaModule = null;
-const mangaReady = import('./manga-serie.js?v=voix-1').then(module => (globalThis.ElpMangaSerie = mangaModule = module)).catch(() => null);
+const mangaReady = import('./manga-serie.js?v=voix-2').then(module => (globalThis.ElpMangaSerie = mangaModule = module)).catch(() => null);
 
 function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folderChoices, root, host, book, storage, engine, setReaderTheme, bookTagOptions, refreshIcons, home, startInReader, returnToLibrary, openSidebar, onSave, onRemove, onError, chapterIntro = false, fromStart = false}) {
   const readingPace = createReadingPace();
@@ -123,6 +123,8 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
   on(addFile.querySelector('[data-add-file]'), 'click', () => relations.addFile?.(book));
   // La voix avance, ou ses pistes viennent d'être reliées aux chapitres : la carte suit.
   on(document, 'elp:audio', event => { if (event.detail?.id === book.id && mode === 'book') render(); });
+  // Livre fini dont le fichier audio n'est plus dans le Drive : le casque s'en va de la carte, « Écouté » et les heures restent.
+  if (book.audio) relations.forgetAudio?.(book, () => { if (!scope.signal.aborted && mode === 'book') render(); })?.catch(() => {});
   // Livre écouté dans une autre appli (choix de la lectrice, 1er janvier 2027) : sa carte a un crayon pour noter son temps
   // (ecoute-ailleurs.js). Elle prend la place de « Lire », et « Ajouter le fichier » passe dans le menu « … ».
   const ecoute = globalThis.ElpEcouteAilleurs, ecoutes = globalThis.ElpEcoutes;
@@ -159,9 +161,10 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
   // « Lu » dans le menu « Statut » : sans la durée, l'app ne peut pas compter ses heures. Elle la demande, sans l'imposer.
   const askLength = changes => new Promise(resolve => {
     const sheet = globalThis.ElpVolet;
-    const asked = changes?.status === 'Terminé' && book.status !== 'Terminé' && sheet && heardHere() && !ecoutes.hasFile(book) && !ecoutes.duration(book);
+    const heard = changes?.listening?.heard === true && !book.listening?.heard;
+    const asked = sheet && ecoutes && !ecoutes.duration(book) && (heard || changes?.status === 'Terminé' && book.status !== 'Terminé' && heardHere() && !ecoutes.hasFile(book));
     if (!asked) { resolve(changes); return; }
-    ecoute.openNote({sheet, book, askLength: listening => resolve(listening ? {...changes, listening} : changes)});
+    ecoute.openNote({sheet, book: {...book, listening: changes.listening ?? book.listening}, askLength: listening => resolve(listening ? {...changes, listening} : changes)});
   });
   // La même carte pour les trois statuts : en cours (pourcentage et barre), lu (✓ et la date de fin),
   // à lire (✦ et la priorité). Les autres statuts gardent le bouton simple.
@@ -300,12 +303,17 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
       left.textContent = percent >= 100 ? 'Presque fini' : `Encore ${100 - percent}\u00a0% à lire`;
       resumeCard.setAttribute('aria-label', `Reprendre ma lecture, ${book.title || ''}, ${percent} %`);
     } else if (finished) {
+      const heard = Boolean(ecoutes?.byEar(book));
       big.textContent = '✓';
-      mark.textContent = 'lu';
+      mark.textContent = heard ? 'écouté' : 'lu';
       action.textContent = 'Relire le livre';
       left.textContent = readDate(book.readingEnd) || 'Déjà lu';
       resumeCard.setAttribute('aria-label', `Relire le livre, ${book.title || ''}`);
       showFinishedFacts();
+      if (heard) {
+        for (const line of left.children) line.textContent = line.textContent.replace(/^Lu /, 'Écouté ').replace(/^Déjà lu$/, 'Déjà écouté');
+        for (const name of factsBox.querySelectorAll('b')) if (name.textContent === 'Lecture') name.textContent = 'Écoute';
+      }
     } else {
       const priority = {'En premier': 'en priorité', 'Plus tard': 'plus tard'}[book.readingPriority] || 'bientôt';
       // À gauche, l'étoile de la priorité, comme dans le menu Priorité : vide, à moitié, pleine.
@@ -940,6 +948,10 @@ function mountSavedBook({editPal, relations, folderOptions, releaseWatch, folder
               render();
               if (saved) focus(detail.querySelector('[data-pal-status-trigger]'));
             }, 420);
+          }, finish(heard) {
+            // « Écouté » : tout le livre, ici ou dans une autre appli. « Lu » : elle l'a lu, le temps déjà écouté reste.
+            const changes = book.status === 'Terminé' ? {updatedAt: Date.now()} : readingStatusChange(book, 'Terminé');
+            return palSave({...changes, listening: {...book.listening, heard, elsewhere: heard ? !book.audio || ecoutes.elsewhere(book) : false}}, {focusStatus: true});
           }}});
         // « Lire le livre » sous l'en-tête ; « Tome 1 » et « Tome 3 » restent en bas de la fiche.
         detail.querySelector('.pal-detail-hero')?.after(access);

@@ -33,7 +33,7 @@
   };
   const plural = (n, one, many) => `${n} ${n > 1 ? many : one}`;
   const isRead = book => book?.status === 'Terminé' || book?.status === 'Lu';
-  const seriesModule = () => globalThis.ElpMangaSerie ? Promise.resolve(globalThis.ElpMangaSerie) : import('./manga-serie.js?v=voix-1');
+  const seriesModule = () => globalThis.ElpMangaSerie ? Promise.resolve(globalThis.ElpMangaSerie) : import('./manga-serie.js?v=voix-2');
 
   // « Tokyo Revengers - Hors-série » : le nom de la série devant la marque du hors-série.
   function horsSerie(name) {

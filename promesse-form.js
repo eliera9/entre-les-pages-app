@@ -626,7 +626,11 @@ export function renderPalDetail(root,book,save,statusChange,favorite,sheetLink,a
   const statusCaption = 'Statut';
   statusField.append(node('span','pal-row-label',statusCaption));
   const disclosure = node('details');
-  const selectedStatus = detailStatuses.find(item => item.value === book.status);
+  // « Écouté » (demande de la lectrice, 2 janvier 2027) : fini en audio, dans l'app ou dans une autre.
+  const ears = actions.listening && globalThis.ElpEcouteAilleurs;
+  const heardStatus = ears ? {value:'Terminé',label:'Écouté',art:ears.CASQUE} : null;
+  const statuses = heardStatus ? [...detailStatuses,heardStatus] : detailStatuses;
+  const selectedStatus = heardStatus && globalThis.ElpEcoutes.byEar(book) ? heardStatus : detailStatuses.find(item => item.value === book.status);
   const statusLabel = selectedStatus?.label || book.status;
   const trigger = node('summary');
   if (selectedStatus) trigger.innerHTML = selectedStatus.art;
@@ -636,7 +640,7 @@ export function renderPalDetail(root,book,save,statusChange,favorite,sheetLink,a
   const statusMenu = node('div','pal-detail-status-menu');
   statusMenu.setAttribute('role','group');
   statusMenu.setAttribute('aria-label','Statuts de lecture');
-  for (const item of detailStatuses) {
+  for (const item of statuses) {
     const option = node('button');
     option.type = 'button';
     option.innerHTML = item.art;
@@ -645,12 +649,15 @@ export function renderPalDetail(root,book,save,statusChange,favorite,sheetLink,a
     option.onclick = () => {
       disclosure.open = false;
       trigger.focus();
-      if (item !== selectedStatus) void save(statusChange(book,item.value),{focusStatus:true});
+      if (item === selectedStatus) return;
+      // De « Écouté » à « Lu », ou l'inverse : le livre est fini dans les deux cas, seule la façon change.
+      if (item === heardStatus || selectedStatus === heardStatus && heardStatus && item.value === 'Terminé') void actions.listening.finish(item === heardStatus);
+      else void save(statusChange(book,item.value),{focusStatus:true});
     };
     statusMenu.append(option);
   }
-  // « Je l'écoute ailleurs » (choix de la lectrice, 1er janvier 2027) : en plus du statut, après un trait.
-  const away = actions.listening && globalThis.ElpEcouteAilleurs;
+  // « Je l'écoute ailleurs » (choix de la lectrice, 1er janvier 2027) : en plus du statut, après un trait. Fini, c'est « Écouté » ou « Lu ».
+  const away = book.status === 'Terminé' ? null : ears;
   if (away) {
     const {on,change} = actions.listening;
     if (on) trigger.firstElementChild.outerHTML = away.CASQUE;

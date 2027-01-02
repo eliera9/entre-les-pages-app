@@ -3,11 +3,11 @@
 // quiz-entree.js, « roman ou manga » dans quiz-pioche.js, les réponses des questions refaites dans quiz-cartes.js et, pour le spice,
 // dans quiz-curseur.js, les livres trouvés dans quiz-livres.js ; ici, l'écran et le choix du livre.
 // L'app ajoute seule ce qu'elle sait déjà : la saison, la priorité de lecture, les sagas commencées, les coups de cœur.
-import {findPromesse} from "./promesse-form.js?v=voix-1";
+import {findPromesse} from "./promesse-form.js?v=voix-2";
 import {enviesOf, saisonsOf} from "./promesse.js?v=envies-1";
 import {isMangaBook as isMangaTome} from "./annee-lecture.js?v=lot-5";
 import {QUESTIONS, nextQuestion, valeur} from "./quiz-questions.js?v=quiz-7";
-import {fillMoods, mangaCards, pileCompte} from "./quiz-mangas.js?v=voix-1";
+import {fillMoods, mangaCards, pileCompte} from "./quiz-mangas.js?v=voix-2";
 import {ouverture, pageEntree} from "./quiz-entree.js?v=quiz-2";
 import {pioche, tirage} from "./quiz-pioche.js?v=quiz-2";
 import {entete, lienDeja, pageCartes} from "./quiz-cartes.js?v=quiz-7";

@@ -951,7 +951,7 @@ function mountAddBook(stage, {initialBook, finishing=false, initialSlide=null, e
     promesseForm.setVisible(pile);
     if (pile && currentBook) pendingPromesse=promesseForm.prefill(currentBook,prepareMetadata(currentBook));
   }
-  const analysisModule=import("./promesse-form.js?v=voix-1");
+  const analysisModule=import("./promesse-form.js?v=voix-2");
   // Vocabulaire de l'analyse : ses propres étiquettes (les plus utilisées d'abord), puis celles de l'app, sans doublons.
   {
     const id=value=>normTag(value).replace(/\s+(?:x|\/|&)\s+/g," x ");

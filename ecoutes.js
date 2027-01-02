@@ -2,6 +2,7 @@
 //   book.listening = {
 //     elsewhere: true,                    elle l'écoute dans une autre appli
 //     minutes: 926,                       durée du livre audio
+//     heard: true,                        fini en l'écoutant (« Écouté » dans le menu « Statut »), false si elle dit « Lu »
 //     days:  {'2026-12-20': 95},          minutes écoutées dans l'app, jour par jour
 //     noted: {'2026-12-28': 260},         minutes notées depuis une autre appli
 //     timer: ['2026-12-20'],              soirs où la minuterie a arrêté la voix
@@ -20,8 +21,6 @@
   const dayOf = key => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(key); return m ? {y: +m[1], m: +m[2], d: +m[3]} : null; };
   const of = reading => objectOf(reading?.listening);
   const elsewhere = book => of(book).elsewhere === true;
-  // Un livre qui s'écoute : le petit casque et le filtre « Livres audio » de la bibliothèque.
-  const hasAudio = book => elsewhere(book) || Boolean(book?.audio);
   const hasFile = book => !['Papier', 'Audio'].includes(book?.format) || Boolean(book.fileFingerprint || book.hasDocument);
   const duration = reading => amount(of(reading).minutes);
 
@@ -39,9 +38,10 @@
     return Number.isNaN(+date) ? null : {y: date.getFullYear(), m: date.getMonth() + 1, d: date.getDate()};
   }
   const lastKey = ({y, m, d}) => keyOf(y, m || 12, d || new Date(y, m || 12, 0).getDate());
-  // Fini dans une autre appli, sans fichier ici : elle a donc tout écouté, même sans avoir noté la fin.
-  const heardWhole = reading => reading?.status === 'Terminé' && elsewhere(reading) && !hasFile(reading);
   const real = reading => [of(reading).days, of(reading).noted].reduce((sum, days) => sum + Object.values(objectOf(days)).reduce((all, value) => all + amount(value), 0), 0);
+  // Fini en l'écoutant : c'est ce qu'elle a dit (« Écouté »), ou un livre fini dans une autre appli qu'elle n'a pas lu ici :
+  // sans fichier, ou resté à ses premières pages sans temps noté. Elle a donc tout écouté, même sans avoir noté la fin.
+  const heardWhole = reading => reading?.status === 'Terminé' && (of(reading).heard ?? (elsewhere(reading) && (!hasFile(reading) || !real(reading) && amount(reading.readingPosition?.percent) < 10))) === true;
 
   // Les écoutes d'une lecture, du jour le plus ancien au plus récent : [{date, key, minutes, inApp}].
   // Un temps noté après la date de fin qu'elle a donnée compte à cette date.
@@ -65,6 +65,10 @@
     const heard = real(reading), whole = duration(reading);
     return heard ? whole ? Math.min(1, heard / whole) : 1 : 0;
   }
+  // « Écouté » ou « Lu », une fois fini : ce qu'elle a dit, sinon la façon qui a pris le plus de place.
+  const byEar = reading => reading?.status === 'Terminé' && (of(reading).heard ?? share(reading) >= .5) === true;
+  // Un livre qui s'écoute, ou qu'elle a écouté (même si son fichier n'est plus dans le Drive) : le petit casque et le filtre « Livres audio ».
+  const hasAudio = book => elsewhere(book) || Boolean(book?.audio) || byEar(book);
   // Un livre écouté : au moins un dixième. Quelques minutes pour essayer ne comptent pas.
   const listened = reading => share(reading) >= .1;
   // Ses pages lues : un livre écouté ne compte pas ses pages, un livre à moitié écouté en compte la moitié (choix de la lectrice, 1er janvier 2027).
@@ -106,5 +110,5 @@
   // « 4 h 20 », « 15 h », « 40 min ».
   const clock = minutes => minutes < 60 ? `${minutes}\u00a0min` : `${Math.floor(minutes / 60)}\u00a0h${minutes % 60 ? '\u00a0' + two(minutes % 60) : ''}`;
   globalThis.ElpEcoutes = {readings, endOf, sessions, total, duration, share, listened, pagesRead, minutesIn, label, clock, dayOf,
-    elsewhere, hasAudio, hasFile, position, percent, note, lasting, finish, restart};
+    elsewhere, byEar, hasAudio, hasFile, position, percent, note, lasting, finish, restart};
 })();
